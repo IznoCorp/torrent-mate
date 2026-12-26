@@ -35,6 +35,7 @@ import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
 import { fly } from "../lib/acts-in-flight";
+import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
 import { rememberSignedOut, revokeThisDevice } from "../features/account/push-device";
 import {
@@ -218,7 +219,9 @@ export function hideSignIn(silent = false): void {
 export async function signOut(): Promise<void> {
   // ONE SIGN-OUT, SAID UNDER WAY (`lib/acts-in-flight.ts`): it revokes the device, ends the session and empties
   // the caches before the gate comes up, and its button kept « Se déconnecter » through all of it.
-  await fly(SIGN_OUT, "", signedOut);
+  // AND SAID ON SCREEN: asked from the avatar's panel, which closes, nothing told that it was under way — the
+  // account stayed drawn for as long as a slow network took.
+  await whileTaken(SIGN_OUT, i18next.t("screens.accountPage.signingOut"), null, () => fly(SIGN_OUT, "", signedOut));
 }
 
 /** The sign-out itself, from the panel closed to the gate shown. */

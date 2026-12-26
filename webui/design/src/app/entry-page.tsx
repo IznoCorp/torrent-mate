@@ -9,19 +9,41 @@
 // button to raise one (ruling 22, precision) — only the way out.
 import { useLayoutEffect } from "react";
 
-import { entryPageFor } from "./navigation";
+import { entryPageFor, opensFor, rowFor } from "./navigation";
 import { useRights } from "../lib/account";
-import { setEntryPage } from "../lib/addresses";
+import { HOME_PAGE, PAGE_PATHS, setEntryPage } from "../lib/addresses";
+import type { Rights } from "../lib/rights";
+import { store, useUiState } from "../lib/store-access";
+import { replacePath, walk } from "./page-switch";
+import { standingIndex } from "./trail";
 
 // The button that raises the menu, in the header's static markup.
 const MENU_BUTTON = '[data-part="shell/header"] [data-drawer]';
 // The page a role that opens nothing lands on.
 const NO_ACCESS = "no-access";
 
+/**
+ * The page an account is moved to from the home page it does not open, or nothing.
+ *
+ * THE BARE ROOT, a sign-in and Retour's floor all stand on `HOME_PAGE` before the account is read: a role without
+ * Acquisition signed in and read « this address leads nowhere » (dev, 2026-12-26, twice).
+ *
+ * @param rights What the account may do.
+ * @param page The page drawn.
+ * @param pathname The address in the bar: a screen over that page keeps its own.
+ * @returns The account's entry page, or undefined when it is not moved.
+ */
+export function movedFromHome(rights: Rights & { known: boolean }, page: string, pathname: string): string | undefined {
+  const home = rowFor(HOME_PAGE);
+  if (!rights.known || page !== HOME_PAGE || pathname !== PAGE_PATHS[HOME_PAGE]) return undefined;
+  return home === undefined || opensFor(home, rights) ? undefined : entryPageFor(rights);
+}
+
 /** Keeps the entry page and the menu button in step with the account's rights. */
 export function EntryPage(): null {
   const rights = useRights();
   const entry = rights.known ? entryPageFor(rights) : undefined;
+  const page = String(useUiState().page ?? "");
   useLayoutEffect(() => {
     if (entry === undefined) return;
     setEntryPage(entry);
@@ -31,5 +53,12 @@ export function EntryPage(): null {
     const button = document.querySelector<HTMLElement>(MENU_BUTTON);
     if (button) button.hidden = entry === NO_ACCESS;
   }, [entry]);
+  const moved = movedFromHome(rights, page, typeof location === "undefined" ? "" : location.pathname);
+  useLayoutEffect(() => {
+    if (moved === undefined || walk.naming) return;
+    store.write({ page: moved });
+    // THE ENTRY STOOD ON BECOMES THE ENTRY PAGE'S, and it is the floor: Retour from it arms the exit, as on any other.
+    if (replacePath([{ page: moved, at: standingIndex() }])) walk.homeFloorExists = true;
+  }, [moved]);
   return null;
 }

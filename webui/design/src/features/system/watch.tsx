@@ -99,7 +99,7 @@ export function WatchBlock(): ReactElement {
   const { data: run } = useWatchRun(launched?.runUid);
   // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
   // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
-  const { data: schedulers } = useSchedulers();
+  const { data: schedulers, isError: unread } = useSchedulers();
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
   const failed = job?.lastOutcome != null && job.lastOutcome in ENDED_BADLY;
   // ITS FIGURES ARE THE RUN'S, read by the uid the job names; a check that failed found nothing to count.
@@ -127,7 +127,7 @@ export function WatchBlock(): ReactElement {
         {launched?.failed ? (
           t("screens.system.watchFailed")
         ) : run === undefined ? (
-          schedulers === undefined ? null : job === undefined || job.lastAt === null ? (
+          schedulers === undefined ? (unread ? t("screens.system.unavailable") : t("surfaces.reading")) : job === undefined || job.lastAt === null ? (
             t("screens.system.watchIdle")
           ) : endedBadly !== undefined ? (
             // A FAILED CHECK IS SAID FAILED, never worded as a check that found something.

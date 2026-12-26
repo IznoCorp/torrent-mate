@@ -7,14 +7,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
-const held = vi.hoisted(() => ({ run: { isError: true, error: undefined as unknown, data: undefined as unknown } }));
+const held = vi.hoisted(() => ({ run: { isError: true, error: undefined as unknown, data: undefined as unknown }, locks: undefined as unknown }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQuery: (options: { queryKey: readonly unknown[] }) =>
     options.queryKey[0] === "maintenance/launched"
       ? { data: { uid: "run-42", dry: false } }
+      : options.queryKey[0] === "/api/v1/maintenance/locks" ? { data: held.locks }
       : { data: held.run.data, isError: held.run.isError, error: held.run.error },
+  useQueryClient: () => ({ getQueryData: () => undefined, setQueryData: () => undefined }),
 }));
 
 import { rendererFor } from "../../ui/panel/contract";
@@ -22,8 +24,8 @@ import "./panel-outcome";
 
 await i18next.changeLanguage("fr");
 
-const drawn = () =>
-  renderToStaticMarkup(rendererFor("commandOutcome")!({ type: "commandOutcome", action: "library-status" } as never))
+const drawn = (writes = false) =>
+  renderToStaticMarkup(rendererFor("commandOutcome")!({ type: "commandOutcome", action: "library-status", writes } as never))
     .replaceAll("&#x27;", "'");
 
 describe("the registered block over a failed read of the launched run", () => {
@@ -56,5 +58,19 @@ describe("the registered block over a failed read of the launched run", () => {
     expect(html).toContain("Terminée sans tout traiter"); // french-ok: the rendered words
     expect(html).not.toContain("Échouée"); // french-ok: the rendered words
     expect(html).not.toContain("maintenance/outcome-error");
+  });
+});
+
+// Dev, 2026-12-26: « une autre commande tient le pipeline » was said over a free pipeline.
+describe("a run that waits", () => {
+  it("says what holds it, read from the locks", () => {
+    held.run = { isError: false, error: undefined, data: { runUid: "run-42", outcome: "queued", dryRun: false, outputTail: null } };
+    held.locks = {
+      pipelineLock: { held: true, stale: false, runUid: "other", holder: "maintenance", command: "library-gc" },
+      sentinels: { pause: false },
+    };
+    expect(drawn(true)).toContain(i18next.t("screens.maintenance.actions.library-gc.title"));
+    held.locks = { pipelineLock: { held: false, stale: false, runUid: null, holder: null, command: null }, sentinels: { pause: false } };
+    expect(drawn(true)).toContain("rien d'autre n'écrit"); // french-ok: the rendered words
   });
 });

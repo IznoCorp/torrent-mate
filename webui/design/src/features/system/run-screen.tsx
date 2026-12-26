@@ -21,7 +21,7 @@ import { leftBehindPointer } from "./run-left-behind";
 import { type AcquisitionQueue, useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { reasonInWords, runErrorDetail, runErrorInWords } from "../../lib/reasons";
-import { commandName } from "./compose";
+import { commandName } from "../../lib/command-name";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
@@ -313,8 +313,8 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
 
       {failure ? (
         // THE FAILURE IS LOUD, and whole: the reason is data, and cutting it
-        // short would be the interface deciding which part of it matters. One the
-        // engine composed is worded from its code; an exception's text is shown as recorded.
+        // short would be the interface deciding which part of it matters. It is worded from its
+        // code; an exception's own text, in English, is the detail under it.
         <div role="alert">
           <h2 className={sectionHeading()} data-part="heading">
             {t("screens.run.error")}

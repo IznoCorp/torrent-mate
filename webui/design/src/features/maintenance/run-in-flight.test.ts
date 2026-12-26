@@ -13,6 +13,7 @@ const net = vi.hoisted(() => ({
   verbs: new Map<string, (value: string, element: { dataset: Record<string, string> }) => void>(),
   toasts: [] as string[],
   redrawn: 0,
+  dialogs: [] as { heading: string; body: unknown; actions: { text: string; run?: () => void; dismiss?: boolean }[] }[],
 }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
@@ -26,6 +27,7 @@ vi.mock("../../lib/verbs", () => ({
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
   toast: { show: ({ message }: { message: string }) => net.toasts.push(message) },
+  dialog: { open: (descriptor: never) => void net.dialogs.push(descriptor), close: () => undefined },
   panel: { produce: () => undefined, close: () => undefined, redraw: () => { net.redrawn += 1; } },
 }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
@@ -40,6 +42,8 @@ const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-action");
 const { installMaintenanceVerbs } = await import("./action-verbs");
 const { forgetFlights } = await import("../../lib/acts-in-flight");
+const { launchedRunQuery } = await import("./panel-outcome");
+const { maintenanceActionsQuery } = await import("./queries");
 
 await i18next.changeLanguage("fr");
 
@@ -47,14 +51,21 @@ type Button = { text: string; desactive?: boolean; target?: unknown };
 
 /** The run buttons of the command's panel, as it is produced now. */
 function buttons(): Button[] {
-  const action = { id: "library-gc", group: "fix", risk: "write", long: true, dryRun: true, unavailable: null };
-  const panel = producerFor("action")!("library-gc", { held: () => [action] } as never)!;
+  const panel = producerFor("action")!("library-gc", { held: (key: readonly unknown[]) => client.getQueryData(key) } as never)!;
   const blocks = panel.blocs as ({ type: string; actions?: (Button | null)[] } | null)[];
   return blocks.find((block) => block?.type === "actions")!.actions!.filter((one): one is Button => one !== null);
 }
 
-/** Presses the command's run, for real. */
-const press = () => net.verbs.get("maintenance-run")!("library-gc", { dataset: { dryRun: "false" } });
+/** The command: it writes, and offers a blank run. */
+const COMMAND = { id: "library-gc", group: "fix", risk: "write", long: true, dryRun: true, unavailable: null };
+let client: QueryClient;
+/** Presses the command's run, for real or blank. */
+const press = (dry = false) => net.verbs.get("maintenance-run")!("library-gc", { dataset: { dryRun: String(dry) } });
+/** Presses « Lancer » and confirms what it asks. */
+const confirmed = () => {
+  press();
+  net.dialogs.at(-1)!.actions.find((action) => action.run !== undefined)!.run!();
+};
 /** Lets every promise chained so far run. */
 const settled = async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); };
 
@@ -63,8 +74,10 @@ beforeEach(() => {
   net.open.length = 0;
   net.toasts.length = 0;
   net.redrawn = 0;
+  net.dialogs.length = 0;
   forgetFlights();
-  const client = new QueryClient();
+  client = new QueryClient();
+  client.setQueryData(maintenanceActionsQuery.queryKey, [COMMAND] as never);
   vi.spyOn(client, "refetchQueries").mockResolvedValue();
   installMaintenanceVerbs(client);
 });
@@ -74,8 +87,8 @@ describe("« Lancer », while its ask is out", () => {
     const idle = buttons();
     expect(idle.map((one) => one.desactive)).toEqual([undefined, undefined]);
 
-    press();
-    press();
+    confirmed();
+    confirmed();
 
     expect(net.sent).toHaveLength(1);
     expect(net.redrawn).toBeGreaterThan(0);
@@ -88,15 +101,48 @@ describe("« Lancer », while its ask is out", () => {
     net.open[0].resolve({ uid: "run-1" });
     await settled();
     expect(net.toasts).toEqual([i18next.t("verbs.maintenance.queued")]);
+  });
+
+  // Dev, 2026-12-26: « Lancer » stayed live while the blank run was still waiting or running.
+  it("offers no run while the one it asked is not over, and both once it is", async () => {
+    press(true);
+    net.open[0].resolve({ uid: "run-1" });
+    await settled();
+    expect(buttons().map((one) => one.desactive)).toEqual([true, true]);
+    expect(buttons().every((one) => one.target === undefined)).toBe(true);
+
+    client.setQueryData(launchedRunQuery("library-gc"), { uid: "run-1", dry: true, over: true });
     expect(buttons().map((one) => one.desactive)).toEqual([undefined, undefined]);
   });
 
   it("is given back, its refusal said, when the server refuses", async () => {
-    press();
+    confirmed();
     net.open[0].reject({ status: 409, body: { code: "maintenance.duplicate" } });
     await settled();
 
     expect(net.toasts).toHaveLength(1);
     expect(buttons().map((one) => one.desactive)).toEqual([undefined, undefined]);
+  });
+});
+
+// Dev, 2026-12-26: one tap ran a command that writes, for real.
+describe("« Lancer », on a command that writes", () => {
+  it("asks first, naming the command and what it does, and sends nothing on the tap", () => {
+    press();
+
+    expect(net.sent).toEqual([]);
+    expect(net.dialogs).toHaveLength(1);
+    expect(net.dialogs[0].heading).toContain(i18next.t("screens.maintenance.actions.library-gc.title"));
+    expect(JSON.stringify(net.dialogs[0].body)).toContain(i18next.t("panels.maintenance.write.writes"));
+  });
+
+  it("asks nothing for a blank run, nor for a command that only reads", () => {
+    press(true);
+    expect(net.sent).toHaveLength(1);
+    forgetFlights();
+    client.setQueryData(maintenanceActionsQuery.queryKey, [{ ...COMMAND, risk: "ro" }] as never);
+    press();
+    expect(net.sent).toHaveLength(2);
+    expect(net.dialogs).toEqual([]);
   });
 });

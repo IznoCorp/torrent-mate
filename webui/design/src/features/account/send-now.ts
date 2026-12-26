@@ -17,8 +17,8 @@
  * @param method The method, upper case.
  * @param path The contract address, parameters already substituted.
  * @param body What to send.
- * @returns Null once accepted, the problem the server answered, or undefined
- *     when it did not answer at all.
+ * @returns Null once accepted; the problem the server answered, always with its status, so the
+ *     words can tell a server's failure from a refusal; or undefined when it did not answer at all.
  */
 export async function sendNow(method: "POST" | "PUT", path: string, body: unknown): Promise<unknown> {
   const answer = await globalThis.fetch(path, {
@@ -27,5 +27,7 @@ export async function sendNow(method: "POST" | "PUT", path: string, body: unknow
     body: JSON.stringify(body),
   }).catch(() => null);
   if (answer?.ok) return null;
-  return answer ? answer.json().catch(() => undefined) : undefined;
+  if (answer === null) return undefined;
+  const problem: unknown = await answer.json().catch(() => null);
+  return { ...(typeof problem === "object" ? problem : {}), status: answer.status };
 }

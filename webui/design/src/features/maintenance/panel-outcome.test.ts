@@ -35,8 +35,16 @@ const drawn = (value: Run, uid = "run-42") =>
   renderToStaticMarkup(createElement(CommandOutcomeView, { uid, run: value })).replaceAll("&#x27;", "'");
 
 describe("a launched command's outcome", () => {
-  it("says nothing until a run was asked", () => {
-    expect(renderToStaticMarkup(createElement(CommandOutcomeView, { uid: null, run: undefined }))).toBe("");
+  // Dev, 2026-12-26: the outcome of a blank run, added under the buttons, moved « Lancer » under the finger.
+  it("keeps its place before a run is asked, and the same place whatever it says after", () => {
+    const place = (html: string) => {
+      expect(html).toContain('data-part="maintenance/outcome"');
+      return html.slice(html.indexOf('class="') + 'class="'.length).split('"')[0].split(" ");
+    };
+    const before = renderToStaticMarkup(createElement(CommandOutcomeView, { uid: null, run: undefined }));
+    expect(place(before).some((name) => name.startsWith("h-["))).toBe(true);
+    for (const html of [drawn(undefined), drawn(run({ outcome: "queued" })), drawn(run({ outcome: "error", error: "x", outputTail: "y" }))])
+      expect(place(html)).toEqual(place(before));
   });
 
   it("says the ask left while the run is not read yet", () => {
@@ -65,7 +73,9 @@ describe("a launched command's outcome", () => {
   it("shows what the run wrote, and the error of one that failed", () => {
     const html = drawn(run({ outcome: "error", error: "disk offline", outputTail: "scanned 12 files\nthen it stopped" }));
     expect(html).toContain("scanned 12 files");
-    expect(html).toContain("disk offline");
+    // IN THE READER'S WORDS: the engine's own text is the run page's folded detail.
+    expect(html).toContain(i18next.t("screens.run.errors.engine_error"));
+    expect(html).not.toContain("disk offline");
   });
 
   it("says a blank run was blank", () => {

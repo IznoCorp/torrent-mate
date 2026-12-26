@@ -42,7 +42,8 @@
     "v1Unreachable": {
       "title": "Serveur injoignable",
       "heading": "Impossible de vérifier votre session",
-      "body": "La connexion passe par le serveur de TorrentMate, qui n'a pas répondu. Réessayez dans un instant."
+      "body": "La connexion passe par le serveur de TorrentMate, qui n'a pas répondu. Réessayez dans un instant.",
+      "retry": "Réessayer"
     },
     "manifest": {
       "description": "Prototype de référence de l'interface TorrentMate.",
@@ -1258,7 +1259,8 @@
         "disks": "La place des disques n'a pas pu être lue.",
         "index": "La santé de l'index n'a pas pu être lue.",
         "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
-        "errors": "Les erreurs n'ont pas pu être lues."
+        "errors": "Les erreurs n'ont pas pu être lues.",
+        "schedulers": "Les planificateurs n'ont pas pu être lus."
       },
       "codeErrors": "Passages en échec",
       "errorsRaised": "Des exécutions ont",
@@ -1525,7 +1527,8 @@
         ".tmp_replace_old_": "ancienne version mise de côté par un remplacement interrompu",
         ".ingest_tmp_": "reste d'une arrivée interrompue",
         "_tmp_dispatch_": "reste d'un rangement interrompu"
-      }
+      },
+      "runsSubject": "les exécutions du pipeline"
     },
     "run": {
       "back": "Retour",
@@ -1651,20 +1654,20 @@
       "errors": {
         "queue_timeout": "Délai d'attente dépassé : le verrou du pipeline est resté tenu pendant {{seconds}} s. Action abandonnée, relancez-la.",
         "requeue_timeout": "Délai d'attente dépassé : le verrou est resté occupé pendant {{seconds}} s de tentatives. Action abandonnée.",
-        "step_timeout": "Étape {{step}} interrompue après {{seconds}} s.",
+        "step_timeout": "« {{step}} » interrompue après {{seconds}} s.",
         "nfo_no_id": "Le fichier NFO de « {{folder}} » ne nomme aucun identifiant : impossible de le comparer à la reconnaissance de Plex.",
         "no_filed_folder": "Aucun dossier rangé n'est enregistré pour ce passage : impossible de le vérifier dans Plex.",
         "no_torrent_client": "Aucun client torrent n'est configuré : impossible de récupérer ce téléchargement.",
-        "torrent_not_completed": "Le torrent {{hash}} n'est pas terminé dans le client torrent : impossible de le récupérer.",
-        "ingest_refused": "Arrivée du téléchargement refusée ({{kind}}) : {{reason}}",
-        "sort_refused": "Tri par catégorie refusé ({{status}}) : {{detail}}",
-        "clean_failed": "Nettoyage des noms échoué : {{problems}}",
-        "scrape_failed": "Identification échouée : {{error}}",
+        "torrent_not_completed": "Le téléchargement n'est pas terminé dans le client torrent : impossible de le récupérer.",
+        "ingest_refused": "Arrivée du téléchargement refusée.",
+        "sort_refused": "Tri par catégorie refusé.",
+        "clean_failed": "Nettoyage des noms échoué.",
+        "scrape_failed": "Identification échouée.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
-        "enforce_failed": "Mise aux normes échouée : {{problems}}",
-        "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",
-        "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement ({{status}}) : {{checks}}",
-        "dispatch_refused": "Rangement sur les disques refusé ({{action}}) : {{reason}}",
+        "enforce_failed": "Mise aux normes échouée.",
+        "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
+        "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement. Points non remplis : {{checks}}.",
+        "dispatch_refused": "Rangement sur les disques refusé.",
         "no_medium": "Ce passage n'a pas encore de média dans la zone de tri : impossible d'aller plus loin.",
         "job_failed": "La tâche s'est arrêtée sur une erreur (code de sortie {{code}}).",
         "config_invalid": "La configuration des fournisseurs de métadonnées est invalide : la tâche n'a pas pu démarrer. Corrigez-la, puis relancez.",
@@ -1694,7 +1697,8 @@
       "leftBehind": "Ce que ce passage a laissé",
       "leftBehindLink": "Voir « À traiter »",
       "leftBehindCardLink": "Voir sa carte dans « À traiter »",
-      "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
+      "reasonsLost": "Le détail n'a pas été conservé pour ce passage.",
+      "checkUnknown": "un contrôle du dossier"
     },
     "library": {
       "lensMedia": "Médias",
@@ -2616,7 +2620,8 @@
         "cutHeading": "Couper l'accès de {{name}} ?",
         "cutBody": "Ses sessions seront fermées à l'instant et ce compte ne pourra plus se connecter. Le même interrupteur rétablit l'accès.",
         "cutConfirm": "Couper l'accès",
-        "cutCancel": "Annuler"
+        "cutCancel": "Annuler",
+        "allowed": "connexion autorisée"
       },
       "back": "Comptes",
       "required": "obligatoire",
@@ -2653,7 +2658,16 @@
       "roleHolds_other": "Ce rôle détient {{count}} droits : {{rights}}.",
       "roleHoldsNothing": "Ce rôle ne détient aucun droit.",
       "rightHeld": "détenu",
-      "rightNotHeld": "non détenu"
+      "rightNotHeld": "non détenu",
+      "makeAdmin": {
+        "heading": "Donner le rôle Admin à {{name}} ?",
+        "body": "Le rôle Admin contourne tous les droits, présents et à venir : comptes et mots de passe, configuration, pipeline, trackers, suppression de médias.",
+        "warning": "Ce compte pourra tout faire.",
+        "warningRest": "Un autre rôle peut lui être redonné ensuite.",
+        "confirm": "Donner le rôle Admin",
+        "cancel": "Annuler"
+      },
+      "errorSubject": "les comptes"
     },
     "crossSeed": {
       "states": {
@@ -3048,7 +3062,8 @@
       "offCatalogue": "hors catalogue ({{count}})",
       "undated": "sans date de diffusion ({{count}})",
       "uncounted": "non comptés ({{count}})"
-    }
+    },
+    "reading": "Lecture en cours…"
   },
   "states": {
     "active": "actif",
@@ -3199,7 +3214,7 @@
       "runForReal": "Lancer pour de vrai",
       "outcome": {
         "asked": "Demande envoyée : la commande n'est pas encore lue dans l'historique.",
-        "queued": "En attente dans la file : une autre commande tient le pipeline.",
+        "queued": "En attente dans la file : elle démarrera à son tour.",
         "running": "En cours…",
         "success": "Terminée.",
         "successDry": "Terminée à blanc : rien n'a été modifié.",
@@ -3210,7 +3225,8 @@
         "wroteNothing": "La commande n'a rien écrit.",
         "seeRun": "Voir le passage",
         "neverRan": "La commande n'a pas pu démarrer : elle n'a laissé aucun passage dans l'historique.",
-        "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant."
+        "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant.",
+        "none": "Ce que la commande aura fait s'affichera ici."
       },
       "runForRealMention": "après l'essai",
       "real": {
@@ -3226,6 +3242,30 @@
         "confirmText": "L'essai de {{from}} a nommé ce que la commande touche.",
         "confirmWarning": "Ce qui est supprimé ou réécrit ne revient pas.",
         "confirmWarningRest": " La commande agit sur la médiathèque telle qu'elle est maintenant.",
+        "cancel": "Annuler"
+      },
+      "waiting": {
+        "turn": "En attente dans la file : elle démarrera à son tour.",
+        "place": "En attente dans la file : elle démarre dès qu'une place se libère, sans attendre le pipeline.",
+        "free": "En attente dans la file : rien d'autre n'écrit, elle va démarrer.",
+        "paused": "En attente : le pipeline est en pause. Elle démarrera à sa reprise.",
+        "behind": "En attente : {{holder}} écrit en ce moment. Elle démarrera ensuite.",
+        "behindCommand": "En attente : la commande « {{command}} » écrit en ce moment. Elle démarrera ensuite.",
+        "holder": {
+          "pipeline": "un passage du pipeline",
+          "rescrape": "une nouvelle identification",
+          "maintenance": "une autre commande de maintenance",
+          "decision": "une reprise d'identification",
+          "unknown": "une autre opération"
+        }
+      },
+      "underWay": "en cours",
+      "underWayHint": "Cette commande a déjà un passage en attente ou en cours : son résultat s'affiche plus bas.",
+      "write": {
+        "heading": "Lancer « {{title}} » pour de vrai ?",
+        "writes": "Cette commande écrit.",
+        "deletes": "Cette commande supprime.",
+        "rest": "Ce n'est pas un essai : ce qu'elle change reste changé.",
         "cancel": "Annuler"
       }
     },
@@ -3389,6 +3429,12 @@
       "title": "Réaffecter « {{title}} »",
       "note": "Demandé par {{name}} : la demande passe au compte choisi. Seuls les comptes qui voient cette acquisition sont proposés.",
       "empty": "Aucun autre compte ne voit cette acquisition."
+    },
+    "failedRuns": {
+      "title": "Passages en échec",
+      "meta": "Sur les 7 derniers jours. Touchez un passage pour lire ce qui a échoué.",
+      "more_one": "{{count}} autre passage en échec n'est plus dans la liste des passages.",
+      "more_other": "{{count}} autres passages en échec ne sont plus dans la liste des passages."
     }
   },
   "verbs": {

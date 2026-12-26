@@ -119,7 +119,8 @@ describe("SystemPage at the boundary of \"all six\" and over a refused REFETCH",
     try {
       const { SystemPage } = await import("./page");
       const text = textOf(createElement(SystemPage));
-      expect(text).not.toContain(REFUSAL);
+      // THE PAGE, not its failure: a section says its own refusal in its place (the runs' list, in the server's words).
+      expect(text).toContain(i18next.t("screens.system.services"));
       expect(text).not.toContain(TIMEOUT);
     } finally {
       reads.answeredExcept = undefined;
@@ -132,9 +133,29 @@ describe("SystemPage at the boundary of \"all six\" and over a refused REFETCH",
     screen.phase = "ready";
     try {
       const { SystemPage } = await import("./page");
-      expect(textOf(createElement(SystemPage))).not.toContain(REFUSAL);
+      expect(textOf(createElement(SystemPage))).toContain(i18next.t("screens.system.services"));
     } finally {
       reads.holdsData = false;
+      screen.phase = "error";
+    }
+  });
+});
+
+// Dev, 2026-12-26: while its reads were out, the page drew headings over empty boxes and « aucun passage ».
+describe("SystemPage while every read is out", () => {
+  it("says of each block that it is being read", async () => {
+    reads.answeredExcept = undefined;
+    reads.onlyRefused = "none of them";
+    screen.phase = "ready";
+    try {
+      const { SystemPage } = await import("./page");
+      const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SystemPage)));
+      const blocks = html.split('data-part="heading"').slice(1);
+      expect(blocks.length).toBeGreaterThan(5);
+      // « Réglages » is a door, and reads nothing.
+      for (const block of blocks.filter((one) => !one.startsWith(`>${i18next.t("screens.system.settings")}<`))) expect(block, block.slice(0, 80)).toContain('data-part="surface/reading"');
+    } finally {
+      reads.onlyRefused = undefined;
       screen.phase = "error";
     }
   });

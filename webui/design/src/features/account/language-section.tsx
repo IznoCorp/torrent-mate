@@ -18,7 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { LANGUAGES, type Language } from "../../i18n";
-import { refusalWords } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { factsPanel, keyValueRow, qualityHint, section, sectionHeading, settingRow, surfaceError, viewSwitch, viewSwitchButton } from "../../ui/variants";
 import { accountQuery, useAccount, type Account } from "./queries";
 import { sendNow } from "./send-now";
@@ -45,7 +45,7 @@ export function LanguageSection(): ReactElement | null {
     if (saving || language === current) return;
     setOutcome({ kind: "saving", language });
     const problem = await sendNow("PUT", "/api/v1/auth/language", { language });
-    if (problem !== null) return setOutcome({ kind: "refused", words: refusalWords(problem, `${words}.refused`) });
+    if (problem !== null) return setOutcome({ kind: "refused", words: neverHeldWords(problem, `${words}.refused`) });
     setOutcome({ kind: "rest" });
     // HELD: the account's entry moves, and the interface follows it.
     client.setQueryData<Account>(accountQuery.queryKey, (held) => held && { ...held, language });

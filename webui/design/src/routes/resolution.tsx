@@ -11,6 +11,7 @@
 
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
+import { gatedScreen } from "../app/screen-gate";
 import { ResolutionScreen } from "../features/acquisition/resolution-screen";
 
 // The arbitration screen: what is stuck, and which medium it is. `$folder` is
@@ -21,5 +22,5 @@ import { ResolutionScreen } from "../features/acquisition/resolution-screen";
 export const resolutionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/resolution/$folder",
-  component: ResolutionScreen,
+  component: gatedScreen(() => "acq", ResolutionScreen),
 });

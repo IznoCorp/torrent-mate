@@ -59,6 +59,9 @@ const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   acquisition: servedId("acquisition"),
   dossier: servedId("dossier"),
   ladder: servedId("ladder"),
+  /* « COMPTES »' TWO PANELS, an account's and a role's: each by the id the roster serves. */
+  roster: servedId("roster"),
+  role: servedId("role"),
   setting: {
     /* The feature produces the panel and answers whether it holds the subject. */
     open: (subject) => panel.produce("setting", subject),

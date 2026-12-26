@@ -29,20 +29,25 @@ import { accountsQuery, roleLabel, useAccount } from "../../lib/account";
 import { bypassesRights } from "../../lib/rights";
 import { FactRows } from "../../ui/fact-rows";
 import { Chip } from "../../ui/chip";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { Switch } from "../../ui/switch";
 import {
   actionButton, chip, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading,
 } from "../../ui/variants";
 import type { Schemas } from "../../lib/contract-schemas";
-import { accountBody } from "./variants";
-import { PART, ROSTER_CHANGE } from "./roster-panels";
+import { accessLine, accountBody } from "./variants";
+import { ROSTER_CHANGE } from "./roster-change";
+import { PART } from "./roster-panels";
 import { useFlights } from "../../lib/acts-in-flight";
 
-export function AccountsPage(): ReactElement | null {
+export function AccountsPage(): ReactElement {
   const { t } = useTranslation();
-  const { data: roster } = useQuery(accountsQuery);
+  const { data: roster, isError, error, refetch } = useQuery(accountsQuery);
   const { data: viewer } = useAccount();
-  if (!roster) return null;
+  if (!roster)
+    return isError
+      ? <SurfaceError subject={t("screens.accounts.errorSubject")} failure={error} onRetry={() => void refetch()} />
+      : <Reading count={3} />;
   return (
     <>
       <h2 className={sectionHeading()} data-part="heading">{t("screens.accounts.accounts")}</h2>
@@ -92,9 +97,11 @@ function AccountRow({ account, viewer }: {
   // A CHANGE OF THE ROSTER IS OUT: no switch moves under it, and this account's row says its own is being saved.
   const flight = useFlights().get(ROSTER_CHANGE);
   const saving = flight === `account-access:${account.id}`;
+  // WHETHER THIS ROW'S SWITCH MOVES: only there does the access change under the reader's finger.
+  const switched = admin && locked === null;
   return (
     <li className={factRow({ withTarget: true, withControl: admin })} data-part="accounts/account"
-      data-account={account.id} data-access={cut ? "off" : "on"}>
+      data-account-id={account.id} data-access={cut ? "off" : "on"}>
       <button className={`${factRowBody({ withTarget: true })} ${accountBody({ cut })}`} data-part="flux/row-body"
         data-panel={`roster:${account.id}`}>
         <span className={factName()} data-part="flux/name">{account.name}</span>
@@ -108,15 +115,18 @@ function AccountRow({ account, viewer }: {
             account.demotedFrom !== undefined ? t("screens.accounts.demotedShort") : null,
           ].filter(Boolean).join(" · ")}
         </span>
-        {cut ? (
-          <span className={factDetail()}>
-            <span className={chip({ tone: "danger" })} data-part="accounts/cut" data-tone="danger">
-              {t("screens.accounts.access.cut")}
-            </span>
+        {/* ONE LINE SAYS THE ACCESS, whatever it is: allowed, cut or being saved. A line drawn only when cut or saving
+            grew the row at the tap and moved the next account's switch under the finger. */}
+        {cut || switched ? (
+          <span className={`${factDetail()} ${accessLine()}`} role={saving ? "status" : undefined}
+            {...(saving ? { "data-part": "accounts/access-saving" } : {})}>
+            {saving ? t("screens.accounts.saving")
+              : cut ? (
+                <span className={chip({ tone: "danger" })} data-part="accounts/cut" data-tone="danger">
+                  {t("screens.accounts.access.cut")}
+                </span>
+              ) : t("screens.accounts.access.allowed")}
           </span>
-        ) : null}
-        {saving ? (
-          <span className={factDetail()} role="status" data-part="accounts/access-saving">{t("screens.accounts.saving")}</span>
         ) : null}
         {admin && locked !== null ? (
           <span className={factDetail()} data-part="accounts/access-locked" data-reason={locked}>
