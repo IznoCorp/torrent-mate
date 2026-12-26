@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.reprise import write as write_module
 from personalscraper.app.reprise.aside import undo_reprise
 from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
@@ -59,8 +58,8 @@ def _stores(world: World) -> dict[str, object]:
 
 def test_undo_puts_back_what_the_run_found(filled: World) -> None:
     """What v1 held before (here a line of its own and a torrent) stays; what was carried goes."""
-    build_acquire_store(filled.config.acquire).close()
     assert filled.config.acquire.db_path is not None
+    write_module._make_store(filled.config, filled.config.acquire.db_path)
     with closing(sqlite3.connect(filled.config.acquire.db_path, isolation_level=None)) as conn:
         conn.execute("INSERT INTO cross_seed_history (source_hash, tracker, searched_at) VALUES ('ff01', 'own', 1.0)")
     tracker_file(filled.config.paths.data_dir).write_text('{"ff01": {"name": "Own", "date": null}}', encoding="utf-8")

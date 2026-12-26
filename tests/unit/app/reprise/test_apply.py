@@ -902,7 +902,7 @@ def _run(world: World, *options: str) -> tuple[int, str, dict[str, Any]]:
     """
     result = make_cli_runner().invoke(cli_app, ["reprise", "--from", str(world.v0.root), *options])
     (document,) = _documents(world.config.paths.data_dir)
-    for path in world.config.paths.data_dir.glob("reprise-*"):
+    for path in world.config.paths.data_dir.glob("reprise-*.*"):
         path.unlink()
     return result.exit_code, result.output, document
 
