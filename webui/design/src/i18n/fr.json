@@ -3271,7 +3271,6 @@
       "waiting": {
         "turn": "En attente dans la file : elle démarrera à son tour.",
         "place": "En attente dans la file : elle démarre dès qu'une place se libère, sans attendre le pipeline.",
-        "free": "En attente dans la file : rien d'autre n'écrit, elle va démarrer.",
         "paused": "En attente : le pipeline est en pause. Elle démarrera à sa reprise.",
         "behind": "En attente : {{holder}} écrit en ce moment. Elle démarrera ensuite.",
         "behindCommand": "En attente : la commande « {{command}} » écrit en ce moment. Elle démarrera ensuite.",

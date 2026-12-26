@@ -4,6 +4,10 @@
 // constant for every wait. The engine has two queues for a command (`service.py`): one that writes waits for the
 // single writer's place, a pause included; one that writes nothing — a blank run, a read — takes one of two places
 // beside it, and the pipeline's lock says nothing of it.
+//
+// A LOCK READ AS FREE IS NOT A FREE PLACE: it names a pipeline-lane request or a hand command, never a running tunnel,
+// a resolved identification or a held library folder, and each of those stops a writing command too
+// (`Supervisor._blocker`). With no holder named the command waits its turn, and no cause is given.
 import i18next from "i18next";
 
 import { commandName } from "../../lib/command-name";
@@ -38,5 +42,5 @@ export function waitingWords(
       ? say("behindCommand", { command: commandName(lock.command) })
       : say("behind", { holder: say(`holder.${lock.holder ?? "unknown"}`) });
   }
-  return say(locks.sentinels.pause ? "paused" : "free");
+  return say(locks.sentinels.pause ? "paused" : "turn");
 }

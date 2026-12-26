@@ -71,6 +71,6 @@ describe("a run that waits", () => {
     };
     expect(drawn(true)).toContain(i18next.t("screens.maintenance.actions.library-gc.title"));
     held.locks = { pipelineLock: { held: false, stale: false, runUid: null, holder: null, command: null }, sentinels: { pause: false } };
-    expect(drawn(true)).toContain("rien d'autre n'écrit"); // french-ok: the rendered words
+    expect(drawn(true)).toContain(i18next.t("panels.maintenance.waiting.turn"));
   });
 });

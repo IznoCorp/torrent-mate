@@ -3271,7 +3271,6 @@
       "waiting": {
         "turn": "Waiting in the queue: it will start in its turn.",
         "place": "Waiting in the queue: it starts as soon as a place is free, without waiting for the pipeline.",
-        "free": "Waiting in the queue: nothing else is writing, it is about to start.",
         "paused": "Waiting: the pipeline is paused. It will start when it resumes.",
         "behind": "Waiting: {{holder}} is writing right now. It will start afterwards.",
         "behindCommand": "Waiting: the command “{{command}}” is writing right now. It will start afterwards.",

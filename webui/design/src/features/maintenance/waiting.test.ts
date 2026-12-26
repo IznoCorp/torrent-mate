@@ -1,4 +1,4 @@
-// Why a command waits: what holds it, or that nothing does.
+// Why a command waits: what holds it, or its turn when the locks name nothing.
 //
 // WHAT MAKES THIS NON-VACUOUS. One sentence was said for every wait: « une autre commande tient le pipeline », over a
 // free pipeline as over a held one (dev, 2026-12-26). Each state of the locks is read against its own words.
@@ -26,9 +26,11 @@ describe("a command that writes", () => {
       .toBe(say("behind", { holder: say("holder.pipeline") }));
   });
 
-  it("says that nothing else writes when nothing does, its own lock and a stale one included", () => {
+  // The locks name a pipeline-lane request and a hand command, and nothing else: a running tunnel, a resolved
+  // identification and a held library folder stop the command too (`Supervisor._blocker`) over a lock read as free.
+  it("names no cause and promises no start when the locks name no holder, its own lock and a stale one included", () => {
     for (const lock of [{}, { held: true, runUid: "mine", holder: "maintenance" }, { held: true, stale: true, holder: "pipeline" }])
-      expect(waitingWords(real, true, locks(lock))).toBe(say("free"));
+      expect(waitingWords(real, true, locks(lock))).toBe(say("turn"));
   });
 
   it("says the pause", () => {

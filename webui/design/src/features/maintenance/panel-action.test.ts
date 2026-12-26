@@ -15,9 +15,10 @@ import "./panel-action";
 
 await i18next.changeLanguage("fr");
 
+const rights = vi.hoisted(() => ({ withheld: null as string | null }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
-  heldRights: () => ({ forbidden: [], holds: () => true }),
+  heldRights: () => ({ forbidden: [], holds: (right: string) => right !== rights.withheld }),
 }));
 vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state: {} }) }, useUiState: () => ({}) }));
 vi.mock("../../lib/engine-drawing", () => ({ posterArtwork: () => null, useEngineDrawing: () => ({ icons: {} }) }));
@@ -49,6 +50,21 @@ describe("a command that cannot run now", () => {
     expect(noteOf(blocks)).toEqual([]);
     expect(runOf(blocks).desactive).toBeUndefined();
     expect(runOf(blocks).target).toBeDefined();
+  });
+});
+
+// An account that sees Maintenance and may run nothing was told that what the command did would show below, over an
+// empty place, in a panel with no button.
+describe("an account that may not run a command", () => {
+  it("is offered neither a run nor the place of its outcome; one that may is offered both", () => {
+    const types = () => blocksOf(null).map((block) => block.type);
+    expect(types()).toEqual(expect.arrayContaining(["actions", "commandOutcome"]));
+    rights.withheld = "pipeline.control";
+    try {
+      expect(types()).toEqual(["faits"]);
+    } finally {
+      rights.withheld = null;
+    }
   });
 });
 
