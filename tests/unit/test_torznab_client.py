@@ -354,23 +354,25 @@ class TestAttrFlattening:
         assert (result.is_freeleech, result.is_silverleech) == (freeleech, silverleech)
 
     @pytest.mark.parametrize(
-        ("attrs", "fact"),
+        ("attrs", "fact", "factor"),
         [
-            ([{"@name": "downloadvolumefactor", "@value": "0"}], True),
-            ([{"@name": "downloadvolumefactor", "@value": "1"}], False),
-            ([{"@name": "downloadvolumefactor", "@value": "0.5"}], False),
-            ([], None),
+            ([{"@name": "downloadvolumefactor", "@value": "0"}], True, 0.0),
+            ([{"@name": "downloadvolumefactor", "@value": "1"}], False, 1.0),
+            ([{"@name": "downloadvolumefactor", "@value": "0.5"}], False, 0.5),
+            ([], None, None),
         ],
         ids=["free", "counted", "half", "not_said"],
     )
     def test_the_freeleech_fact_is_unknown_when_the_attribute_is_absent(
-        self, attrs: list[dict[str, str]], fact: bool | None
+        self, attrs: list[dict[str, str]], fact: bool | None, factor: float | None
     ) -> None:
         """A feed that carries no ``downloadvolumefactor`` did not say: the fact is ``None``, not « counted »."""
         client = _client(OTHER_DESCRIPTOR)
         client._transport.get.return_value = _rss(_item(**{"torznab:attr": attrs}))  # type: ignore[attr-defined]
 
-        assert client.search("x")[0].freeleech is fact
+        result = client.search("x")[0]
+        assert result.freeleech is fact
+        assert result.download_factor == factor
 
 
 class TestTmdbIdMapping:

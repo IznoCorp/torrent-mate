@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.obligations import Verdict, deadline_of, judge
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
@@ -190,6 +191,9 @@ class Download:
         freeleech: What its tracker stated of the release when the grab that took it searched again, just
             before adding it: ``True`` free, ``False`` not stated free; ``None`` when the tracker did not
             say, no grab of this instance took this entry, or the grab kept no reading of its own.
+        ratio_cost: What taking it added to the account's counted download, fixed at the grab; its factor is
+            ``None``, the cost unknown, when the tracker did not say or the grab precedes the recording
+            (migration 054). ``None`` when no grab of this instance took this entry, a cross-seed's included.
     """
 
     info_hash: str
@@ -223,6 +227,7 @@ class Download:
     cross_seed: TorrentCrossSeed | None = None
     replacement_withheld: ReplacementWithheld | None = None
     freeleech: bool | None = None
+    ratio_cost: RatioCost | None = None
     held_poster: HeldPoster | None = None
 
 
@@ -380,6 +385,7 @@ class DownloadsRead:
             # finished nor beyond the progress it was held back at (row 954).
             held_back = store.stall_watch.withheld([hash_ for hash_, row in wanted.items() if row.status == "grabbed"])
             economies = tracker_economies(self._config.tracker.providers)
+            costs = store.grab_costs.by_hashes(held)
             rows = tuple(
                 self._download(
                     store,
@@ -391,6 +397,7 @@ class DownloadsRead:
                     cross_seed,
                     marks,
                     held_back,
+                    costs,
                     copy=item.hash.lower() in origins,
                 )
                 for item in client.entries
@@ -427,6 +434,7 @@ class DownloadsRead:
         cross_seed: dict[str, TorrentCrossSeed],
         marks: dict[str, Provenance],
         held_back: dict[str, ReplacementWithheld],
+        costs: dict[str, GrabCost],
         *,
         copy: bool = False,
     ) -> Download:
@@ -442,6 +450,7 @@ class DownloadsRead:
             cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
             marks: The entries a publication names, by hash.
             held_back: The grabbed downloads the last reswitch pass held the replacement of back, by hash.
+            costs: What each recorded grab cost in ratio, by hash.
             copy: Whether a cross-seed pair names the entry as its copy.
 
         Returns:
@@ -455,6 +464,7 @@ class DownloadsRead:
             item, tracker, obligations, released=info_hash in owed.released, economies=owed.economies
         )
         withheld = held_back.get(info_hash)
+        freeleech = None if copy else self._freeleech(store, info_hash, wanted)
         return Download(
             info_hash=info_hash,
             name=item.name,
@@ -492,8 +502,30 @@ class DownloadsRead:
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
             replacement_withheld=withheld if withheld is not None and withheld.stands_at(item.progress) else None,
-            freeleech=None if copy else self._freeleech(store, info_hash, wanted),
+            freeleech=freeleech,
+            ratio_cost=self._ratio_cost(item, costs.get(info_hash), freeleech, grabbed=wanted is not None and not copy),
         )
+
+    @staticmethod
+    def _ratio_cost(
+        item: TorrentItem, recorded: GrabCost | None, freeleech: bool | None, *, grabbed: bool
+    ) -> RatioCost | None:
+        """Say what taking an entry cost in ratio.
+
+        Args:
+            item: The client's entry.
+            recorded: The cost its grab recorded, ``None`` when none did.
+            freeleech: What the tracker stated at the grab (:meth:`_freeleech`), which a grab older than the
+                recording may hold.
+            grabbed: Whether an acquisition of this instance took it.
+
+        Returns:
+            The recorded cost; for a grab that recorded none, nil when it is known freeleech and unknown
+            otherwise; ``None`` for an entry no grab of this instance took.
+        """
+        if recorded is not None:
+            return recorded.cost
+        return RatioCost(item.size_bytes, 0.0 if freeleech else None) if grabbed else None
 
     @staticmethod
     def _freeleech(store: AcquireStore, info_hash: str, wanted: WantedItem | None) -> bool | None:

@@ -377,6 +377,8 @@ class TestDigitalCoreParsing:
         result = _client_returning([row]).search("Inception", MediaType.MOVIE)[0]
 
         assert result.freeleech is fact
+        # A flag, no partial factor: counted is the whole size, absent is unknown.
+        assert result.download_factor == {True: 0.0, False: 1.0, None: None}[fact]
 
     def test_the_info_hash_is_never_invented(self) -> None:
         """Digitalcore publishes no hash: every result has ``None`` (the grab reads it from the file)."""

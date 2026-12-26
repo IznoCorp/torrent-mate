@@ -10,6 +10,9 @@ import type { LiveRule } from "../../lib/live-rule";
 
 const TRACKERS_KEY = ["/api/v1/trackers"];
 
+// Spelt here as every key of this table is: the relay's guard reads a key only where it is written out.
+const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"];
+
 const DOWNLOADS_KEY = ["/api/v1/acquisition/downloads"];
 
 const OBLIGATIONS_KEY = ["/api/v1/acquisition/obligations"];
@@ -61,6 +64,11 @@ export const trackersLiveRules: readonly LiveRule[] = [
       "an entry added, advanced or finished is the download client's list "
       + "moving — the « Torrents » tab's rows, and which breach is still on an "
       + "active entry",
+  },
+  {
+    types: ["GrabSucceeded"],
+    keys: [RATIO_COSTS_KEY],
+    because: "a release taken adds its cost to its tracker's counted downloads",
   },
   {
     types: ["TorrentRemoved"],

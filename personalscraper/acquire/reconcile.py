@@ -73,6 +73,7 @@ layer), and its counts land in their observable run rows
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -82,6 +83,7 @@ from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.domain import aired_of_season
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
 
@@ -661,6 +663,31 @@ def _ask_tunnels(vanished: VanishedReleases, row: WantedItem, row_hash: str, *, 
         return None
 
 
+def _record_recovered_cost(store: AcquireStore, wanted_id: int, info_hash: str, now: int) -> None:
+    """Keep the ratio cost of a grab whose own record was lost in the add→confirm crash window.
+
+    What the tracker counted was read by the grab that crashed and is gone: the cost is UNKNOWN, and the
+    period's total says one grab is, instead of missing it. The stored candidate names the tracker and the
+    size; its factor is the search pass's, never the grab's. Best-effort: a failure leaves the sweep as it is.
+
+    Args:
+        store: The acquire store.
+        wanted_id: The recovered wanted row.
+        info_hash: The hash its torrent carries.
+        now: Unix epoch seconds of the sweep.
+    """
+    try:
+        for candidate in store.candidates.list_for(wanted_id):
+            if candidate.info_hash is not None and candidate.info_hash.lower() == info_hash:
+                store.grab_costs.record(
+                    GrabCost(info_hash, now, candidate.provider, RatioCost(candidate.size_bytes, None))
+                )
+                return
+        log.warning("acquire.reconcile.grab_cost_not_kept", wanted_id=wanted_id, info_hash=info_hash)
+    except sqlite3.Error:
+        log.warning("acquire.reconcile.grab_cost_failed", wanted_id=wanted_id, info_hash=info_hash, exc_info=True)
+
+
 def _files_absent(vanished: VanishedReleases, row: WantedItem, row_hash: str) -> bool:
     """Ask the tunnels whether a held torrent's files are gone, fail-soft.
 
@@ -956,6 +983,7 @@ def reconcile_wanted(
                     wanted_id=row.id,
                     info_hash=row_hash,
                 )
+                _record_recovered_cost(store, row.id, row_hash, now)
                 if record_obligation is not None:
                     try:
                         record_obligation(row_hash)

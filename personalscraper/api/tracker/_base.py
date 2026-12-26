@@ -3,6 +3,7 @@
 Implements DESIGN §6.1: TrackerClient Protocol and TrackerResult dataclass.
 """
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -54,6 +55,25 @@ def wrap_parser_drift(provider: str, parse: Callable[[], T]) -> T:
         ) from exc
 
 
+def parse_download_factor(raw: object) -> float | None:
+    """Read the share of a torrent's size its tracker counts as downloaded.
+
+    Args:
+        raw: The row's own value, a number or its text; ``None`` when the row carries none.
+
+    Returns:
+        The factor (0 freeleech, 0.5 silverleech, 1 whole); ``None``, unknown, for a value that is absent
+        or is not a positive number. Never 0 for want of an answer.
+    """
+    if not isinstance(raw, (int, float, str)) or isinstance(raw, bool):
+        return None
+    try:
+        factor = float(raw)
+    except ValueError:
+        return None
+    return factor if math.isfinite(factor) and factor >= 0 else None
+
+
 @dataclass
 class TrackerResult:
     """A single search result from a tracker.
@@ -77,6 +97,9 @@ class TrackerResult:
             ``is_freeleech`` is then ``False`` for want of an answer, which :attr:`freeleech`
             reads as unknown, never as « counted ».
         is_silverleech: Whether this torrent is partial freeleech.
+        download_factor: The share of the size the tracker counts as downloaded (0 freeleech, 0.5
+            silverleech, 1 whole), as its row states it; ``None`` when it states none. Shown and
+            recorded only: no filter and no ranking criterion reads it.
         upload_date: Upload timestamp, if known.
         format: Container format (MKV, MP4, AVI...).
         codec: Video codec (x265, HEVC, x264...).
@@ -133,6 +156,7 @@ class TrackerResult:
     is_freeleech: bool = False
     freeleech_stated: bool = False
     is_silverleech: bool = False
+    download_factor: float | None = None
     upload_date: datetime | None = None
     format: str | None = None
     codec: str | None = None

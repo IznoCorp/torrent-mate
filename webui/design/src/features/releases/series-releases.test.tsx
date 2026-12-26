@@ -29,7 +29,7 @@ vi.mock("../../lib/query-client", () => ({
 
 /** A release of one season, or a pack. */
 function release(id: string, season: number | null): Release {
-  return { id, name: `An.Invented.Show.${id}`, resolution: "1080p", source: "WEB", language: "fr", seeders: 3, sizeGigabytes: 1, score: 9, tracker: "c411", freeleech: null, season, episode: null };
+  return { id, name: `An.Invented.Show.${id}`, resolution: "1080p", source: "WEB", language: "fr", seeders: 3, sizeGigabytes: 1, score: 9, tracker: "c411", freeleech: null, ratioCost: { sizeBytes: 1024 ** 3, downloadFactor: null, costBytes: null }, season, episode: null };
 }
 
 /** A live card of a title, in flight. */

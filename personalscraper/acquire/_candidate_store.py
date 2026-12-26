@@ -1,4 +1,4 @@
-"""``wanted_candidate`` sub-store (K3 P2, migration 027; ``freeleech``, migration 049).
+"""``wanted_candidate`` sub-store (migration 027; ``freeleech``, 049; ``download_factor``, 054).
 
 The ranked candidates a concluded search found for a wanted row, kept so a read of the
 releases needs no tracker call. A concluded search replaces the previous set wholesale.
@@ -60,8 +60,8 @@ class _CandidateSubStore:
                 """
                 INSERT INTO wanted_candidate
                   (wanted_id, rank, provider, title, info_hash, size_bytes, seeders,
-                   resolution, source, language, score, season, episode, searched_at, freeleech)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   resolution, source, language, score, season, episode, searched_at, freeleech, download_factor)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -80,12 +80,15 @@ class _CandidateSubStore:
                         c.episode,
                         c.searched_at,
                         c.freeleech,
+                        c.download_factor,
                     )
                     for c in rows
                 ],
             )
 
-    def record_taken(self, wanted_id: int, info_hash: str, *, freeleech: bool | None, read_at: int) -> bool:
+    def record_taken(
+        self, wanted_id: int, info_hash: str, *, freeleech: bool | None, download_factor: float | None, read_at: int
+    ) -> bool:
         """Keep what the GRAB's own search read of the release it took, dated of that reading.
 
         The search pass stored the candidate with what its tracker stated then; the grab searches
@@ -99,6 +102,7 @@ class _CandidateSubStore:
             info_hash: The hash of the release taken; matched whatever its case.
             freeleech: What the tracker stated at the grab: ``True`` free, ``False`` counted,
                 ``None`` not said.
+            download_factor: The share of the size it counts, stated at the grab, ``None`` not said.
             read_at: Unix epoch seconds of the grab's reading.
 
         Returns:
@@ -109,10 +113,10 @@ class _CandidateSubStore:
             cur = self._conn.execute(
                 """
                 UPDATE wanted_candidate
-                SET freeleech = ?, searched_at = ?
+                SET freeleech = ?, download_factor = ?, searched_at = ?
                 WHERE wanted_id = ? AND lower(info_hash) = lower(?)
                 """,
-                (freeleech, read_at, wanted_id, info_hash),
+                (freeleech, download_factor, read_at, wanted_id, info_hash),
             )
             return cur.rowcount > 0
 
@@ -129,7 +133,7 @@ class _CandidateSubStore:
         rows = self._conn.execute(
             """
             SELECT rank, provider, title, info_hash, size_bytes, seeders, resolution,
-                   source, language, score, season, episode, searched_at, freeleech
+                   source, language, score, season, episode, searched_at, freeleech, download_factor
             FROM wanted_candidate
             WHERE wanted_id = ?
             ORDER BY rank

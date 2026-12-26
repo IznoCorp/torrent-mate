@@ -26,6 +26,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import obligation_row
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
@@ -397,10 +398,19 @@ class GrabPassMixin(PassGatesMixin):
         # What the tracker stated of the release AT THE GRAB: the torrent's screen says its freeleech as a fact
         # of the grab, and the stored candidate held the search pass's reading, which a window closed or opened
         # since makes false. Best-effort like the records below: the torrent is added and the row committed.
+        # Its ratio cost is fixed at the same instant, on the torrent's hash (migration 054).
         if info_hash and outcome.chosen is not None:
+            taken, taken_at = outcome.chosen, int(time.time())
             try:
+                self._store.grab_costs.record(
+                    GrabCost(info_hash, taken_at, taken.provider, RatioCost(taken.size.bytes, taken.download_factor))
+                )
                 self._store.candidates.record_taken(
-                    item.id, info_hash, freeleech=outcome.chosen.freeleech, read_at=int(time.time())
+                    item.id,
+                    info_hash,
+                    freeleech=taken.freeleech,
+                    download_factor=taken.download_factor,
+                    read_at=taken_at,
                 )
             except sqlite3.Error:
                 log.warning(

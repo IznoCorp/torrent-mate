@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import TorrentRemoved
+from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app import torrent_session
@@ -346,6 +347,7 @@ class TestReadDownloads:
                 },
                 "replacementWithheld": None,
                 "freeleech": None,
+                "ratioCost": None,
             }
         ]
 
@@ -810,6 +812,7 @@ class TestServedWhole:
                 info_hash=HASH_A, reason="all_stalled", since=NOW - 600, read_at=NOW, progress=0.2
             ),
             freeleech=True,
+            ratio_cost=RatioCost(4_000, 0.5),
         )
         held = Downloads(
             client_available=True,
@@ -854,6 +857,7 @@ class TestServedWhole:
             "crossSeed": None,
             "replacementWithheld": {"reason": "all_stalled", "since": NOW - 600, "readAt": NOW},
             "freeleech": True,
+            "ratioCost": {"sizeBytes": 4_000, "downloadFactor": 0.5, "costBytes": 2_000},
         }
         assert response.json()["crossSeedQuota"] == {"used": 1, "perDay": 2, "delaySeconds": 3}
 

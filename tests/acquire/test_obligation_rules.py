@@ -731,8 +731,8 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
     conn = sqlite3.connect(db)
     try:
         assert (
-            conn.execute("PRAGMA user_version").fetchone()[0] == 51
-        )  # 041, then 042 to 050 (the latest: an obligation's seeding_since)
+            conn.execute("PRAGMA user_version").fetchone()[0] == 54
+        )  # 041, then every later script (the latest: 054, the ratio's costs and yields)
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
         conn.close()
@@ -758,9 +758,7 @@ def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
     try:
         columns = [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
         assert columns.count("seed_rule") == 1
-        assert (
-            conn.execute("PRAGMA user_version").fetchone()[0] == 51
-        )  # the latest, 050 (an obligation's seeding_since)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 54  # the latest, 054 (the ratio's costs and yields)
     finally:
         conn.close()
 

@@ -7,6 +7,7 @@ import { alertThresholdKey, enabledKey, trackersState } from "../trackers-state"
 import { crossSeedOfEntry, crossSeedOrigin, crossSeedState, trackerCrossSeed } from "../cross-seed-state";
 import { refused, type MockRoute } from "../router";
 import { previewOf } from "./ranking";
+import { ratioCostOfEntry, ratioCosts, torrentYields } from "../ratio-measures";
 import type { components } from "../../contract/types";
 
 type Schemas = components["schemas"];
@@ -129,6 +130,9 @@ export function trackerRoutes(): MockRoute[] {
       broken.seen = true;
       return broken;
     }),
+    route("readRatioCosts", GET, "/trackers/ratio-costs", (): Schemas["RatioCosts"] => ratioCosts()),
+    route("readTorrentYields", GET, "/trackers/yields", (): Schemas["TorrentYield"][] =>
+      torrentYields(new Map(trackersState().downloads.map((entry) => [entry.infoHash, entry.sizeBytes])))),
     // THE RANKING EDITOR'S LIVE PREVIEW: read-only and pure, the fixed sample set
     // scored under the ranking the request carries.
     route("previewRanking", POST, "/acquisition/ranking/preview",
@@ -141,6 +145,7 @@ export function trackerRoutes(): MockRoute[] {
       downloads: trackersState().clientAvailable
         ? trackersState().downloads.map((entry) => ({
           ...entry, crossSeed: crossSeedOfEntry(entry), replacementWithheld: entry.replacementWithheld ?? null,
+          ratioCost: entry.ratioCost === undefined ? ratioCostOfEntry(entry) : entry.ratioCost,
         }))
         : [],
       crossSeedQuota: crossSeedState().quota,

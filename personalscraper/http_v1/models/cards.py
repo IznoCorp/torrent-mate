@@ -36,6 +36,7 @@ from personalscraper.http_v1.models.acquisition import HeldPick, SearchRefusalsM
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.pipeline import StepReason
+from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -398,6 +399,7 @@ class QueueCardModel(ContractModel):
         absorbed_by: The season's journey that carries it, if any.
         trigger: Who launched the acquisition, when known.
         release: The release it follows, once one is taken.
+        release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
         closure: The tunnel's closure, until the reader saw it.
         found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the
             profile rejects every one there is); left out otherwise.
@@ -435,6 +437,7 @@ class QueueCardModel(ContractModel):
     absorbed_by: str | None = None
     trigger: _Trigger = None
     release: str | None = None
+    release_cost: RatioCostModel | None = None
     closure: ClosureModel | None = None
     found_nothing: bool | None = None
     all_filtered: bool | None = None
@@ -485,10 +488,11 @@ class QueueCardModel(ContractModel):
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:
             values["closure"] = ClosureModel.from_closure(card.closure)
-        if card.next_search_at is not None:
-            values["next_search_at"] = card.next_search_at
-        if card.pick_held is not None:
-            values["pick_held"] = card.pick_held
+        if card.release_cost is not None:
+            values["release_cost"] = RatioCostModel.from_cost(card.release_cost)
+        # Each said only when known, as it is.
+        known = {"next_search_at": card.next_search_at, "pick_held": card.pick_held}
+        values.update({name: value for name, value in known.items() if value is not None})
         if card.search_refusals is not None:
             values["search_refusals"] = SearchRefusalsModel.from_refusals(
                 RefusedSearch(

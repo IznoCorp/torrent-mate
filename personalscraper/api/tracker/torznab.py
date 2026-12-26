@@ -40,7 +40,7 @@ from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
-from personalscraper.api.tracker._base import TrackerResult, wrap_parser_drift
+from personalscraper.api.tracker._base import TrackerResult, parse_download_factor, wrap_parser_drift
 from personalscraper.api.tracker._contracts import (
     CategoryListable,
     TorrentSearchable,
@@ -541,6 +541,7 @@ class TorznabClient(TorrentSearchable, CategoryListable):
             is_freeleech=is_freeleech,
             freeleech_stated="downloadvolumefactor" in attrs,
             is_silverleech=is_silverleech,
+            download_factor=parse_download_factor(attrs.get("downloadvolumefactor")),
             upload_date=_parse_rfc2822(item.get("pubDate")),
             format=title_parsed.get("format"),
             codec=title_parsed.get("codec"),

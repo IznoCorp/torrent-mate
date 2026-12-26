@@ -3,7 +3,11 @@
 // abandoned leaves all three at once.
 import RELEASES from "../seeds/releases.json";
 import { mockState } from "../state";
+import { ratioCostOf } from "../ratio-measures";
 import { isSearchFiltered } from "./posed-search-filtered";
+
+// What a size said in binary gigabytes counts.
+const BYTES_PER_GIGABYTE = 1024 ** 3;
 
 const DECOMPOSED_FORM = "NFD";
 const ACCENT_MARK = /[\u0300-\u036f]/g;
@@ -71,6 +75,11 @@ export function releasesOfEvery() {
   return RELEASES.map((release, position) => ({
     id: String(position + 1),
     ...release,
+    // THE COST AS THE SERVER COMPUTES IT: free, nil; counted, whole; not said, unknown.
+    ratioCost: ratioCostOf(
+      Math.round(release.sizeGigabytes * BYTES_PER_GIGABYTE),
+      release.freeleech === null ? null : release.freeleech ? 0 : 1,
+    ),
     ...numberingOf(String(release.name ?? "")),
   }));
 }

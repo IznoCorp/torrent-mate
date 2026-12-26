@@ -12,6 +12,7 @@ import pytest
 
 import personalscraper.app.store as app_store_package
 from personalscraper.acquire.domain import WantedCandidate, WantedItem
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
@@ -1151,3 +1152,30 @@ def test_a_download_whose_grab_is_gone_is_never_served_as_held_back(
     row = _read(config, stores, tunnels, FakeClient([entry(HASH_A, progress=0.3, state="stalledDL")])).downloads[0]
 
     assert row.replacement_withheld is None
+
+
+def test_what_a_torrent_cost_is_its_grabs_record(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
+    """The recorded cost is served; our own older grab reads unknown, and an entry added by hand says nothing."""
+    followed = stores.follow("President Curtis", ref=MediaRef(tvdb_id=466198))
+    stores.grabbed(HASH_A.upper(), followed, ref=MediaRef(tvdb_id=466198))
+    stores.seeding.grab_costs.record(GrabCost(HASH_A, NOW, "c411", RatioCost(4_000, 0.5)))
+    older = stores.follow("American Dad!")
+    stores.grabbed(HASH_B, older)
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A), entry(HASH_B), entry(HASH_C)])).downloads
+
+    assert [row.ratio_cost for row in rows] == [RatioCost(4_000, 0.5), RatioCost(1_000, None), None]
+
+
+def test_a_known_freeleech_grab_older_than_the_record_cost_nothing(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The freeleech its own search read is enough to say nil; « not free » is not, it may be half counted."""
+    ref = MediaRef(tvdb_id=466198)
+    wanted_id = stores.grabbed(HASH_A, stores.follow("President Curtis", ref=ref), ref=ref)
+    for stated, factor in ((True, 0.0), (False, None)):
+        stores.seeding.candidates.replace(wanted_id, [_candidate(HASH_A, 1, stated)])
+
+        [row] = _read(config, stores, tunnels, FakeClient([entry(HASH_A)])).downloads
+
+        assert row.ratio_cost == RatioCost(1_000, factor)

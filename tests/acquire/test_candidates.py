@@ -569,3 +569,17 @@ def test_a_candidate_keeps_what_the_tracker_says_of_freeleech(
     _search(store, _available((result, 90)))
 
     assert [candidate.freeleech for candidate in _stored(store, wid)] == [kept]
+
+
+@pytest.mark.parametrize("factor", [0.0, 0.5, 1.0, None], ids=["free", "half", "counted", "not_said"])
+def test_a_candidate_keeps_the_share_its_tracker_counts(store: ConcreteAcquireStore, factor: float | None) -> None:
+    """The download factor is stored as it was read, unknown included (ratio module, form B)."""
+    wid = _add(store, kind="episode", season=2, episode=5)
+    result = dataclasses.replace(
+        _result("Severance S02E05 MULTi 1080p WEB-DL", info_hash="aaa"), download_factor=factor
+    )
+
+    _search(store, _available((result, 90)))
+
+    [kept] = _stored(store, wid)
+    assert kept.download_factor == factor

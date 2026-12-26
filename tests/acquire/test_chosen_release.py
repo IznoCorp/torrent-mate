@@ -13,6 +13,7 @@ The grab runs for real here: the service, the orchestrator and an acquire store;
 from __future__ import annotations
 
 import dataclasses
+import sqlite3
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1318,3 +1319,38 @@ def test_the_grab_keeps_what_its_own_search_read_of_freeleech(
     assert taken.freeleech is free_at_the_grab, "the grab's reading replaces the search's"
     assert taken.searched_at == _PINNED_NOW, "and is dated of the grab, so a reader can tell the two apart"
     assert (other.freeleech, other.searched_at) == (not free_at_the_grab, 1), "a release not taken keeps its own"
+
+
+@pytest.mark.parametrize("factor", [0.0, 0.5, 1.0, None], ids=["free", "half", "counted", "not_said"])
+def test_the_grab_fixes_what_the_release_cost_in_ratio(store: ConcreteAcquireStore, factor: float | None) -> None:
+    """The cost is the grab's own reading, kept apart from the candidates a later search replaces.
+
+    The stored candidate said another share: a freeleech window that closed between the search and the grab
+    must not make the counted download of the period false.
+    """
+    wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
+    before = store.candidates.list_for(wanted_id)
+    store.candidates.replace(wanted_id, [dataclasses.replace(one, download_factor=0.25) for one in before])
+    offered = dataclasses.replace(_result(_BEST, seeders=90), download_factor=factor)
+
+    summary, _ = _grab(store, _Client(), [offered, _result(_SECOND, seeders=40)])
+    store.candidates.replace(wanted_id, [])
+
+    assert summary.grabbed == 1
+    [taken] = store.grab_costs.taken_since(0)
+    assert (taken.info_hash, taken.taken_at, taken.tracker) == ("hash-aaa", _PINNED_NOW, _PROVIDER)
+    assert taken.cost.download_factor == factor
+    assert taken.cost.size_bytes == int(offered.size)
+
+
+def test_a_cost_that_cannot_be_written_never_fails_the_grab(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cost is measured, never decided on: the release is taken all the same."""
+    _available(store, 5, candidates=[_BEST, _SECOND])
+    monkeypatch.setattr(store.grab_costs, "record", MagicMock(side_effect=sqlite3.OperationalError("locked")))
+    client = _Client()
+
+    summary, _ = _grab(store, client, [_result(_BEST, seeders=90), _result(_SECOND, seeders=40)])
+
+    assert summary.grabbed == 1 and client.added == ["hash-aaa"]

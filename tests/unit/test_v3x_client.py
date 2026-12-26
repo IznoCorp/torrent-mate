@@ -280,6 +280,7 @@ class TestV3xParsing:
 
         assert result.is_silverleech is True
         assert result.is_freeleech is False
+        assert result.download_factor == 0.5
 
     @pytest.mark.parametrize(
         ("factor", "fact"), [(0, True), (1, False), (None, None)], ids=["free", "counted", "absent"]
@@ -296,6 +297,7 @@ class TestV3xParsing:
         result = _client_returning({"results": [row]}).search("Inception", MediaType.MOVIE)[0]
 
         assert result.freeleech is fact
+        assert result.download_factor == factor
 
     def test_the_hash_is_lowercased(self) -> None:
         """An upper-case hash from the tracker is normalised, so the grab's cross-check compares like with like."""

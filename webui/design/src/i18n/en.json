@@ -663,7 +663,19 @@
       "writeFailedLead": "Unable to save",
       "failureSince": "{{reason}} since {{date}}",
       "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
-      "policyLoading": "This tracker's policy is being read."
+      "policyLoading": "This tracker's policy is being read.",
+      "counted": {
+        "lead": "Counted downloads of this environment only, computed when taken: each release's size × the share the tracker counts. This is not the account's volume.",
+        "days_one": "Today",
+        "days_other": "Last {{count}} days",
+        "since": "Since {{date}}",
+        "none": "nothing taken",
+        "known_one": "{{size}} ({{count}} release)",
+        "known_other": "{{size}} ({{count}} releases)",
+        "unknown_one": "{{count}} release of unknown cost",
+        "unknown_other": "{{count}} releases of unknown cost",
+        "unrecorded": "Counted downloads of this environment: unknown, nothing is recorded yet."
+      }
     },
     "torrents": {
       "errorSubject": "the torrents",
@@ -823,7 +835,19 @@
       "crossSeedActive_one": "cross-seed active on {{count}} tracker",
       "crossSeedActive_other": "cross-seed active on {{count}} trackers",
       "crossSeedNone": "no active cross-seed",
-      "swipeSearch": "Search"
+      "swipeSearch": "Search",
+      "yield": {
+        "title": "Yield",
+        "sinceAdded": "Yield since added",
+        "recent": "Recent yield",
+        "recentDays_one": "Yield over {{count}} day",
+        "recentDays_other": "Yield over {{count}} days",
+        "value": "{{ratio}} GiB per GiB kept",
+        "tooFew": "not enough readings",
+        "notRead": "not read yet",
+        "basis": "Yield: what this torrent sent, divided by the room it takes. Read in qBittorrent on {{date}}.",
+        "basisShared": "Yield: what this torrent sent, divided by the size of its files, which it shares with the original. Read in qBittorrent on {{date}}."
+      }
     },
     "releases": {
       "back": "Back",
@@ -1617,10 +1641,10 @@
         "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
         "engine_error": "The engine met an unexpected error.",
         "health_anomalies": "The health check found anomalies.",
-      "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
-      "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
-      "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
-      "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
+        "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
+        "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
+        "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
+        "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
       },
       "health": {
         "found_one": "The health check found {{count}} anomaly.",
@@ -1630,7 +1654,7 @@
         "log_errors_one": "{{count}} error in the application's log.",
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
-      "unrecorded": "This run did not record which: it predates their keeping."
+        "unrecorded": "This run did not record which: it predates their keeping."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -3245,7 +3269,8 @@
       "absorbedCovered": "{{episode}} — covered by the season",
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
-      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed."
+      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed.",
+      "releaseCost": "Ratio cost of this release: {{cost}}, fixed when it was taken."
     },
     "notMedia": {
       "title": "This is not a title",
@@ -4628,5 +4653,12 @@
     "poster_present": "poster present",
     "artwork_landscape": "landscape artwork present",
     "season_posters": "season posters"
+  },
+  "ratioCost": {
+    "title": "Ratio cost",
+    "named": "Ratio cost: {{cost}}",
+    "unknown": "unknown",
+    "nil": "nil",
+    "partial": "{{size}} ({{percent}}% of the size)"
   }
 }

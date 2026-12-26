@@ -24,6 +24,8 @@ import { trackersKey, type Setting, type Tracker } from "./queries";
 import { failureSentence, noClientSentence, ratioReasonWords } from "./trackers-tab";
 import { isOn } from "./activation";
 import { switchedThisVisit } from "./cross-seed-verbs";
+// What this environment took from the tracker, a block that reads it itself.
+import "./panel-ratio-measures";
 import "./panel-cross-seed";
 
 // THE POLICY IS THE TRACKER'S ECONOMY BLOCK: the floor, the seed time and the
@@ -202,6 +204,8 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
       // operator nothing to do (DOIT-2). A sentence has no place as a fact's value, which the table keeps short
       // and flush right.
       reason === null ? null : { type: "note", text: reason },
+      // WHAT THIS ENVIRONMENT TOOK FROM IT, beside the account's own volumes and never confused with them.
+      { type: "countedDownloads", tracker: tracker.name },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.
       { type: "crossSeedSwitch", tracker: tracker.name, summary: tracker.crossSeed, switched: switchedThisVisit.get(tracker.name) ?? null },
       { type: "note", text: policyNote(catalogue, policy.length, seedTimeOnly(tracker.name, settings), tracker.releaseRatio) },

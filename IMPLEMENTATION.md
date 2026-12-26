@@ -227,7 +227,8 @@ Two hard limits bound what a grab may cost, unset by default: a size ceiling
 These cost limits (torrent-mate#1540) are the module's first brick. The ceiling was seen at work on a
 real search on dev on 2026-12-26; the freeleech-only filter and the limits' refusal card were not
 (`BUGS.md` § 3).
-Nothing keeps a ledger, a ratio cost or a yield; nothing downloads to seed. The module left the plans
+The ratio cost of each release and the yield of each torrent are measured and shown (form B, points 2
+and 4 below); they decide nothing. Nothing downloads to seed. The module left the plans
 on 2026-12-15 (torrent-mate#1304); the issues torrent-mate#173, torrent-mate#175 and torrent-mate#176
 are still open.
 
@@ -236,12 +237,19 @@ are still open.
      alert, the account's floor, the target) and the date each is crossed at the present rate; served
      on the tracker's panel and by one read command;
   2. the ratio cost of each release (its size times the tracker's download factor), stored on the
-     candidate and on the grab, and shown; the counted download by environment (prod, preprod, dev);
+     candidate and on the grab, and shown; the counted download by environment (prod, preprod, dev).
+     **Built**: the factor each tracker states (digitalcore states a flag only), unknown where it states
+     none; fixed on the grab at the take (`grab_cost`, migration 054); on the release picker, the
+     journey, the torrent's card and panel; the counted download of the environment's own grabs over 7
+     and 30 days on the tracker's panel, dated from the start of the recording;
   3. then, on about two weeks of recorded grabs: the ranking that counts the cost (freeleech first,
      the most comfortable tracker, the smallest release the quality profile accepts), switched on dev,
      then on the preprod;
   4. the yield of each held torrent (upload gained per GiB kept), sampled by the seed sweep and kept
-     after the torrent's removal. It sees production's torrents only once v1 runs there.
+     after the torrent's removal. It sees production's torrents only once v1 runs there. **Built**: one
+     figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 054; the days kept 90
+     days, a removed torrent two years), the yield since the add and over the last 7 days on the
+     torrent's panel, « pas assez de relevés » under a day of history.
 - **Form C, after the switchover (group C), on his word only** — his original request: a « downloaded
   to seed » class, freeleech only, under a disk ceiling he sets, per tracker, switched on by him. It
   is sized on the measures of form B and brought back to him with figures before anything is built;
