@@ -118,6 +118,10 @@ class SearchRefusalsModel(ContractModel):
             is counted in ``raw_count`` alone.
         accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the
             sentence that names the language cause says what the profile accepts.
+        max_release_size_gigabytes: The size ceiling the search ran under, in decimal gigabytes;
+            left out when no release was refused for its size.
+        freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;
+            left out when none was.
         season: The season of the row searched; left out for a film.
         episode: The episode of the row searched; left out for a film or a season row.
         searched_at: When the search ran, epoch seconds; left out when the row holds no date.
@@ -126,6 +130,8 @@ class SearchRefusalsModel(ContractModel):
     raw_count: int
     causes: list[RefusalCountModel]
     accepted_audio: list[AudioTierName]
+    max_release_size_gigabytes: float | None = None
+    freeleech_only_trackers: list[str] | None = None
     season: int | None = None
     episode: int | None = None
     searched_at: int | None = None
@@ -139,12 +145,15 @@ class SearchRefusalsModel(ContractModel):
 
         Returns:
             The body; an audio tier this contract does not name is left out, and so is a row or an hour
-            the search does not hold.
+            the search does not hold, a ceiling that refused nothing and an empty list of trackers.
         """
         refusals = refused.refusals
-        placed = {
+        # Typed apart: the ints of the row and the hour were one type, the ceiling and the trackers are others.
+        placed: dict[str, Any] = {
             name: value
             for name, value in (
+                ("max_release_size_gigabytes", refusals.max_release_size_gb),
+                ("freeleech_only_trackers", list(refusals.freeleech_only_trackers) or None),
                 ("season", refused.season),
                 ("episode", refused.episode),
                 ("searched_at", refused.searched_at),

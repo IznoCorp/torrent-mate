@@ -245,6 +245,70 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
   });
 
+  it("says how many releases are above the size ceiling, with the ceiling, and offers no profile", async () => {
+    const tooLarge = refusedFor(2, [], {
+      searchRefusals: {
+        rawCount: 2,
+        causes: [{ cause: "over_size", count: 2 }],
+        acceptedAudio: ["VF"],
+        maxReleaseSizeGigabytes: 1.5,
+      },
+    });
+    // french-ok: the ruled sentence, refused.over_size.aboveCeiling_other
+    expect(await textOf(tooLarge)).toContain("2 releases au-dessus de la taille maximale (1,5 Go).");
+    expect(await markupOf(tooLarge)).not.toContain("data-profile=");
+  });
+
+  it("says how many releases are not freeleech, and on which tracker", async () => {
+    const counted = refusedFor(1, [], {
+      searchRefusals: {
+        rawCount: 1,
+        causes: [{ cause: "not_freeleech", count: 1 }],
+        acceptedAudio: ["VF"],
+        freeleechOnlyTrackers: ["c411"],
+      },
+    });
+    // french-ok: the ruled sentence, refused.not_freeleech.onTrackers_one
+    expect(await textOf(counted)).toContain("1 release hors freeleech sur c411.");
+    expect(await markupOf(counted)).not.toContain("data-profile=");
+  });
+
+  it("says the two cost limits together where they share every release found", async () => {
+    const both = refusedFor(3, [], {
+      searchRefusals: {
+        rawCount: 3,
+        causes: [
+          { cause: "over_size", count: 2 },
+          { cause: "not_freeleech", count: 1 },
+        ],
+        acceptedAudio: ["VF"],
+        maxReleaseSizeGigabytes: 2,
+        freeleechOnlyTrackers: ["c411", "v3x"],
+      },
+    });
+    // french-ok: the two ruled sentences, refused.over_size.aboveCeiling_other and refused.not_freeleech.onTrackers_one
+    expect(await textOf(both)).toContain(
+      "2 releases au-dessus de la taille maximale (2 Go), 1 release hors freeleech sur c411, v3x.",
+    );
+  });
+
+  it("keeps today's sentence where a cost limit and a demand of the profile share the releases found", async () => {
+    const shared = refusedFor(3, [], {
+      searchRefusals: {
+        rawCount: 3,
+        causes: [
+          { cause: "over_size", count: 2 },
+          { cause: "language", count: 1 },
+        ],
+        acceptedAudio: ["VF"],
+        maxReleaseSizeGigabytes: 2,
+      },
+    });
+    const text = await textOf(shared);
+    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
+    expect(text).not.toContain("taille maximale"); // french-ok: the sentence it must not say
+  });
+
   it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {
     // A later server may name another cause: the client counts nothing it cannot word, and the card keeps its sentence.
     const unknown = {

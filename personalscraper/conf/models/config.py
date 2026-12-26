@@ -145,6 +145,27 @@ class Config(_StrictModel):
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
 
     @model_validator(mode="after")
+    def _validate_freeleech_only_trackers(self) -> "Config":
+        """Refuse a freeleech-only tracker that is no configured tracker.
+
+        ``acquire.freeleech_only_trackers`` forbids by name: a mistyped name would forbid
+        nothing and say nothing, on a setting whose whole purpose is to forbid.
+
+        Returns:
+            self after validation.
+
+        Raises:
+            ValueError: If a name is not a key of ``tracker.providers``.
+        """
+        unknown = sorted(set(self.acquire.freeleech_only_trackers) - set(self.tracker.providers))
+        if unknown:
+            raise ValueError(
+                f"acquire.freeleech_only_trackers names {unknown}, not configured under tracker.providers "
+                f"(known: {sorted(self.tracker.providers)})."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _resolve_derived_paths(self) -> "Config":
         """Resolve derived paths from ``paths.data_dir`` when not explicitly set.
 

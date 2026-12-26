@@ -699,6 +699,9 @@ class WantedCandidate:
         season: The season the release numbers, ``None`` when it numbers none.
         episode: The episode the release numbers, ``None`` for a pack or none.
         searched_at: Unix epoch seconds of the concluded search that found it.
+        freeleech: What its tracker said of it when searched: ``True`` free, ``False`` counted,
+            ``None`` when the tracker did not say — and for a candidate stored before the
+            fact was kept (migration 049). Unknown is never free.
     """
 
     rank: int
@@ -714,6 +717,7 @@ class WantedCandidate:
     season: int | None
     episode: int | None
     searched_at: int
+    freeleech: bool | None = None
 
 
 @dataclass(frozen=True)

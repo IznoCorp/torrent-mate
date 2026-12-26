@@ -170,7 +170,7 @@ def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> Non
 
 
 #: The sentences each cause says, by the key it is worded under: the language is said once per accepted set
-#: (row 857); a release of another film is said alone (row 970).
+#: (row 857); a release of another film is said alone (row 970); a cost limit says how many it refused.
 _REFUSAL_SENTENCES = {
     RefusalCause.LANGUAGE: ("vf", "vfVostfr", "profile"),
     RefusalCause.TITLE: ("anotherFilm",),
@@ -180,6 +180,8 @@ _REFUSAL_SENTENCES = {
     RefusalCause.NOT_VIDEO: ("only",),
     RefusalCause.ADULT: ("only",),
     RefusalCause.IDENTITY: ("anotherMedium",),
+    RefusalCause.OVER_SIZE: ("aboveCeiling",),
+    RefusalCause.NOT_FREELEECH: ("onTrackers",),
 }
 
 

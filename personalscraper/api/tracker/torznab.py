@@ -514,6 +514,7 @@ class TorznabClient(TorrentSearchable, CategoryListable):
         peers = int(attrs.get("peers", str(seeders)) or 0)
         leechers = max(0, peers - seeders)
 
+        # An absent factor is read as counted, and kept as not said (``freeleech_stated``).
         dvf = attrs.get("downloadvolumefactor", "1")
         is_freeleech = dvf == "0"
         is_silverleech = dvf == "0.5"
@@ -538,6 +539,7 @@ class TorznabClient(TorrentSearchable, CategoryListable):
             info_hash=info_hash,
             source_url=source_url,
             is_freeleech=is_freeleech,
+            freeleech_stated="downloadvolumefactor" in attrs,
             is_silverleech=is_silverleech,
             upload_date=_parse_rfc2822(item.get("pubDate")),
             format=title_parsed.get("format"),

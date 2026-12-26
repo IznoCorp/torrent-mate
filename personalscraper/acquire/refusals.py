@@ -10,8 +10,10 @@ accepts, never guessed by the client).
 
 Every filter that can refuse every release of a search names its cause: the hard filters
 (``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
-exclusion, the language), the film-identity filter (``title``, row 970) and the ranking's seeders
-minimum (``seeders``). Every cause has its words in the catalogue (a test walks the enum).
+exclusion, the language, the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
+(``title``, row 970) and the ranking's seeders minimum (``seeders``). Every cause has its words in the
+catalogue (a test walks the enum). The two cost causes are worded with a figure the client cannot guess:
+the ceiling in force and the trackers that refused, kept beside the counts as the accepted audio is.
 """
 
 from __future__ import annotations
@@ -56,6 +58,13 @@ class RefusalCause(StrEnum):
     #: The tracker attaches the TMDB id of ANOTHER medium than the wanted one (a remake, a namesake).
     IDENTITY = "identity"
 
+    #: Above the size ceiling (``acquire.max_release_size_gb``), or of a size the tracker does not state.
+    OVER_SIZE = "over_size"
+
+    #: Offered by a tracker listed freeleech-only (``acquire.freeleech_only_trackers``) and not freeleech:
+    #: counted, or the tracker did not say (unknown is never free).
+    NOT_FREELEECH = "not_freeleech"
+
 
 @dataclass(frozen=True)
 class SearchRefusals:
@@ -68,25 +77,35 @@ class SearchRefusals:
             filters (another episode or season of the show) is in ``raw`` and in no count.
         accepted_audio: The audio tiers the search accepted (``VF``, ``VOSTFR``,
             ``VO``), as the profile or the overlay held them at the search.
+        max_release_size_gb: The size ceiling the search ran under, in decimal gigabytes, when it
+            refused a release for its size; ``None`` otherwise.
+        freeleech_only_trackers: The trackers whose releases the search refused for not being
+            freeleech, sorted; empty when it refused none for that.
     """
 
     raw: int
     causes: Mapping[RefusalCause, int] = field(default_factory=dict)
     accepted_audio: tuple[str, ...] = ()
+    max_release_size_gb: float | None = None
+    freeleech_only_trackers: tuple[str, ...] = ()
 
     def to_json(self) -> str:
         """Encode the refusals for ``wanted.last_search_refusals_json``.
 
         Returns:
-            The JSON text: ``{"raw": N, "causes": {"language": n}, "accepted_audio": ["VF"]}``.
+            The JSON text: ``{"raw": N, "causes": {"language": n}, "accepted_audio": ["VF"]}``, with
+            ``max_release_size_gb`` and ``freeleech_only_trackers`` when a cost limit refused a release.
         """
-        return json.dumps(
-            {
-                "raw": self.raw,
-                "causes": {cause.value: count for cause, count in self.causes.items()},
-                "accepted_audio": list(self.accepted_audio),
-            }
-        )
+        data: dict[str, object] = {
+            "raw": self.raw,
+            "causes": {cause.value: count for cause, count in self.causes.items()},
+            "accepted_audio": list(self.accepted_audio),
+        }
+        if self.max_release_size_gb is not None:
+            data["max_release_size_gb"] = self.max_release_size_gb
+        if self.freeleech_only_trackers:
+            data["freeleech_only_trackers"] = list(self.freeleech_only_trackers)
+        return json.dumps(data)
 
     @classmethod
     def from_json(cls, blob: str | None) -> SearchRefusals | None:
@@ -98,7 +117,8 @@ class SearchRefusals:
         Returns:
             The refusals; ``None`` for no text, or a text that does not decode (logged): a
             corrupt cell must not break the read of the whole follow. A cause this code no
-            longer knows is dropped.
+            longer knows is dropped. A text written before the cost limits holds no ceiling
+            and no tracker.
         """
         if blob is None:
             return None
@@ -108,10 +128,13 @@ class SearchRefusals:
             for name, count in dict(data.get("causes") or {}).items():
                 if name in RefusalCause._value2member_map_:
                     causes[RefusalCause(name)] = int(count)
+            ceiling = data.get("max_release_size_gb")
             return cls(
                 raw=int(data["raw"]),
                 causes=causes,
                 accepted_audio=tuple(str(tier) for tier in data.get("accepted_audio") or ()),
+                max_release_size_gb=None if ceiling is None else float(ceiling),
+                freeleech_only_trackers=tuple(str(name) for name in data.get("freeleech_only_trackers") or ()),
             )
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             log.warning("acquire.refusals.undecodable", error=str(exc))

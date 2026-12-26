@@ -15,6 +15,7 @@ import json5
 import pytest
 
 from personalscraper.acquire._filters import apply_hard_filters
+from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits, cost_limits_of
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.domain import CrossSeedPair, SeedObligation
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved, TrackerReenabled
@@ -1221,4 +1222,49 @@ def test_a_reader_cannot_save(rig: Rig, actor_with: Callable[..., Actor]) -> Non
         rig.save.update(actor_with(Right.CONFIGURATION_VIEW), "thresholds", {}, rig.digest("thresholds"))
 
     assert refused.value.code is RefusalCode.RIGHT_MISSING
+    assert rig.snapshot() == before
+
+
+def test_the_cost_limits_saved_are_what_the_search_filters_on(rig: Rig, writer: Actor) -> None:
+    """Réglages saves the ceiling and the freeleech-only trackers; the hard filters refuse by them."""
+    title = "Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP"
+    heavy = TrackerResult(
+        provider="c411",
+        tracker_id="quiet",
+        title=title,
+        size=ByteSize(8_000_000_000),
+        seeders=20,
+        leechers=0,
+        resolution="1080p",
+        language=parse_title_quality(title)["language"],
+    )
+
+    def limits() -> CostLimits:
+        return cost_limits_of(AcquireConfig.model_validate(rig.values("acquire")["acquire"]))
+
+    def kept() -> list[TrackerResult]:
+        return apply_hard_filters([heavy], QualityProfile(), None, original_language="en", cost_limits=limits())
+
+    assert limits() == NO_COST_LIMITS
+    assert kept() == [heavy]
+
+    rig.save.update(writer, "acquire", {"acquire.max_release_size_gb": 1.5}, rig.digest("acquire"))
+    assert kept() == []
+
+    rig.save.update(writer, "acquire", {"acquire.max_release_size_gb": 20}, rig.digest("acquire"))
+    assert kept() == [heavy]
+
+    rig.save.update(writer, "acquire", {"acquire.freeleech_only_trackers": ["C411"]}, rig.digest("acquire"))
+    assert limits().freeleech_only == frozenset({"c411"})
+    assert kept() == [], "c411 states no freeleech of it: unknown is never free"
+
+
+def test_a_freeleech_only_tracker_that_is_not_configured_is_refused(rig: Rig, writer: Actor) -> None:
+    """A mistyped tracker would forbid nothing: the save is refused, naming the key, and nothing is written."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "acquire", {"acquire.freeleech_only_trackers": ["no-such"]}, rig.digest("acquire"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
     assert rig.snapshot() == before

@@ -226,4 +226,17 @@ describe("a release's row", () => {
     const html = renderToStaticMarkup(createElement(ReleasesScreen));
     expect(html).toMatch(/data-chip="tracker"[^>]*>lacale</);
   });
+
+  it("says « Freeleech » of a release its tracker states free, and nothing of a counted or an unsaid one", async () => {
+    reads.releases = [
+      { ...candidate("Dune.2021.1080p.WEB-DL-FREE"), freeleech: true },
+      { ...candidate("Dune.2021.1080p.WEB-DL-COUNTED"), freeleech: false },
+      { ...candidate("Dune.2021.1080p.WEB-DL-UNSAID"), freeleech: null },
+    ];
+    const { ReleasesScreen } = await import("./releases-screen");
+    const html = renderToStaticMarkup(createElement(ReleasesScreen));
+    expect(html.match(/data-chip="freeleech"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-chip="freeleech"[^>]*>Freeleech</);
+    expect(html.indexOf('data-chip="freeleech"')).toBeLessThan(html.indexOf("WEB-DL-COUNTED"));
+  });
 });

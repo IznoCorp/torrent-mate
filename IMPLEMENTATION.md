@@ -200,6 +200,9 @@ avec les mesures néccéssaires ».
 What exists: the hourly reading of each account (ratio, volumes, bonus, hit-and-run count), a
 standing per tracker (under the floor, under the target, comfortable), freeleech first between two
 copies of one release, a ranking criterion on the tracker's standing that no configuration names.
+Two hard limits bound what a grab may cost, unset by default: a size ceiling
+(`acquire.max_release_size_gb`) and the trackers taken in freeleech only
+(`acquire.freeleech_only_trackers`); the stored candidate keeps whether its tracker states it freeleech.
 Nothing keeps a ledger, a ratio cost or a yield; nothing downloads to seed. The module left the plans
 on 2026-12-15 (torrent-mate#1304); the issues torrent-mate#173, torrent-mate#175 and torrent-mate#176
 are still open.

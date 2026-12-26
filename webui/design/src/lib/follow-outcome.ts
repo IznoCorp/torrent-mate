@@ -31,6 +31,12 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   identity: "screens.acquisition.refused.identity.anotherMedium",
 };
 
+/** The cause a search names for a release above the size ceiling of the configuration. */
+const OVER_SIZE_CAUSE = "over_size";
+
+/** The cause a search names for a release that is not freeleech on a tracker the configuration lists freeleech-only. */
+const NOT_FREELEECH_CAUSE = "not_freeleech";
+
 /** The causes that are demands of the quality profile: where one refused every release, the profile is the way out. */
 const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "stereo_3d"];
 
@@ -43,6 +49,53 @@ const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "stereo
  */
 const countOf = (refusals: SearchRefusals, cause: string): number =>
   refusals.causes.find((one) => one.cause === cause)?.count ?? 0;
+
+/**
+ * What one cost limit of the configuration says of the releases it refused.
+ *
+ * THE CEILING AND THE TRACKERS ARE THE SERVER'S, as the search ran with them: a refusal that does not carry what
+ * its sentence names says nothing here.
+ *
+ * @param refusals What the search stored.
+ * @param cause The cost cause.
+ * @param count How many releases it refused.
+ * @param t The translation function.
+ * @returns The sentence; null for a cause that is no cost limit, or whose ceiling or trackers are not served.
+ */
+function costSentence(refusals: SearchRefusals, cause: string, count: number, t: TFunction): string | null {
+  if (cause === OVER_SIZE_CAUSE) {
+    const ceiling = refusals.maxReleaseSizeGigabytes;
+    if (ceiling === undefined) return null;
+    return t("screens.acquisition.refused.over_size.aboveCeiling", { count, size: String(ceiling).replace(".", ",") });
+  }
+  if (cause === NOT_FREELEECH_CAUSE) {
+    const trackers = refusals.freeleechOnlyTrackers ?? [];
+    if (trackers.length === 0) return null;
+    return t("screens.acquisition.refused.not_freeleech.onTrackers", { count, trackers: trackers.join(", ") });
+  }
+  return null;
+}
+
+/**
+ * What the two cost limits say together, where they share every release left and no other filter refused any.
+ *
+ * A ceiling and a freeleech-only tracker are set together to bound what a grab costs: a search they refuse whole is
+ * the ordinary case, and it is said, each limit with its count.
+ *
+ * @param refusals What the search stored.
+ * @param rest How many releases are left once those of another film are set aside.
+ * @param t The translation function.
+ * @returns The sentence, or null when the two limits do not account for every release left.
+ */
+function costLimitsVerdict(refusals: SearchRefusals, rest: number, t: TFunction): string | null {
+  const tooLarge = countOf(refusals, OVER_SIZE_CAUSE);
+  const counted = countOf(refusals, NOT_FREELEECH_CAUSE);
+  if (tooLarge === 0 || counted === 0 || tooLarge + counted !== rest) return null;
+  const size = costSentence(refusals, OVER_SIZE_CAUSE, tooLarge, t);
+  const freeleech = costSentence(refusals, NOT_FREELEECH_CAUSE, counted, t);
+  if (size === null || freeleech === null) return null;
+  return t("screens.acquisition.refused.costLimits", { size, freeleech });
+}
 
 /** Two digits, as a season or an episode is numbered in a release name. */
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
@@ -64,9 +117,11 @@ function rowCode(season: number, episode: number | undefined): string {
  * Nothing found on the trackers says so; every release of another film says so (row 970); every release refused for
  * its audio says how many and which set the profile accepted (French alone, French or French subtitles, any other
  * set); every release refused by one other filter (the resolution floor, the 3D exclusion, the seeders minimum, the
- * tracker's category or identifier) says that one. Where some are of another film and the rest are all refused by
- * one cause, the rest are counted: five found, three of another film, two without French says « 2 trouvées, aucune
- * en français ». Any other mix says nothing here: the card keeps today's sentence.
+ * tracker's category or identifier) says that one; a cost limit of the configuration (the size ceiling, a
+ * freeleech-only tracker) says how many it refused, with the ceiling or the trackers, and the two together where
+ * they share the releases. Where some are of another film and the rest are all refused by one cause, the rest are
+ * counted: five found, three of another film, two without French says « 2 trouvées, aucune en français ». Any other
+ * mix says nothing here: the card keeps today's sentence.
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -80,10 +135,10 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   }
   const count = refusals.rawCount - ofAnotherFilm;
   const cause = soleCause(refusals);
-  if (cause === null) return null;
+  if (cause === null) return costLimitsVerdict(refusals, count, t);
   const worded = CAUSE_SENTENCES[cause];
   if (worded !== undefined) return t(worded, { count });
-  if (cause !== LANGUAGE_CAUSE) return null;
+  if (cause !== LANGUAGE_CAUSE) return costSentence(refusals, cause, count, t);
   const accepted = [...refusals.acceptedAudio].sort().join(",");
   if (accepted === "VF") return t("screens.acquisition.refused.language.vf", { count });
   if (accepted === "VF,VOSTFR") return t("screens.acquisition.refused.language.vfVostfr", { count });

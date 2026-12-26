@@ -281,6 +281,22 @@ class TestV3xParsing:
         assert result.is_silverleech is True
         assert result.is_freeleech is False
 
+    @pytest.mark.parametrize(
+        ("factor", "fact"), [(0, True), (1, False), (None, None)], ids=["free", "counted", "absent"]
+    )
+    def test_the_freeleech_fact_is_unknown_when_the_row_states_no_factor(
+        self, factor: int | None, fact: bool | None
+    ) -> None:
+        """A row with no ``downloadvolumefactor`` did not say: the fact is ``None``, not « counted »."""
+        row = _row()
+        row.pop("downloadvolumefactor", None)
+        if factor is not None:
+            row["downloadvolumefactor"] = factor
+
+        result = _client_returning({"results": [row]}).search("Inception", MediaType.MOVIE)[0]
+
+        assert result.freeleech is fact
+
     def test_the_hash_is_lowercased(self) -> None:
         """An upper-case hash from the tracker is normalised, so the grab's cross-check compares like with like."""
         row = _row(infohash=_FIRST_MOVIE_HASH.upper())

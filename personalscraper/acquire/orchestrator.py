@@ -63,11 +63,12 @@ Import direction: ``acquire/`` imports ``api/`` / ``core/`` / ``conf/`` /
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from personalscraper.acquire._dedup import SearchOutcome, dedup
 from personalscraper.acquire._filters import (
     DEFAULT_ACCEPTED_AUDIO,
+    Screened,
     apply_hard_filters,
     filter_to_episode,
     filter_to_movie,
@@ -77,6 +78,7 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_search_query, build_spaced_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
+from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
@@ -165,6 +167,18 @@ def _all_errored_exit_path(outcome: SearchOutcome) -> str:
     return "trackers_unavailable"
 
 
+class _CostContext(TypedDict):
+    """What words the cost refusals of one search, as :class:`_SearchChainResult` carries it.
+
+    Attributes:
+        max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
+        not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
+    """
+
+    max_release_size_gb: float | None
+    not_freeleech_on: tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class _SearchChainResult:
     """Intermediate of the shared search→filter→rank pipeline.
@@ -188,6 +202,8 @@ class _SearchChainResult:
             filter; ``None`` on a path where the search did not conclude.
         refusals: How many results each profile demand refused; set on ``"all_filtered"`` alone.
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
+        max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
+        not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
     """
 
     exit_path: str
@@ -198,6 +214,8 @@ class _SearchChainResult:
     raw_count: int | None = None
     refusals: Mapping[RefusalCause, int] = field(default_factory=dict)
     accepted_audio: frozenset[str] = frozenset()
+    max_release_size_gb: float | None = None
+    not_freeleech_on: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -277,6 +295,10 @@ class SearchVerdict:
     """
     accepted_audio: frozenset[str] = frozenset()
     """The audio the search accepted, the profile's or the overlay's: what the refusal's sentence names."""
+    max_release_size_gb: float | None = None
+    """The size ceiling the search ran under, when it refused a release for its size; ``None`` otherwise."""
+    not_freeleech_on: tuple[str, ...] = ()
+    """The trackers whose releases the freeleech-only limit refused, sorted; empty when it refused none."""
     raw_results: tuple[TrackerResult, ...] | None = None
     """Raw results before the per-kind filter, captured for R2 conversion.
 
@@ -320,6 +342,7 @@ def rank_candidates(
     tracker_ratio_state_of: Callable[[str], str | None] | None = None,
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
+    cost_limits: CostLimits = NO_COST_LIMITS,
 ) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
 
@@ -367,6 +390,8 @@ def rank_candidates(
         original_language: The medium's original language, ``None`` when unknown: the
             audio filter takes an untagged release only for a French-original medium.
         accepted_audio: The overlay's accepted audio, in force when the profile lists none.
+        cost_limits: The size ceiling and the freeleech-only trackers (``acquire/cost_limits.py``),
+            hard filters like the others; none by default.
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
@@ -374,7 +399,12 @@ def rank_candidates(
         ``(result, score)`` list (highest score first).
     """
     survivors = apply_hard_filters(
-        results, profile, media_ref, original_language=original_language, accepted_audio=accepted_audio
+        results,
+        profile,
+        media_ref,
+        original_language=original_language,
+        accepted_audio=accepted_audio,
+        cost_limits=cost_limits,
     )
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
@@ -685,6 +715,7 @@ class GrabOrchestrator:
         tracker_ratio_state_resolver: Callable[[str], str | None] | None = None,
         original_language_resolver: Callable[[WantedItem], str | None] | None = None,
         accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
+        cost_limits: CostLimits = NO_COST_LIMITS,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -752,7 +783,12 @@ class GrabOrchestrator:
                 is unknown, which is not French.
             accepted_audio: The overlay's ``acquire.accepted_audio``, the audio a follow
                 whose profile lists none accepts. French alone by default.
+            cost_limits: The overlay's size ceiling and freeleech-only trackers
+                (``acquire.max_release_size_gb``, ``acquire.freeleech_only_trackers``): hard
+                filters of the search, of the grab's own choice and of a release a person
+                names. None by default.
         """
+        self._cost_limits = cost_limits
         self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
         self._original_language_resolver = original_language_resolver
         self._accepted_audio = accepted_audio
@@ -1107,6 +1143,7 @@ class GrabOrchestrator:
                 tracker_ratio_state_of=self._tracker_ratio_state_resolver,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
             )
 
         chosen = first
@@ -1177,13 +1214,15 @@ class GrabOrchestrator:
             # Which profile demand refused them, counted over what the identity filter kept; the
             # releases the identity filter dropped for naming another film are the ``title`` cause,
             # present only when there was one (row 970).
-            refusals = screen(
+            screened = screen(
                 results,
                 profile,
                 media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
-            ).refusals
+                cost_limits=self._cost_limits,
+            )
+            refusals = screened.refusals
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1193,6 +1232,7 @@ class GrabOrchestrator:
                 raw_count=chosen.raw_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
+                **self._cost_context(screened),
             )
         if not ranked:
             # A dead swarm says so, with its count (row 857): the releases the hard filters kept and the
@@ -1204,6 +1244,7 @@ class GrabOrchestrator:
                 media_ref,
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
             )
             starved = sum(1 for survivor in screened.survivors if survivor.seeders < self._ranking.min_seeders)
             refusals = dict(screened.refusals)
@@ -1218,6 +1259,7 @@ class GrabOrchestrator:
                 raw_count=chosen.raw_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
+                **self._cost_context(screened),
             )
 
         return _SearchChainResult(
@@ -1228,6 +1270,22 @@ class GrabOrchestrator:
             raw_count=chosen.raw_hits,
             accepted_audio=accepted_audio,
         )
+
+    def _cost_context(self, screened: Screened) -> _CostContext:
+        """Say what words the cost refusals of one screening: the ceiling in force, the trackers that refused.
+
+        Args:
+            screened: The hard filters' answer over the releases found.
+
+        Returns:
+            The ceiling when a release was refused for its size, and the trackers the
+            freeleech-only limit refused a release of; neither when no cost limit refused any.
+        """
+        over_size = RefusalCause.OVER_SIZE in screened.refusals
+        return {
+            "max_release_size_gb": self._cost_limits.max_size_gb if over_size else None,
+            "not_freeleech_on": tuple(sorted(screened.not_freeleech_on)),
+        }
 
     def _original_language_of(self, item: WantedItem) -> str | None:
         """Read the medium's original language through the resolver, when one is wired.
@@ -1339,6 +1397,8 @@ class GrabOrchestrator:
             raw_count=result.raw_count if found is not None or outcome == "no_seeders" else None,
             refusals=dict(result.refusals),
             accepted_audio=result.accepted_audio,
+            max_release_size_gb=result.max_release_size_gb,
+            not_freeleech_on=result.not_freeleech_on,
             raw_results=raw_results,
         )
 
@@ -1473,6 +1533,7 @@ class GrabOrchestrator:
                     tracker_ratio_state_of=self._tracker_ratio_state_resolver,
                     original_language=self._original_language_of(item),
                     accepted_audio=self._accepted_audio,
+                    cost_limits=self._cost_limits,
                 )
             else:
                 # Only the release a person named, by its exact name: the dedup already keeps one ranked

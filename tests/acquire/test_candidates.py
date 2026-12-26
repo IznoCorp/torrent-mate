@@ -8,6 +8,7 @@ and the release the grab takes are not touched: the search verdict only carries 
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -547,3 +548,24 @@ def test_the_d1_escalation_clears_the_absorbed_rows_candidates(store: ConcreteAc
     row = store.wanted.get(wid)
     assert row is not None and row.status == "absorbed"
     assert _stored(store, wid) == []
+
+
+@pytest.mark.parametrize(
+    ("is_freeleech", "stated", "kept"),
+    [(True, True, True), (False, True, False), (False, False, None)],
+    ids=["free", "counted", "not_said"],
+)
+def test_a_candidate_keeps_what_the_tracker_says_of_freeleech(
+    store: ConcreteAcquireStore, is_freeleech: bool, stated: bool, kept: bool | None
+) -> None:
+    """Free, counted, or nothing when the tracker does not say: the candidate keeps the fact as it was read."""
+    wid = _add(store, kind="episode", season=2, episode=5)
+    result = dataclasses.replace(
+        _result("Severance S02E05 MULTi 1080p WEB-DL", info_hash="aaa"),
+        is_freeleech=is_freeleech,
+        freeleech_stated=stated,
+    )
+
+    _search(store, _available((result, 90)))
+
+    assert [candidate.freeleech for candidate in _stored(store, wid)] == [kept]
