@@ -49,6 +49,7 @@ HARD ZERO, no allow-list, for the reason above. They read TEXT: a chevron drawn
 as an SVG path, or a `button` toggling `aria-pressed` without the role, is not
 read — said, so nobody reads more into them.
 """
+
 from __future__ import annotations
 
 import re
@@ -68,8 +69,8 @@ EXCLUDED_DIRECTORIES = ("engine", "mocks")
 # declaration today, which is the whole shape of a guard measured against the
 # tree it was written on rather than against the shapes it claims to read.
 DECLARATION = re.compile(
-    r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Z][A-Za-z0-9]*)\s*[(<]",
-    re.MULTILINE)
+    r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Z][A-Za-z0-9]*)\s*[(<]", re.MULTILINE
+)
 # Well under the corpus, so a tree that halves is still read and a tree that
 # vanishes is refused. The figures the guard PRINTS are the tree's; a second
 # copy of them in this sentence would be the drift this repository names, so
@@ -143,20 +144,28 @@ def main() -> int:
             declarations += 1
             declared.setdefault(name, []).append(str(path.relative_to(DESIGN_ROOT)))
     twice = {name: paths for name, paths in sorted(declared.items()) if len(paths) > 1}
-    print(f"  once: {declarations} PascalCase declaration(s) read over {len(files)} file(s) "
-          f"(floors {FLOOR_DECLARATIONS} and {FLOOR_FILES}), {len(twice)} name(s) declared twice")
+    print(
+        f"  once: {declarations} PascalCase declaration(s) read over {len(files)} file(s) "
+        f"(floors {FLOOR_DECLARATIONS} and {FLOOR_FILES}), {len(twice)} name(s) declared twice"
+    )
     if len(files) < FLOOR_FILES or declarations < FLOOR_DECLARATIONS:
-        print("check-component-once: the corpus is under its floor — « no duplicate » "
-              "would be a sentence about nothing", file=sys.stderr)
+        print(
+            "check-component-once: the corpus is under its floor — « no duplicate » would be a sentence about nothing",
+            file=sys.stderr,
+        )
         return 1
     for name, paths in twice.items():
-        print(f"    `{name}` is written out in {len(paths)} files: {', '.join(paths)} — "
-              "a component two files draw is vocabulary and lives in `ui/`; two "
-              "different things under one name are renamed, never allow-listed",
-              file=sys.stderr)
+        print(
+            f"    `{name}` is written out in {len(paths)} files: {', '.join(paths)} — "
+            "a component two files draw is vocabulary and lives in `ui/`; two "
+            "different things under one name are renamed, never allow-listed",
+            file=sys.stderr,
+        )
     read, elements = elements_outside_the_shared_directory(files)
-    print(f"  elements: {len(ELEMENTS)} arm(s) over {read} file(s) outside `{SHARED_DIRECTORY}/` "
-          f"(floor {FLOOR_FILES}), {len(elements)} written outside it")
+    print(
+        f"  elements: {len(ELEMENTS)} arm(s) over {read} file(s) outside `{SHARED_DIRECTORY}/` "
+        f"(floor {FLOOR_FILES}), {len(elements)} written outside it"
+    )
     if read < FLOOR_FILES:
         print(f"check-component-once: the corpus outside `{SHARED_DIRECTORY}/` is under its floor", file=sys.stderr)
         return 1

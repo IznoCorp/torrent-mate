@@ -158,9 +158,8 @@ def test_a_filed_film_keeps_its_follow_until_plex_agrees(
     assert follow is not None and follow.removed_at is None and follow.active
     assert said == []
 
-    FilmFollowEnding(app.tunnels, lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))).subscribe(
-        bus
-    )
+    config = AcquireConfig(db_path=tmp_path / "acquire.db")
+    FilmFollowEnding(app.tunnels, lambda: build_acquire_store(config)).subscribe(bus)
     _end(app, tunnel, bus)
 
     ended = acquire.follow.get(followed)
@@ -203,9 +202,8 @@ def test_the_end_of_a_journey_leaves_a_film_still_wanted(
     followed, wanted = _grabbed_film(acquire)
     tunnel = _at_plex(app, film=(followed, wanted))
     bus = EventBus()
-    FilmFollowEnding(app.tunnels, lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))).subscribe(
-        bus
-    )
+    config = AcquireConfig(db_path=tmp_path / "acquire.db")
+    FilmFollowEnding(app.tunnels, lambda: build_acquire_store(config)).subscribe(bus)
 
     _end(app, tunnel, bus)
 

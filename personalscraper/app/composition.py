@@ -66,7 +66,6 @@ ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 _ENV_EXAMPLE: Final = Path(__file__).resolve().parents[2] / ".env.example"
 
 if TYPE_CHECKING:
-    from personalscraper.app.history.run_reader import RunRow
     from personalscraper.acquire._ports import AcquireStore, TrackerHealthSubStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
@@ -75,6 +74,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.one_title import OneTitle

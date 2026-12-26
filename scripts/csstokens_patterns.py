@@ -13,6 +13,7 @@ the curve reader both split a value on its top-level commas, and they must
 agree about where a term ENDS or one of them reports a curve with no
 duration beside it.
 """
+
 from __future__ import annotations
 
 import re

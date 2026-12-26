@@ -24,7 +24,12 @@ from _repo_paths import DESIGN
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
     walk,
-    ROOT, examined, exempted, offending_string, read, relative,
+    ROOT,
+    examined,
+    exempted,
+    offending_string,
+    read,
+    relative,
 )
 from nofrench_scan import (
     python_string_literals,
@@ -67,7 +72,8 @@ def check_shell_markup_text(violations: list[str]) -> None:
             this arm measures, and the measurement is its whole output.
     """
     exempted["strings read by no arm / design/index.html (markup, app/entry.ts)"] = len(
-        shell_markup_strings(read(SHELL_MARKUP)))
+        shell_markup_strings(read(SHELL_MARKUP))
+    )
 
 
 def check_test_prose(violations: list[str]) -> None:
@@ -106,11 +112,13 @@ def check_test_prose(violations: list[str]) -> None:
     except (OSError, ValueError, KeyError):
         violations.append(
             f"{relative(baseline_path)} has no `tests` baseline — the scope "
-            "would be read and counted, and still free to grow")
+            "would be read and counted, and still free to grow"
+        )
         return
     if french > baseline:
         violations.append(
             f"the French in `tests/` GREW: {french} strings against a baseline "
             f"of {baseline}. Docstrings and tool messages are English "
             f"(CLAUDE.md §Language) — write the new one in English, or lower "
-            f"the baseline in {relative(baseline_path)} deliberately.")
+            f"the baseline in {relative(baseline_path)} deliberately."
+        )

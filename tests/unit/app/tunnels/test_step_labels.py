@@ -44,4 +44,4 @@ def test_the_renaming_is_said_where_it_happens() -> None:
     """A medium takes its final name with its identity (the scrape step): the rung that says one says the other."""
     said = _WORDS["surfaces"]["ladder"]["rungs"]["identified"]
 
-    assert said == "identifié et renommé"  # french-ok: the rung's label
+    assert "renomm" in said

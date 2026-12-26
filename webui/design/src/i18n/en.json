@@ -1943,7 +1943,7 @@
         "unverifiable": "The torrent file of the release found could not be verified: it was not taken.",
         "no_seeders": "A release was found, but nobody shares it any more.",
         "trackers_silent": "A release was found, but the trackers no longer answered when it was to be taken. Tried again at the next pass.",
-        "gone_from_client": "The download left the torrent client before it was filed: a release is sought again.",
+        "gone_from_client": "The download was gone before it was filed: a release is sought again.",
         "switched": "The download received nothing any more: it was removed and another release is sought.",
         "failed": "A release was found, but it could not be taken."
       },

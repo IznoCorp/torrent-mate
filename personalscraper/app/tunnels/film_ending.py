@@ -101,7 +101,9 @@ def films_on_their_way(app_db: Path) -> Callable[[FollowedSeries], bool]:
             ).fetchall()
         keys = _keys(film)
         return any(
-            followed_id == film.id if followed_id is not None else media_key in keys and kind in (None, TunnelKind.MOVIE)
+            followed_id == film.id
+            if followed_id is not None
+            else media_key in keys and kind in (None, TunnelKind.MOVIE)
             for followed_id, media_key, kind in rows
         )
 

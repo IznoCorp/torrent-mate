@@ -252,13 +252,17 @@ def _journey_anomalies(
             if state in _ON_ITS_WAY:
                 found.append(Anomaly("FILED_FOLDER_GONE", name, f"its Plex check waits and {folder} is not there"))
         elif not any(one == folder or one.startswith(folder + "/") for one in held_folders):
-            found.append(Anomaly("FILED_NOT_IN_LIBRARY", name, f"{folder} was filed and the library holds no file of it"))
+            found.append(
+                Anomaly("FILED_NOT_IN_LIBRARY", name, f"{folder} was filed and the library holds no file of it")
+            )
     for staging_path, title in app.execute(
         "SELECT staging_path, extracted_title FROM scrape_decision WHERE status = 'pending' ORDER BY id"
     ):
         spoken_for.add(_nfc(staging_path))
         if not os.path.isdir(staging_path):
-            found.append(Anomaly("QUESTION_FOLDER_GONE", title, f"its identification is asked and {staging_path} is gone"))
+            found.append(
+                Anomaly("QUESTION_FOLDER_GONE", title, f"its identification is asked and {staging_path} is gone")
+            )
     for folder in staged:
         if _nfc(folder) in spoken_for:
             continue

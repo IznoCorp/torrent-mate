@@ -1943,7 +1943,7 @@
         "unverifiable": "Le fichier torrent de la release trouvée n'a pas pu être vérifié : elle n'a pas été prise.",
         "no_seeders": "Une release a été trouvée, mais plus personne ne la partage.",
         "trackers_silent": "Une release a été trouvée, mais les trackers ne répondaient plus au moment de la prendre. Nouvel essai à la prochaine passe.",
-        "gone_from_client": "Le téléchargement a disparu du client torrent avant d'être rangé : une release est cherchée à nouveau.",
+        "gone_from_client": "Le téléchargement a disparu avant d'être rangé : une release est cherchée à nouveau.",
         "switched": "Le téléchargement ne recevait plus rien : il a été retiré et une autre release est cherchée.",
         "failed": "Une release a été trouvée, mais elle n'a pas pu être prise."
       },

@@ -139,8 +139,7 @@ def _rows_of(conn: sqlite3.Connection, wanted_ids: Sequence[int]) -> dict[int, _
             chunk = batch[start : start + _CHUNK]
             marks = ", ".join("?" for _ in chunk)
             found = conn.execute(
-                "SELECT id, status, grabbed_hash, last_search_at, absorbed_by "
-                f"FROM wanted WHERE id IN ({marks})",  # noqa: S608 — marks only, every value is bound
+                f"SELECT id, status, grabbed_hash, last_search_at, absorbed_by FROM wanted WHERE id IN ({marks})",  # noqa: S608
                 chunk,
             )
             for wanted_id, status, grabbed_hash, searched_at, absorbed_by in found:

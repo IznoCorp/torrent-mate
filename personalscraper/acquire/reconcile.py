@@ -978,6 +978,7 @@ def reconcile_wanted(
             store.wanted.append_tried_hash(row.id, row_hash)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
+                store.wanted.record_grab_failure(row.id, TORRENT_GONE, now)
                 log.warning("acquire.reconcile.requeued_files_absent", wanted_id=row.id, info_hash=row_hash)
             continue
 

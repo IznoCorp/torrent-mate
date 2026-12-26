@@ -171,11 +171,6 @@ FONT_SHORTHAND_SIZE = re.compile(
 SCALE_TOKEN = re.compile(r"^--(?:spacing|text|radius|duration|ease)-[\w-]+$")
 
 
-
-
-
-
-
 # The constants `serve.py` reads its sources from, resolved to the files this
 # arm already knows. A source it names and this table does not is refused
 # rather than skipped: the composition measured would not be the one served.
@@ -522,8 +517,7 @@ def application_stylesheet() -> str | None:
         seam between two files, or `None` when neither layer can be read — the
         failure that must stay loud.
     """
-    parts = [path.read_text(encoding="utf-8")
-             for path in (THEME_LAYER, BASE_LAYER) if path.exists()]
+    parts = [path.read_text(encoding="utf-8") for path in (THEME_LAYER, BASE_LAYER) if path.exists()]
     if not parts:
         print(
             "check-css-tokens: neither the token layer nor the base layer was "
@@ -598,9 +592,12 @@ def token_arm() -> int:
     # what a green run covers — and a reader who trusts the line would look for
     # the residue's own tokens somewhere else entirely.
     shipped = ", ".join(
-        name for name, path in (
-            ("theme.css", THEME_LAYER), ("base.css", BASE_LAYER),
-        ) if path.exists()
+        name
+        for name, path in (
+            ("theme.css", THEME_LAYER),
+            ("base.css", BASE_LAYER),
+        )
+        if path.exists()
     )
     print(
         f"check-css-tokens: the application's stylesheet "
@@ -786,11 +783,9 @@ def scale_arm() -> int:
     return 0
 
 
-
 from csstokens_login import login_arm  # noqa: E402
 from csstokens_motion import motion_classes_arm, off_curve  # noqa: E402
 from csstokens_ranks import ranks_arm  # noqa: E402
-
 
 
 def main() -> int:

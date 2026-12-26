@@ -26,6 +26,7 @@ WHO ANSWERS FOR WHICH FILE, and the mapping matters more than it looks:
 
 Imported by `rename-identifiers.py` and by nothing else.
 """
+
 import bisect
 import io
 import pathlib
@@ -86,8 +87,7 @@ def python_spans(text):
             if token.type not in {tokenize.STRING, tokenize.COMMENT}:
                 continue
             kind = "string" if token.type == tokenize.STRING else "comment"
-            reported.append((kind, offset_of(text, *token.start),
-                             offset_of(text, *token.end)))
+            reported.append((kind, offset_of(text, *token.start), offset_of(text, *token.end)))
     except (tokenize.TokenError, IndentationError, SyntaxError):
         # A file the tokeniser cannot read is left whole rather than guessed at.
         return [("code", 0, len(text))]
@@ -137,8 +137,7 @@ def compiler_spans(path, text):
         SystemExit: When the parser cannot be run — never a silent fallback,
             since the fallback IS the corruption this exists to stop.
     """
-    done = subprocess.run(["node", str(SPAN_TOOL), str(path)],
-                          capture_output=True, text=True)
+    done = subprocess.run(["node", str(SPAN_TOOL), str(path)], capture_output=True, text=True)
     if done.returncode != 0:
         raise SystemExit(f"cannot parse {path}: {done.stderr.strip()}")
     into_index = utf16_offsets(text)
@@ -147,11 +146,10 @@ def compiler_spans(path, text):
         if not line.strip():
             continue
         kind, a, b = line.split()
-        reported.append(("string" if kind == "protected" else "comment",
-                         into_index(int(a)), into_index(int(b))))
+        reported.append(("string" if kind == "protected" else "comment", into_index(int(a)), into_index(int(b))))
     out, cursor = [], 0
     for kind, a, b in reported:
-        if a < cursor:          # a comment inside a template, already covered
+        if a < cursor:  # a comment inside a template, already covered
             continue
         if a > cursor:
             out.append(("code", cursor, a))
@@ -179,8 +177,7 @@ def protected_text_of(path, text):
     Returns:
         The text of every span a rename must leave untouched.
     """
-    spans = (python_spans(text) if path.suffix == ".py"
-             else compiler_spans(path, text))
+    spans = python_spans(text) if path.suffix == ".py" else compiler_spans(path, text)
     return [text[s:e] for kind, s, e in spans if kind == "string"]
 
 
@@ -212,8 +209,19 @@ def _regex_starts_here(text, i):
         while k >= 0 and (text[k].isalnum() or text[k] in "_$"):
             k -= 1
         return text[k + 1 : j + 1] in {
-            "return", "typeof", "case", "in", "of", "delete", "void",
-            "instanceof", "new", "do", "else", "yield", "await",
+            "return",
+            "typeof",
+            "case",
+            "in",
+            "of",
+            "delete",
+            "void",
+            "instanceof",
+            "new",
+            "do",
+            "else",
+            "yield",
+            "await",
         }
     return True
 
@@ -226,11 +234,15 @@ def regions(text):
         if text.startswith("//", i):
             j = text.find("\n", i)
             j = n if j < 0 else j
-            out.append(("code", mark, i)); out.append(("comment", i, j)); mark = i = j
+            out.append(("code", mark, i))
+            out.append(("comment", i, j))
+            mark = i = j
         elif text.startswith("/*", i):
             j = text.find("*/", i + 2)
             j = n if j < 0 else j + 2
-            out.append(("code", mark, i)); out.append(("comment", i, j)); mark = i = j
+            out.append(("code", mark, i))
+            out.append(("comment", i, j))
+            mark = i = j
         elif c == "/" and _regex_starts_here(text, i):
             # A TENTH form, and the one that cost the most: a regex literal
             # holding a quote — `/n'est plus cherch/i`. The apostrophe opened
@@ -263,14 +275,18 @@ def regions(text):
             quote, j = c, i + 1
             piece = i
             while j < n:
-                if text[j] == "\\": j += 2; continue
+                if text[j] == "\\":
+                    j += 2
+                    continue
                 if quote == "`" and text.startswith("${", j):
                     # An interpolation is CODE wearing a string's clothes, and
                     # it is where most of this engine's markup reads its state.
                     depth, k = 1, j + 2
                     while k < n and depth:
-                        if text[k] == "{": depth += 1
-                        elif text[k] == "}": depth -= 1
+                        if text[k] == "{":
+                            depth += 1
+                        elif text[k] == "}":
+                            depth -= 1
                         k += 1
                     # The delimiters belong to the STRING side, or reassembly
                     # silently eats them and the template stops interpolating.
@@ -285,7 +301,8 @@ def regions(text):
                     piece = k - 1
                     j = k
                     continue
-                if text[j] == quote: break
+                if text[j] == quote:
+                    break
                 j += 1
             end = min(j + 1, n)
             out.append(("string", piece, end))
