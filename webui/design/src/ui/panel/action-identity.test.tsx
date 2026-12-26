@@ -51,3 +51,27 @@ describe("a panel's action buttons across a re-production", () => {
     expect(new Set(keys).size).toBe(2);
   });
 });
+
+// « Valider » on a setting's panel (the operator, preprod, 2026-12-26): the press blurred the field, whose native
+// `change` re-produced the panel under the finger before the click.
+describe("a panel's action that keeps the focus", () => {
+  /** The button an action draws. */
+  function buttonOf(action: Action): ReactElement<{ onMouseDown?: (event: { preventDefault: () => void }) => void }> {
+    const block = rendererFor("actions")!({ type: "actions", actions: [action] } as never) as ReactElement<{ block: unknown }>;
+    const drawn = (block.type as (props: { block: unknown }) => ReactElement<{ children: ReactElement[] }>)(block.props);
+    const [child] = drawn.props.children;
+    return (child.type as (props: unknown) => ReactElement)(child.props) as never;
+  }
+
+  it("prevents the press's default, so the field typed in is not blurred before the click", () => {
+    const prevented = vi.fn();
+
+    buttonOf({ ...COMMIT, keepsFocus: true }).props.onMouseDown?.({ preventDefault: prevented });
+
+    expect(prevented).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves every other action its press", () => {
+    expect(buttonOf(COMMIT).props.onMouseDown).toBeUndefined();
+  });
+});

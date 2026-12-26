@@ -20,6 +20,8 @@ export const SETTINGS_STATE: SettingsState = {
   refused: new Map(),
   sent: new Map(),
   saving: null,
+  restarting: false,
+  writingSecrets: new Map(),
   adding: null,
 };
 

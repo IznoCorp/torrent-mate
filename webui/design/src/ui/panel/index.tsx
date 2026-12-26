@@ -89,6 +89,15 @@ function targetAttributes(target: Record<string, string | number> | undefined): 
   ) as Record<`data-${string}`, string>;
 }
 
+/**
+ * Keeps the focus where it is through a press: the browser moves it on `mousedown`, by default.
+ *
+ * @param event The press.
+ */
+function keepFocus(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+}
+
 function PanelActionButton({ action }: { action: Action | null | undefined }) {
   const page = useUiState().page;
   if (!action) return null;
@@ -102,6 +111,8 @@ function PanelActionButton({ action }: { action: Action | null | undefined }) {
       data-tone={action.ton || undefined}
       disabled={action.desactive || undefined}
       title={action.infobulle || undefined}
+      // A FOCUS KEPT IS THE PRESS'S DEFAULT PREVENTED (`Action.keepsFocus`); the click still comes.
+      onMouseDown={action.keepsFocus ? keepFocus : undefined}
       {...attributes}
     >
       {action.icone ? <Icon paths={action.icone} /> : null}

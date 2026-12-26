@@ -324,6 +324,32 @@ describe("the quality screen opened on a key no follow carries", () => {
   });
 });
 
+// The operator, preprod, 2026-12-26: an act must not look as though the tap was not taken.
+describe("« Enregistrer », while its write is out", () => {
+  /** The save action's markup. */
+  async function action(saving: boolean): Promise<string> {
+    await i18next.changeLanguage("fr");
+    const { SaveAction } = await import("./quality-screen");
+    return renderToStaticMarkup(createElement(SaveAction, { offered: true, saving, outcome: null, onSave: () => undefined }));
+  }
+
+  it("says the write under way on the button, which takes no second press", async () => {
+    const busy = await action(true);
+
+    expect(busy).toContain("Enregistrement…"); // french-ok: the rendered words
+    expect(busy).toContain('disabled=""');
+    expect(busy).toContain('aria-busy="true"');
+  });
+
+  it("offers « Enregistrer » again once the write is answered", async () => {
+    const idle = await action(false);
+
+    expect(idle).toContain("Enregistrer"); // french-ok: the rendered words
+    expect(idle).not.toContain("Enregistrement…"); // french-ok: the rendered words
+    expect(idle).not.toContain('disabled=""');
+  });
+});
+
 // The residue the preprod reading of 2026-12-26 still found: the page of a medium nothing follows opened with « Ce
 // suivi règle une chose… » above « Ce média n'est pas suivi », and its bar read « Média non suivi » by key and the
 // medium's name by title.
