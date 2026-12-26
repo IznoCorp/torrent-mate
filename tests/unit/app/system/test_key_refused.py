@@ -1,8 +1,8 @@
 """A provider that refuses its key is not said silent: the probe, the watch, the fact and the push ([947]).
 
 A metadata provider answering 401 or 403 answers: it refuses the key it is given. The component watch knew
-two looks, « answers » and « does not », so Système's card and the push said such a provider « ne répond
-pas » and sent their reader to wait for what only a new key repairs.
+two looks, "answers" and "does not", so the System card and the push said such a provider does not
+answer, and sent their reader to wait for what only a new key repairs.
 """
 
 from __future__ import annotations

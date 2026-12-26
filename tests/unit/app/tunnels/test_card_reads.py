@@ -1892,14 +1892,10 @@ def test_a_pending_row_every_tracker_refused_the_key_of_says_so_on_its_card(
 ) -> None:
     """[888]: a search every tracker refused for its identifier blocks its card, and the card says why."""
     acquisitions.add(
-        _acquisition(
-            1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="tracker_auth"
-        )
+        _acquisition(1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="tracker_auth")
     )
     acquisitions.add(
-        _acquisition(
-            2, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="all_filtered"
-        )
+        _acquisition(2, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="all_filtered")
     )
 
     queue = reads.queue(_actor(ALICE))

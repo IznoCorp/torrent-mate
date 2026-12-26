@@ -56,6 +56,7 @@ class ProviderLook(StrEnum):
     KEY_REFUSED = "key_refused"
     SILENT = "silent"
 
+
 #: The title one search of a provider asks, to see it answer.
 PROBE_TITLE: Final = "Inception"
 

@@ -474,9 +474,7 @@ class SupervisorLooks:
             key_refused: Whether a look that did not answer was a refusal of the key it gave.
         """
         try:
-            self._watch.saw(
-                kind, component, answering, every_s=every_s, came_up_at=came_up_at, key_refused=key_refused
-            )
+            self._watch.saw(kind, component, answering, every_s=every_s, came_up_at=came_up_at, key_refused=key_refused)
         except Exception as exc:  # a locked store costs this look alone; the next one writes
             log.warning("component_watch.unrecorded", component=component, error=type(exc).__name__, exc_info=True)
 

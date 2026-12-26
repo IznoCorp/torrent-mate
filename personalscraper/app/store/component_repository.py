@@ -132,7 +132,8 @@ class ComponentRepository:
             component: The component.
         """
         self._conn.execute(
-            f"INSERT INTO component_state ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET"  # noqa: S608 — fixed columns
+            f"INSERT INTO component_state ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)"  # noqa: S608 — fixed columns
+            " ON CONFLICT (kind, id) DO UPDATE SET"
             " state = excluded.state, since = excluded.since, checked_at = excluded.checked_at,"
             " failures = excluded.failures, key_refused = excluded.key_refused",
             (
