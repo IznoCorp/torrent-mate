@@ -82,6 +82,10 @@ class DiskMismatchError(RuntimeError):
         super().__init__(f"Disk UUID mismatch for disk {uuid!r}{detail}")
 
 
+#: The ``scan_event`` a walk frozen by the bulk-change guard leaves with its run: what the screens read.
+BULK_CHANGE_FROZEN_EVENT = "indexer.scan.bulk_change_frozen"
+
+
 class DiskBulkChangeDetected(RuntimeError):
     """Raised when the Merkle delta exceeds the configured freeze threshold.
 

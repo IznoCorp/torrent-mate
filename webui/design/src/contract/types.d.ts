@@ -4057,10 +4057,10 @@ export interface components {
             /** @description the figure; null for `last_scan` */
             count: number | null;
             /**
-             * @description `none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour; null for a quantity or a scan still running
+             * @description `none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour, `frozen` when the bulk-change guard stopped it before anything was indexed (`parts` then holds its sample: `gone`, `changed`, `unreadable`, `asked`); null for a quantity or a scan still running
              * @enum {string|null}
              */
-            state: "none" | "to_clean" | "succeeded" | "late" | "failed" | null;
+            state: "none" | "to_clean" | "succeeded" | "late" | "failed" | "frozen" | null;
             /** @description what the figure is made of: `files`, `movies`, `shows` for `items`; `invalid`, `missing` for `nfo` */
             parts: {
                 [key: string]: number;

@@ -558,11 +558,13 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
             ),
         )
 
-    except DiskBulkChangeDetected:
+    except DiskBulkChangeDetected as frozen:
         # Bulk-change freeze: mark the scan_run failed so the DB never leaves
         # a dangling running row, then re-raise so the CLI can surface an
-        # actionable message and return exit code 3.
+        # actionable message and return exit code 3. The freeze is kept with the
+        # run, so a screen says it and what lifts it (row 804).
         _mark_scan_run_failed(conn, scan_run_id)
+        _orch._record_bulk_change_freeze(conn, scan_run_id, frozen)
         state.emit_raised[0] = True
         raise
     except Exception:

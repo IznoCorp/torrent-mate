@@ -3041,6 +3041,7 @@
               "succeeded",
               "late",
               "failed",
+              "frozen",
               null
             ],
             "type": [
@@ -3067,7 +3068,8 @@
           "to_clean",
           "succeeded",
           "late",
-          "failed"
+          "failed",
+          "frozen"
         ],
         "title": "IndexState",
         "type": "string"

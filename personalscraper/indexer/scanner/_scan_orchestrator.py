@@ -41,6 +41,7 @@ from personalscraper.indexer.breaker import (
 )
 from personalscraper.indexer.events import LibraryScanCompleted
 from personalscraper.indexer.merkle import (
+    BULK_CHANGE_FROZEN_EVENT,
     DiskBulkChangeDetected,
     DiskMismatchError,
     DiskMountStatus,
@@ -952,6 +953,44 @@ def _mark_scan_run_failed(conn: sqlite3.Connection, scan_run_id: int) -> None:
     """
     finished_at = int(time.time())
     log_repo.update_scan_run_status(conn, scan_run_id, "failed", finished_at=finished_at)
+
+
+def _record_bulk_change_freeze(conn: sqlite3.Connection, scan_run_id: int, exc: DiskBulkChangeDetected) -> None:
+    """Keep, with the run, that the bulk-change guard froze it and what its sample counted (row 804).
+
+    The freeze was said on the command line alone (exit 3): the run read ``failed`` like any other, and
+    no screen said a walk was frozen nor what lifts it. Best effort: a write that fails is logged, and
+    the run still reads ``failed``.
+
+    Args:
+        conn: Open SQLite connection.
+        scan_run_id: The frozen run.
+        exc: The guard's refusal.
+    """
+    try:
+        log_repo.insert_scan_event(
+            conn,
+            ScanEventRow(
+                id=0,
+                scan_id=scan_run_id,
+                ts=int(time.time()),
+                item_id=None,
+                file_id=None,
+                event=BULK_CHANGE_FROZEN_EVENT,
+                payload_json=json.dumps(
+                    {
+                        "disk_uuid": exc.disk_uuid,
+                        "delta": exc.delta,
+                        "gone": exc.gone,
+                        "changed": exc.changed,
+                        "unreadable": exc.unreadable,
+                        "asked": exc.asked,
+                    }
+                ),
+            ),
+        )
+    except sqlite3.Error as error:
+        log.warning("indexer.scan.event_insert_failed", scan_event=BULK_CHANGE_FROZEN_EVENT, error=str(error))
 
 
 def _emit_completion(

@@ -560,6 +560,55 @@ def test_the_last_scan_says_how_it_ended_or_that_it_is_late(
     assert facts["last_scan"].state == state
 
 
+def test_a_scan_the_bulk_change_guard_froze_is_said_frozen_with_what_it_counted(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Not a failure like another (row 804): the state is ``frozen`` and the sample's counts are served."""
+    scan_id = _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'failed', ?, 1)",
+        int(clock.now) - 60,
+    )
+    _sql(
+        config,
+        "INSERT INTO scan_event (scan_id, ts, event, payload_json) VALUES (?, ?, 'indexer.scan.bulk_change_frozen', ?)",
+        scan_id,
+        int(clock.now) - 59,
+        '{"disk_uuid": "uuid-a", "delta": 0.8, "gone": 3, "changed": 1, "unreadable": 0, "asked": 5}',
+    )
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["last_scan"].state == "frozen"
+    assert facts["last_scan"].parts == {"gone": 3, "changed": 1, "unreadable": 0, "asked": 5}
+
+
+def test_a_freeze_of_an_older_scan_does_not_freeze_the_last_one(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The walk run again with the confirmation succeeded: the last scan says so."""
+    frozen = _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'failed', ?, 1)",
+        int(clock.now) - 600,
+    )
+    _sql(
+        config,
+        "INSERT INTO scan_event (scan_id, ts, event, payload_json) VALUES (?, ?, 'indexer.scan.bulk_change_frozen', ?)",
+        frozen,
+        int(clock.now) - 599,
+        "{}",
+    )
+    _sql(
+        config,
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'ok', ?, 2)",
+        int(clock.now) - 60,
+    )
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["last_scan"].state == "succeeded"
+    assert facts["last_scan"].parts is None
+
+
 def test_an_index_never_scanned_has_no_last_scan(config: Config, store: AppStore, clock: _Clock) -> None:
     """A null state means « still running »: a scan that never was is not listed."""
     assert "last_scan" not in [fact.id for fact in _reads(config, store, clock).index_health()]

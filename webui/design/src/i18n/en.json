@@ -1361,6 +1361,7 @@
         "unidentified_one": "{{figure}} title",
         "unidentified_other": "{{figure}} titles"
       },
+      "scanFrozen": "nothing was indexed: of {{asked}} files sampled, {{gone}} gone, {{changed}} changed, {{unreadable}} unreadable. Check the disk, then run the scan again from the command line with --confirm-bulk-change",
       "scanMode": {
         "quick": "quick scan",
         "incremental": "incremental scan",
@@ -2978,6 +2979,7 @@
     "late": "late",
     "unknown": "unknown",
     "failed": "failed",
+    "frozen": "frozen",
     "none_masculine": "none",
     "inactive_feminine": "inactive"
   },

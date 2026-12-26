@@ -1361,6 +1361,7 @@
         "unidentified_one": "{{figure}} titre",
         "unidentified_other": "{{figure}} titres"
       },
+      "scanFrozen": "rien n'a été indexé : sur {{asked}} fichiers sondés, {{gone}} disparus, {{changed}} modifiés, {{unreadable}} illisibles. Vérifier le disque, puis relancer le balayage en ligne de commande avec --confirm-bulk-change",
       "scanMode": {
         "quick": "balayage rapide",
         "incremental": "balayage incrémental",
@@ -2978,6 +2979,7 @@
     "late": "en retard",
     "unknown": "inconnu",
     "failed": "échoué",
+    "frozen": "figé",
     "none_masculine": "aucun",
     "inactive_feminine": "inactive"
   },

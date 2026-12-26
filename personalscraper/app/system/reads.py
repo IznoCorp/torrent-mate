@@ -164,6 +164,7 @@ class IndexState(StrEnum):
     SUCCEEDED = "succeeded"
     LATE = "late"
     FAILED = "failed"
+    FROZEN = "frozen"
 
 
 class LockHolder(StrEnum):
@@ -688,7 +689,10 @@ def _scan_state(scan: ScanRecord, now: float) -> IndexState | None:
     """
     if scan.status == "running":
         return IndexState.LATE if now - scan.started_at > SCAN_LATE_AFTER_S else None
-    return IndexState.SUCCEEDED if scan.status == "ok" else IndexState.FAILED
+    if scan.status == "ok":
+        return IndexState.SUCCEEDED
+    # A walk the bulk-change guard froze is not a failure like another: a hand lifts it (row 804).
+    return IndexState.FROZEN if scan.frozen is not None else IndexState.FAILED
 
 
 def _command_of_job(job: JobId) -> str:
@@ -987,7 +991,8 @@ class SystemReads:
         ]
         if scan is not None:
             state = _scan_state(scan, self._clock())
-            facts.append(IndexFact("last_scan", state=state, at=scan.started_at, mode=scan.mode))
+            counted = dict(scan.frozen) if state is IndexState.FROZEN and scan.frozen else None
+            facts.append(IndexFact("last_scan", state=state, parts=counted, at=scan.started_at, mode=scan.mode))
         facts += [
             _counted("repair_queue", figures.repair_pending),
             _counted("outbox", figures.outbox_pending),
