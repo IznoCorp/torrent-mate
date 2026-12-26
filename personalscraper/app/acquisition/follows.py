@@ -54,6 +54,7 @@ from personalscraper.acquire.domain import (
     held_pick_of,
 )
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
+from personalscraper.acquire.film_release import Awaited, FilmRelease, awaited_of, film_release_of
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.reconcile import owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
@@ -84,9 +85,11 @@ from personalscraper.app.acquisition.refusals import (
     refuse_not_restorable,
     refuse_ownership_unknown,
     refuse_shared,
+    refuse_show_only,
 )
 from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
 from personalscraper.logger import get_logger
 
@@ -156,6 +159,9 @@ _TAKEABLE_AGAIN = frozenset({"pending", "available", "searching"})
 _SETTLED_STATUSES = frozenset({"up_to_date", "ended"})
 _PENDING_STATUS = "pending"
 _UNVERIFIED_STATUS = "unverified"
+
+#: The card status of a film that is not out yet (row 813), as of a show whose first episode is ahead.
+_ANNOUNCED_STATUS = "announced"
 
 #: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
 #: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
@@ -265,6 +271,9 @@ class FollowView:
             is offered or taken and not yet filed; ``None`` when no such search refused a release.
         pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be
             taken again (``over_size``, ``not_freeleech``, ``gone``, ``failed``); ``None`` when no row is held.
+        release_date: A film's release date while it is still ahead, ISO-8601 (row 813); ``None`` for a show,
+            a film that is out, or one whose date is not known.
+        release_undated: The provider announces the film and names no date for it.
     """
 
     key: str
@@ -294,6 +303,8 @@ class FollowView:
     search_set_aside: RefusedSearch | None = None
     pick_held: str | None = None
     search_key_refused: bool = False
+    release_date: str | None = None
+    release_undated: bool = False
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -379,6 +390,7 @@ class FollowService:
         cadence: Cadence | None = None,
         held_films: HeldFilms | None = None,
         never_taken: Callable[[Collection[str]], set[str]] | None = None,
+        titles: OneTitle | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -401,7 +413,10 @@ class FollowService:
             never_taken: Of the torrents' hashes asked, those whose download is complete and that the arrival
                 watch will never take (lowercase); one read of the client. Without it a removal closes no
                 grabbed ask.
+            titles: The titles the library says (row 811): a follow whose medium the library holds reads the
+                library's title. Without it every follow reads its own.
         """
+        self._titles = titles
         self._never_taken = never_taken
         self._cadence = cadence
         self._held = held_films
@@ -433,6 +448,7 @@ class FollowService:
         owner = self._owner()
         holds = account_rights(self._app_store)
         priming = self._priming()
+        book = self._book()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             repository = FollowRepository(store)
             views: list[FollowView] = []
@@ -443,7 +459,7 @@ class FollowService:
                 whole = repository.row(FollowId(row.id))  # every column: the listing's read omits the year
                 if follow is None or whole is None or not follow.readable_by(actor, owner):
                     continue
-                views.append(self._view(store, ownership, follow, whole, actor, owner, holds, priming))
+                views.append(self._view(store, ownership, follow, whole, actor, owner, holds, priming, book))
         return views
 
     # ── writes ───────────────────────────────────────────────────────────
@@ -474,6 +490,9 @@ class FollowService:
         owner = self._owner()
         if year is None and kind == "movie":
             year = self._film_year(key, title)
+        # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
+        # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
+        release = self._film_release(key) if kind == "movie" else None
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             found = repository.get(key, kind)
@@ -485,6 +504,10 @@ class FollowService:
                 follow = Follow.first_ask(FollowId(row_id), key, Scope.FOLLOW, actor.account_id, now)
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
+            if release is not None:
+                store.follow.set_release(
+                    int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
+                )
             started = self._save(repository, follow)
             row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
@@ -674,6 +697,121 @@ class FollowService:
             moved = self._moved(repository, follow, changed, owner)
         self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started)
+
+    @requires("setEpisodeAside")
+    def set_episode_aside(self, actor: Actor, key: AcquisitionKey, season: int, episode: int | None) -> FollowView:
+        """Stop waiting for one episode (or one whole season) of a followed show: « Ne plus attendre cet épisode ».
+
+        The episode's request ends and STAYS ended: a mark is written (``episode_set_aside``) that the detection
+        reads, so the row is not reopened at the next pass as an abandoned row of a standing follow otherwise is
+        (the 12-12 ruling), no season holding it is asked whole, and neither pass claims a row of it. Its rows
+        that hold no torrent are closed ``abandoned``; so is a row whose complete download the arrival watch
+        will never take (kept for seeding only, not this instance's, taken once already, superseded). A row
+        whose download is still in flight is left: it lands and is filed. NOTHING IS ASKED OF THE TORRENT
+        CLIENT: the torrent stays where it is and goes on seeding. The follow itself goes on for every other
+        episode: a season row open at that moment falls back to its other episodes at the next pass
+        (``PassGatesMixin._apply_cutoff_gate``). :meth:`resume_season` lifts the mark.
+
+        Args:
+            actor: Who asks; a requester of the follow, or ``acquisition.pilot.any``.
+            key: The show's key.
+            season: The season's number.
+            episode: The episode's number; ``None`` sets the whole season aside.
+
+        Returns:
+            The follow as the actor reads it.
+
+        Raises:
+            AppBadRequest: ``request.invalid`` naming ``kind`` for a film (its request ends by « Abandonner la
+                demande »).
+            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+        """
+        now = int(self._clock())
+        # Read before the write transaction: ONE request to the client, never under the writer lock.
+        stranded = self._stranded_hashes(key)
+        with self._guarded(key) as store:
+            follow, row = self._own_show(store, actor, key)
+            written = store.set_aside.mark(int(follow.id), season, episode, at=now, account_id=str(actor.account_id))
+            closed = store.wanted.abandon_set_aside(int(follow.id), season, episode, stranded)
+        for item in closed:
+            self._bus.emit(WantedAbandoned(media_ref=item.media_ref, reason="set_aside"))
+        self._announce_changed(row.media_ref)
+        log.info(
+            "app.follows.episode_set_aside",
+            followed_id=follow.id,
+            account_id=actor.account_id,
+            season=season,
+            episode=episode,
+            written=written,
+            asks_closed=len(closed),
+        )
+        return self._read_one(actor, key, follow.id)
+
+    @requires("resumeSeason")
+    def resume_season(self, actor: Actor, key: AcquisitionKey, season: int) -> FollowView:
+        """Wait again for what was set aside in one season of a followed show: « Reprendre ».
+
+        Every mark of the season is deleted (its episodes' and the season's own). When one was, the follow is
+        primed: its detection reopens what is still missing, and its passes take the rows again.
+
+        Args:
+            actor: Who asks; a requester of the follow, or ``acquisition.pilot.any``.
+            key: The show's key.
+            season: The season's number.
+
+        Returns:
+            The follow as the actor reads it.
+
+        Raises:
+            AppBadRequest: ``request.invalid`` naming ``kind`` for a film.
+            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+        """
+        with self._guarded(key) as store:
+            follow, row = self._own_show(store, actor, key)
+            lifted = store.set_aside.lift_season(int(follow.id), season)
+        log.info(
+            "app.follows.season_resumed",
+            followed_id=follow.id,
+            account_id=actor.account_id,
+            season=season,
+            lifted=lifted,
+        )
+        if lifted:
+            self._announce_changed(row.media_ref)
+            self._ask_prime(actor, follow.id)
+        return self._read_one(actor, key, follow.id)
+
+    def _own_show(self, store: AcquireStore, actor: Actor, key: AcquisitionKey) -> tuple[Follow, FollowedSeries]:
+        """The standing show follow the key names, the actor's to pilot (inside the caller's transaction).
+
+        Args:
+            store: The open store.
+            actor: Who acts.
+            key: The medium's key.
+
+        Returns:
+            The follow and its row.
+
+        Raises:
+            AppBadRequest: ``request.invalid`` naming ``kind`` when the follow is a film's.
+            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every
+                acquisition.
+        """
+        repository = FollowRepository(store)
+        follow = self._standing(repository, key)
+        row = repository.row(follow.id)
+        if row is None:
+            raise refuse_not_found(key)
+        if row.kind != "show":
+            raise refuse_show_only()
+        if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())]):
+            raise refuse_not_requester(key)
+        return follow, row
 
     @requires("deleteFollow")
     def remove(self, actor: Actor, key: AcquisitionKey) -> None:
@@ -1206,8 +1344,24 @@ class FollowService:
             if follow is None or row is None:
                 raise refuse_not_found(key)
             return self._view(
-                store, ownership, follow, row, actor, owner, account_rights(self._app_store), self._priming()
+                store,
+                ownership,
+                follow,
+                row,
+                actor,
+                owner,
+                account_rights(self._app_store),
+                self._priming(),
+                self._book(),
             )
+
+    def _book(self) -> TitleBook:
+        """The titles the library says, read once for one answer (row 811).
+
+        Returns:
+            The book; an empty one when no reader is wired.
+        """
+        return self._titles.book() if self._titles is not None else NO_LIBRARY_TITLES
 
     def _priming(self) -> set[int]:
         """The follows a ``prime`` is queued or running for, read from the supervisor's queue.
@@ -1252,6 +1406,7 @@ class FollowService:
         owner: AccountId,
         holds: RightCheck,
         priming: set[int],
+        book: TitleBook = NO_LIBRARY_TITLES,
     ) -> FollowView:
         """Build a follow's answer from its row, its rows in the queue, the library and its requesters.
 
@@ -1264,6 +1419,7 @@ class FollowService:
             owner: The account a requester-less follow is the ask of.
             holds: Whether an account's role holds a right.
             priming: The follows a prime is queued or running for.
+            book: The titles the library says: a medium it holds is said with its title (row 811).
 
         Returns:
             The answer.
@@ -1272,7 +1428,8 @@ class FollowService:
         own = next((one for one in requesters if one.account_id == actor.account_id), None)
         in_force: InForce = follow.in_force(holds)
         card = self._card(store, row)
-        status, aired, owned, next_air = self._status(store, ownership, row, card)
+        awaited = self._awaited(row, card)
+        status, aired, owned, next_air = self._status(store, ownership, row, card, awaited)
         asks = self._ask_counts(store, row)
         # « À JOUR » IS NEVER SAID BESIDE AN ASK THAT WAITS (row 895): the catalogue's aired episodes are all held,
         # and a row of the follow still waits on a search (a season asked, an episode the catalogue does not
@@ -1281,9 +1438,12 @@ class FollowService:
         if row.kind == "show" and asks is not None and status in _SETTLED_STATUSES:
             status = _PENDING_STATUS if asks.found_nothing + asks.all_filtered > 0 else _UNVERIFIED_STATUS
         added_at = own.since if own is not None and own.since > 0 else row.added_at
+        # SAID ONLY WHILE THE CARD READS « ANNONCÉ » (row 813): a release a person's own search found or took
+        # before the date is on its way, and the card then says that.
+        announced = awaited if row.kind == "movie" and status == _ANNOUNCED_STATUS else None
         return FollowView(
             key=follow.key.wire,
-            title=row.title,
+            title=book.of(row.media_ref, row.kind, row.title),
             kind=row.kind,
             year=row.year,
             # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a
@@ -1300,7 +1460,10 @@ class FollowService:
                 for item in self._rows(store, row, kind)
                 if item.last_search_at is not None and item.last_search_at >= added_at
             ),
-            next_search_at=self._next_search_at(store, row),
+            # NO SEARCH IS PROMISED BEFORE THE RELEASE: the pass leaves the film alone until its date.
+            next_search_at=None
+            if awaited is not None and awaited.release_date is not None
+            else self._next_search_at(store, row),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
@@ -1318,7 +1481,23 @@ class FollowService:
             replacing=row.kind == "movie" and row.replace_owned,
             search_set_aside=self._search_set_aside(store, row),
             pick_held=self._pick_held(store, row),
+            release_date=announced.release_date if announced is not None else None,
+            release_undated=announced is not None and announced.release_date is None,
         )
+
+    def _awaited(self, row: FollowedSeries, card: FollowCard | None) -> Awaited | None:
+        """Whether a film follow's film is not out yet, from the release kept on its row (row 813).
+
+        Args:
+            row: The follow's row.
+            card: Its card facts.
+
+        Returns:
+            The wait to say; ``None`` for a show, a film that is out, or one nothing is known of.
+        """
+        if row.kind != "movie" or card is None:
+            return None
+        return awaited_of(card.release_date, card.unreleased, self._today())
 
     def _pick_held(self, store: AcquireStore, row: FollowedSeries) -> str | None:
         """Why the release a person picked for one of the follow's rows was not taken.
@@ -1371,6 +1550,31 @@ class FollowService:
             log.warning("app.follows.year_unresolved", media_ref=str(key.ref()), exc_info=True)
             return None
         return resolved.year
+
+    def _film_release(self, key: AcquisitionKey) -> FilmRelease | None:
+        """A film's release, read from TMDB by the film's own TMDB id, at the moment it is followed (row 813).
+
+        Fail-soft: a film with no TMDB id, a provider that is not wired or does not answer leave the release
+        unread, and the next detection reads it.
+
+        Args:
+            key: The film's key.
+
+        Returns:
+            The release, or ``None`` when it could not be read.
+        """
+        tmdb_id = key.ref().tmdb_id
+        if self._clients is None or tmdb_id is None:
+            return None
+        try:
+            with self._clients() as (tmdb_client, _):
+                read = getattr(tmdb_client, "get_movie", None)
+                if not callable(read):
+                    return None
+                return film_release_of(read(tmdb_id))
+        except Exception:  # the next detection reads what was not read here
+            log.warning("app.follows.release_unread", media_ref=str(key.ref()), exc_info=True)
+            return None
 
     def _card(self, store: AcquireStore, row: FollowedSeries) -> FollowCard | None:
         """A follow's card facts, its poster resolved by the follow's own ids and stored when the row has none.
@@ -1627,7 +1831,12 @@ class FollowService:
         )
 
     def _status(
-        self, store: AcquireStore, ownership: OwnershipReader, row: FollowedSeries, card: FollowCard | None
+        self,
+        store: AcquireStore,
+        ownership: OwnershipReader,
+        row: FollowedSeries,
+        card: FollowCard | None,
+        awaited: Awaited | None = None,
     ) -> tuple[str, int | None, int | None, str | None]:
         """Derive a follow's card status from the single derivation, with its show counts.
 
@@ -1636,6 +1845,7 @@ class FollowService:
             ownership: What the library holds.
             row: The follow's row.
             card: Its card facts (the show's production status).
+            awaited: A film that is not out yet (row 813); ``None`` otherwise.
 
         Returns:
             ``(status, aired, owned, next air date)``; the counts and the date ``None`` for a film.
@@ -1653,6 +1863,7 @@ class FollowService:
                     wanted_status=status,
                     last_search_outcome=outcome,
                     last_search_found=found,
+                    awaited=awaited is not None,
                 ),
                 None,
                 None,
@@ -1660,15 +1871,22 @@ class FollowService:
             )
         episodes, _, _ = episode_states(store, ownership, row, today)
         states = [one.state for one in episodes if one.state != "announced"]
+        # AN EPISODE SET ASIDE BY HAND IS NOT AWAITED: it keeps the show neither « à récupérer » nor « non
+        # vérifié ». One still in motion (its download in flight) counts until it lands.
+        waited = [
+            one.state
+            for one in episodes
+            if one.state != "announced" and not (one.set_aside and one.state not in _ACQUIRING)
+        ]
         ahead = sorted(one.air_date for one in episodes if one.state == "announced" and one.air_date)
         aired = len(states) if states else None
         status = derive_follow_status(
             active=row.active,
             aired_count=aired,
-            to_grab_count=states.count("to_grab") if states else None,
-            acquiring_count=sum(1 for one in states if one in _ACQUIRING) if states else None,
-            pending_count=states.count("pending") if states else None,
-            unverified_count=states.count("unverified") if states else None,
+            to_grab_count=waited.count("to_grab") if states else None,
+            acquiring_count=sum(1 for one in waited if one in _ACQUIRING) if states else None,
+            pending_count=waited.count("pending") if states else None,
+            unverified_count=waited.count("unverified") if states else None,
             announced_count=len(ahead),
             series_status=card.series_status if card is not None else None,
         )

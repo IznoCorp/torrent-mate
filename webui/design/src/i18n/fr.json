@@ -1948,6 +1948,9 @@
         "ended": "Terminé"
       },
       "announcedOn": "Annoncé · {{date}}",
+      "releaseOn": "Sortie prévue le {{date}}",
+      "releaseUndated": "Annoncé, date inconnue",
+      "noSearchBeforeRelease": "Pas de recherche automatique avant la sortie.",
       "movieStatus": {
         "up_to_date": "Acquis",
         "ended": "Acquis",
@@ -2827,6 +2830,8 @@
       "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
       "searchVerdictDue": "Cherché, rien trouvé — prochaine recherche à la prochaine passe.",
       "searchVerdictBare": "Cherché, rien trouvé.",
+      "awaitedRelease": "Sortie prévue le {{date}} — pas de recherche automatique avant cette date.",
+      "awaitedUndated": "Annoncé, date inconnue.",
       "plexChecking": "Rangé dans la médiathèque — vérification Plex en cours.",
       "searchRefused": "Cherché : {{verdict}} — prochaine recherche le {{day}}.",
       "searchRefusedDue": "Cherché : {{verdict}} — prochaine recherche à la prochaine passe.",
@@ -3492,6 +3497,20 @@
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
+      "episodeSetAside": {
+        "act": "Ne plus attendre cet épisode",
+        "actSeason": "Ne plus attendre cette saison",
+        "seasonSaid": "la saison {{season}}",
+        "heading": "Ne plus attendre {{unit}} de « {{title}} » ?",
+        "bodyBefore": "{{unit}} de ",
+        "bodyAfter": " ne sera plus cherché ni récupéré : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent reste dans qBittorrent et continue de partager ; rien n'est supprimé, et le suivi continue pour les autres épisodes. Pour l'attendre à nouveau : « Reprendre », sur la ligne de sa saison dans la fiche du suivi.",
+        "confirm": "Ne plus attendre",
+        "cancel": "Continuer d'attendre",
+        "done": "{{unit}} de « {{title}} » n'est plus attendu : son torrent reste en partage, rien n'est supprimé.",
+        "refused": "La demande a été refusée : l'épisode est toujours attendu.",
+        "held": "Hors connexion : la demande partira au retour du réseau, {{unit}} de « {{title}} » est attendu d'ici là.",
+        "failed": "Le réseau n'a pas répondu : rien ne confirme que {{unit}} de « {{title}} » n'est plus attendu."
+      },
       "requestDrop": {
         "act": "Abandonner la demande",
         "bodyAfterLeft": " est abandonnée : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent reste dans qBittorrent et continue de partager ; rien n'est supprimé. Pour le reprendre, redemandez-le depuis sa fiche.",
@@ -3529,6 +3548,15 @@
       "refused": "Le serveur a refusé : l'action n'a pas été faite."
     },
     "media": {
+      "seasonResume": {
+        "act": "Reprendre",
+        "setAside": "{{count}} épisode mis de côté",
+        "setAsideMany": "{{count}} épisodes mis de côté",
+        "done": "Saison {{season}} de « {{title}} » : les épisodes mis de côté sont de nouveau attendus.",
+        "refused": "Saison {{season}} de « {{title}} » : la reprise a été refusée, ses épisodes restent de côté.",
+        "held": "Hors connexion : la reprise de la saison {{season}} de « {{title}} » partira au retour du réseau.",
+        "failed": "Le réseau n'a pas répondu : la reprise de la saison {{season}} de « {{title}} » n'est pas confirmée."
+      },
       "seasonAsked": "Saison {{season}} de « {{title}} » demandée — {{count}} épisodes à récupérer.",
       "seasonAskedOne": "Saison {{season}} de « {{title}} » demandée — 1 épisode à récupérer.",
       "seasonAskedNone": "Saison {{season}} de « {{title}} » demandée — aucun épisode à récupérer.",

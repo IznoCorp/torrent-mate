@@ -603,6 +603,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/followed/{followedId}/seasons/{season}/set-aside": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop waiting for one episode, or one whole season, of a followed show
+         * @description « Ne plus attendre cet épisode »: the act of a followed show's episode whose complete download will never be filed (kept for seeding only, not this instance's, taken once already). The episode's request ends and STAYS ended: a mark is kept that the detection reads, so the request is not reopened at the next pass as an abandoned request of a standing follow otherwise is; no season holding a mark is asked whole, and neither the search nor the grab takes a row of it. Requests holding no torrent, and those whose complete download will never be filed, are closed; a download still in flight is left to land. Nothing is asked of the torrent client: the torrent stays and goes on seeding. The follow goes on for every other episode. `resumeSeason` takes the mark back. Refused `request.invalid` (naming `kind`) on a film, whose request ends by `deleteFollow`.
+         */
+        post: operations["setEpisodeAside"];
+        /**
+         * Wait again for what was set aside in one season of a followed show
+         * @description « Reprendre », on the season's row of the follow's panel: every mark of the season is deleted (its episodes' and the season's own). When one was, the follow is primed: its detection asks again for what is still missing. Never destructive, so never confirmed. Asking the season whole (`grabSeasonForFollow`) takes its marks back too.
+         */
+        delete: operations["resumeSeason"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/follows/{followedId}/seasons/{season}/grab": {
         parameters: {
             query?: never;
@@ -2223,6 +2247,13 @@ export interface components {
             searchQueued?: boolean;
             /** @description the last search of this waiting acquisition was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): the card is blocked, no wait repairs it, and the interface says the trackers' identifier is to be corrected. Served only when true */
             trackerKeyRefused?: boolean;
+            /**
+             * Format: date
+             * @description the film's release date, while it is ahead and the request waits on a search: the card says the film is not out yet and that it is not searched before that date, rather than « cherché, rien trouvé ». Left out otherwise (row 813)
+             */
+            releaseDate?: string;
+            /** @description the film is announced with no release date, and the request waits on a search. Left out otherwise (row 813) */
+            releaseUndated?: boolean;
         };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {
@@ -2362,6 +2393,13 @@ export interface components {
             paused?: boolean;
             /** @description a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise. */
             replacing?: boolean;
+            /**
+             * Format: date
+             * @description a film's release date, while it is still ahead and nothing was found nor taken for the film: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
+             */
+            releaseDate?: string;
+            /** @description the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813) */
+            releaseUndated?: boolean;
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
         OwnedCopy: {
@@ -3640,6 +3678,8 @@ export interface components {
             lastSearchOutcome?: string | null;
             /** @description acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true */
             kept?: boolean;
+            /** @description a person stopped waiting for this episode (`setEpisodeAside`), or for its whole season, and the library does not hold it: no pass detects, searches nor takes it until `resumeSeason`. Left out otherwise */
+            setAside?: boolean;
         };
         SeasonCompleteness: {
             season: number;
@@ -3652,6 +3692,8 @@ export interface components {
             /** @description episodes announced and not yet aired */
             announced: number;
             episodes: components["schemas"]["EpisodeCompleteness"][];
+            /** @description how many of the season's episodes a person stopped waiting for: what « Reprendre » (`resumeSeason`) takes back. Left out when none */
+            setAside?: number;
         };
         FollowCompleteness: {
             /** @description the follow's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A), as every follow operation names it in its path */
@@ -5543,6 +5585,99 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setEpisodeAside: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
+                followedId: string;
+                /** @description the season's number; 0 is the specials */
+                season: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description the episode's number; null, or no body, sets the whole season aside */
+                    episode?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description the follow, as the caller reads it after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Follow"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description no standing follow answers to that key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    resumeSeason: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
+                followedId: string;
+                /** @description the season's number; 0 is the specials */
+                season: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the follow, as the caller reads it after the act */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Follow"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description no standing follow answers to that key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

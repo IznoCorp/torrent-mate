@@ -112,6 +112,8 @@ def _make_ctx(
         existing if existing is not None and existing.status in kw.get("statuses", (existing.status,)) else None
     )
     store.wanted.add.return_value = 42
+    # No episode was set aside by hand: a bare double would answer a truthy mark for every one.
+    store.set_aside.holds.return_value = False
 
     ownership = MagicMock()
     ownership.owns.return_value = owned

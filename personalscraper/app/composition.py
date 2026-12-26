@@ -76,6 +76,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.sheets import MediaSheets
@@ -763,6 +764,24 @@ def _build_system_services(
     )
 
 
+def _one_title(index_db: Path) -> OneTitle:
+    """Build the reader of the titles the library says, and give it to the torrents' reads (row 811).
+
+    Args:
+        index_db: ``library.db``'s path.
+
+    Returns:
+        The reader: a medium the library holds is said with the library's title on every screen.
+    """
+    from personalscraper.app.library.one_title import OneTitle  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.app.trackers.media import say_library_titles  # noqa: PLC0415 — idem
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    titles = OneTitle(LibraryIndex(index_db))
+    say_library_titles(titles)
+    return titles
+
+
 def _follow_titles(config: Config, ids: frozenset[int]) -> dict[int, str]:
     """Read the title of each follow a run names, from ``acquire.db``, opened for this call.
 
@@ -966,6 +985,8 @@ def _build_tunnel_services(
     search = v1_candidate_search(config, settings, providers)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None
+    # ONE TITLE PER MEDIUM (row 811): built once, so the cards of one read share one read of the library.
+    titles = _one_title(index_db)
 
     def name_of(account: AccountId) -> str:
         """An account's display name.
@@ -1005,6 +1026,7 @@ def _build_tunnel_services(
                 cadence=cadence_from_config(config.acquire.cadence),
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
+                titles=titles,
             ),
             client if client is not None else _NoDownloads(),
             StagingTree(config),
@@ -1317,6 +1339,8 @@ def _build_acquisition_services(
         return IndexerOwnershipChecker(index_db)
 
     held_films = IndexedFilms(LibraryIndex(index_db))
+    # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
+    titles = _one_title(index_db)
 
     def build_authority(store: ConcreteAcquireStore, client: object | None) -> DeleteAuthority:
         """The filing's delete authority over one store and the borrowed client, as the pipeline builds it.
@@ -1356,6 +1380,7 @@ def _build_acquisition_services(
         clients=lambda: scoped_provider_clients(providers),
         cadence=cadence_from_config(config.acquire.cadence),
         held_films=held_films,
+        titles=titles,
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
         never_taken=NeverTaken(
             SharedTorrentClient(config.torrent).downloads_of,
@@ -1385,6 +1410,7 @@ def _build_acquisition_services(
             kept=SharedTorrentClient(config.torrent).kept_of
             if config.torrent.active and not config.torrent.active_client_disabled()
             else None,
+            titles=titles,
         ),
         releases=ReleaseOffers(open_store=open_store, owner=owner),
         ranking=RankingPreview(
@@ -1396,6 +1422,7 @@ def _build_acquisition_services(
             indexer_db=index_db,
             follows=_PerCallFollowLookup(open_store),
             owned_copy=owned_copies.owned_copy,
+            titles=titles,
         ),
         suggestions=Suggestions(
             open_store=open_store,
@@ -1406,6 +1433,7 @@ def _build_acquisition_services(
             owner=owner,
             bus=event_bus,
             sources_missing=partial(recommendation_sources_missing, config),
+            titles=titles,
         ),
         sources=RecommendationSources(config=config, open_store=open_store),
         triggers=AcquisitionRuns(

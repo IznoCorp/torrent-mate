@@ -1948,6 +1948,9 @@
         "ended": "Ended"
       },
       "announcedOn": "Announced · {{date}}",
+      "releaseOn": "Release expected on {{date}}",
+      "releaseUndated": "Announced, date unknown",
+      "noSearchBeforeRelease": "No automatic search before the release.",
       "movieStatus": {
         "up_to_date": "Acquired",
         "ended": "Acquired",
@@ -2827,6 +2830,8 @@
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
+      "awaitedRelease": "Release expected on {{date}} — no automatic search before that date.",
+      "awaitedUndated": "Announced, date unknown.",
       "plexChecking": "Shelved in the library — Plex check under way.",
       "searchRefused": "Searched: {{verdict}} — next search on {{day}}.",
       "searchRefusedDue": "Searched: {{verdict}} — next search at the next pass.",
@@ -3492,6 +3497,20 @@
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
+      "episodeSetAside": {
+        "act": "Stop waiting for this episode",
+        "actSeason": "Stop waiting for this season",
+        "seasonSaid": "season {{season}}",
+        "heading": "Stop waiting for {{unit}} of “{{title}}”?",
+        "bodyBefore": "{{unit}} of ",
+        "bodyAfter": " will no longer be searched nor downloaded: its download will not be shelved in the library. Its torrent stays in qBittorrent and keeps seeding; nothing is deleted, and the follow goes on for the other episodes. To wait for it again: “Resume”, on its season's row in the follow's sheet.",
+        "confirm": "Stop waiting",
+        "cancel": "Keep waiting",
+        "done": "{{unit}} of “{{title}}” is no longer awaited: its torrent keeps seeding, nothing is deleted.",
+        "refused": "The request was refused: the episode is still awaited.",
+        "held": "Offline: the request will go out when the network is back, {{unit}} of “{{title}}” is awaited until then.",
+        "failed": "The network did not answer: nothing confirms that {{unit}} of “{{title}}” is no longer awaited."
+      },
       "requestDrop": {
         "act": "Drop the request",
         "bodyAfterLeft": " is dropped: its download will not be shelved in the library. Its torrent stays in qBittorrent and keeps seeding; nothing is deleted. To take it up again, ask for it again from its sheet.",
@@ -3529,6 +3548,15 @@
       "refused": "The server refused: the action was not done."
     },
     "media": {
+      "seasonResume": {
+        "act": "Resume",
+        "setAside": "{{count}} episode set aside",
+        "setAsideMany": "{{count}} episodes set aside",
+        "done": "Season {{season}} of “{{title}}”: the episodes set aside are awaited again.",
+        "refused": "Season {{season}} of “{{title}}”: resuming was refused, its episodes stay set aside.",
+        "held": "Offline: resuming season {{season}} of “{{title}}” will go out when the network is back.",
+        "failed": "The network did not answer: resuming season {{season}} of “{{title}}” is not confirmed."
+      },
       "seasonAsked": "Season {{season}} of “{{title}}” requested — {{count}} episodes to download.",
       "seasonAskedOne": "Season {{season}} of “{{title}}” requested — 1 episode to download.",
       "seasonAskedNone": "Season {{season}} of “{{title}}” requested — no episode to download.",

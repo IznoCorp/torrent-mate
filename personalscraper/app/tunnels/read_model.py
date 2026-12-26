@@ -241,6 +241,9 @@ class Acquisition:
             hold of a release a person picked among them; ``None`` when it left none.
         search_queued: A pass asked for its follow (a prime, a search or a grab) waits in the supervisor's
             queue, not started, and the row is still ``pending``: its ask is in the queue.
+        release_date: Its film's release date while that date is ahead, ISO-8601 (row 813): the pass does not
+            search the film before it; ``None`` for an episode, a season, or a film that is out.
+        release_undated: The provider announces its film and names no date for it.
     """
 
     wanted_id: int
@@ -271,6 +274,8 @@ class Acquisition:
     #: What the row's last search found and which demand refused it (``wanted.last_search_refusals_json``).
     last_search_refusals: SearchRefusals | None = None
     search_queued: bool = False
+    release_date: str | None = None
+    release_undated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -562,6 +567,9 @@ class Card:
             apart from a search that found nothing, and the row stays in « À traiter » (the auditor's ruling
             of 2026-12-22).
         next_search_at: When its own cadence tier makes its next search due, epoch seconds.
+        release_date: Its film's release date while it is ahead and the row waits on a search (row 813): the
+            card says « sortie prévue le … », and that no search runs before it.
+        release_undated: Its film is announced with no date, and the row waits on a search.
         replacing: Its acquisition replaces a copy the library holds, from the ask until the replacement ends
             (row 1012): the card says the held version will be replaced at the filing.
         pick_held: Why the release a person picked for it was not taken, while its row is held for that pick
@@ -596,6 +604,8 @@ class Card:
     series: bool = False
     poster: str | None = None
     found_nothing: bool = False
+    release_date: str | None = None
+    release_undated: bool = False
     all_filtered: bool = False
     next_search_at: int | None = None
     replacing: bool = False
@@ -2224,6 +2234,9 @@ class CardReads:
             and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
             all_filtered=acquisition.status == _PENDING and acquisition.last_search_outcome == _FILTERED_OUTCOME,
             next_search_at=acquisition.next_search_at,
+            # A FILM NOT OUT YET (row 813), said while its row still waits on a search.
+            release_date=acquisition.release_date if acquisition.status == _PENDING else None,
+            release_undated=acquisition.release_undated and acquisition.status == _PENDING,
             replacing=acquisition.replacing,
             # Said only while the row still waits to be taken: a release grabbed since is the pick met.
             pick_held=None if acquisition.grabbed_hash is not None else held_pick_of(acquisition.last_grab_reason),

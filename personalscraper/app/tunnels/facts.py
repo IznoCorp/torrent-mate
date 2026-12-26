@@ -24,12 +24,14 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
+from datetime import date
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence, next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.film_release import awaited_of
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
@@ -55,6 +57,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.app.acquisition.completeness import OwnershipReader
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
     from personalscraper.conf.models.api_config import TorrentConfig
 
@@ -125,6 +128,8 @@ class AcquireFacts:
         clock: Callable[[], float] = time.time,
         open_ownership: Callable[[], OwnershipReader] | None = None,
         queued_follows: Callable[[], Collection[int]] | None = None,
+        titles: OneTitle | None = None,
+        today: Callable[[], date] = date.today,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -141,7 +146,12 @@ class AcquireFacts:
             queued_follows: The follows a pass waiting in the supervisor's queue is scoped to
                 (:func:`queued_follow_passes`): a ``pending`` row of one of them says its ask is in the
                 queue. Without it no row says so.
+            titles: The titles the library says (row 811): a card whose medium the library holds reads the
+                library's title. Without it every card reads its follow's.
+            today: Today's date, which a film's release date is read against (row 813).
         """
+        self._titles = titles
+        self._today = today
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._name_of = name_of
@@ -288,9 +298,17 @@ class AcquireFacts:
         key = AcquisitionKey.of(item.media_ref, follow_kind).wire
         provenance = store.provenance.by_hash(item.grabbed_hash) if item.grabbed_hash is not None else None
         card = store.follow.card(item.followed_id)
+        awaited = (
+            awaited_of(card.release_date, card.unreleased, self._today())
+            if card is not None and item.kind == "movie"
+            else None
+        )
+        title = (follow.title if follow is not None else "") or key
+        if self._titles is not None:
+            title = self._titles.book().of(item.media_ref, follow_kind, title)
         return Acquisition(
             wanted_id=item.id,
-            title=(follow.title if follow is not None else "") or key,
+            title=title,
             kind=TunnelKind(item.kind),
             status=item.status,
             enqueued_at=item.enqueued_at,
@@ -301,7 +319,12 @@ class AcquireFacts:
             last_search_at=item.last_search_at,
             last_search_outcome=item.last_search_outcome,
             last_search_found=item.last_search_found,
-            next_search_at=self._next_search_at(item, follow),
+            # NO SEARCH IS PROMISED BEFORE THE RELEASE (row 813): the pass leaves the film alone until its date.
+            next_search_at=None
+            if awaited is not None and awaited.release_date is not None
+            else self._next_search_at(item, follow),
+            release_date=awaited.release_date if awaited is not None else None,
+            release_undated=awaited is not None and awaited.release_date is None,
             grabbed_hash=item.grabbed_hash,
             grabbed_at=provenance.grabbed_at if provenance is not None else None,
             release_name=(provenance.release_name or None) if provenance is not None else None,

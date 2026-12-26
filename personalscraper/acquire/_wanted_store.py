@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterable
 from contextlib import AbstractContextManager
 
+from personalscraper.acquire._set_aside_store import COVERED_BY_A_MARK
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_wanted,
@@ -228,18 +229,21 @@ class _WantedSubStore:
             wanted_id: Rowid of the ``wanted`` row.
             now: Unix epoch seconds (stamps ``last_search_at``).
 
+        A row whose episode a person set aside (``episode_set_aside``, migration 052) is never claimed:
+        it is not searched again until « Reprendre » lifts the mark.
+
         Returns:
             ``True`` if this caller won the claim; ``False`` otherwise.
         """
         with self._write_tx(self._conn):
             cur = self._conn.execute(
-                """
+                f"""
                 UPDATE wanted
                 SET status = 'searching',
                     attempts = attempts + 1,
                     last_search_at = ?
-                WHERE id = ? AND status = 'pending'
-                """,
+                WHERE id = ? AND status = 'pending' AND NOT {COVERED_BY_A_MARK}
+                """,  # noqa: S608 — a constant predicate, no value interpolated
                 (now, wanted_id),
             )
             return cur.rowcount == 1
@@ -295,9 +299,12 @@ class _WantedSubStore:
             wanted_id: Rowid of the ``wanted`` row.
             now: Unix epoch seconds (stamps ``last_search_at``).
 
+        A row whose episode a person set aside (``episode_set_aside``, migration 052) is never claimed:
+        nothing is grabbed for it until « Reprendre » lifts the mark.
+
         Returns:
             ``True`` if this caller won the claim; ``False`` otherwise (a
-            concurrent winner, or a row that is no longer 'available').
+            concurrent winner, a row that is no longer 'available', or one a mark covers).
         """
         with self._write_tx(self._conn):
             cur = self._conn.execute(
@@ -307,8 +314,8 @@ class _WantedSubStore:
                     last_search_at = ?,
                     last_grab_reason = CASE WHEN last_grab_reason IN ({_HOLD_MARKS}) THEN last_grab_reason END,
                     last_grab_at = CASE WHEN last_grab_reason IN ({_HOLD_MARKS}) THEN last_grab_at END
-                WHERE id = ? AND status = 'available'
-                """,  # noqa: S608 — only placeholders are interpolated
+                WHERE id = ? AND status = 'available' AND NOT {COVERED_BY_A_MARK}
+                """,  # noqa: S608 — only placeholders and a constant predicate are interpolated
                 (now, *_HOLD, *_HOLD, wanted_id),
             )
             return cur.rowcount == 1
@@ -978,6 +985,58 @@ class _WantedSubStore:
                 ORDER BY id
                 """,  # noqa: S608 — only placeholders are interpolated
                 (followed_id, *wanted),
+            ).fetchall()
+            if rows:
+                ids = [int(row["id"]) for row in rows]
+                id_marks = ", ".join("?" for _ in ids)
+                self._conn.execute(
+                    f"UPDATE wanted SET status = 'abandoned' WHERE id IN ({id_marks})",  # noqa: S608 — idem
+                    ids,
+                )
+        return [_row_to_wanted(r) for r in rows]
+
+    def abandon_set_aside(
+        self, followed_id: int, season: int, episode: int | None, hashes: Collection[str]
+    ) -> list[WantedItem]:
+        """Close ``abandoned`` the rows of an episode (or a season) a person set aside, and return them.
+
+        Closed: its rows waiting on a search or on a grab that hold no torrent, and its rows holding one of
+        *hashes* (a complete download the arrival watch will never take). A row whose download is in flight
+        is left: its torrent lands and is filed as it would have been. Only rows are closed: nothing is
+        asked of the torrent client.
+
+        Args:
+            followed_id: The follow's rowid.
+            season: The season's number.
+            episode: The episode's number; ``None`` closes the season's own row and its episodes' rows.
+            hashes: The hashes of the downloads that will never be filed, in any letter case.
+
+        Returns:
+            The rows closed, as they were before the close, by id.
+        """
+        stranded = sorted({one.lower() for one in hashes})
+        marks = ", ".join("?" for _ in stranded)
+        held = (
+            f" OR (status IN ('grabbed', 'fallback_episodes') AND lower(grabbed_hash) IN ({marks}))" if stranded else ""
+        )
+        scope = "kind IN ('episode', 'season')" if episode is None else "kind = 'episode' AND episode = ?"
+        where = (
+            f"followed_id = ? AND season = ? AND {scope}"
+            f" AND ((status IN ('pending', 'available') AND grabbed_hash IS NULL){held})"
+        )
+        params: tuple[object, ...] = (followed_id, season, *(() if episode is None else (episode,)), *stranded)
+        self._conn.row_factory = sqlite3.Row
+        with self._write_tx(self._conn):
+            rows = self._conn.execute(
+                f"""
+                SELECT id, followed_id, media_ref_json, kind, season, episode,
+                       status, criteria_json, enqueued_at, last_search_at, attempts,
+                       grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                       outage_streak, carried,
+                       absorbed_by, trigger
+                FROM wanted WHERE {where} ORDER BY id
+                """,  # noqa: S608 — only placeholders and constant fragments are interpolated
+                params,
             ).fetchall()
             if rows:
                 ids = [int(row["id"]) for row in rows]

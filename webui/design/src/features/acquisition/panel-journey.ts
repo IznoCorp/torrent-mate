@@ -21,6 +21,7 @@ import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction, reassignOffered } from "./reassign";
 import { requestDropAction } from "./request-drop";
+import { episodeSetAsideAction } from "./episode-set-aside";
 import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
@@ -515,6 +516,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           heldRights().holds("acquisition.reassign") && reassignKey !== null && reassignOffered(cache, title) ? reassignAction("card", title, reassignKey) : null,
           // « ABANDONNER LA DEMANDE », where the person stands (row 1016): a one-off its asker may drop, nothing grabbed.
           requestDropAction(own, title, heldRights().id),
+          // « NE PLUS ATTENDRE CET ÉPISODE », where the person stands: a followed show's episode never filed.
+          episodeSetAsideAction(own, title),
         ], heldAcquisition(title), heldRights()),
       },
     ],

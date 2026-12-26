@@ -204,12 +204,15 @@ class DetectPass(Protocol):
 class SearchPass(Protocol):
     """What the worker asks of the acquisition service for a search (:meth:`AcquisitionService.run_search`)."""
 
-    def run_search(self, *, limit: int | None = None, followed_id: int | None = None) -> SearchRunSummary:
+    def run_search(
+        self, *, limit: int | None = None, followed_id: int | None = None, before_release: bool = False
+    ) -> SearchRunSummary:
         """Run the search pass over the pending wanted items.
 
         Args:
             limit: The most items attempted; ``None`` for all.
             followed_id: Restrict the pass to one follow; ``None`` for the whole queue.
+            before_release: Search a film whose release date is still ahead: a person's own ask only.
 
         Returns:
             The pass's counts.
@@ -330,7 +333,14 @@ def run_acquisition_job(
         if engine.search is None:
             raise AcquisitionUnavailable("the engine has no search service")
         reconciled = _reconciled_or_blind(engine.before_search, "search", run_uid)
-        searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
+        # A SEARCH of one acquisition is a person's own ask (« Chercher maintenant »): it searches a film
+        # before its release date. The schedule's pass and a follow's amorce never do (row 813).
+        by_hand = job.kind is JobKind.SEARCH and job.followed_id is not None
+        searched = (
+            engine.search.run_search(limit=job.limit, followed_id=job.followed_id, before_release=True)
+            if by_hand
+            else engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
+        )
         _log_pass("search", job, run_uid, asdict(searched))
         inconclusive = bool(searched.unverified) and not (searched.available or searched.waiting or searched.abandoned)
         # The step says what the job says: recorded « success », the run's page read « échoué » over

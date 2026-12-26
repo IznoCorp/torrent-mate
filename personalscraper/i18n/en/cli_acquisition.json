@@ -270,6 +270,7 @@
       "cell_skipped_owned": "skipped-owned",
       "cell_skipped_dup": "skipped-dup",
       "cell_skipped_covered": "skipped-covered (season)",
+      "cell_skipped_set_aside": "skipped (set aside by hand)",
       "cell_skipped_partial": "skipped-partial (seasons not read: {{seasons}})",
       "cell_resurrect_dry": "resurrect (dry-run)",
       "cell_resurrected": "resurrected",

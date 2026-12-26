@@ -72,6 +72,7 @@ from personalscraper.acquire._provenance_store import ProvenanceRow, _Provenance
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._ratio_store import _GrabCostSubStore, _TorrentUploadSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
+from personalscraper.acquire._set_aside_store import _SetAsideSubStore
 from personalscraper.acquire._stall_watch import _StallWatchSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
@@ -989,9 +990,37 @@ class _FollowSubStore:
             The facts, or ``None`` when the row does not exist.
         """
         row = self._conn.execute(
-            "SELECT poster_url, series_status FROM followed_series WHERE id = ?", (followed_id,)
+            "SELECT poster_url, series_status, release_date, release_unreleased, release_read_at "
+            "FROM followed_series WHERE id = ?",
+            (followed_id,),
         ).fetchone()
-        return None if row is None else FollowCard(poster_url=row[0], series_status=row[1])
+        if row is None:
+            return None
+        return FollowCard(
+            poster_url=row[0],
+            series_status=row[1],
+            release_date=row[2],
+            unreleased=bool(row[3]),
+            release_read_at=row[4],
+        )
+
+    def set_release(self, followed_id: int, *, release_date: str | None, unreleased: bool, read_at: int) -> None:
+        """Write what the provider just answered about a film's release (row 813).
+
+        The whole answer replaces what was kept: a date the provider withdrew is no longer said, and a
+        film it now calls released stops reading « annoncé ».
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            release_date: The release date, ISO-8601, or ``None`` when the provider names none.
+            unreleased: Whether the provider says the film is not released yet.
+            read_at: Unix epoch seconds of the answer.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET release_date = ?, release_unreleased = ?, release_read_at = ? WHERE id = ?",
+                (release_date, int(unreleased), read_at, followed_id),
+            )
 
     def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
         """Stamp the moment the detect back-fill tried to heal a follow's original title or language.
@@ -1969,6 +1998,7 @@ class ConcreteAcquireStore:
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
         self._requesters: _RequesterSubStore | None = None
+        self._set_aside: _SetAsideSubStore | None = None
         self._candidates: _CandidateSubStore | None = None
         self._grab_costs: _GrabCostSubStore | None = None
         self._torrent_uploads: _TorrentUploadSubStore | None = None
@@ -2117,6 +2147,13 @@ class ConcreteAcquireStore:
         if self._requesters is None:
             self._requesters = _RequesterSubStore(self._ensure_open(), _write_tx)
         return self._requesters
+
+    @property
+    def set_aside(self) -> _SetAsideSubStore:
+        """``episode_set_aside`` sub-store: the episodes a person stopped waiting for (ensures open)."""
+        if self._set_aside is None:
+            self._set_aside = _SetAsideSubStore(self._ensure_open(), _write_tx)
+        return self._set_aside
 
     @property
     def candidates(self) -> _CandidateSubStore:

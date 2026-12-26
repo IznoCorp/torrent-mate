@@ -286,6 +286,9 @@ class SeasonAsk:
                 except FollowAmbiguous as exc:
                     raise refuse_ambiguous(key) from exc
                 follow_id = subject.follow.id
+                # THE PERSON'S NEWER WORD: asking the season whole takes back what was set aside in it, or its
+                # row would be written and never claimed (the passes skip a season holding a mark).
+                store.set_aside.lift_season(int(follow_id), season)
                 absorbed_count = self._aired_unowned(store, ownership, subject, season)
                 if absorbed_count is None:
                     # Raised inside the transaction: the request row it opened is undone with it.

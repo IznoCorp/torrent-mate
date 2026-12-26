@@ -37,6 +37,7 @@ from personalscraper.http_v1.models.acquisition import (
     FollowModel,
     ReassignBody,
     Requesters,
+    SetEpisodeAsideBody,
     SetPauseBody,
     SetQualityBody,
     UpdateFollowBody,
@@ -53,6 +54,9 @@ _KEY_PARAM_DESCRIPTION = (
     "(the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
 )
 FollowedIdParam = Annotated[str, Path(alias="followedId", description=_KEY_PARAM_DESCRIPTION)]
+
+#: A season's number as a path parameter (0 is the specials).
+SeasonParam = Annotated[int, Path(ge=0, description="the season's number; 0 is the specials")]
 
 #: A card's handle as a path parameter. The pattern is documented, never enforced by the framework:
 #: the service refuses a malformed one ``request.invalid`` naming ``suggestionId``.
@@ -305,6 +309,78 @@ def restore_follow(
         AppNotFound: ``follow.not_restorable`` when nothing removed under the key can be put back.
     """
     view = app_services.acquisition.follows.restore(signed_in, AcquisitionKey.parse(followed_id))
+    return FollowModel.from_view(view, _now())
+
+
+@router.post(
+    "/acquisition/followed/{followedId}/seasons/{season}/set-aside",
+    operation_id="setEpisodeAside",
+    response_model=FollowModel,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def set_episode_aside(
+    followed_id: FollowedIdParam,
+    season: SeasonParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+    body: Annotated[SetEpisodeAsideBody | None, Body()] = None,
+) -> FollowModel:
+    """Stop waiting for one episode, or one whole season, of a followed show.
+
+    Args:
+        followed_id: The show's key.
+        season: The season's number.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+        body: The episode; absent, or its ``episode`` ``null``, sets the whole season aside.
+
+    Returns:
+        The follow as the actor reads it.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.
+        AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+        AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+    """
+    view = app_services.acquisition.follows.set_episode_aside(
+        signed_in, AcquisitionKey.parse(followed_id), season, body.episode if body is not None else None
+    )
+    return FollowModel.from_view(view, _now())
+
+
+@router.delete(
+    "/acquisition/followed/{followedId}/seasons/{season}/set-aside",
+    operation_id="resumeSeason",
+    response_model=FollowModel,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def resume_season(
+    followed_id: FollowedIdParam,
+    season: SeasonParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> FollowModel:
+    """Wait again for everything set aside in one season of a followed show.
+
+    Args:
+        followed_id: The show's key.
+        season: The season's number.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The follow as the actor reads it.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key, ``kind`` for a film.
+        AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+        AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+    """
+    view = app_services.acquisition.follows.resume_season(signed_in, AcquisitionKey.parse(followed_id), season)
     return FollowModel.from_view(view, _now())
 
 

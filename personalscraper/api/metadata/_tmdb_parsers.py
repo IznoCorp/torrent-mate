@@ -356,10 +356,18 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
 
     # Series status: TV only; movie stays None.
     series_status: str | None = None
+    # A film's release (row 813): its date and its status, as TMDB names them; a show keeps None.
+    release_date: str | None = None
+    release_status: str | None = None
+    raw_status = raw.get("status")
     if is_tv:
-        raw_status = raw.get("status")
         if isinstance(raw_status, str) and raw_status:
             series_status = raw_status
+    else:
+        if isinstance(date_str, str) and date_str:
+            release_date = date_str
+        if isinstance(raw_status, str) and raw_status:
+            release_status = raw_status
 
     # Episode count: TV only; movie stays None.
     episode_count: int | None = None
@@ -411,6 +419,8 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         cast=parse_cast(raw),
         trailer_name=trailer_name,
         trailer_language=trailer_language,
+        release_date=release_date,
+        release_status=release_status,
     )
 
 

@@ -34,6 +34,7 @@ import { DECISIONS_QUERY } from "./decision-queries";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import { actOffered, offeredActs } from "./act-rights";
 import { requestDropAction } from "./request-drop";
+import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
 import { accountQuery, heldRights } from "../../lib/account";
@@ -337,6 +338,8 @@ function followPanel(
           ...offeredActs(secondaryActions(facts), follow, rights),
           // « ABANDONNER LA DEMANDE », the card's own foot (R43): a one-off its asker may drop, nothing grabbed.
           ...offeredActs([requestDropAction(facts.acquisitionCard, follow.title, rights.id)], follow, rights),
+          // « NE PLUS ATTENDRE CET ÉPISODE », the card's own foot (R43): a followed show's episode never filed.
+          ...offeredActs([episodeSetAsideAction(facts.acquisitionCard, follow.title)], follow, rights),
           // ITS OWN PAUSE, per requester (round 10 Q6): offered under
           // `acquisition.pause.own`, on a follow the account asked for — and NOT BESIDE THE GENERIC PAUSE on a follow
           // the account alone asked for (row 836, L4): there the generic pause IS its own pause (the server writes

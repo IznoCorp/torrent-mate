@@ -78,12 +78,27 @@ export function followGroups(): FollowGroup[] {
  * @returns The status word.
  */
 export function followStatusLabel(follow: FollowSubject): string {
+  // A FILM THAT IS NOT OUT YET SAYS WHEN IT IS (row 813): its release date, or that the provider names none.
+  if (follow.kind === "movie" && follow.status === "announced") return awaitedReleaseLabel(follow);
   const movieKey = `screens.acquisition.movieStatus.${follow.status}`;
   if (follow.kind === "movie" && i18next.exists(movieKey)) return i18next.t(movieKey);
   // AN ANNOUNCED SHOW SAYS WHEN: the first episode's date, which the server serves as `nextAirDate`.
   const firstAir = follow.status === "announced" ? dateLabel(follow.nextAirDate) : null;
   if (firstAir !== null) return i18next.t("screens.acquisition.announcedOn", { date: firstAir });
   return i18next.t(`screens.acquisition.status.${follow.status}`);
+}
+
+/**
+ * What a film that is not out yet says: « Sortie prévue le 12 mars 2027 », or « Annoncé, date inconnue ».
+ *
+ * @param subject The follow, or the queue's card: what the server serves of the release.
+ * @returns The words.
+ */
+export function awaitedReleaseLabel(subject: { releaseDate?: string | null }): string {
+  const date = dateLabel(subject.releaseDate);
+  return date === null
+    ? i18next.t("screens.acquisition.releaseUndated")
+    : i18next.t("screens.acquisition.releaseOn", { date });
 }
 
 /**
@@ -285,7 +300,11 @@ export function askLine(counts: NonNullable<Follow["askCounts"]>): string | null
  * @param fire The scheduler's next fire as `nextSearch` carries it: null when none is scheduled, undefined while unread.
  * @returns The sentence, or null while the schedule is unread.
  */
-export function nextSearchSentence(follow: Pick<Follow, "nextSearchAt">, fire: string | null | undefined): string | null {
+export function nextSearchSentence(
+  follow: Pick<Follow, "nextSearchAt" | "releaseDate">, fire: string | null | undefined,
+): string | null {
+  // A FILM WHOSE RELEASE IS AHEAD IS NOT SEARCHED BEFORE IT (row 813): no hour is promised, the wait is said.
+  if (follow.releaseDate != null) return i18next.t("screens.acquisition.noSearchBeforeRelease");
   if (fire === undefined) return null;
   if (!fire) return i18next.t("screens.acquisition.nextSearchNone");
   const own = ownNextSearchAfter(follow, fire);
@@ -301,7 +320,7 @@ export function nextSearchSentence(follow: Pick<Follow, "nextSearchAt">, fire: s
  * @param fire The scheduler's next fire, as `nextSearchSentence` reads it.
  * @returns The sentence, or null where the server counts no ask for the follow.
  */
-export function askSentence(follow: Pick<Follow, "askCounts" | "nextSearchAt">, fire: string | null | undefined): string | null {
+export function askSentence(follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate">, fire: string | null | undefined): string | null {
   const line = follow.askCounts === undefined ? null : askLine(follow.askCounts);
   if (line === null) return null;
   return [`${line}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");

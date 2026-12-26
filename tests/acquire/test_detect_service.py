@@ -1145,7 +1145,9 @@ def test_detect_writes_no_year_on_a_show(store: ConcreteAcquireStore) -> None:
 
 def test_detect_backfill_skips_healed_rows(store: ConcreteAcquireStore) -> None:
     """#435, row 857: a non-NULL original_title and original_language mean healed — no provider call, ever."""
-    _movie_follow(store, original_title="Before I Go to Sleep", original_language="en")
+    healed = _movie_follow(store, original_title="Before I Go to Sleep", original_language="en")
+    # Its release was read too (row 813): a released film is asked nothing more.
+    store.follow.set_release(healed, release_date="2014-09-05", unreleased=False, read_at=1)
     tmdb = _FakeTmdb()
     service = DetectService(
         store=store,

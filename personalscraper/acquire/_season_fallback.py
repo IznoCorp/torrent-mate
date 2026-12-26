@@ -209,6 +209,9 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
         )
         if existing is not None:
             continue
+        # An episode a person stopped waiting for is not handed a fresh row (``episode_set_aside``).
+        if store.set_aside.holds(item.followed_id, item.season, episode_number):
+            continue
         store.wanted.add(
             WantedItem(
                 media_ref=item.media_ref,

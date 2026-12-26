@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.completeness import OwnershipReader
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.core.event_bus import EventBus
     from personalscraper.indexer.library_view import IndexItem
 
@@ -367,6 +368,7 @@ class Suggestions:
         owner: Callable[[], AccountId],
         bus: EventBus,
         sources_missing: Callable[[], tuple[MissingSource, ...]] | None = None,
+        titles: OneTitle | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -381,7 +383,10 @@ class Suggestions:
             bus: The process's bus, where an account's own deck moving is published.
             sources_missing: Names, per read, the recommenders that are no source when the deck has none to
                 be refilled from; ``None`` says nothing of it.
+            titles: The titles the library says (row 811): a followed seed the library holds is named as the
+                library names it.
         """
+        self._titles = titles
         self._sources_missing = sources_missing
         self._open_store = open_store
         self._open_ownership = open_ownership
@@ -532,6 +537,9 @@ class Suggestions:
             follows = [] if ref is None else store.follow.find_all_by_ref(ref, kind=kind)
             title = next((f.title for f in follows if f.title and _stands(f) and self._reads(actor, store, f)), None)
             if title is not None:
+                # ONE TITLE PER MEDIUM (row 811): the library's when it holds the seed.
+                if self._titles is not None:
+                    title = self._titles.book().of(ref, "movie" if kind == "movie" else "show", title)
                 titles[(reason, seed_key, kind)] = title
         owned = [seed for seed in seeds if seed[0] == "similar_to_owned"]
         if not owned:

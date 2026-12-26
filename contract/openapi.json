@@ -2592,6 +2592,184 @@
         "description": "Queued like the grab (operator ruling O-6 B, 2026-11-27): the answer says « en file » at once, and the result arrives on the follow and in the release picker once the search has run."
       }
     },
+    "/acquisition/followed/{followedId}/seasons/{season}/set-aside": {
+      "post": {
+        "operationId": "setEpisodeAside",
+        "x-rights": [
+          "acquisition.pilot.own",
+          "acquisition.pilot.any"
+        ],
+        "summary": "Stop waiting for one episode, or one whole season, of a followed show",
+        "description": "« Ne plus attendre cet épisode »: the act of a followed show's episode whose complete download will never be filed (kept for seeding only, not this instance's, taken once already). The episode's request ends and STAYS ended: a mark is kept that the detection reads, so the request is not reopened at the next pass as an abandoned request of a standing follow otherwise is; no season holding a mark is asked whole, and neither the search nor the grab takes a row of it. Requests holding no torrent, and those whose complete download will never be filed, are closed; a download still in flight is left to land. Nothing is asked of the torrent client: the torrent stays and goes on seeding. The follow goes on for every other episode. `resumeSeason` takes the mark back. Refused `request.invalid` (naming `kind`) on a film, whose request ends by `deleteFollow`.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the follow, as the caller reads it after the act",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "no standing follow answers to that key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
+          },
+          {
+            "name": "season",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "the season's number; 0 is the specials"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "episode": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "the episode's number; null, or no body, sets the whole season aside"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-unseeded": "the follow read back after the act. No fixture holds a mark: the layer keeps the marks it is given in its own state, and the follow's completeness reads them."
+      },
+      "delete": {
+        "operationId": "resumeSeason",
+        "x-rights": [
+          "acquisition.pilot.own",
+          "acquisition.pilot.any"
+        ],
+        "summary": "Wait again for what was set aside in one season of a followed show",
+        "description": "« Reprendre », on the season's row of the follow's panel: every mark of the season is deleted (its episodes' and the season's own). When one was, the follow is primed: its detection asks again for what is still missing. Never destructive, so never confirmed. Asking the season whole (`grabSeasonForFollow`) takes its marks back too.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the follow, as the caller reads it after the act",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "no standing follow answers to that key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
+          },
+          {
+            "name": "season",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "the season's number; 0 is the specials"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "the follow read back after the act; the layer forgets the season's marks it held."
+      }
+    },
     "/acquisition/follows/{followedId}/seasons/{season}/grab": {
       "post": {
         "operationId": "grabSeasonForFollow",
@@ -9265,6 +9443,15 @@
           "trackerKeyRefused": {
             "type": "boolean",
             "description": "the last search of this waiting acquisition was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): the card is blocked, no wait repairs it, and the interface says the trackers' identifier is to be corrected. Served only when true"
+          },
+          "releaseDate": {
+            "type": "string",
+            "format": "date",
+            "description": "the film's release date, while it is ahead and the request waits on a search: the card says the film is not out yet and that it is not searched before that date, rather than « cherché, rien trouvé ». Left out otherwise (row 813)"
+          },
+          "releaseUndated": {
+            "type": "boolean",
+            "description": "the film is announced with no release date, and the request waits on a search. Left out otherwise (row 813)"
           }
         },
         "required": [
@@ -9672,6 +9859,15 @@
           "replacing": {
             "type": "boolean",
             "description": "a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise."
+          },
+          "releaseDate": {
+            "type": "string",
+            "format": "date",
+            "description": "a film's release date, while it is still ahead and nothing was found nor taken for the film: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)"
+          },
+          "releaseUndated": {
+            "type": "boolean",
+            "description": "the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813)"
           }
         },
         "required": [
@@ -13808,6 +14004,10 @@
           "kept": {
             "type": "boolean",
             "description": "acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true"
+          },
+          "setAside": {
+            "type": "boolean",
+            "description": "a person stopped waiting for this episode (`setEpisodeAside`), or for its whole season, and the library does not hold it: no pass detects, searches nor takes it until `resumeSeason`. Left out otherwise"
           }
         },
         "required": [
@@ -13842,6 +14042,10 @@
             "items": {
               "$ref": "#/components/schemas/EpisodeCompleteness"
             }
+          },
+          "setAside": {
+            "type": "integer",
+            "description": "how many of the season's episodes a person stopped waiting for: what « Reprendre » (`resumeSeason`) takes back. Left out when none"
           }
         },
         "required": [

@@ -34,6 +34,7 @@ import "../features/acquisition/resolution-verbs";
 // And « Abandonner », which opens its confirmation before anything is sent.
 import "../features/acquisition/abandon-verb";
 import "../features/acquisition/request-drop";
+import "../features/acquisition/episode-set-aside";
 // And « Marquer comme vu », a closed tunnel read once (Q8, Q9).
 import "../features/acquisition/closure-verb";
 // And « Supprimer », a folder set aside deleted after its confirmation.

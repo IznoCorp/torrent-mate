@@ -711,10 +711,61 @@ class FollowCard:
         poster_url: The poster's address the add path or the backfill stored, or ``None``.
         series_status: The provider's raw production status of a show (« Continuing »,
             « Ended »), or ``None`` when unknown or for a film.
+        release_date: A film's release date as the provider gave it, ISO-8601 (``YYYY-MM-DD``);
+            ``None`` when the provider names none, was never asked, or for a show.
+        unreleased: The provider says the film is not released yet (its status is not « Released »).
+        release_read_at: Unix epoch seconds of the provider's last answer about the film's release;
+            ``None`` while it never answered.
     """
 
     poster_url: str | None
     series_status: str | None
+    release_date: str | None = None
+    unreleased: bool = False
+    release_read_at: int | None = None
+
+    def awaited_release(self, today: date) -> str | None:
+        """The film's release date while it is still ahead.
+
+        Args:
+            today: The reference day.
+
+        Returns:
+            The ISO date when it is later than *today*; ``None`` when it is today, past, unknown or unreadable.
+        """
+        if self.release_date is None:
+            return None
+        try:
+            return self.release_date if date.fromisoformat(self.release_date) > today else None
+        except ValueError:
+            return None
+
+    def announced_undated(self) -> bool:
+        """Whether the provider announces the film and names no date for it.
+
+        Returns:
+            ``True`` when it answered « not released » with no release date.
+        """
+        return self.unreleased and self.release_date is None
+
+
+@dataclass(frozen=True)
+class SetAsideMark:
+    """An episode, or a whole season, of a followed show a person stopped waiting for.
+
+    Attributes:
+        followed_id: The follow's rowid.
+        season: The season's number.
+        episode: The episode's number; ``None`` for the whole season.
+        set_aside_at: Unix epoch seconds of the act.
+        account_id: Who asked, or ``None`` when not known.
+    """
+
+    followed_id: int
+    season: int
+    episode: int | None
+    set_aside_at: int
+    account_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1084,6 +1135,7 @@ __all__ = [
     "SatisfiedBy",
     "SearchClaim",
     "SeedObligation",
+    "SetAsideMark",
     "SourceOutcome",
     "SourceOutcomeRow",
     "SuggestionReason",

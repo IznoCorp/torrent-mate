@@ -122,6 +122,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchForFollow: PILOT,
   grabForFollow: PILOT,
   grabSeasonForFollow: PILOT,
+  setEpisodeAside: PILOT,
+  resumeSeason: PILOT,
   requeueJourney: PILOT,
   // THE ACCOUNT'S OWN SEEN MARK on a closed tunnel (BK5): a write on the
   // account's own state, so a session act like the notification writes (the
@@ -220,6 +222,8 @@ export const OWN_SCOPED: ReadonlySet<string> = new Set([
   "searchForFollow",
   "grabForFollow",
   "grabSeasonForFollow",
+  "setEpisodeAside",
+  "resumeSeason",
   "requeueJourney",
   "rescrapeJourney",
   "updateFollow",

@@ -116,6 +116,9 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchForFollow": _PILOT,
         "grabForFollow": _PILOT,
         "grabSeasonForFollow": _PILOT,
+        # An episode set aside by hand, and its « Reprendre »: acts on ONE acquisition, own or any.
+        "setEpisodeAside": _PILOT,
+        "resumeSeason": _PILOT,
         "requeueJourney": _PILOT,
         # The account's own seen mark on a closed tunnel: a session act, as the contract states;
         # a write, refused on a read-only instance (the account's own writes, ruling of 2026-10-03).
@@ -194,6 +197,8 @@ OWN_SCOPED: Final[frozenset[str]] = frozenset(
         "searchForFollow",
         "grabForFollow",
         "grabSeasonForFollow",
+        "setEpisodeAside",
+        "resumeSeason",
         "requeueJourney",
         "rescrapeJourney",
         "updateFollow",

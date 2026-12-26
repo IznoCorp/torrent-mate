@@ -517,6 +517,12 @@ class SearchPassMixin(PassGatesMixin):
         fid = episode_item.followed_id
         season_num = episode_item.season
 
+        # A season holding an episode a person stopped waiting for is never asked whole (its pack would
+        # bring that episode back), and no row of it is absorbed onto a season row no pass would claim.
+        if self._store.set_aside.holds(fid, season_num, None):
+            log.info("acquire.service.season_conversion_skipped_set_aside", followed_id=fid, season=season_num)
+            return None
+
         # Dedup: one season wanted per follow+season. Consult the LIVE row
         # FIRST (counter-review F-A) — the status-agnostic find() returns the
         # OLDEST row, so an old terminal season row (post-R6 fallback) would

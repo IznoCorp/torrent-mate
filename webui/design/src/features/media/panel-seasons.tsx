@@ -25,6 +25,8 @@ import { seasonGrabSpacing, seasonGrabTaken, episodeCell, episodeSet, seasonFrac
 import { actionButton, chip } from "../../ui/variants";
 import { EpisodeLegend } from "./episode-legend";
 import { askForSeason, useAskedInFlight } from "./season-grab";
+import { resumeSeason } from "./season-resume";
+import { runVerb } from "../../lib/verbs";
 import { seasonAskKey } from "./season-ask-key";
 import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
@@ -76,6 +78,8 @@ type Served = {
    * every surface reads (`states.py`, § 13); undefined for a medium nobody follows or while the read is out.
    */
   states?: ServedEpisodeStates;
+  /** How many episodes of each season a person stopped waiting for, by season number: what « Reprendre » takes back. */
+  setAside?: Record<number, number>;
 };
 
 // The state of ONE episode cell — the one derivation the cells and the legend both read.
@@ -145,6 +149,7 @@ function SeasonDetails({
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.
   const takeOffered = seasonTakeOffered(follow.requesters === undefined ? undefined : follow, useRights());
   const [num, rawAired, owned] = season;
+  const setAside = served.setAside?.[num] ?? 0;
   const aired = rawAired ?? 0;
   const complete = owned >= aired;
   const missing = aired - owned;
@@ -266,6 +271,26 @@ function SeasonDetails({
           {t("panels.follow.grabSeason", { season: num })}
         </button>
       )}
+      {/* WHAT A PERSON STOPPED WAITING FOR, AND THE ACT THAT TAKES IT BACK. « Ne plus attendre cet épisode » leaves
+          a mark the engine reads; the season says how many of its episodes are set aside, and « Reprendre » is
+          where the mark is lifted. `runVerb` holds the button busy while the act is out: a second tap sends
+          nothing, and the act says its own outcome. */}
+      {setAside === 0 ? null : (
+        <p className={seasonGrabSpacing()} data-part="season/set-aside">
+          {t(setAside > 1 ? "verbs.media.seasonResume.setAsideMany" : "verbs.media.seasonResume.setAside", { count: setAside })}{" "}
+          {takeOffered && followKey !== null ? (
+            <button
+              type="button"
+              className={`${actionButton({ kind: "panelAction" })} ${seasonGrabTaken()}`}
+              data-part="season/resume"
+              data-season-resume={`${follow.title}|${num}`}
+              onClick={(event) => runVerb(() => resumeSeason(client, follow.title, num, followKey), follow.title, event.currentTarget)}
+            >
+              {t("verbs.media.seasonResume.act")}
+            </button>
+          ) : null}
+        </p>
+      )}
     </Disclosure>
   );
 }
@@ -316,6 +341,7 @@ function SeasonsAt({
   const completeness = useQueryClient().getQueryData<FollowCompleteness>(completenessQuery(block.follow.title).queryKey);
   const served: Served = {
     states: servedEpisodeStates(completeness),
+    setAside: Object.fromEntries((completeness?.seasons ?? []).map((one) => [one.season, one.setAside ?? 0])),
     owned: seasonsRead.data?.owned,
     episodes: (sheetRead.data as { episodes?: Record<string, EpisodeCatalog> } | null | undefined)?.episodes,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
