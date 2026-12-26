@@ -256,11 +256,11 @@ class TestOrchestratorFill:
     def test_a_criterion_with_no_resolver_scores_nothing(self) -> None:
         """Unwired (the ``grab --dry-run`` preview, every caller before P10): the criterion scores 0.
 
-        The field stays ``None``, so the ranking falls back to the input order — the release the
-        trackers listed first wins whatever the standings would have said.
+        The field stays ``None``, so the two releases tie and the tie is broken by the swarm (row 670):
+        the better-seeded release wins whatever the standings would have said.
         """
         orch = _orchestrator(
-            [_candidate("c411", 5, group="AAA"), _candidate("draupnirr", 9, group="BBB")], self._RANKING
+            [_candidate("c411", 9, group="AAA"), _candidate("draupnirr", 5, group="BBB")], self._RANKING
         )
 
         verdict = orch.search(_wanted(), QualityProfile())

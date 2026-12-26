@@ -27,7 +27,53 @@ from personalscraper.conf.models._ranking import (
 from personalscraper.conf.models._ranking import (
     ThresholdEntry as ThresholdEntry,
 )
+from personalscraper.api.tracker._language import AudioTier, tier_of
 from personalscraper.core.units import ByteSize
+
+#: The spellings of one quality, by criterion field: a release token the map does not hold scores as the
+#: map's entry for another spelling of the same thing. The ranking map is the operator's; these only say
+#: which of its keys a token means (rows 670, 834: ``H.265``, ``WEBDL``, a bare ``WEB``, ``DTS.HD`` and
+#: ``DDP5.1`` matched no key and scored 0, so a release was ranked on a part of its name).
+_SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
+    "resolution": (frozenset({"2160p", "4k", "uhd"}),),
+    "codec": (
+        frozenset({"x265", "h265", "h.265", "hevc"}),
+        frozenset({"x264", "h264", "h.264", "avc"}),
+    ),
+    "source": (
+        frozenset({"web-dl", "webdl", "web dl", "web.dl", "web"}),
+        frozenset({"bluray", "blu-ray", "uhd.bluray", "uhd bluray", "uhd-bluray"}),
+    ),
+    "audio": (
+        frozenset({"dts-hd", "dtshd", "dts hd", "dts.hd", "dts-hd ma"}),
+        frozenset({"ddp", "dd+", "eac3", "e-ac3", "e-ac-3", "ddp5.1", "ddp 5.1", "ddp.5.1", "dd+5.1", "ddp7.1"}),
+        frozenset({"ac3", "dd", "dd5.1", "dd 5.1", "dd.5.1"}),
+    ),
+}
+
+
+def _categorical_points(field: str, token: str, values: dict[str, int]) -> int:
+    """Score one categorical token against a criterion's map, whatever its spelling.
+
+    Args:
+        field: The criterion's field.
+        token: The release's token, casefolded.
+        values: The criterion's map, its keys casefolded.
+
+    Returns:
+        The map's entry for the token; else, for a token one of :data:`_SPELLINGS` knows, the best entry
+        the map holds for another spelling of it; else, for a French-audio language mark the map does not
+        hold (``VF2``, ``VFI``, ``VOF``, a bare ``VF``), the map's own ``FRENCH`` entry — a fallback, never
+        an override (row 863: such a release scored 0, under a VOSTFR one); else 0.
+    """
+    if token in values:
+        return values[token]
+    for spellings in _SPELLINGS.get(field, ()):
+        if token in spellings:
+            return max((values[one] for one in spellings if one in values), default=0)
+    if field == "language" and tier_of(token) is AudioTier.FRENCH:
+        return values.get("french", 0)
+    return 0
 
 
 def rank(
@@ -61,8 +107,8 @@ def rank(
     no by-type entry, the criterion's own thresholds are used — byte-identical
     to the current behaviour.
 
-    Returns a list of ``(result, score)`` sorted by score descending; ties
-    keep input order (Python's sort is stable).
+    Returns a list of ``(result, score)`` sorted by score descending; a tie is
+    broken by the seeders, then the name, then the tracker, never by the input order.
 
     Args:
         results: Tracker results to score.
@@ -102,7 +148,7 @@ def rank(
                 continue
             pts = 0
             if cf is not None:
-                pts = cf.get(str(v).casefold(), 0)
+                pts = _categorical_points(c.field, str(v).casefold(), cf)
             elif c.thresholds:
                 # Per-media-type size thresholds override the generic size
                 # criterion's thresholds when the grab context knows the wanted
@@ -124,5 +170,8 @@ def rank(
         if r.is_silverleech:
             total += ranking.bonuses.silverleech
         scored.append((r, total))
-    scored.sort(key=lambda x: x[1], reverse=True)
+    # Row 670: at an equal score the trackers' answering order decided, and the search and the grab, each
+    # searching again, could pick two releases. A tie is broken by the swarm, then by the name: the same
+    # set always ranks the same way.
+    scored.sort(key=lambda x: (-x[1], -x[0].seeders, x[0].title, x[0].provider))
     return scored
