@@ -68,6 +68,4 @@ async function markSeen(subject: string, journeyId: string | null): Promise<void
   }
 }
 
-registerVerb("closure-seen", (subject, element) => {
-  void markSeen(subject, idOn(element, "journeyId"));
-});
+registerVerb("closure-seen", (subject, element) => markSeen(subject, idOn(element, "journeyId")));

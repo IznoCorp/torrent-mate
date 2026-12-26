@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { chip } from "../../ui/variants";
 import { seasonLeadMark, upcomingMark } from "./variants";
+import { filteredWord } from "../../lib/follow-outcome";
 import type { SeasonRecovery } from "./asked-seasons";
 
 /**
@@ -39,7 +40,7 @@ export function SeasonRequested({ title, season, recovery }: {
       {recovery.rung === null ? null : (
         <>
           {" "}
-          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? t(recovery.allFiltered ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing") : t(`surfaces.ladder.rungs.${recovery.rung}`)}</span>
+          <span className={upcomingMark()} data-part="season/standing">{recovery.foundNothing ? recovery.allFiltered ? filteredWord(recovery.searchRefusals, t) : t("surfaces.ladder.foundNothing") : t(`surfaces.ladder.rungs.${recovery.rung}`)}</span>
         </>
       )}
     </span>

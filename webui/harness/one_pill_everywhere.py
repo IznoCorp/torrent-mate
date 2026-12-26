@@ -101,6 +101,9 @@ async def tap(page, selector):
     target = page.locator(selector)
     found = await target.count()
     if found:
+        # A tap where the last one landed waits for what the state just drawn has put there.
+        await target.first.scroll_into_view_if_needed()
+        await page.wait_for_timeout(SETTLED)
         await target.first.tap()
         await page.wait_for_timeout(ACTED)
     return found

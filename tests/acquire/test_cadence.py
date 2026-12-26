@@ -477,6 +477,19 @@ def test_next_search_at_hot_interval():
     assert next_search_at(_canon(), now=NOW, enqueued_at=NOW, last_search_at=last) == last + HOT_S
 
 
+def test_next_search_at_is_the_first_instant_the_gate_says_yes():
+    """An item that leaves its tier before that tier's gap has passed waits the next tier's gap."""
+    from personalscraper.acquire.cadence import is_due_by_cadence, next_search_at
+
+    facts = {"enqueued_at": NOW - HOT_MAX + 600, "last_search_at": NOW - 60}  # leaves Hot in ten minutes
+
+    due = next_search_at(_canon(), now=NOW, **facts)
+
+    assert due == NOW - 60 + WARM_S
+    assert is_due_by_cadence(_canon(), now=due, **facts)
+    assert not is_due_by_cadence(_canon(), now=due - 1, **facts)
+
+
 def test_next_search_at_past_cutoff_uses_the_cold_interval():
     """Past cutoff → the next search is scheduled at the Cold interval, never dropped."""
     from personalscraper.acquire.cadence import next_search_at

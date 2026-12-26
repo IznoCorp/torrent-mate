@@ -42,7 +42,11 @@ export type MediaSheetFields = {
 
 // The slice of a served follow this screen reads: its title, the provider ids it is
 // matched by, and its status, which says whether it is paused.
-export type Follow = { title: string; ids?: Record<string, number | string> | null; status?: string };
+export type Follow = {
+  title: string; ids?: Record<string, number | string> | null; status?: string;
+  /** A film's release, while it is ahead: its date, or that the provider names none. */
+  releaseDate?: string; releaseUndated?: boolean;
+};
 
 // One row of the season list: an owned-seasons row (`[n, aired, own]` from
 // `seasonsOf`) and a catalogue row (`{ n, ep, air }` from the sheet) are

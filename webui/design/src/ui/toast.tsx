@@ -39,6 +39,23 @@ export type Message = {
   standing?: boolean;
 };
 
+/** The messages already undone: each act is undone once. */
+const undone = new WeakSet<Message>();
+
+/**
+ * Undoes what a message says, the first time only.
+ *
+ * THE MESSAGE LEAVES OVER ITS OWN FADE, its button with it: the second tap of a double tap still meets it, and
+ * undid the act again. Découvrir then answered « rien n'a été changé » over an undo that had worked.
+ *
+ * @param message The message whose undo was pressed.
+ */
+export function undoOnce(message: Message): void {
+  if (undone.has(message)) return;
+  undone.add(message);
+  message.undo?.();
+}
+
 /** Which edge of the screen the message is placed along — its host decides. */
 export type Edge = "top" | "bottom";
 
@@ -79,7 +96,7 @@ export function Toast({
               onClick={(event) => {
                 event.stopPropagation();
                 onClose();
-                message.undo?.();
+                undoOnce(message);
               }}
             >
               {t("message.undo")}

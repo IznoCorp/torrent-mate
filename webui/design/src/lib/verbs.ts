@@ -24,12 +24,26 @@
 // in both is a defect, not an arbitration — and it is one a rule can read,
 // because a verb answered twice acts twice.
 
+import { sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
+import { panel } from "./shell-doors";
 
 /** What answers a tap on one verb. */
 // AN ACT THAT IS STILL OUT WHEN IT RETURNS hands its promise back: the registry holds the control tapped until
 // it settles (`runVerb`). An act that answers at once (a panel opened, a filter applied) returns nothing.
 type VerbAction = (value: string, element: HTMLElement) => void | Promise<unknown>;
+
+/**
+ * Whether a control leaves the screen with its own tap: its panel closed, or its swipe row came back to rest.
+ *
+ * @param element The control, read before its act.
+ * @returns What tells it, asked once the act ran.
+ */
+function leavesWithTap(element: HTMLElement): () => boolean {
+  const inPanel = element.closest?.("#sheet") != null;
+  const inSwipeRow = element.closest?.('[data-part="swipe/action"]') != null;
+  return () => inSwipeRow || (inPanel && panel?.isOpen?.() !== true);
+}
 
 /**
  * Runs one verb's act on the control tapped, and holds the control while the act is out.
@@ -45,7 +59,7 @@ type VerbAction = (value: string, element: HTMLElement) => void | Promise<unknow
  */
 export function runVerb(act: VerbAction, value: string, element: HTMLElement): void {
   if (element.getAttribute(BUSY) === "true") return;
-  const outcome = act(value, element);
+  const outcome = sayUnderWay(element.textContent ?? "", () => act(value, element), leavesWithTap(element));
   if (!(outcome instanceof Promise)) return;
   const release = holdControl(element);
   void outcome.then(release, release);

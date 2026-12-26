@@ -80,24 +80,135 @@ function costSentence(refusals: SearchRefusals, cause: string, count: number, t:
 }
 
 /**
- * What the two cost limits say together, where they share every release left and no other filter refused any.
+ * How many releases a demand of the quality profile refused.
+ *
+ * @param refusals What the search stored.
+ * @returns Their count.
+ */
+const offProfile = (refusals: SearchRefusals): number =>
+  PROFILE_CAUSES.reduce((sum, cause) => sum + countOf(refusals, cause), 0);
+
+/**
+ * What the cost limits say together, or beside the profile, where they share every release left and no other filter
+ * refused any.
  *
  * A ceiling and a freeleech-only tracker are set together to bound what a grab costs: a search they refuse whole is
- * the ordinary case, and it is said, each limit with its count.
+ * the ordinary case, and it is said, each limit with its count. A search a limit and the profile refused between them
+ * says both the same way: « aucune ne passe le profil » hid the limit, and lifting one alone takes nothing.
  *
  * @param refusals What the search stored.
  * @param rest How many releases are left once those of another film are set aside.
  * @param t The translation function.
- * @returns The sentence, or null when the two limits do not account for every release left.
+ * @returns The sentence, or null when they do not account for every release left, or a limit's figure is not served.
  */
 function costLimitsVerdict(refusals: SearchRefusals, rest: number, t: TFunction): string | null {
   const tooLarge = countOf(refusals, OVER_SIZE_CAUSE);
   const counted = countOf(refusals, NOT_FREELEECH_CAUSE);
-  if (tooLarge === 0 || counted === 0 || tooLarge + counted !== rest) return null;
-  const size = costSentence(refusals, OVER_SIZE_CAUSE, tooLarge, t);
-  const freeleech = costSentence(refusals, NOT_FREELEECH_CAUSE, counted, t);
-  if (size === null || freeleech === null) return null;
-  return t("screens.acquisition.refused.costLimits", { size, freeleech });
+  const profile = offProfile(refusals);
+  if (tooLarge + counted === 0 || tooLarge + counted + profile !== rest) return null;
+  const said = [
+    ...(tooLarge > 0 ? [costSentence(refusals, OVER_SIZE_CAUSE, tooLarge, t)] : []),
+    ...(counted > 0 ? [costSentence(refusals, NOT_FREELEECH_CAUSE, counted, t)] : []),
+    ...(profile > 0 ? [t("screens.acquisition.refused.offProfile", { count: profile })] : []),
+  ];
+  return said.includes(null) ? null : said.join(", ");
+}
+
+// The setting each cost limit is written in, by its key in the configuration.
+const COST_SETTINGS: Readonly<Record<string, string>> = {
+  [OVER_SIZE_CAUSE]: "acquire.max_release_size_gb",
+  [NOT_FREELEECH_CAUSE]: "acquire.freeleech_only_trackers",
+};
+
+/**
+ * The cost limit of the configuration that refused every release left, those of another film set aside.
+ *
+ * Where the two limits share them, the one that refused the most: it is the first to look at.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @returns The cause as the server names it; null when a demand of the profile, or another filter, refused one too.
+ */
+function costCause(refusals: SearchRefusals | null | undefined): string | null {
+  if (refusals == null || refusals.rawCount === 0) return null;
+  const tooLarge = countOf(refusals, OVER_SIZE_CAUSE);
+  const counted = countOf(refusals, NOT_FREELEECH_CAUSE);
+  const rest = refusals.rawCount - countOf(refusals, TITLE_CAUSE);
+  const sole = soleCause(refusals);
+  if (sole === OVER_SIZE_CAUSE || sole === NOT_FREELEECH_CAUSE) return sole;
+  if (sole !== null || tooLarge === 0 || counted === 0 || tooLarge + counted !== rest) return null;
+  return tooLarge >= counted ? OVER_SIZE_CAUSE : NOT_FREELEECH_CAUSE;
+}
+
+/**
+ * The cost limit that refused some of the releases of a search whose others the quality profile refused.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @returns The limit that refused the most; null when no limit, or no demand of the profile, refused any.
+ */
+function costBesideProfile(refusals: SearchRefusals | null | undefined): string | null {
+  if (refusals == null || offProfile(refusals) === 0) return null;
+  const tooLarge = countOf(refusals, OVER_SIZE_CAUSE);
+  const counted = countOf(refusals, NOT_FREELEECH_CAUSE);
+  if (tooLarge + counted === 0) return null;
+  return tooLarge >= counted ? OVER_SIZE_CAUSE : NOT_FREELEECH_CAUSE;
+}
+
+/**
+ * The door of the cost limit that refused some releases beside the profile: offered WITH the profile's, since neither
+ * setting alone lets a release through.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @param t The translation function.
+ * @returns The door's words and the setting it opens; null when no limit stands beside the profile.
+ */
+export function costDoorBesideProfile(
+  refusals: SearchRefusals | null | undefined, t: TFunction,
+): { label: string; setting: string } | null {
+  return doorOf(costBesideProfile(refusals), t);
+}
+
+/** The door of a cost limit: its words and its setting, null without one. */
+function doorOf(cause: string | null, t: TFunction): { label: string; setting: string } | null {
+  return cause === null ? null : { label: t(`screens.acquisition.costDoor.${cause}`), setting: COST_SETTINGS[cause] };
+}
+
+/**
+ * Where a refusal by a cost limit is settled: the setting's own panel in Réglages, never the quality profile, which
+ * lifts none of it.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @param t The translation function.
+ * @returns The door's words and the setting it opens; null when no cost limit accounts for the refusal.
+ */
+export function costDoor(
+  refusals: SearchRefusals | null | undefined, t: TFunction,
+): { label: string; setting: string } | null {
+  return doorOf(costCause(refusals), t);
+}
+
+/**
+ * The short word of a search that found releases and kept none: the ceiling or the freeleech rule where a cost limit
+ * refused them, « hors profil » otherwise, and both where they share the releases.
+ *
+ * ONE WORD for the queue's chip, the follow's card, the panel and the season's row: « hors profil » over a release
+ * the size ceiling refused sent its reader to a profile that refuses nothing.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @param t The translation function.
+ * @returns The word.
+ */
+export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFunction): string {
+  const alone = limitWord(costCause(refusals), refusals, t);
+  if (alone !== null) return alone;
+  const beside = limitWord(costBesideProfile(refusals), refusals, t);
+  return beside === null ? t("surfaces.ladder.allFiltered") : t("surfaces.ladder.filteredAndLimit", { limit: beside });
+}
+
+/** The word of a cost limit; null without one, or where the ceiling it names is not served. */
+function limitWord(cause: string | null, refusals: SearchRefusals | null | undefined, t: TFunction): string | null {
+  if (cause === OVER_SIZE_CAUSE && refusals?.maxReleaseSizeGigabytes !== undefined)
+    return t("surfaces.ladder.overSize", { size: String(refusals.maxReleaseSizeGigabytes).replace(".", ",") });
+  return cause === NOT_FREELEECH_CAUSE ? t("surfaces.ladder.notFreeleech") : null;
 }
 
 /**
