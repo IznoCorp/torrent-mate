@@ -709,7 +709,8 @@ class FollowService:
         will never take (kept for seeding only, not this instance's, taken once already, superseded). A row
         whose download is still in flight is left: it lands and is filed. NOTHING IS ASKED OF THE TORRENT
         CLIENT: the torrent stays where it is and goes on seeding. The follow itself goes on for every other
-        episode. :meth:`resume_season` lifts the mark.
+        episode: a season row open at that moment falls back to its other episodes at the next pass
+        (``PassGatesMixin._apply_cutoff_gate``). :meth:`resume_season` lifts the mark.
 
         Args:
             actor: Who asks; a requester of the follow, or ``acquisition.pilot.any``.

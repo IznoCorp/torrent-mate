@@ -1097,6 +1097,14 @@ class DetectService:
                 )
             )
             counts.skipped_owned += 1
+            # A mark the library answered: the episode is held (a download in flight when it was set
+            # aside landed, or it was filed by hand), so nothing of it is set aside any more. Left
+            # standing, the mark showed nowhere (the sheet counts no held episode as set aside, so
+            # « Reprendre » was not offered) while it kept its season from being asked whole.
+            if not dry_run and self._store.set_aside.lift_episode(fs.id, ep.season, ep.episode):
+                log.info(
+                    "acquire.detect.set_aside_lifted_owned", followed_id=fs.id, season=ep.season, episode=ep.episode
+                )
             return
 
         # A PERSON STOPPED WAITING FOR IT (« Ne plus attendre cet épisode »): the mark is their word against

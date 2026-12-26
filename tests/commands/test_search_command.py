@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
@@ -465,8 +466,21 @@ def test_search_reports_summary_counts(tmp_path: Path, monkeypatch) -> None:
     test_store.close()
 
 
-def test_search_forwards_limit_and_followed_id_to_service(tmp_path: Path, monkeypatch) -> None:
-    """A real run forwards --limit / --followed-id verbatim to ``run_search``."""
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["search", "--limit", "3", "--followed-id", "9"], {"limit": 3, "followed_id": 9, "before_release": True}),
+        (["search", "--limit", "3"], {"limit": 3, "followed_id": None, "before_release": False}),
+    ],
+)
+def test_search_forwards_limit_and_followed_id_to_service(
+    tmp_path: Path, monkeypatch, argv: list[str], expected: dict[str, object]
+) -> None:
+    """A real run forwards --limit / --followed-id to ``run_search``, and one follow is a person's own ask.
+
+    A search naming one follow searches a film before its release date, as the same command does when a
+    supervisor runs it (``acquisition_execution``); the pass over every follow never does.
+    """
     from personalscraper.acquire.reconcile import ReconcileSummary
     from personalscraper.acquire.service import SearchRunSummary
 
@@ -485,10 +499,10 @@ def test_search_forwards_limit_and_followed_id_to_service(tmp_path: Path, monkey
         lambda acquire, event_bus, console: ReconcileSummary(),
     )
 
-    result = runner.invoke(app, ["search", "--limit", "3", "--followed-id", "9"])
+    result = runner.invoke(app, argv)
 
     assert result.exit_code == 0, result.output
-    fake_service.run_search.assert_called_once_with(limit=3, followed_id=9)
+    fake_service.run_search.assert_called_once_with(**expected)
     assert acquire.store is not None
     acquire.store.close()
 

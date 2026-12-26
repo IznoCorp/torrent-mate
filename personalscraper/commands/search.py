@@ -129,7 +129,12 @@ def search(
                     run_rec.finalize(error=blind_error(reconcile))
                     raise typer.Exit(1)
 
-                summary = service.run_search(limit=limit, followed_id=followed_id)
+                # A search naming one follow is a person's own ask: it searches a film before its release
+                # date, as the supervisor's worker does for the same command (``acquisition_execution``).
+                # The pass over every follow never does (row 813).
+                summary = service.run_search(
+                    limit=limit, followed_id=followed_id, before_release=followed_id is not None
+                )
                 counts = t(
                     "cli_acquisition.search.complete_counts",
                     available=summary.available,
@@ -247,7 +252,11 @@ def _run_dry(
         label = f"{item.media_ref} ({item.kind})"
         # Past the cutoff only a season pack changes course (it falls back to its
         # episodes); any other item is searched at the coldest tier, never abandoned.
-        if item.kind == "season" and is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at):
+        # So does a season holding an episode set aside, whatever its age (``_apply_cutoff_gate``).
+        if item.kind == "season" and (
+            is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
+            or (item.season is not None and store.set_aside.holds(item.followed_id, item.season, None))
+        ):
             would_fall_back.append(label)
         elif not is_due_by_cadence(
             cadence,

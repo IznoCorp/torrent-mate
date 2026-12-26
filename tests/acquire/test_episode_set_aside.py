@@ -36,7 +36,11 @@ _SEASON = 2
 
 
 class _Ownership:
-    """Ownership stub: the library holds nothing."""
+    """Ownership stub: the library holds the episodes it was given, nothing by default."""
+
+    def __init__(self, held: frozenset[int] = frozenset()) -> None:
+        """Remember the episode numbers the library holds."""
+        self._held = held
 
     def owns(
         self,
@@ -46,8 +50,8 @@ class _Ownership:
         season: int | None = None,
         episode: int | None = None,
     ) -> bool:
-        """Answer « not owned » for everything."""
-        return False
+        """Answer « owned » for the held episodes alone."""
+        return episode in self._held
 
 
 @pytest.fixture
@@ -79,11 +83,13 @@ def _episode(number: int, *, days_ago: int = 30) -> AiredEpisode:
     )
 
 
-def _detect(store: ConcreteAcquireStore, episodes: list[AiredEpisode]) -> DetectResult:
-    """Run one detect pass whose provider answers *episodes*; return its result."""
+def _detect(
+    store: ConcreteAcquireStore, episodes: list[AiredEpisode], *, held: frozenset[int] = frozenset()
+) -> DetectResult:
+    """Run one detect pass whose provider answers *episodes* and whose library holds *held*; return its result."""
     service = DetectService(
         store=store,
-        ownership=_Ownership(),
+        ownership=_Ownership(held),
         registry=MagicMock(),
         event_bus=EventBus(),
         config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),
@@ -208,6 +214,32 @@ def test_lifting_the_mark_restores_the_episode_at_the_next_detection(store: Conc
     assert result.summary.resurrected == 1
 
 
+def test_a_mark_the_library_answered_is_lifted_by_the_detection(store: ConcreteAcquireStore) -> None:
+    """An episode set aside that the library now holds loses its mark: nothing of it is set aside any more.
+
+    The season sheet counts no held episode as set aside, so « Reprendre » was not offered for it, while
+    the mark went on keeping the season from being asked whole and its row from being claimed.
+    """
+    fid = _follow(store)
+    store.set_aside.mark(fid, _SEASON, 5, at=_NOW, account_id=None)
+    store.set_aside.mark(fid, _SEASON, 6, at=_NOW, account_id=None)
+
+    _detect(store, [_episode(5), _episode(6)], held=frozenset({5}))
+
+    assert [(mark.season, mark.episode) for mark in store.set_aside.list_for(fid)] == [(_SEASON, 6)]
+
+
+def test_a_season_set_aside_whole_keeps_its_mark_when_one_episode_is_held(store: ConcreteAcquireStore) -> None:
+    """The season's own mark is the person's word on the whole season: one held episode does not lift it."""
+    fid = _follow(store)
+    store.set_aside.mark(fid, _SEASON, None, at=_NOW, account_id=None)
+
+    _detect(store, [_episode(5), _episode(6)], held=frozenset({5}))
+
+    assert [(mark.season, mark.episode) for mark in store.set_aside.list_for(fid)] == [(_SEASON, None)]
+    assert _rows(store, fid) == []
+
+
 # --- the passes ---------------------------------------------------------------
 
 
@@ -252,6 +284,54 @@ def test_a_season_row_is_not_claimed_while_an_episode_of_it_is_set_aside(store: 
     assert store.wanted.claim_for_search(season_row, _NOW) is False
     store.set_aside.lift_season(fid, _SEASON)
     assert store.wanted.claim_for_search(season_row, _NOW) is True
+
+
+def _aired(store: ConcreteAcquireStore, fid: int, numbers: list[int]) -> None:
+    """Seed the follow's aired cache with episodes of the season aired before the passes' clock."""
+    aired_on = (date.fromtimestamp(_NOW) - timedelta(days=60)).isoformat()
+    store.aired.replace_for_followed(fid, [(_SEASON, number, f"Ep{number}", aired_on) for number in numbers], now=_NOW)
+
+
+@pytest.mark.parametrize("status", ["pending", "available"])
+def test_an_open_season_row_falls_back_to_its_other_episodes_under_an_episode_mark(
+    store: ConcreteAcquireStore, status: str
+) -> None:
+    """A season row open when one episode is set aside hands the others on at the next pass.
+
+    No pass claims a season row under a mark of its season, and an open season row covers its episodes
+    (the detection writes none under it): left as it was, the other episodes were neither searched nor
+    grabbed until the cutoff. The row falls back to its episodes, the one set aside excepted.
+    """
+    fid = _follow(store)
+    _aired(store, fid, [4, 5, 6])
+    season_row = _row(store, fid, None, status=status)
+    store.set_aside.mark(fid, _SEASON, 5, at=_NOW, account_id=None)
+    service, orch = _service(store)
+
+    if status == "pending":
+        service.run_search()
+    else:
+        service.run()
+
+    orch.grab.assert_not_called()
+    assert _status(store, season_row) == "fallback_episodes"
+    assert [episode for episode, _ in _rows(store, fid)] == [4, 6]
+    assert all(row_status in {"pending", "available", "searching"} for _, row_status in _rows(store, fid))
+
+
+def test_a_season_wholly_set_aside_keeps_its_row_closed_to_the_passes(store: ConcreteAcquireStore) -> None:
+    """A season row in flight under the season's own mark hands no episode on: every one is set aside."""
+    fid = _follow(store)
+    _aired(store, fid, [4, 5, 6])
+    season_row = _row(store, fid, None)
+    store.set_aside.mark(fid, _SEASON, None, at=_NOW, account_id=None)
+    service, orch = _service(store)
+
+    service.run_search()
+
+    orch.search.assert_not_called()
+    assert _status(store, season_row) == "pending"
+    assert _rows(store, fid) == []
 
 
 def test_lifting_the_mark_lets_the_passes_take_the_row_again(store: ConcreteAcquireStore) -> None:

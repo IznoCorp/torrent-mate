@@ -4,7 +4,8 @@ The episodes, or whole seasons, of a followed show a person stopped waiting for 
 épisode »). The mark is the person's word against the detection, which reopens an abandoned row of a
 standing follow: detection writes and reopens no row for a marked episode, mints and reopens no season
 row for a season holding a mark, and the two claims of the passes refuse a row a mark covers
-(:data:`COVERED_BY_A_MARK`, read by ``_wanted_store``). « Reprendre » deletes a season's marks.
+(:data:`COVERED_BY_A_MARK`, read by ``_wanted_store``). « Reprendre » deletes a season's marks; the
+detection deletes the mark of an episode the library now holds, which nothing is set aside of any more.
 
 Lives in its own module like the other sub-stores. Reads are lock-free (WAL); writes use
 ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager.
@@ -85,6 +86,31 @@ class _SetAsideSubStore:
                 "DELETE FROM episode_set_aside WHERE followed_id = ? AND season = ?", (followed_id, season)
             )
             return cur.rowcount
+
+    def lift_episode(self, followed_id: int, season: int, episode: int) -> bool:
+        """Delete one episode's OWN mark; its season's mark, if any, stands.
+
+        Args:
+            followed_id: The follow's rowid.
+            season: The season's number.
+            episode: The episode's number.
+
+        Returns:
+            ``True`` when a mark was deleted.
+        """
+        # Read first, lock-free: the detection asks this of every held episode, and almost none is marked.
+        marked = self._conn.execute(
+            "SELECT 1 FROM episode_set_aside WHERE followed_id = ? AND season = ? AND episode = ? LIMIT 1",
+            (followed_id, season, episode),
+        ).fetchone()
+        if marked is None:
+            return False
+        with self._write_tx(self._conn):
+            cur = self._conn.execute(
+                "DELETE FROM episode_set_aside WHERE followed_id = ? AND season = ? AND episode = ?",
+                (followed_id, season, episode),
+            )
+            return cur.rowcount > 0
 
     def holds(self, followed_id: int, season: int, episode: int | None) -> bool:
         """Whether an episode is set aside, by its own mark or by its season's.

@@ -974,6 +974,10 @@ class SetAsideSubStore(Protocol):
         """Delete every mark of one season; how many were deleted."""
         ...
 
+    def lift_episode(self, followed_id: int, season: int, episode: int) -> bool:
+        """Delete one episode's own mark; ``True`` when one was deleted."""
+        ...
+
     def holds(self, followed_id: int, season: int, episode: int | None) -> bool:
         """Whether the episode is set aside (its own mark or its season's); ``None`` asks about any mark."""
         ...
