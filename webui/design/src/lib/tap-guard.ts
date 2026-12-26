@@ -23,6 +23,13 @@
 // layer moved. What a layer's own slide brings under the finger counts from the slide's start: a panel's button is
 // taken once the panel is still, and what a dialog uncovered 450 ms after it closed, not at its 300 ms.
 //
+// A THIRD FACT, FOR THE BURST SLOWER THAN A SLIDE. Taps 500 ms to a second apart each wait long enough for what the
+// last one uncovered: « Ajouter » closed its panel, the next tap opened the next film's, and the one after asked for
+// that film (2026-12-26). So while taps keep coming at ONE PLACE, less than `CHAIN_MILLISECONDS` apart, and once one
+// of them has ACTED (what was under it left, and nothing opened in its stead), a tap may still open what lies there,
+// never act in what was opened that way. A person who opens a card and acts in it is not held: nothing had acted
+// before. Nor is one who goes on elsewhere, or at the same place after a pause.
+//
 // WHAT IT LEAVES ALONE. A key, a screen reader's or a switch control's activation and a script's `click()` carry no
 // finger: none has a place, none is ever refused. A scroll, a swipe and a drag are never refused either; each ends
 // the watch, since it is the finger itself that brought something else under it.
@@ -33,6 +40,9 @@ import { PRESS_TOLERANCE_PIXELS } from "./press-arbitration";
 
 /** How long a control must have been under the last tap's place before a tap there is taken. */
 export const SETTLE_MILLISECONDS = 450;
+
+/** How close two taps at one place are for the second to go on with the first: past it, the person has looked. */
+export const CHAIN_MILLISECONDS = 1000;
 
 /** How far two taps of one gesture may land from each other: a thumb's spread, less than a control's 44 px. */
 const SAME_PLACE_PIXELS = 32;
@@ -66,6 +76,8 @@ export type Control = { readonly element: unknown; readonly subject: string };
 export type TapGuardPage = {
   /** The control at a place, or null where a tap acts on nothing. */
   readonly controlAt: (point: Point) => Control | null;
+  /** Which page is shown: another answer is something the last tap opened. */
+  readonly pageShown: () => string;
   /** A monotonic clock, in milliseconds. */
   readonly now: () => number;
 };
@@ -76,14 +88,24 @@ export type TapGuard = {
   readonly landed: (point: Point) => boolean;
   /** The last tap's place is looked at again; false once there is nothing left to watch. */
   readonly look: () => boolean;
-  /** A layer began to move, for so long. */
-  readonly layerMoves: (milliseconds: number) => void;
+  /** A layer began to move, for so long: it opens (or shows something else), or it closes. */
+  readonly layerMoves: (milliseconds: number, opens: boolean) => void;
   /** The gesture is not a tap, or a key was pressed: the last place no longer counts. */
   readonly letGo: () => void;
 };
 
 /** The last tap: its place, what stands there, when that changed, and since when it is watched. */
-type LastTap = { readonly point: Point; readonly control: Control | null; readonly changedAt: number; readonly since: number };
+type LastTap = {
+  readonly point: Point; readonly control: Control | null; readonly changedAt: number; readonly since: number;
+  /** Null until a tap at this place has been taken. */
+  readonly chain: Chain | null;
+};
+
+/**
+ * The taps that keep coming at one place: what the last one TAKEN landed on, the page it was on, whether a layer has
+ * opened since, and whether one of them has acted already.
+ */
+type Chain = { readonly aimed: Control | null; readonly page: string; readonly layerOpened: boolean; readonly acted: boolean };
 
 /**
  * Whether two readings of a place found the same control, acting on the same thing.
@@ -134,10 +156,35 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
     return true;
   }
 
+  /** Whether a place is the last tap's. */
+  function atLastPlace(point: Point): boolean {
+    return last !== null && Math.hypot(point.x - last.point.x, point.y - last.point.y) <= SAME_PLACE_PIXELS;
+  }
+
   /** Whether a tap at a place lands where the last one did, on a control that has only just come there. */
   function onNewcomer(point: Point, now: number): boolean {
-    if (last === null || now - last.changedAt >= SETTLE_MILLISECONDS) return false;
-    return Math.hypot(point.x - last.point.x, point.y - last.point.y) <= SAME_PLACE_PIXELS;
+    return last !== null && now - last.changedAt < SETTLE_MILLISECONDS && atLastPlace(point);
+  }
+
+  /** The chain a tap at a place goes on with; null when it starts afresh, elsewhere or after a pause. */
+  function running(point: Point, now: number): Chain | null {
+    return last !== null && now - last.since <= CHAIN_MILLISECONDS && atLastPlace(point) ? last.chain : null;
+  }
+
+  /**
+   * What the chain becomes once a tap is taken.
+   *
+   * @param chain The chain it goes on with, or null.
+   * @param control What the tap lands on.
+   * @returns The chain, or null when it refuses the tap: it lands in what a tap of the chain opened, after another
+   *   one had acted.
+   */
+  function goOn(chain: Chain | null, control: Control | null): Chain | null {
+    const next = { aimed: control, page: page.pageShown(), layerOpened: false };
+    if (chain === null) return { ...next, acted: false };
+    if (sameControl(chain.aimed, control)) return { ...next, acted: chain.acted };
+    if (!chain.layerOpened && next.page === chain.page) return { ...next, acted: true };
+    return chain.acted ? null : { ...next, acted: false };
   }
 
   return {
@@ -145,12 +192,17 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
     landed: (point) => {
       look();
       const now = page.now();
-      const taken = now >= layerStillAt && !onNewcomer(point, now);
-      // A REFUSED TAP IS PART OF THE GESTURE: the place is as new after it as it was before.
-      last = { point, control: page.controlAt(point), changedAt: taken ? Number.NEGATIVE_INFINITY : now, since: now };
+      const control = page.controlAt(point);
+      const chain = running(point, now);
+      const after = goOn(chain, control);
+      const taken = now >= layerStillAt && !onNewcomer(point, now) && after !== null;
+      // A REFUSED TAP IS PART OF THE GESTURE: the place is as new after it as it was before, and the chain goes on
+      // from the last tap that was taken.
+      last = { point, control, changedAt: taken ? Number.NEGATIVE_INFINITY : now, since: now, chain: taken ? after : chain };
       return taken;
     },
-    layerMoves: (milliseconds) => {
+    layerMoves: (milliseconds, opens) => {
+      if (opens && last !== null && last.chain !== null) last = { ...last, chain: { ...last.chain, layerOpened: true } };
       layerMovedAt = page.now();
       layerStillAt = Math.max(layerStillAt, layerMovedAt + milliseconds);
     },
@@ -236,6 +288,7 @@ export function installTapGuard(readState: () => LayerState, followState: (chang
   const stopRepeating = window.clearInterval.bind(window);
   const guard = createTapGuard({
     controlAt: (point) => controlOf(document.elementFromPoint(point.x, point.y)),
+    pageShown: () => window.location.pathname,
     now,
   });
   let readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
@@ -243,7 +296,7 @@ export function installTapGuard(readState: () => LayerState, followState: (chang
     const before = readings;
     readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
     LAYER_SLIDES.forEach((slide, at) => {
-      if (readings[at] !== before[at]) guard.layerMoves(slide.milliseconds);
+      if (readings[at] !== before[at]) guard.layerMoves(slide.milliseconds, readings[at] !== null);
     });
   });
 
