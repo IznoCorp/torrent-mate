@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 import sqlite3
+import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -310,6 +313,8 @@ def world(tmp_path: Path) -> Iterator[World]:
     )
     library = LibraryReads(index=library_index, view=view, sheets=sheets, clock=lambda: clock[0])
     app_store = AppStore(tmp_path / "app.db")
+    # A SUPERVISOR IS THERE, as on every environment: with none, whatever is asked waits.
+    app_store.lease.claim(os.getpid(), socket.gethostname(), time.time(), 600.0, lambda _pid: True)
     runs = RunService(store=app_store, data_dir=tmp_path)
     rescrape = LibraryRescrape(index=library_index, runs=runs)
     deletion = LibraryDeletion(

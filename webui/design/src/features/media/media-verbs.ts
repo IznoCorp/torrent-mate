@@ -52,9 +52,9 @@ type MediaRescrape = {
  * Asks the providers for one medium's metadata again.
  *
  * WHAT IT SAYS COMES FROM WHAT CAME BACK, never from what was hoped for. An ask
- * that arrives while the machine is working is QUEUED — DOIT-4's own words, « en
- * file — pipeline en cours », never « occupé » — and an ask that starts now says
- * so. Offline is neither: `send` answers `HELD` when the mutation waits for a
+ * that something holds back — a run, a pause, a lock — is QUEUED, « en file » and
+ * never « occupé » (DOIT-4), and the words name none of them: the answer does not
+ * say which. An ask that starts now says so. Offline is neither: `send` answers `HELD` when the mutation waits for a
  * network that is not there, and the interface says it is held.
  *
  * THE SHEET IS RE-READ AFTERWARDS, because that is where the effect is visible:

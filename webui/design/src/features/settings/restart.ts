@@ -7,6 +7,7 @@
 // (`SETTINGS_STATE.restarting`, which the banner draws), and DONE when the status says no restart is owed: each
 // process records what it loaded when it starts, so that answer comes from the new one, never from the old.
 import i18next from "i18next";
+import { editsWritten } from "../../lib/pending-edits-door";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { dialog, redraw, toast } from "../../lib/shell-doors";
@@ -134,6 +135,9 @@ export async function restartService(): Promise<void> {
   const waited = await serviceBack();
   // THE BANNER READS THE STATUS: asked again, it leaves with the restart, or stays with one still owed.
   await sharedQueryClient?.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
+  // AND WHAT A SETTING GOVERNS ELSEWHERE runs the new value only now: a tracker's row, read from the old process,
+  // went on saying its deactivation waits for the restart that had just been done.
+  if (waited === "restarted") editsWritten();
   mark(false);
   const seconds = Math.round((RESTART_ASKS * RESTART_ASK_EVERY) / 1000);
   toast?.show({

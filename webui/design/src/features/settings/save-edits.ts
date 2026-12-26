@@ -17,9 +17,10 @@
 import i18next from "i18next";
 import { editsWritten } from "../../lib/pending-edits-door";
 import {
-  HELD, heldWrites, isRequestFailure, onReplayed, rebaseHeld, sharedQueryClient,
+  HELD, heldBecause, heldWrites, isRequestFailure, onReplayed, rebaseHeld, sendHeld, sharedQueryClient,
   type Replayed, type RequestFailure,
 } from "../../lib/query-client";
+import { failureWords, writeRefusalWords } from "../../lib/refusal";
 import { redraw, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { sameValue } from "./pending-edits";
@@ -164,12 +165,61 @@ function saidOf(key: string, files: string[]): string[] {
   return files.length === 0 ? [] : [i18next.t(key, { files: files.map(fileName).join(", ") })];
 }
 
+/**
+ * The words of what a save left waiting: the network is gone, or the server answered an error to what was kept.
+ *
+ * « HORS CONNEXION » IS SAID OF A NETWORK, never of a server that answers (played on dev, 2026-12-26: the sentence
+ * stood beside a green dot).
+ *
+ * @param waiting The files whose write the outbox keeps.
+ * @returns The sentence, or nothing.
+ */
+function waitingWords(waiting: string[]): string[] {
+  const reason = failureWords(heldBecause());
+  if (reason === undefined || waiting.length === 0) return saidOf("panels.setting.heldToast", waiting);
+  return [i18next.t("panels.setting.keptByServerToast", { files: waiting.map(fileName).join(", "), reason })];
+}
+
+/**
+ * The words of the writes that failed, one sentence per reason, each naming its settings' files.
+ *
+ * SAID WHERE THE PERSON IS: the page's own notice stands at its top, thousands of pixels above a save bar tapped
+ * from the middle of it, and the button simply came back to « Enregistrer » (played on dev, 2026-12-26).
+ *
+ * @param failures Per file, what its write earned.
+ * @returns The sentences.
+ */
+function failedWords(failures: ReadonlyMap<string, RequestFailure>): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const [file, failure] of failures) {
+    const reason = writeRefusalWords(failure) ?? i18next.t("refusals.internal");
+    byReason.set(reason, [...(byReason.get(reason) ?? []), file]);
+  }
+  return [...byReason].map(([reason, files]) =>
+    i18next.t("panels.setting.notSavedToast", { files: files.map(fileName).join(", "), reason }));
+}
+
+/**
+ * What is said of the files written: their names, and that a restart is owed when the answer says so.
+ *
+ * @param written The files.
+ * @param restart Whether a write answered that a restart is owed.
+ * @returns The sentences.
+ */
+function savedWords(written: string[], restart: boolean): string[] {
+  const saved = saidOf("panels.setting.savedToast", written);
+  return saved.length > 0 && restart ? [...saved, i18next.t("panels.setting.restartToast")] : saved;
+}
+
 /** Writes every file with pending edits, one after the other, and says what came of it. */
 async function writePending(): Promise<void> {
   const written: string[] = [];
   const conflicted: string[] = [];
-  const waiting: string[] = [];
-  let failed = false;
+  let waiting: string[] = [];
+  const failures = new Map<string, RequestFailure>();
+  let restart = false;
+  // WHAT AN EARLIER SAVE LEFT WAITING is sent by this one: « Enregistrer » tapped again asks the server again.
+  const kept = heldWrites() > 0;
   for (const file of changedFiles()) {
     const values = new Map([...SETTINGS_STATE.modifs].filter(([identifier]) => identifier.startsWith(`${file}:`)));
     const held = SETTINGS_STATE.sent.get(file);
@@ -188,7 +238,7 @@ async function writePending(): Promise<void> {
       SETTINGS_STATE.sent.delete(file);
       if (!isRequestFailure(failure)) throw failure;
       refuse(file, write, failure);
-      failed = true;
+      failures.set(file, failure);
       continue;
     }
     // HELD: the write stays under way until the outbox has sent it.
@@ -202,13 +252,20 @@ async function writePending(): Promise<void> {
       continue;
     }
     written.push(file);
+    restart = restart || answered?.restartRequired === true;
     leave(write);
+  }
+  if (kept && waiting.length > 0) {
+    await sendHeld();
+    // WHAT DEPARTED WAS SETTLED, AND SAID, BY `settle`: only what still waits is said here.
+    waiting = waiting.filter((file) => SETTINGS_STATE.sent.has(file));
   }
   SETTINGS_STATE.conflict = conflicted.length > 0;
   SETTINGS_STATE.conflictFiles = conflicted;
-  if (failed || written.length > 0 || conflicted.length > 0) await readAgain();
+  if (failures.size > 0 || written.length > 0 || conflicted.length > 0) await readAgain();
   else redraw();
-  const said = [...saidOf("panels.setting.savedToast", written), ...saidOf("panels.setting.heldToast", waiting)];
+  const said = [...failedWords(failures), ...saidOf("panels.setting.conflictToast", conflicted),
+    ...savedWords(written, restart), ...waitingWords(waiting)];
   if (said.length > 0) toast?.show({ message: said.join(" ") });
 }
 
@@ -249,6 +306,7 @@ async function settle({ key, path, body, answer, failure }: Replayed): Promise<v
   if (write !== undefined) SETTINGS_STATE.sent.delete(file);
   if (failure !== undefined) {
     if (write !== undefined) refuse(file, write, failure);
+    toast?.show({ message: failedWords(new Map([[file, failure]])).join(" ") });
   } else if (left === undefined) {
     if (write !== undefined) {
       SETTINGS_STATE.conflict = true;
@@ -267,7 +325,8 @@ async function settle({ key, path, body, answer, failure }: Replayed): Promise<v
         .map(([one, value]) => [`${file}:${one}`, value] as const)
         .filter(([identifier, value]) => !underWay?.has(identifier) || sameValue(underWay.get(identifier), value))),
     });
-    if (write !== undefined) toast?.show({ message: saidOf("panels.setting.savedToast", [file]).join("") });
+    const restart = (answer as { restartRequired?: boolean } | undefined)?.restartRequired === true;
+    if (write !== undefined) toast?.show({ message: savedWords([file], restart).join(" ") });
   }
   await readAgain();
   store.touch();

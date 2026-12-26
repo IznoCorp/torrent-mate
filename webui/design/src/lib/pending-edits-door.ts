@@ -9,19 +9,20 @@
 
 import type { RequestFailure } from "./query-client";
 // WHO HEARS A SAVE: a page drawing what a setting governs re-reads it once the
-// setting is written, whichever page wrote it — the door names no feature.
+// setting is written, whichever page wrote it, and once the restart it waited for
+// is done — the door names no feature.
 const saveListeners: (() => void)[] = [];
 
 /**
  * Asks to hear every save of the pending edits.
  *
- * @param listener Called once a save has landed.
+ * @param listener Called once a save has landed, and once the service restarted on what was saved.
  */
 export function onEditsWritten(listener: () => void): void {
   saveListeners.push(listener);
 }
 
-/** Says a save of the pending edits has landed, from the feature that saved them. */
+/** Says a save of the pending edits has landed, or that the service now runs it, from the feature that saved them. */
 export function editsWritten(): void {
   for (const listener of saveListeners) listener();
 }

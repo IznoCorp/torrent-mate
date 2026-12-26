@@ -110,6 +110,34 @@ def _indent(elem: ET.Element, level: int = 0) -> None:
             elem.tail = indent
 
 
+def render_nfo(root: ET.Element, *others: ET.Element) -> str:
+    """Write an NFO's tree as the generator does: indented, under its XML declaration.
+
+    Args:
+        root: The NFO's root, indented in place.
+        others: The roots that follow it in a Kodi multi-episode NFO, indented in place.
+
+    Returns:
+        The NFO's text.
+    """
+    for one in (root, *others):
+        _indent(one)
+    written = "".join(ET.tostring(one, encoding="unicode") for one in (root, *others))
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + written
+
+
+def _figure(value: Any) -> str:
+    """Write a figure; one nobody answered is ``0``, never the word « None ».
+
+    Args:
+        value: The figure, or ``None``.
+
+    Returns:
+        Its text.
+    """
+    return str(value or 0)
+
+
 def _strip_title_year(title: str, date: str) -> str:
     """Strip a trailing ``(YYYY)`` from a title when it matches the release year.
 
@@ -246,7 +274,7 @@ class NFOGenerator:
         _sub(root, "outline", movie_data.get("overview", ""))
         _sub(root, "plot", movie_data.get("overview", ""))
         _sub(root, "tagline", movie_data.get("tagline", ""))
-        _sub(root, "runtime", str(movie_data.get("runtime", 0)))
+        _sub(root, "runtime", _figure(movie_data.get("runtime")))
 
         # --- Inline images (posters + fanart) ---
         self._add_inline_images(root, movie_data)
@@ -316,11 +344,7 @@ class NFOGenerator:
         generator = ET.SubElement(root, "generator")
         _sub(generator, "appname", "personalscraper")
 
-        _indent(root)
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(
-            root,
-            encoding="unicode",
-        )
+        return render_nfo(root)
 
     def generate_tvshow_nfo(
         self,
@@ -400,8 +424,8 @@ class NFOGenerator:
         _sub(root, "top250", "0")
 
         # --- Episode and season counts ---
-        _sub(root, "episode", str(show_data.get("number_of_episodes", 0)))
-        _sub(root, "season", str(show_data.get("number_of_seasons", 0)))
+        _sub(root, "episode", _figure(show_data.get("number_of_episodes")))
+        _sub(root, "season", _figure(show_data.get("number_of_seasons")))
 
         # --- Plot ---
         _sub(root, "plot", show_data.get("overview", ""))
@@ -460,11 +484,7 @@ class NFOGenerator:
         generator = ET.SubElement(root, "generator")
         _sub(generator, "appname", "personalscraper")
 
-        _indent(root)
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(
-            root,
-            encoding="unicode",
-        )
+        return render_nfo(root)
 
     def generate_episode_nfo(self, episode_data: dict[str, Any], stream_info: dict[str, Any] | None = None) -> str:
         """Generate an <episodedetails> NFO XML string matching MediaElch format.
@@ -581,11 +601,7 @@ class NFOGenerator:
         generator = ET.SubElement(root, "generator")
         _sub(generator, "appname", "personalscraper")
 
-        _indent(root)
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(
-            root,
-            encoding="unicode",
-        )
+        return render_nfo(root)
 
     def write_nfo(self, xml_content: str, path: Path) -> None:
         """Write NFO XML content to a file with fsync durability.
@@ -674,8 +690,8 @@ class NFOGenerator:
         rating.set("name", rating_name)
         rating.set("default", "true")
         rating.set("max", "10")
-        _sub(rating, "value", str(data.get("vote_average", 0)))
-        _sub(rating, "votes", str(data.get("vote_count", 0)))
+        _sub(rating, "value", _figure(data.get("vote_average")))
+        _sub(rating, "votes", _figure(data.get("vote_count")))
 
     def _write_multi_source_ratings(
         self,

@@ -168,7 +168,8 @@ export function configurationRoutes(): MockRoute[] {
     }),
     route("readConfigurationStatus", GET, "/config/status", () => {
       const held = mockState();
-      return { restartRequired: held.restartRequired, processes: held.restartRequired ? ["supervisor", "web"] : [] };
+      return { restartRequired: held.restartRequired, processes: held.restartRequired ? ["supervisor", "web"] : [],
+        files: held.restartRequired ? [...held.changedFiles] : [], restartAvailable: true };
     }),
   ];
 }

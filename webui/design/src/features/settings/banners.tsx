@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { useStoreContent } from "../../lib/store-access";
 import type { ReactElement } from "react";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
-import { useConfigurationStatus, useSettings } from "./queries";
+import { useConfigurationStatus, useSettings, type ConfigurationStatus } from "./queries";
 import { flattenSettings, settingIdentifier } from "./catalog";
 import { settingLabel } from "./labels";
 import { writeRefusalWords } from "../../lib/refusal";
@@ -65,6 +65,9 @@ export function SettingsBanners(): ReactElement {
   // makes B-300's confirmation reachable by the path a hand walks.
   const { data: status } = useConfigurationStatus();
   const restartOwed = Boolean(status?.restartRequired);
+  // THE FILES ARE THE SERVER'S: the ones a process has not loaded, never those of the edits now waiting, which owe
+  // nothing before they are saved (played on dev, 2026-12-26).
+  const owing = status?.files ?? [];
   // THE INSTANCE'S CEILING, said where the writes would have been (ruling 23).
   const rights = useRights();
   const { data: topics = [] } = useSettings();
@@ -105,8 +108,8 @@ export function SettingsBanners(): ReactElement {
       {restartOwed ? (
         <div data-part="settings/notice"><SurfaceError tone="warning" part="notice">
           <b>{t(SETTINGS_STATE.restarting ? "screens.settings.restartAsked" : "screens.settings.restartLead")}</b>{" "}
-          {changedFiles().length > 0
-            ? t("screens.settings.restartFiles", { files: changedFiles().map(fileName).join(", ") })
+          {owing.length > 0
+            ? t("screens.settings.restartFiles", { files: owing.map(fileName).join(", ") })
             : t("screens.settings.restartSomeSettings")}
           {/* UNDER WAY FROM THE TAP (`restart.ts`): the banner says so and the button can ask nothing twice, until
               the service answers on its new process. */}
@@ -116,13 +119,62 @@ export function SettingsBanners(): ReactElement {
               {t("screens.settings.restarting")}
             </button>
           ) : (
-            <button className={loadErrorAction()} data-restart="1">
-              {t("screens.settings.restartNow")}
-            </button>
+            <RestartControl status={status} className={loadErrorAction()} />
           )}
         </SurfaceError></div>
       ) : null}
     </>
+  );
+}
+
+/**
+ * What a restart owed offers: the button, or the sentence saying it is done elsewhere.
+ *
+ * A SERVER THAT CANNOT BE RESTARTED FROM HERE SAYS SO, and no button is drawn that it would refuse (409 on
+ * tm-design, 2026-12-26).
+ *
+ * @param props.status The configuration's status.
+ * @param props.className The button's look.
+ * @returns The control, or the sentence.
+ */
+function RestartControl({ status, className }: { status: ConfigurationStatus | undefined; className: string }): ReactElement {
+  const { t } = useTranslation();
+  return status?.restartAvailable === false
+    ? <span data-part="settings/restart-unavailable">{t("screens.settings.restartUnavailable")}</span>
+    : <button className={className} data-restart="1">{t("screens.settings.restartNow")}</button>;
+}
+
+/**
+ * The restart owed, in the bar's own place: on screen wherever the page is scrolled, on every page a setting is
+ * saved from.
+ *
+ * THE NOTICE AT THE TOP OF RÉGLAGES WAS THE ONLY ONE TO SAY IT, 2 800 px above the save that caused it, and
+ * Trackers said nothing at all (played on dev, 2026-12-26). It gives the place back to the save bar as soon as an
+ * edit waits: one bar at a time, and saving comes before restarting (`app/bottom-slot.tsx`).
+ *
+ * @param props.status The status that owes the restart.
+ * @returns The bar.
+ */
+export function RestartBar({ status }: { status: ConfigurationStatus }): ReactElement {
+  const { t } = useTranslation();
+  // UNDER WAY FROM THE TAP is a store bump, as in the page's notice.
+  useStoreContent((content) => content.version);
+  const files = (status.files ?? []).map(fileName).join(", ");
+  const restarting = SETTINGS_STATE.restarting;
+  return (
+    <div className={saveBar()} data-part="restart/bar" role="region" aria-label={t("screens.settings.restartBar")}>
+      <span className="sn" data-part="restart/owed">
+        <b>{t("screens.settings.restartBar")}</b>{" "}
+        {files === "" ? null : t(status.restartAvailable ? "screens.settings.restartBarFiles"
+          : "screens.settings.restartBarUnavailable", { files })}
+      </span>
+      {status.restartAvailable ? (
+        <button className={actionButton({ kind: "submit" })} disabled={restarting} aria-busy={restarting || undefined}
+          data-restart="1">
+          {t(restarting ? "screens.settings.restarting" : "screens.settings.restartConfirmGo")}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

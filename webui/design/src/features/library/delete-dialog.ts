@@ -25,7 +25,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
-import { timeOfDay } from "../../lib/clock";
+import { pageNow, timeOfDay } from "../../lib/clock";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
 import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
@@ -64,8 +64,12 @@ export type Doomed = {
  *     stopped), for the media that did; called only when every medium went or
  *     before the kept media are drawn. Its second value counts the media whose
  *     folders the disks no longer listed: their library row went, no file did.
+ * @param control The control the removal was asked from, held busy until the answer: the dialog that
+ *     confirmed it has closed, and « Supprimer » under it stood ready to be tapped again.
  */
-async function removeMedia(doomed: Doomed[], went: (gone: Doomed[], rowsOnly: number) => void): Promise<void> {
+async function removeMedia(
+  doomed: Doomed[], went: (gone: Doomed[], rowsOnly: number) => void, control?: Element | null,
+): Promise<void> {
   // TAKEN AT THE CONFIRMATION (the operator, 2026-12-26): the dialog has closed and the server may take long
   // seconds over the folders; the deletion is said in progress until its answer is, and a second one asks nothing.
   const end = takeAct(
@@ -73,6 +77,7 @@ async function removeMedia(doomed: Doomed[], went: (gone: Doomed[], rowsOnly: nu
     doomed.length > 1
       ? i18next.t("verbs.library.deleteGoingMany", { count: doomed.length })
       : i18next.t("verbs.library.deleteGoing", { title: doomed[0]?.title ?? "" }),
+    control,
   );
   if (end === null) return;
   let answer: Awaited<ReturnType<NonNullable<typeof deleteLibraryItems>>> | undefined;
@@ -170,6 +175,9 @@ export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" 
   if (medium.reason === "outside_sandbox") return say("keptOutsideSandbox");
   if (medium.reason === "seed_owed") {
     if (medium.owedUntil === null) return say("keptSeedOwedUndated");
+    // THE DATE HAS PASSED AND THE DEBT STILL STANDS: the server closes it at its next reading, and a date already
+    // behind is no date to wait for.
+    if (medium.owedUntil * 1000 <= pageNow().getTime()) return say("keptSeedReached");
     const until = new Date(medium.owedUntil * 1000);
     const day = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(until);
     return say("keptSeedOwed", { day, time: timeOfDay(medium.owedUntil) });
@@ -406,12 +414,12 @@ function totalOf(doomed: Doomed[], figure: (one: Doomed) => number): number {
  * Args:
  *     doomed: The media removed, each with the title its row reads and the
  *         identity it was drawn with — one for a swipe, several for a selection.
+ *     control: The control tapped, held busy while the reads are out, then while the deletion is.
  */
 export async function openDeleteDialog(doomed: Doomed[], control?: Element | null): Promise<void> {
   if (doomed.length === 0) return;
   // A DELETION IN PROGRESS IS NOT ASKED OVER: its standing message is on screen, and its answer comes first.
   if (actIsTaken(DELETING)) return;
-  const titles = doomed.map((one) => one.title);
   // THE READS MAY LAST (a show's files are measured fresh): the tap is said taken, and a second one asks nothing.
   const read = takeAct(READING, i18next.t("verbs.library.deleteReading"), control);
   if (read === null) return;
@@ -461,20 +469,26 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     openRefusedDialog(unreadable, say("obligationsUnreadText"));
     return;
   }
-  const verdictSaid = verdictBlocks(doomed, verdicts);
   const keeping = doomed.filter((one) => verdictOf(one)?.verdict === "keeps");
+  // WHAT GOES, AND IT ALONE, IS WHAT THE DIALOG IS ABOUT: its title counts it, its list names it first, its totals
+  // measure it and its confirmation asks for it. A selection of which one medium went was titled by all of them,
+  // listed the kept ones first and summed files nothing would delete (played on dev, 2026-12-26).
+  const going = doomed.filter((one) => !keeping.includes(one));
+  const keptSaid = verdictBlocks(keeping, verdicts);
   // EVERY MEDIUM WOULD BE KEPT: nothing would go, so nothing is offered but to close.
   if (keeping.length === doomed.length) {
     dialog?.open({
       heading:
         keeping.length > 1 ? say("wouldKeepHeadingMany", { count: keeping.length }) : say("wouldKeepHeadingOne", { title: keeping[0].title }),
-      body: [...verdictSaid, { type: "paragraph", runs: [{ text: say("keptText") }] }],
+      body: [...keptSaid, { type: "paragraph", runs: [{ text: say("keptText") }] }],
       actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
     });
     return;
   }
   // THE DELETION IS TOLD THE FOLDERS THIS DIALOG LISTED: a medium in several goes only for that count.
-  const told = doomed.map((one) => {
+  // A MEDIUM SAID KEPT IS NOT ASKED FOR: were its debt met between this reading and the act, the server would delete
+  // what the dialog promised would stay.
+  const told = going.map((one) => {
     const folders = verdictOf(one)?.folders.length ?? 0;
     return folders > 1 ? { ...one, folders } : one;
   });
@@ -483,35 +497,38 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // An incomplete show is NOT followed: counting it as one made the dialog say
   // « est suivi » and offer « garder le suivi » of a follow that never existed.
   // The follow is the acquisition's, named by title — it is stopped, never deleted.
-  const followedDoomed = doomed.filter((one) => followedAs(followingNow, one.title) !== undefined);
+  const followedDoomed = going.filter((one) => followedAs(followingNow, one.title) !== undefined);
   const followed = followedDoomed.map((one) => one.title);
-  const counts = doomed.map((one) => filesOf(one, measured));
+  const counts = going.map((one) => filesOf(one, measured));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
-  const media = totalOf(doomed, mediaOf);
+  const media = totalOf(going, mediaOf);
   // THE FIGURES ARE TOTALS ONLY WHEN EVERY MEDIUM WAS MEASURED WHOLE. One whose read failed,
   // or whose folder could not be read, makes any sum a lower bound, and a destructive
   // confirmation states no figure it cannot stand behind: it says « non mesuré ».
-  const answered = doomed.map((one) => measured.get(keyOf(one.ref)));
+  const answered = going.map((one) => measured.get(keyOf(one.ref)));
   const wholeRead = counts.every((count) => count !== null);
   const measuredFiles = answered.filter((answer): answer is MediaFiles => answer !== undefined);
   const videoBytes = measuredFiles.reduce((sum, one) => sum + one.videos.reduce((bytes, video) => bytes + video.sizeBytes, 0), 0);
   const sideFiles = measuredFiles.reduce((sum, one) => sum + one.sideFiles, 0);
   // What the four rows above the fold account for, so « et N autres » names
   // media like every other figure in this dialog.
-  const shown = totalOf(doomed.slice(0, 4), mediaOf);
+  const shown = totalOf(going.slice(0, 4), mediaOf);
   // A followed medium that names two rows is two media coming back at the next
   // search.
   const followedMedia = totalOf(followedDoomed, mediaOf);
+  const titles = going.map((one) => one.title);
   const heading =
-    titles.length > 1
-      ? say("headingMany", { media })
-      : media > 1
-        ? say("headingOneTitleMany", { title: titles[0], media })
-        : say("headingOne", { title: titles[0] });
+    keeping.length > 0
+      ? say("headingSome", { media, asked: totalOf(doomed, mediaOf) })
+      : titles.length > 1
+        ? say("headingMany", { media })
+        : media > 1
+          ? say("headingOneTitleMany", { title: titles[0], media })
+          : say("headingOne", { title: titles[0] });
 
   const body: DialogDescriptor["body"] = [];
-  if (titles.length > 1) {
-    const entries = doomed.slice(0, 4).map((one, index) => ({
+  if (doomed.length > 1) {
+    const entries = going.slice(0, 4).map((one, index) => ({
       text: one.title,
       value: counts[index] === null ? say("unread") : counted(counts[index], "fileOne", "fileMany"),
     }));
@@ -519,11 +536,9 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       entries.push({ text: counted(media - shown, "otherOne", "otherMany"), value: "" });
     body.push({ type: "manifest", entries });
   }
-  // WHAT THE SERVER WOULD KEEP IS SAID BEFORE THE ACT, and the figures under it are then what the
-  // folders hold, no longer « exactly what goes ». A verdict that was not read promises nothing either.
-  body.push(...verdictSaid);
-  const lead = !verdicts.read ? "exactlyUnlessOwed" : keeping.length > 0 ? "exactlySaveKept" : "exactly";
-  body.push({ type: "paragraph", runs: [{ text: say(lead) }] });
+  // THE FIGURES ARE THOSE OF WHAT GOES. A verdict that was not read promises nothing.
+  body.push(...verdictBlocks(going, verdicts));
+  body.push({ type: "paragraph", runs: [{ text: say(verdicts.read ? "exactly" : "exactlyUnlessOwed") }] });
   body.push({
     type: "manifest",
     entries: [
@@ -536,6 +551,9 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       { text: say("plexEntry"), value: say("plexEntryValue", { count: media }) },
     ],
   });
+  // WHAT STAYS IS SAID APART, under what goes: how many, then each with its reason.
+  if (keeping.length > 0)
+    body.push({ type: "paragraph", runs: [{ text: counted(keeping.length, "keptLeadOne", "keptLeadMany"), strong: true }] }, ...keptSaid);
   if (followed.length > 0)
     body.push({
       type: "warning",
@@ -562,7 +580,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
         const followTitle = followedAs(followingNow, one.title);
         if (followTitle !== undefined) stopFollow?.(followTitle);
       }
-      if (gone.length < doomed.length) return;
+      if (gone.length < going.length) return;
       // NO FILE WENT WHERE NO FOLDER WAS LEFT: the sentence says the row left the library, never « deleted ».
       const none = rowsOnly === gone.length;
       const removed =
@@ -570,7 +588,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
           ? say(none ? "doneRowsOnlyMany" : "doneMany", { count: titles.length })
           : say(none ? "doneRowsOnly" : "done", { title: titles[0] });
       toast?.show({ message: follow ? `${removed} ${follow}` : removed });
-    });
+    }, control);
   const actions: DialogDescriptor["actions"] = [];
   if (followed.length > 0) {
     actions.push({

@@ -106,6 +106,16 @@ LibraryRescrapeResult`.
 4. Apply the fixes independently: regenerate the NFO (and the episodes' NFOs), download the missing artwork, rename the
    episodes to the canonical `SxxExx` form (season folders are created only for a season that receives a file).
 
+**A rescrape never removes information** (`scraper/nfo_carry_over.py`). The regenerated NFO says what the provider
+answered; what the NFO it replaces held and the provider does not answer is carried into it: the trailer's address, the
+category, the watched state, a set, an element another tool wrote, and every entry of a list (genres, actors, pictures)
+no longer listed. An NFO about another medium gives its category alone: the ids decide (`<uniqueid>`, or the older
+`<id>tt…</id>`, `<imdbid>`, `<tmdbid>`, `<tvdbid>`), and with no provider in common, the years and the titles. Every root
+of a Kodi multi-episode NFO stays; Latin-1 with no declaration and an NFO followed by the provider's address are read
+too. One that is XML in none of these shapes is replaced as before; one that cannot be read is not written over. An
+episode's NFO and thumbnail are copied under its new name before anything of it moves: when that copy fails, the episode
+stays whole under its old name, the error is reported, and the next ones go on.
+
 The event bus reaches the providers' transports, so a circuit breaker that trips during a long rescrape is seen by the
 subscribers of the run ([`pipeline-internals.md`](pipeline-internals.md#circuit-breaker)). One item's failure (an API
 error, a write error) is recorded in its record and counted, never raised.

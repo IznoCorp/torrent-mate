@@ -232,6 +232,10 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
    The panel closes, and the page is redrawn and the message said in the same
    tap: the layer's own exit animates while the page under it changes. */
 function cancelEdit(identifier: string): void {
+  // THE REFUSAL OF THE VALUE CANCELLED GOES WITH IT, the one of its file as a whole too: the notice stood over a
+  // page that held nothing refused any more (played on dev, 2026-12-26).
+  SETTINGS_STATE.refused.delete(identifier);
+  SETTINGS_STATE.refused.delete(`${identifier.split(":")[0]}:`);
   // A VALUE WHOSE WRITE HAS LEFT, or waits to, is not cancelled: what was typed
   // over it goes back to it, and it stays pending until the write is answered.
   const sent = SETTINGS_STATE.sent.get(identifier.split(":")[0])?.values;

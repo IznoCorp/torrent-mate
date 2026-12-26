@@ -16,6 +16,7 @@ import { neverHeldWords } from "../../lib/unsent-words";
 import { sizeOf } from "../../lib/byte-size";
 import { standsOpen, stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
+import { deadlineReached } from "./torrent-card";
 import { trackerName } from "../../lib/tracker-name";
 import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
 
@@ -198,14 +199,18 @@ function openConfirm(
   // removing now closes it before it is met. A PARAGRAPH, not the warning box:
   // the box's bold line fails contrast in the light theme, a debt this
   // confirmation must not add to.
-  for (const bound of [entry, ...sameFiles].flatMap((one) => runningObligation(one, obligations) ?? [])) {
+  const owing = [entry, ...sameFiles].flatMap((one) => {
+    const bound = runningObligation(one, obligations);
+    return bound === undefined ? [] : [{ bound, reached: deadlineReached(one) }];
+  });
+  for (const { bound, reached } of owing) {
     // RULES NOT WRITTEN (row 1019): no « en cours », no « remplie » — there is no duration to fill.
     const unwritten = stateOf(bound) === "unknown";
     body.push({
       type: "paragraph",
       runs: [
-        { text: say(unwritten ? "obligationUnwritten" : "obligation", { tracker: bound.sourceTracker }), strong: true },
-        { text: say(unwritten ? "obligationUnwrittenBody" : "obligationBody") },
+        { text: say(unwritten ? "obligationUnwritten" : "obligation", { tracker: trackerName(bound.sourceTracker) }), strong: true },
+        { text: say(unwritten ? "obligationUnwrittenBody" : reached ? "obligationReachedBody" : "obligationBody") },
       ],
     });
   }

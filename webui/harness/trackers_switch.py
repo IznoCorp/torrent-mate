@@ -23,8 +23,10 @@ R-L16bis-h — a failing tracker says why:
    (v3x.club) says « Désactivé » in the neutral tone, and no failure;
 7. a finger turns digitalcore.club back on and saves: the engine REFUSES (422),
    the switch stays off, the served tracker stays off, and the refusal's words,
-   its reason said, are drawn under the row — still there seconds later, never in
-   a toast (RE-AIMED, K8-G6: the engine answers a code and a reason, no sentence);
+   its reason said, are drawn under the row — still there seconds later — and said
+   by a message where « Enregistrer » was tapped (RE-AIMED: the engine answers a
+   code and a reason, no sentence; it was « never in a toast » until a save refused
+   from the foot of the page was played and said nothing there, 2026-12-26);
 8. the Trackers badge counts one per tracker a failure switched off, none for one
    the operator switched off (the served components summed).
 
@@ -242,8 +244,8 @@ async def main():
         await page.wait_for_timeout(STAYS)
         row = await page.evaluate(ROW, REFUSING)
         seen = await page.evaluate("()=>(window.__seen || []).join(' | ')")
-        journal.check("the refusal's words are drawn under the row, still there seconds later, never in a toast",
-                      row is not None and words in (row["refusal"] or "") and words not in seen,
+        journal.check("the refusal's words are drawn under the row, still there seconds later, and said at the tap",
+                      row is not None and words in (row["refusal"] or "") and words in seen,
                       f"{row and row['refusal']!r} · toasts {seen!r}")
 
         await enter(page, "tracker-off-by-operator")

@@ -103,6 +103,27 @@ describe("« Supprimer », from the tap to the answer", () => {
     expect(world.said.at(-1)).toEqual({ message: i18next.t("verbs.library.delete.done", { title: FILM.title }) });
   });
 
+  it("keeps the control it was asked from busy until the answer, then gives it back", async () => {
+    const worn = new Map<string, string>();
+    const control = {
+      disabled: false,
+      setAttribute: (name: string, value: string) => void worn.set(name, value),
+      removeAttribute: (name: string) => void worn.delete(name),
+    };
+    await openDeleteDialog([FILM], control as unknown as Element);
+    expect(worn.size).toBe(0);
+
+    confirm()();
+    await settle();
+    expect(worn.get("aria-busy")).toBe("true");
+    expect(control.disabled).toBe(true);
+
+    world.answer?.(undefined);
+    await settle();
+    expect(worn.size).toBe(0);
+    expect(control.disabled).toBe(false);
+  });
+
   it("sends one deletion for two confirmations", async () => {
     await openDeleteDialog([FILM]);
     const run = confirm();

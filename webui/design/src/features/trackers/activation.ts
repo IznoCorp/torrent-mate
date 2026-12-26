@@ -3,6 +3,7 @@
 // OFF IS `disabled`, NOT THE SETTING ALONE: a failure the engine switched a
 // tracker off for leaves `tracker.providers.<name>.enabled` as the operator wrote
 // it, so the answer reads `enabled: true` beside `disabled.by: failure`.
+import i18next from "i18next";
 import { savedFile } from "../../lib/setting-files";
 import type { Setting, Tracker } from "./queries";
 
@@ -67,7 +68,35 @@ export function isOn(tracker: Tracker): boolean {
 }
 
 /**
+ * The value a save wrote for a tracker's activation that the server has not loaded yet.
+ *
+ * SAVED IS NOT RUNNING: the answer's `enabled` is the configuration the server runs, the catalogue's value the
+ * file's. Between a save and the restart they differ, and a switch drawn from the running one alone went back to
+ * « on » once « off » was saved, as if the save had not been taken (played on dev, 2026-12-26).
+ *
+ * @param tracker The tracker, as its own answer carries it.
+ * @param setting Its activation setting as the catalogue serves it, or undefined while unread.
+ * @returns The saved value while a restart is what it waits for, else null.
+ */
+export function savedAwaitingRestart(tracker: Tracker, setting: Setting | undefined): boolean | null {
+  return typeof setting?.raw === "boolean" && setting.raw !== tracker.enabled ? setting.raw : null;
+}
+
+/**
+ * The sentence saying a saved activation waits for the restart.
+ *
+ * @param saved The saved value, or null when nothing waits.
+ * @returns The sentence, or null.
+ */
+export function awaitingRestartWords(saved: boolean | null): string | null {
+  return saved === null ? null : i18next.t(`screens.trackers.${saved ? "savedOn" : "savedOff"}`);
+}
+
+/**
  * What a tap on a tracker's switch files.
+ *
+ * FROM THE FILE'S VALUE once a save wrote one the server has not loaded: the tap undoes what was saved, instead of
+ * filing the value the file already holds, which files nothing.
  *
  * OFF BY A FAILURE, the tap asks « on » even over a setting already reading on —
  * that write is what the engine answers (or refuses) — and a second tap takes
@@ -75,9 +104,14 @@ export function isOn(tracker: Tracker): boolean {
  *
  * @param tracker The tracker, or undefined while unread.
  * @param pending The edit waiting for its setting, if any.
+ * @param setting The activation setting as the catalogue serves it, or undefined while unread.
  * @returns The edit to file.
  */
-export function switchEdit(tracker: Tracker | undefined, pending: { value: unknown } | undefined): SwitchEdit {
+export function switchEdit(
+  tracker: Tracker | undefined, pending: { value: unknown } | undefined, setting?: Setting,
+): SwitchEdit {
+  const saved = tracker === undefined ? null : savedAwaitingRestart(tracker, setting);
+  if (saved !== null) return { value: pending === undefined ? !saved : pending.value !== true, kept: false };
   if (tracker?.disabled?.by === "failure") {
     return pending?.value === true ? { value: tracker.enabled, kept: false } : { value: true, kept: true };
   }

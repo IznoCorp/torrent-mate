@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { producerFor, type Action, type PanelDescriptor } from "../../ui/panel/contract";
-import { settingsQuery } from "./queries";
+import { secretsQuery, settingsQuery } from "./queries";
 
 const shown = vi.hoisted(() => ({
   closed: 0,
@@ -31,19 +31,21 @@ vi.mock("../../lib/account", async (importOriginal) => ({
 vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
 
 const cache = {
-  held: <Data,>(key: readonly unknown[]): Data | undefined => (key[0] === settingsQuery.queryKey[0]
+  held: <Data,>(key: readonly unknown[]): Data | undefined => (key[0] === secretsQuery.queryKey[0]
+    ? [{ key: "TMDB_API_KEY", defined: true }] : key[0] === settingsQuery.queryKey[0]
     ? [{ id: "t", fileNames: ["web", "disks"], files: [], settings: [PORT, DISKS] }]
     : undefined) as Data | undefined,
 };
 
 /**
- * The actions of one setting's panel, as the producer builds it now.
+ * The actions of one panel, as its producer builds it now.
  *
- * @param identifier The setting's `<file>:<key>`.
+ * @param identifier The setting's `<file>:<key>`, or the secret's key.
+ * @param kind The panel's kind.
  * @returns The actions drawn.
  */
-function actionsOf(identifier: string): Action[] {
-  const descriptor = producerFor("setting")!(identifier, cache as never) as PanelDescriptor;
+function actionsOf(identifier: string, kind: "setting" | "secret" = "setting"): Action[] {
+  const descriptor = producerFor(kind)!(identifier, cache as never) as PanelDescriptor;
   return (descriptor.blocs as ({ actions?: (Action | null)[] } | null)[])
     .flatMap((block) => block?.actions ?? [])
     .filter((action): action is Action => action !== null);
@@ -54,6 +56,19 @@ beforeEach(async () => {
   shown.closed = 0;
   shown.writes = true;
   await import("./panel-setting");
+  await import("./panel-secret");
+});
+
+describe("a secret's panel", () => {
+  it.each([true, false])("carries the same close control (writes allowed: %s)", (writes) => {
+    shown.writes = writes;
+    const close = actionsOf("TMDB_API_KEY", "secret").at(-1)!;
+
+    expect(close.text).toBe(i18next.t("panels.setting.close"));
+    const [[verb, value]] = Object.entries(close.target!);
+    shown.verbs.get(verb)!(value as string, {} as HTMLElement);
+    expect(shown.closed).toBe(1);
+  });
 });
 
 describe("a setting's panel", () => {

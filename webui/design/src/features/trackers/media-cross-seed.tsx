@@ -9,6 +9,7 @@
 // page it summarises (L18 § 1.2): absent — never greyed, never asked — for an
 // account without it.
 import type { ReactElement } from "react";
+import { trackerName } from "../../lib/tracker-name";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
@@ -72,7 +73,7 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
     <li className={factRow()} data-part="media/cross-seed-pair" data-origin={origin} data-tracker={pair.tracker}
       data-state={pair.state}>
       <div className={factRowBody()}>
-        <span className={factName()}>{pair.tracker}</span>
+        <span className={factName()}>{trackerName(pair.tracker)}</span>
         <span data-part="media/cross-seed-state">
           <Chip tone={CROSS_SEED_TONE[pair.state]} label={stateWord(pair.state)} />
         </span>
@@ -138,7 +139,7 @@ export function MediaCrossSeed(
           <p className={optionKind()} data-part="media/cross-seed-origin-name">
             {origin.tracker === null
               ? t("screens.crossSeed.media.originAlone", { name: origin.name })
-              : t("screens.crossSeed.media.origin", { name: origin.name, tracker: origin.tracker })}
+              : t("screens.crossSeed.media.origin", { name: origin.name, tracker: trackerName(origin.tracker) })}
           </p>
           {origin.pairs.length === 0 ? (
             <p className={factDetail()}>{t("screens.crossSeed.panel.none")}</p>

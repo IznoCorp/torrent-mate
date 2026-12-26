@@ -1319,7 +1319,7 @@ class Supervisor:
         if self._excluded(lane):
             return WaitReason.BEHIND_RUN
         data_dir = self._config.paths.data_dir
-        if (data_dir / "pipeline.pause").exists():
+        if hold.pipeline_paused(data_dir):
             return WaitReason.PAUSED
         writing = hold.excludes(
             hold.writer(self._store, self._clock(), pid_alive=self._pid_alive, this_host=self._host)

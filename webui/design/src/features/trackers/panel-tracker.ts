@@ -22,7 +22,7 @@ import { momentOf } from "../../lib/clock";
 import { trackerName } from "../../lib/tracker-name";
 import { trackersKey, type Setting, type Tracker } from "./queries";
 import { failureSentence, noClientSentence, ratioReasonWords } from "./trackers-tab";
-import { isOn } from "./activation";
+import { activationOf, awaitingRestartWords, isOn, savedAwaitingRestart } from "./activation";
 import { switchedThisVisit } from "./cross-seed-verbs";
 // What this environment took from the tracker, a block that reads it itself.
 import "./panel-ratio-measures";
@@ -180,8 +180,13 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const reason = ratioReasonWords(tracker);
   const catalogue = cache.held<Schemas["SettingsTopic"][]>(CATALOGUE_KEY);
   const settings = (catalogue ?? []).flatMap((topic) => topic.settings);
+  // A SAVED ACTIVATION THE SERVER HAS NOT LOADED is said beside the state it runs in, as the row says it.
+  const awaiting = awaitingRestartWords(savedAwaitingRestart(tracker, activationOf(tracker.name, settings)));
   const facts: FactLine[] = [
-    { c: say("panel.state"), v: stateOf(tracker) },
+    {
+      c: say("panel.state"),
+      v: awaiting === null ? stateOf(tracker) : say("panel.stateWithReason", { state: stateOf(tracker), reason: awaiting }),
+    },
     ...reachabilityLines(tracker),
     { c: say("panel.ratio"), v: ratio === null ? say("ratioUnknown") : written(ratio, 2) },
     // AN UNKNOWN ACCOUNT HAS NO TREND AND NO VOLUMES (K5-G6): the two lines are not drawn, never zeroed.

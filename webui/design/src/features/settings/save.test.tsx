@@ -76,16 +76,37 @@ describe("the page's notices", () => {
     expect(await drawn()).toContain("tracker.json5 a changé sur le disque"); // french-ok: the rendered words
   });
 
-  it("says the file that owes a restart by its name, never as a bare subject", async () => {
-    SETTINGS_STATE.modifs.set("pipeline:pipeline.max_parallel_tunnels", 3);
+  it("says the file that owes a restart by its name: the server's, never the one of an edit still waiting", async () => {
+    // The edit waiting is of ANOTHER file: the notice named that one, which owes nothing before it is saved.
+    SETTINGS_STATE.modifs.set("thresholds:thresholds.min_free_space_staging_gb", 41);
     const client = new QueryClient();
-    client.setQueryData(["/api/v1/config/status"], { restartRequired: true });
+    client.setQueryData(["/api/v1/config/status"],
+      { restartRequired: true, processes: ["web"], files: ["pipeline"], restartAvailable: true });
     await i18next.changeLanguage("fr");
     const { SettingsBanners } = await import("./banners");
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SettingsBanners)));
     const text = html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
     expect(text).toContain("Les réglages de pipeline.json5 ne seront pris en compte"); // french-ok: the rendered words
     expect(text).not.toMatch(/nécessaire\. pipeline /); // french-ok: the defect's words
+    expect(text).not.toContain("thresholds.json5");
+    expect(html).toContain('data-restart="1"');
+  });
+
+  it("offers no restart a server cannot do, and says so in its place", async () => {
+    await i18next.changeLanguage("fr");
+    const { RestartBar, SettingsBanners } = await import("./banners");
+    const status = { restartRequired: true, processes: ["web" as const], files: ["pipeline", "tracker"], restartAvailable: false };
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/config/status"], status);
+    const notice = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SettingsBanners)));
+    const bar = renderToStaticMarkup(createElement(RestartBar, { status }));
+    for (const drawn of [notice, bar]) {
+      expect(drawn).not.toContain("data-restart");
+      expect(drawn).not.toContain("<button");
+      expect(drawn).toContain("pipeline.json5, tracker.json5");
+    }
+    expect(renderToStaticMarkup(createElement(RestartBar, { status: { ...status, restartAvailable: true } })))
+      .toContain('data-restart="1"');
   });
 
   it.each(["key_refused", "circuit_open", "api_error", "no_answer", "no_credential", "no_client", "unprobeable"])(

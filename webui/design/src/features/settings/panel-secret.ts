@@ -114,6 +114,8 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
                 desactive: writing !== undefined,
               }
             : null,
+          // « FERMER », as on every setting's panel: the act tapped and the handle were its only ways out.
+          { text: translate("panels.setting.close"), target: { closesetting: secret.key } },
         ],
       },
     ],

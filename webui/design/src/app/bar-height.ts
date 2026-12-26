@@ -81,8 +81,8 @@ export function publishBarHeight(changed: () => void): void {
 // so one property carries whichever the slot draws.
 let saveBarObserver: ResizeObserver | null = null;
 
-/** The bars the bottom slot draws over the port: the settings' save bar, the library's selection bar. */
-const SLOT_BARS = '#savebar, [data-part="selection/bar"]';
+/** The bars the bottom slot draws over the port: the settings' save bar or the restart owed, the library's selection bar. */
+const SLOT_BARS = '#savebar, [data-part="restart/bar"], [data-part="selection/bar"]';
 
 /**
  * Publishes the measured height of the bar the bottom slot draws — zero while it

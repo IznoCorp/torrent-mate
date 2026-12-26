@@ -61,6 +61,19 @@ describe("the sheet's cross-seed block while the engine is off", () => {
     expect(sheet()).not.toContain("media/cross-seed-engine-off");
   });
 
+  // THE NAME RÉGLAGES WRITES, the key staying the row's address (played on dev, 2026-12-26: « lacale »).
+  it("calls each tracker what the Trackers page calls it", () => {
+    Object.assign(held, { torrents: [{ ...ALONE, tracker: "c411", pairs: [
+      { tracker: "lacale", state: "notSearched", reason: null, waitReason: null },
+    ] }], engineEnabled: true });
+
+    const html = sheet();
+
+    expect(html).toContain(">LaCale<");
+    expect(html).toContain("C411");
+    expect(html).toContain('data-tracker="lacale"');
+  });
+
   it("draws no block for a medium no torrent carries, whatever the engine", () => {
     Object.assign(held, { torrents: [], engineEnabled: false });
 

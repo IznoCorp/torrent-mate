@@ -32,7 +32,7 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
 import { rosterLine } from "./cross-seed-state";
-import { activationOf, activationSetting, isOn } from "./activation";
+import { activationOf, activationSetting, awaitingRestartWords, isOn, savedAwaitingRestart } from "./activation";
 import { fileName, savedFile } from "../../lib/setting-files";
 import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Alert, type Setting, type Tracker } from "./queries";
 
@@ -154,9 +154,12 @@ function TrackerRow({ tracker, alert, settings }: {
   // HELD BY A FILE EDITED BY HAND: the row says where, in place of a switch that would file nothing.
   const held = activationOf(tracker.name, settings);
   const byHand = held !== undefined && !savedFile(held.file) ? fileName(held.file) : null;
-  // THE SWITCH DRAWS THE PENDING VALUE when an edit waits, the served one otherwise.
+  // THE SWITCH DRAWS THE PENDING VALUE when an edit waits, else the one a save wrote and the restart will load,
+  // else the served one.
   const pending = identity === null ? undefined : pendingEdits()?.pending(identity);
-  const on = pending === undefined ? isOn(tracker) : pending.value === true;
+  const saved = savedAwaitingRestart(tracker, held);
+  const on = pending === undefined ? saved ?? isOn(tracker) : pending.value === true;
+  const awaiting = awaitingRestartWords(saved);
   const refusal = identity === null ? undefined : pendingEdits()?.refusal(identity);
   const control = useRights().holds("trackers.control");
   const marks = rosterMarks(tracker, alert);
@@ -213,6 +216,9 @@ function TrackerRow({ tracker, alert, settings }: {
             ))}
           </span>
         ) : null}
+        {awaiting === null ? null : (
+          <span className={factDetail()} data-part="trackers/awaits-restart">{awaiting}</span>
+        )}
         {control && byHand !== null ? (
           <span className={factDetail()} data-part="trackers/by-hand">{t("screens.trackers.byHand", { file: byHand })}</span>
         ) : null}

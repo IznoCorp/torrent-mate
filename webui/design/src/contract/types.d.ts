@@ -5479,7 +5479,7 @@ export interface operations {
                         provider: string;
                         /** @description the identifier at that provider */
                         providerId: string;
-                        /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». */
+                        /** @description whether the ask WAITS FOR SOMETHING (another run, a tunnel, a command that writes, the pipeline's pause, a supervisor that does not answer). False for an ask that starts at once, and for one alone in the queue. DOIT-4: an ask that arrives while the pipeline runs is queued VISIBLY — the interface says it is « en file » and never « occupé ». */
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
                         runUid: string | null;
@@ -7549,6 +7549,10 @@ export interface operations {
                         restartRequired: boolean;
                         /** @description the processes holding something else than what is on disk */
                         processes: ("supervisor" | "web")[];
+                        /** @description the files those processes have not loaded as they are now, named as the catalogue names them; « .env » for the secrets */
+                        files: string[];
+                        /** @description whether this server can be restarted from here; the interface offers no restart otherwise */
+                        restartAvailable: boolean;
                     };
                 };
             };

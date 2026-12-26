@@ -19,6 +19,7 @@
 import type { ReactElement } from "react";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { SIGN_IN_PATH } from "../lib/addresses";
@@ -29,10 +30,14 @@ import {
   type RelayCondition,
 } from "../lib/relay-condition";
 import { reconnectNow } from "../lib/relay";
+import { failureWords } from "../lib/refusal";
+import { toast } from "../lib/shell-doors";
 import { connectionDot, connectionMark, connectionNotice, connectionNoticeAction } from "../ui/variants";
 import {
   clearRefusedDepartures,
   departAll,
+  departing,
+  departureStoppedBy,
   outboxDepth,
   refusedDepartures,
   subscribeToOutbox,
@@ -142,6 +147,37 @@ function gesturesNamed(dropped: readonly UnsentDeparture[], say: (key: string) =
   return [...new Set(dropped.map((one) => (one.gesture === undefined ? one.address : say(one.gesture))))].join(", ");
 }
 
+// WHAT THE LAST FAILED TRY SAID, so the next one replaces its own sentence and nobody else's.
+let failedTry: { message: string } | null = null;
+
+/**
+ * Sends what waits, from « Envoyer maintenant », and says what came of it.
+ *
+ * THE TAP IS TAKEN BY THE RUN ITSELF: while one is under way the button is busy (`departing`), whichever asked for
+ * it. What the notice cannot say when it is over is said here — that the ask got through and the notice is gone, or
+ * that the action still waits, and whether the server answered an error or nobody answered (played on dev,
+ * 2026-12-26: seven seconds with the link, the notice and the page all unchanged).
+ */
+export async function sendNow(): Promise<void> {
+  await departAll();
+  if (outboxDepth() > 0) {
+    const said = failureWords(departureStoppedBy());
+    failedTry = {
+      message: said === undefined ? i18next.t("connection.stillWaiting") : i18next.t("connection.sendFailed", { reason: said }),
+    };
+    toast?.show(failedTry);
+    return;
+  }
+  // WHAT WAS SENT MAY SAY ITSELF (a save names its file), and a refusal is the notice's: neither is written over.
+  // This verb's own « still waiting » is: it lives five seconds, and stood over an action that had just left.
+  const up = toast?.read?.();
+  const ownFailure = failedTry !== null && up?.message === failedTry;
+  failedTry = null;
+  if (up?.shown === true && !ownFailure) return;
+  if (refusedDepartures().length === 0) toast?.show({ message: i18next.t("connection.sentNow") });
+  else if (ownFailure) toast?.hide();
+}
+
 /**
  * What the notice's one button is, decided ONCE.
  *
@@ -186,7 +222,7 @@ function whatToOffer(
     };
   }
   if (waiting > 0) {
-    return { name: "send", words: "connection.send", act: () => void departAll() };
+    return { name: "send", words: "connection.send", act: () => void sendNow() };
   }
   return {
     name: "acknowledge",
@@ -221,6 +257,7 @@ export function ConnectionNotice(): ReactElement | null {
   const waiting = useWaiting();
   const refused = useRefused();
   const unsent = useUnsentCount();
+  const sending = useSyncExternalStore(subscribeToOutbox, departing);
   const owed = NOTICE_CONDITIONS.includes(condition);
   // SOMETHING WAITING IS ENOUGH ON ITS OWN. A mutation can be held while the
   // stream is perfectly healthy — a request refused by a network the socket
@@ -262,8 +299,11 @@ export function ConnectionNotice(): ReactElement | null {
         className={connectionNoticeAction()}
         data-connection-action={offer.name}
         onClick={offer.act}
+        // THE RUN UNDER WAY IS SAID ON THE BUTTON THAT ASKS IT, which can ask nothing twice meanwhile.
+        disabled={offer.name === "send" && sending}
+        aria-busy={(offer.name === "send" && sending) || undefined}
       >
-        {t(offer.words)}
+        {t(offer.name === "send" && sending ? "connection.sending" : offer.words)}
       </button>
     </div>
   );
