@@ -53,6 +53,12 @@ Nothing known.
   page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
   which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
 
+- **A page reloaded while a settings save waits for the network shows the file's value.** The write kept on the device
+  still carries what was typed and leaves with the network; only the setting's row reads the old value until then.
+  Code, 2026-12-26.
+- **A line of the journal written before the record names no kind.** A filing older than torrent-mate's
+  « rewritten » record reads « fichiers d'accompagnement réécrits »: what it wrote was never kept. Code, 2026-12-26.
+
 ## 5. Not defects: not built
 
 Listed in `IMPLEMENTATION.md` § 5, with what the operator asked and is still owed.
