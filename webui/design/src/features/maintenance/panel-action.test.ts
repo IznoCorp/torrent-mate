@@ -94,3 +94,41 @@ describe("a writing command that offers a dry run", () => {
     expect(buttonsOf("destructive", true)).toEqual([{ text: i18next.t("panels.maintenance.runDry"), dryRun: "true" }]);
   });
 });
+
+// Preprod reading of 2026-12-26: « Essai à blanc : inactif » stood beside a « Lancer à blanc » button on every
+// writing command — the word said whether the trial is forced, and read as « no trial here ».
+describe("the « Essai à blanc » fact", () => {
+  /** What the fact says for one command. */
+  function trialOf(risk: string, dryRun: boolean): string | undefined {
+    const action = { id: "library-index", group: "index", risk, long: true, dryRun, unavailable: null };
+    const panel = producerFor("action")!("library-index", { held: () => [action] } as never)!;
+    const facts = (panel.blocs as ({ type: string; lignes?: { c: string; v: string }[] } | null)[])
+      .find((block) => block?.type === "faits")!.lignes!;
+    return facts.find((line) => line.c === i18next.t("panels.maintenance.dryRun"))?.v;
+  }
+
+  it("says a trial is available on a writing command that offers one, never « inactif »", () => {
+    expect(trialOf("write", true)).toBe("disponible"); // french-ok: the rendered word
+    expect(trialOf("write", true)).not.toBe(i18next.t("states.inactive"));
+  });
+
+  it("says a deleting command's trial comes first, and a command with none has none", () => {
+    expect(trialOf("destructive", true)).toBe("obligatoire d'abord"); // french-ok: the rendered words
+    expect(trialOf("write", false)).toBe(i18next.t("panels.maintenance.dryRunImpossible"));
+  });
+});
+
+// « Réparer les fichiers orphelins » was tagged « supprime » and locked behind a trial while the interface serves
+// none of its purge options: from here it re-attaches rows and deletes nothing. Its description and « Relier les
+// fichiers orphelins »'s were nearly the same sentence.
+describe("the two commands that re-attach orphan files", () => {
+  it("says what distinguishes each, and the repair says it deletes nothing", async () => {
+    const { default: ACTIONS } = await import("../../mocks/seeds/maintenance-actions.json");
+    const repair = i18next.t("screens.maintenance.actions.library-fix-orphan-files.description");
+    const relink = i18next.t("screens.maintenance.actions.library-relink.description");
+    expect(repair).toContain("Ne supprime rien"); // french-ok: the rendered words
+    expect(relink).toContain("chemin"); // french-ok: the rendered word
+    expect(repair).not.toContain("chemin"); // french-ok: the rendered word
+    expect(ACTIONS.find((action) => action.id === "library-fix-orphan-files")!.risk).toBe("write");
+  });
+});

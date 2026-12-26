@@ -19,6 +19,7 @@ import { settingInWords } from "../../lib/setting-words";
 import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
+import { trackerName } from "../../lib/tracker-name";
 import { trackersKey, type Setting, type Tracker } from "./queries";
 import { failureSentence, noClientSentence, ratioReasonWords } from "./trackers-tab";
 import { isOn } from "./activation";
@@ -186,7 +187,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const policy = policyActions(tracker.name, settings);
   const broken = tracker.brokenObligations;
   return {
-    title: tracker.name,
+    title: trackerName(tracker.name),
     meta: ratio === null ? say("ratioUnknown") : say("ratio", { ratio: written(ratio, 2) }),
     blocs: [
       { type: "faits", lignes: facts },

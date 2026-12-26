@@ -563,10 +563,12 @@ REGISTRY: list[MaintenanceAction] = [
         options=[],
     ),
     # ── fix_orphan_files.py (1 command) ───────────────────────────────────
+    # A WRITE, NOT A DELETION: the two purge flags are the command line's alone (no option is served here), and
+    # the run the interface asks for re-links rows.
     MaintenanceAction(
         id="library-fix-orphan-files",
         category="fix",
-        risk="destructive",
+        risk="write",
         long_running=True,
         dry_run="supported",
         options=[],

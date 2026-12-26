@@ -110,8 +110,10 @@ function maintenancePanel(
           },
           {
             c: translate("panels.maintenance.dryRun"),
+            // WHETHER A TRIAL EXISTS, never whether it is forced: « inactif » beside « Lancer à blanc » read as
+            // « no trial here ». A deleting command's trial comes first, any other command's is offered.
             v: translate(action.dryRun
-              ? (dry ? "states.active" : "states.inactive")
+              ? (dry ? "panels.maintenance.dryRunFirst" : "panels.maintenance.dryRunAvailable")
               : "panels.maintenance.dryRunImpossible"),
           },
         ],

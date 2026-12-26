@@ -27,6 +27,7 @@ import {
   chip, emptyNote, factDetail, factList, factName, factRow, factRowBody, factValue, surfaceError, type ChipTone,
 } from "../../ui/variants";
 import { written } from "../../lib/byte-size";
+import { trackerName } from "../../lib/tracker-name";
 import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
@@ -167,7 +168,8 @@ function TrackerRow({ tracker, alert, settings }: {
       data-enabled={String(isOn(tracker))}>
       {/* THE NAME AND THE RATIO ON ONE LINE of the body's grid, as a fact row is designed. */}
       <button className={factRowBody({ withTarget: true })} data-part="trackers/body" data-tracker-open={tracker.name}>
-        <span className={factName()} data-part="trackers/name">{tracker.name}</span>
+        {/* THE NAME RÉGLAGES WRITES (« LaCale »), the configuration key staying the row's address. */}
+        <span className={factName()} data-part="trackers/name">{trackerName(tracker.name)}</span>
         <span className={factValue()} data-part="trackers/ratio">
           {ratio === null ? t("screens.trackers.ratioUnknown") : t("screens.trackers.ratio", { ratio: written(ratio, 2) })}
         </span>
@@ -217,7 +219,7 @@ function TrackerRow({ tracker, alert, settings }: {
       </button>
       {/* THE SWITCH IS A WRITE (`trackers.control`): the entry still says its state. ABSENT TOO where no
           save writes its setting — a control is absent or it acts. */}
-      {control && identity !== null ? <Switch checked={on} label={t("screens.trackers.switchLabel", { tracker: tracker.name })}
+      {control && identity !== null ? <Switch checked={on} label={t("screens.trackers.switchLabel", { tracker: trackerName(tracker.name) })}
         data-part="trackers/switch" data-tracker-switch={tracker.name} /> : null}
       {refusal === undefined ? null : <WriteRefusalLine refusal={refusal} />}
     </li>

@@ -549,7 +549,7 @@
       "empty": "Aucun tracker configuré.",
       "emptyBody": "Les trackers se déclarent dans la configuration ; chacun apparaîtra ici avec son ratio.",
       "minRatio": "Ratio plancher",
-      "minSeedTime": "Temps de seed minimal",
+      "minSeedTime": "Durée de partage minimale",
       "alertBelowThreshold": "Sous le seuil d'alerte de {{threshold}}",
       "brokenObligations_one": "{{count}} obligation rompue",
       "brokenObligations_other": "{{count}} obligations rompues",
@@ -1336,8 +1336,8 @@
       "runStart": "début {{when}}",
       "runEnd": "fin {{when}}",
       "job": {
-        "index-full": "Analyse complète de l'index",
-        "index-enrich": "Enrichissement de l'index",
+        "index-full": "Indexer la médiathèque · analyse complète",
+        "index-enrich": "Indexer la médiathèque · enrichissement",
         "backfill-ids": "Complétion des identifiants",
         "suggestions-refresh": "Rafraîchissement des suggestions",
         "follow-detect": "Détection des suivis",
@@ -1346,7 +1346,7 @@
         "health-check": "Contrôle de santé",
         "seed-sweep": "Suivi des obligations de seed",
         "seed-purge": "Purge des torrents de la préproduction",
-        "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
+        "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
@@ -1944,7 +1944,8 @@
         "retry": "Réessayer",
         "unknownDevice": "Appareil inconnu",
         "current": "Cet appareil",
-        "lastSeen": "Dernière activité {{moment}}",
+        "lastSeen": "Dernière activité vers {{moment}}",
+        "inUse": "Utilisé en ce moment",
         "onlyCurrent": "Aucune autre session n'est ouverte sur votre compte.",
         "end": "Mettre fin",
         "ending": "Fin en cours…",
@@ -2187,7 +2188,7 @@
         },
         "library-relink": {
           "title": "Relier les fichiers orphelins",
-          "description": "Rattache à leur release les fichiers qui n'en ont aucune."
+          "description": "Relit le chemin de chaque fichier sans release pour retrouver son média, puis le rattache ; relie aussi les fichiers d'une saison lus comme des épisodes."
         },
         "library-analyze": {
           "title": "Analyser la médiathèque",
@@ -2223,7 +2224,7 @@
         },
         "library-fix-orphan-files": {
           "title": "Réparer les fichiers orphelins",
-          "description": "Rattache les fichiers sans release à celle de leur média, pour l'élément comme pour chaque épisode."
+          "description": "Rattache les fichiers sans release à celle que leur média possède déjà dans l'index, pour l'élément comme pour chaque épisode. Ne supprime rien."
         },
         "library-fix-season-counts": {
           "title": "Corriger le compte d'épisodes",
@@ -2970,6 +2971,8 @@
       "durationImmediate": "immédiate",
       "dryRun": "Essai à blanc",
       "dryRunImpossible": "impossible",
+      "dryRunAvailable": "disponible",
+      "dryRunFirst": "obligatoire d'abord",
       "destructiveEmphasis": "Cette commande supprime.",
       "destructiveNote": " L'essai à blanc reste activé tant que rien n'a montré ce qui serait détruit : un « êtes-vous sûr ? » se répond sans lire, une liste se regarde. Lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
       "runDry": "Lancer à blanc",

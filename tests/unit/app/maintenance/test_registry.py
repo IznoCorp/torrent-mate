@@ -315,3 +315,15 @@ def test_the_defaults_the_interface_words_as_facts_are_still_the_registry_s() ->
 
     assert defaults[("library-index", "mode")] == "full"
     assert defaults[("library-catalogue-refresh", "max")] == 50
+
+
+def test_the_orphan_files_repair_is_a_write_not_a_deletion() -> None:
+    """``library-fix-orphan-files`` deletes nothing as the registry serves it.
+
+    Its two purge flags are the command line's alone (``options=[]``): the run the interface asks for re-links
+    rows. Declared destructive, it was tagged « supprime » and locked behind a trial (preprod reading, 2026-12-26).
+    """
+    action = next(one for one in REGISTRY if one.id == "library-fix-orphan-files")
+
+    assert action.options == []
+    assert action.risk == "write"

@@ -549,7 +549,7 @@
       "empty": "No tracker configured.",
       "emptyBody": "Trackers are declared in the configuration; each one will appear here with its ratio.",
       "minRatio": "Minimum ratio",
-      "minSeedTime": "Minimum seed time",
+      "minSeedTime": "Minimum seeding time",
       "alertBelowThreshold": "Below the alert threshold of {{threshold}}",
       "brokenObligations_one": "{{count}} obligation breached",
       "brokenObligations_other": "{{count}} obligations breached",
@@ -1336,8 +1336,8 @@
       "runStart": "start {{when}}",
       "runEnd": "end {{when}}",
       "job": {
-        "index-full": "Full index scan",
-        "index-enrich": "Index enrichment",
+        "index-full": "Index the library · full analysis",
+        "index-enrich": "Index the library · enrichment",
         "backfill-ids": "Id completion",
         "suggestions-refresh": "Suggestions refresh",
         "follow-detect": "Follow detection",
@@ -1346,7 +1346,7 @@
         "health-check": "Health check",
         "seed-sweep": "Seed obligations follow-up",
         "seed-purge": "Preprod torrent purge",
-        "library-catalogue-refresh": "Aired catalogue refresh",
+        "library-catalogue-refresh": "Refresh the aired catalogue",
         "cross-seed-sweep": "Cross-seed catch-up"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
@@ -1944,7 +1944,8 @@
         "retry": "Try again",
         "unknownDevice": "Unknown device",
         "current": "This device",
-        "lastSeen": "Last active {{moment}}",
+        "lastSeen": "Last active around {{moment}}",
+        "inUse": "In use now",
         "onlyCurrent": "No other session is open on your account.",
         "end": "End session",
         "ending": "Ending…",
@@ -2187,7 +2188,7 @@
         },
         "library-relink": {
           "title": "Relink orphan files",
-          "description": "Links the media_file rows with no release_id to their media_release."
+          "description": "Reads the path of each file with no release again to find its medium, then links it; also relinks a season's files that read as episodes."
         },
         "library-analyze": {
           "title": "Analyse the library",
@@ -2223,7 +2224,7 @@
         },
         "library-fix-orphan-files": {
           "title": "Repair orphan files",
-          "description": "Links the media_file rows with no release_id to their media_release (two levels: item and episode)."
+          "description": "Links the files with no release to the one their medium already holds in the index, for the item and for each episode. Deletes nothing."
         },
         "library-fix-season-counts": {
           "title": "Fix the episode count",
@@ -2970,6 +2971,8 @@
       "durationImmediate": "immediate",
       "dryRun": "Dry run",
       "dryRunImpossible": "not possible",
+      "dryRunAvailable": "available",
+      "dryRunFirst": "required first",
       "destructiveEmphasis": "This command deletes.",
       "destructiveNote": " The dry run stays on as long as nothing has shown what would be destroyed: an “are you sure?” gets answered without reading, a list gets looked at. Run it dry, read what it names, then run it for real.",
       "runDry": "Run dry",
