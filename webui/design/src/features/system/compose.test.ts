@@ -202,10 +202,28 @@ describe("the errors", () => {
       latest: { at: SINCE, runUid: "a", command: "grab", step: "grab", code: "step_error" },
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ value: "des erreurs", tone: "alert" }); // french-ok: the rendered words
+    // Preprod reading of 2026-12-26: the row read « Du code a levé — des erreurs » over refused configurations and
+    // health checks. It says failed runs, whatever failed them.
+    expect(rows[0]).toMatchObject({ label: "Des exécutions ont", value: "échoué", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
       `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
-      + "étape « Récupération », une étape a planté"); // french-ok: the rendered line
+      + "étape « Récupération », une étape a échoué"); // french-ok: the rendered line
+  });
+
+  it("says no run failed under a label that fits the answer", () => {
+    const rows = errorRows({ total: 0, outOf: 425, latest: null });
+    expect(rows[0]).toMatchObject({ label: "Exécutions en échec", value: "aucune", tone: "success" }); // french-ok: the rendered words
+  });
+
+  // Journeys of 2026-12-25: a prime whose search concluded nothing was a bare « code de sortie 1 ».
+  it.each([
+    ["search_inconclusive", "la recherche n'a rien pu conclure"], // french-ok: the rendered words
+    ["follow_not_active", "le suivi n'est plus actif"], // french-ok: the rendered words
+    ["release_gone", "la release choisie n'est plus proposée"], // french-ok: the rendered words
+    ["release_not_taken", "la release choisie n'a pas été prise"], // french-ok: the rendered words
+  ])("words an acquisition pass's own cause (%s)", (code, words) => {
+    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "prime", step: "search", code } });
+    expect(rows[0].secondaryLine).toContain(words);
   });
 
   it("says that nothing failed when nothing did", () => {
@@ -467,7 +485,7 @@ describe("what the preprod reading asked of the system page's rows", () => {
     expect(schedulerRow(job({ state: "late", lastOutcome: "error" })).value).toBe(i18next.t("states.late"));
   });
 
-  // Every failed passage read « une étape a planté », a refused configuration and a health check's findings included.
+  // Every failed passage read « une étape a échoué », a refused configuration and a health check's findings included.
   it.each([
     ["health_anomalies", "le contrôle de santé a relevé des anomalies"], // french-ok: the rendered words
     ["config_invalid", "la configuration des fournisseurs est invalide"], // french-ok: the rendered words
@@ -475,14 +493,14 @@ describe("what the preprod reading asked of the system page's rows", () => {
   ])("words the latest failure's own cause (%s), never a crashed step", (code, words) => {
     const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "health-check", step: null, code } });
     expect(rows[0].secondaryLine).toContain(words);
-    expect(rows[0].secondaryLine).not.toContain("une étape a planté"); // french-ok: the words of another cause
+    expect(rows[0].secondaryLine).not.toContain("une étape a échoué"); // french-ok: the words of another cause
     expect(rows[0].secondaryLine).not.toContain(code);
   });
 
   it("prints no bare code for a cause it has no short word for", () => {
     const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: null, step: "ingest", code: "ingest_refused" } });
     expect(rows[0].secondaryLine).not.toContain("ingest_refused");
-    expect(rows[0].secondaryLine).toContain("une étape a planté"); // french-ok: the rendered words
+    expect(rows[0].secondaryLine).toContain("une étape a échoué"); // french-ok: the rendered words
   });
 
   // The outbox's pill was the generic « à nettoyer » beside « 1 écriture à propager », with no act named: nothing

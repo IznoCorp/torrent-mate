@@ -1058,6 +1058,27 @@ class TestWorker:
         assert code == worker.FAILED_EXIT
         assert "worker.acquisition_search_inconclusive" in _event_names(events)
 
+    def test_a_prime_whose_search_concluded_on_nothing_closes_its_row_under_that_cause(
+        self, store: AppStore, test_config: Config
+    ) -> None:
+        """Journeys of 2026-12-25: the run page worded such a prime « code de sortie 1 », which names no cause."""
+        request = _running(store, AcquisitionJob(JobKind.PRIME, followed_id=7))
+        calls: list[tuple[str, dict[str, object]]] = []
+        fake = _Fake(calls)
+        fake.searched = SearchRunSummary(available=0, waiting=0, unverified=3, abandoned=0, skipped=0)
+        fake.grabbed = RunSummary(grabbed=0)
+
+        _run_worker(store, test_config, request.uid, _engine(calls, fake))
+
+        conn = sqlite3.connect(test_config.app_db_path)
+        try:
+            stored = conn.execute(
+                "SELECT outcome, error_code, error_params FROM pipeline_run WHERE run_uid = ?", (request.uid,)
+            ).fetchone()
+        finally:
+            conn.close()
+        assert tuple(stored) == ("error", "search_inconclusive", "{}")
+
 
 class _Context:
     """The part of the CLI boundary's application context the engine opener reads.

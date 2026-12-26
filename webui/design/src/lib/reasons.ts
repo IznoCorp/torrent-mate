@@ -183,6 +183,9 @@ export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "er
 /** The code of a health check that found something. */
 const HEALTH_ANOMALIES = "health_anomalies";
 
+/** The fact of a health check whose row kept the count of its findings and not which. */
+const HEALTH_UNRECORDED = "unrecorded";
+
 /** What a health check can find, in the order it is said: each a fact of the run, absent when not found. */
 const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable"] as const;
 
@@ -207,6 +210,8 @@ function healthInWords(facts: NonNullable<RunDetail["errorParams"]>): string {
     if (fact === undefined || fact === null) continue;
     said.push(i18next.t(`screens.run.health.${finding}`, typeof fact === "number" ? { count: fact } : { [finding]: fact }));
   }
+  // A CHECK RECORDED BEFORE ITS FINDINGS WERE KEPT says so: its row holds how many anomalies and not which.
+  if (facts[HEALTH_UNRECORDED]) said.push(i18next.t("screens.run.health.unrecorded"));
   return said.join(" ");
 }
 
@@ -219,7 +224,9 @@ const DETAILED_CODES: ReadonlySet<string> = new Set(["engine_error", "config_inv
  * @param run The passage.
  * @returns The text, as recorded; `null` when the failure is already that text, or the code keeps none worth showing.
  */
-export function runErrorDetail(run: Pick<RunDetail, "error" | "errorCode">): string | null {
+export function runErrorDetail(run: Pick<RunDetail, "error" | "errorCode"> & Partial<Pick<RunDetail, "errorParams">>): string | null {
   if (!run.errorCode || !DETAILED_CODES.has(run.errorCode)) return null;
+  // « the job exited 1 » is all such a row kept: it adds nothing to the words above it.
+  if (run.errorParams?.[HEALTH_UNRECORDED]) return null;
   return run.error ? run.error : null;
 }

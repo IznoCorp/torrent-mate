@@ -19,6 +19,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Final
 
+from personalscraper.app.history.uncoded import HEALTH_COMMAND, uncoded_failure
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -241,6 +242,18 @@ def _run_row(row: sqlite3.Row) -> RunRow:
         The run.
     """
     columns = row.keys()
+    kind = str(row["kind"])
+    command = None if row["command"] is None else str(row["command"])
+    steps = _step_records(row["steps_json"])
+    error = row["error"] if "error" in columns else None
+    error_code = row["error_code"] if "error_code" in columns else None
+    error_params = row["error_params"] if "error_params" in columns else None
+    if error_code is None:
+        # A FAILURE RECORDED WITH ITS ENGLISH LINE ALONE (before the codes, or by a command that stores none)
+        # answers the code its line names: no screen prints « the job exited 1 » to its reader.
+        read = uncoded_failure(error, kind=kind, command=command, anomalies=_anomalies(command, steps))
+        if read is not None:
+            error_code, error_params = read[0].value, json.dumps(dict(read[1]))
     return RunRow(
         run_uid=str(row["run_uid"]),
         trigger=str(row["trigger"]),
@@ -248,15 +261,30 @@ def _run_row(row: sqlite3.Row) -> RunRow:
         started_at=float(row["started_at"]),
         ended_at=_moment(row["ended_at"]),
         outcome=None if row["outcome"] is None else str(row["outcome"]),
-        kind=str(row["kind"]),
-        command=None if row["command"] is None else str(row["command"]),
+        kind=kind,
+        command=command,
         options_json=None if row["options_json"] is None else str(row["options_json"]),
-        steps=_step_records(row["steps_json"]),
-        error=row["error"] if "error" in columns else None,
+        steps=steps,
+        error=error,
         output_tail=row["output_tail"] if "output_tail" in columns else None,
-        error_code=row["error_code"] if "error_code" in columns else None,
-        error_params=row["error_params"] if "error_params" in columns else None,
+        error_code=error_code,
+        error_params=error_params,
     )
+
+
+def _anomalies(command: str | None, steps: tuple[PipelineStepRecord, ...]) -> int | None:
+    """How many findings a health check counted in its step.
+
+    Args:
+        command: The run's command.
+        steps: Its recorded steps.
+
+    Returns:
+        The count; ``None`` for another command and for a check that recorded none.
+    """
+    if command != HEALTH_COMMAND:
+        return None
+    return next((step.counts["anomalies"] for step in steps if step.counts and "anomalies" in step.counts), None)
 
 
 class RunHistoryReader:
@@ -416,7 +444,7 @@ class RunHistoryReader:
             "SELECT COUNT(*), COALESCE(SUM(outcome IS 'error'), 0) FROM pipeline_run WHERE started_at >= ?", (since,)
         ).fetchone()
         row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS}, error_code FROM pipeline_run WHERE started_at >= ? AND outcome = 'error'"  # noqa: S608 — fixed column names
+            f"SELECT {_RUN_COLUMNS}, error, error_code FROM pipeline_run WHERE started_at >= ? AND outcome = 'error'"  # noqa: S608 — fixed column names
             " ORDER BY started_at DESC, id DESC LIMIT 1",
             (since,),
         ).fetchone()

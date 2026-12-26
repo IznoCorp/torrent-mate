@@ -1129,9 +1129,10 @@
         "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
         "errors": "Les erreurs n'ont pas pu être lues."
       },
-      "codeErrors": "Erreurs de code",
-      "errorsRaised": "Du code a levé",
-      "errorsValue": "des erreurs",
+      "codeErrors": "Passages en échec",
+      "errorsRaised": "Des exécutions ont",
+      "errorsRaisedNone": "Exécutions en échec",
+      "errorsValue": "échoué",
       "settings": "Réglages",
       "settingsSubtitle": "Ce que le pipeline fait, et comment — l'heure des passages programmés comprise. Rangés par ce qu'on veut changer, pas par fichier.",
       "arrow": "→",
@@ -1314,14 +1315,19 @@
       "errorsNone": "aucune des {{over}} exécutions n'a échoué",
       "errorStep": "étape « {{step}} »",
       "errorCode": {
-        "step_error": "une étape a planté",
+        "step_error": "une étape a échoué",
         "health_anomalies": "le contrôle de santé a relevé des anomalies",
         "config_invalid": "la configuration des fournisseurs est invalide",
         "job_failed": "la tâche s'est arrêtée sur une erreur",
         "engine_error": "le moteur a rencontré une erreur inattendue",
         "queue_timeout": "le verrou du pipeline est resté tenu trop longtemps",
         "requeue_timeout": "le verrou du pipeline est resté tenu trop longtemps",
-        "step_timeout": "une étape a dépassé son délai"
+        "step_timeout": "une étape a dépassé son délai",
+        "search_inconclusive": "la recherche n'a rien pu conclure",
+        "follow_not_active": "le suivi n'est plus actif",
+        "release_gone": "la release choisie n'est plus proposée",
+        "release_not_taken": "la release choisie n'a pas été prise",
+        "no_torrent_client": "aucun client torrent n'est configuré"
       },
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
@@ -1521,7 +1527,11 @@
         "job_failed": "La tâche s'est arrêtée sur une erreur (code de sortie {{code}}).",
         "config_invalid": "La configuration des fournisseurs de métadonnées est invalide : la tâche n'a pas pu démarrer. Corrigez-la, puis relancez.",
         "engine_error": "Le moteur a rencontré une erreur inattendue.",
-        "health_anomalies": "Le contrôle de santé a relevé des anomalies."
+        "health_anomalies": "Le contrôle de santé a relevé des anomalies.",
+      "search_inconclusive": "La recherche n'a rien pu conclure : aucun tracker n'a donné de réponse vérifiable. Une panne n'est pas une absence ; relancez la recherche plus tard.",
+      "follow_not_active": "Ce suivi n'existe plus ou n'est plus actif : rien n'a été cherché pour lui.",
+      "release_gone": "La release choisie n'est plus proposée par son tracker : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
+      "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place."
       },
       "health": {
         "found_one": "Le contrôle de santé a relevé {{count}} anomalie.",
@@ -1530,7 +1540,8 @@
         "disks": "Disque non monté : {{disks}}.",
         "log_errors_one": "{{count}} erreur dans le journal de l'application.",
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
-        "log_unreadable": "Le journal de l'application n'a pas pu être lu."
+        "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
+      "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",

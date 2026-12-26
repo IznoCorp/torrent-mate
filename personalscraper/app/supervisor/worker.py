@@ -615,8 +615,14 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
                 if recorder is not None:
                     recorder.record_counts(counts, step=command, status=status)
 
+            causes: list[RunErrorCode] = []
             with opener(config, settings, job) as engine:
-                code = run_acquisition_job(job, engine, run_uid=request.uid, record=_record)
+                code = run_acquisition_job(
+                    job, engine, run_uid=request.uid, record=_record, on_failure=causes.append
+                )
+            if code and causes:
+                # THE PASS SAID WHY: the row closes under that cause, never under a bare exit code.
+                raise _PassFailed(f"the pass exited {code}: {causes[0].value}", code=causes[0])
             if code:
                 raise _PassFailed(f"the pass exited {code}", params={"code": code})
         return code

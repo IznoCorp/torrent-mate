@@ -1129,9 +1129,10 @@
         "dependencies": "Redis and the providers could not be queried.",
         "errors": "The errors could not be read."
       },
-      "codeErrors": "Code errors",
-      "errorsRaised": "Code raised",
-      "errorsValue": "errors",
+      "codeErrors": "Failed runs",
+      "errorsRaised": "Runs have",
+      "errorsRaisedNone": "Failed runs",
+      "errorsValue": "failed",
       "settings": "Settings",
       "settingsSubtitle": "What the pipeline does, and how — including the time of the scheduled passes. Grouped by what you want to change, not by file.",
       "arrow": "→",
@@ -1314,14 +1315,19 @@
       "errorsNone": "none of the {{over}} runs failed",
       "errorStep": "step “{{step}}”",
       "errorCode": {
-        "step_error": "a step crashed",
+        "step_error": "a step failed",
         "health_anomalies": "the health check found anomalies",
         "config_invalid": "the providers' configuration is invalid",
         "job_failed": "the task stopped on an error",
         "engine_error": "the engine met an unexpected error",
         "queue_timeout": "the pipeline's lock stayed held too long",
         "requeue_timeout": "the pipeline's lock stayed held too long",
-        "step_timeout": "a step ran past its time limit"
+        "step_timeout": "a step ran past its time limit",
+        "search_inconclusive": "the search could conclude nothing",
+        "follow_not_active": "the follow is no longer active",
+        "release_gone": "the release chosen is no longer offered",
+        "release_not_taken": "the release chosen was not taken",
+        "no_torrent_client": "no torrent client is configured"
       },
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
@@ -1521,7 +1527,11 @@
         "job_failed": "The job stopped on an error (exit code {{code}}).",
         "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
         "engine_error": "The engine met an unexpected error.",
-        "health_anomalies": "The health check found anomalies."
+        "health_anomalies": "The health check found anomalies.",
+      "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
+      "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
+      "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
+      "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
       },
       "health": {
         "found_one": "The health check found {{count}} anomaly.",
@@ -1530,7 +1540,8 @@
         "disks": "Disk not mounted: {{disks}}.",
         "log_errors_one": "{{count}} error in the application's log.",
         "log_errors_other": "{{count}} errors in the application's log.",
-        "log_unreadable": "The application's log could not be read."
+        "log_unreadable": "The application's log could not be read.",
+      "unrecorded": "This run did not record which: it predates their keeping."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
