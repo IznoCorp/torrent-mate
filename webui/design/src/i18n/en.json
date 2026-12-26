@@ -1123,9 +1123,9 @@
         "dependencies": "Redis and the providers could not be queried.",
         "errors": "The errors could not be read."
       },
-      "codeErrors": "Failed passes",
-      "errorsRaised": "Passes",
-      "errorsValue": "failed",
+      "codeErrors": "Code errors",
+      "errorsRaised": "Code raised",
+      "errorsValue": "errors",
       "settings": "Settings",
       "settingsSubtitle": "What the pipeline does, and how — including the time of the scheduled passes. Grouped by what you want to change, not by file.",
       "arrow": "→",

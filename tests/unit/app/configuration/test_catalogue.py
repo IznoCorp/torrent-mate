@@ -298,14 +298,17 @@ def test_a_number_carries_the_bounds_its_field_declares(config_dir: Path, actor_
     """
     found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
 
-    bounds = {key: (found[key][1].minimum, found[key][1].maximum) for key in (
-        "web.port",
-        "pipeline.tunnels.max_parallel",
-        "thresholds.min_free_space_disk_gb",
-        "web.session_idle_days",
-        "ranking.bonuses.freeleech",
-        "paths.staging_dir",
-    )}
+    bounds = {
+        key: (found[key][1].minimum, found[key][1].maximum)
+        for key in (
+            "web.port",
+            "pipeline.tunnels.max_parallel",
+            "thresholds.min_free_space_disk_gb",
+            "web.session_idle_days",
+            "ranking.bonuses.freeleech",
+            "paths.staging_dir",
+        )
+    }
     assert bounds == {
         "web.port": (1, 65535),
         "pipeline.tunnels.max_parallel": (1, None),

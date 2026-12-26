@@ -1123,9 +1123,9 @@
         "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
         "errors": "Les erreurs n'ont pas pu être lues."
       },
-      "codeErrors": "Passages en échec",
-      "errorsRaised": "Des passages",
-      "errorsValue": "ont échoué",
+      "codeErrors": "Erreurs de code",
+      "errorsRaised": "Du code a levé",
+      "errorsValue": "des erreurs",
       "settings": "Réglages",
       "settingsSubtitle": "Ce que le pipeline fait, et comment — l'heure des passages programmés comprise. Rangés par ce qu'on veut changer, pas par fichier.",
       "arrow": "→",

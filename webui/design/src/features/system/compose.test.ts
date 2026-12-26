@@ -202,7 +202,7 @@ describe("the errors", () => {
       latest: { at: SINCE, runUid: "a", command: "grab", step: "grab", code: "step_error" },
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ value: "ont échoué", tone: "alert" }); // french-ok: the rendered words
+    expect(rows[0]).toMatchObject({ value: "des erreurs", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
       `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
       + "étape « Récupération », une étape a planté"); // french-ok: the rendered line
@@ -467,14 +467,7 @@ describe("what the preprod reading asked of the system page's rows", () => {
     expect(schedulerRow(job({ state: "late", lastOutcome: "error" })).value).toBe(i18next.t("states.late"));
   });
 
-  // « Erreurs de code — Du code a levé des erreurs » counted every failed passage, whatever the cause.
-  it("names the errors row after what it counts: passages that failed", () => {
-    const rows = errorRows({ total: 3, outOf: 9, latest: { at: SINCE, runUid: "a", command: "health-check", step: null, code: "health_anomalies" } });
-    expect(`${rows[0].label} ${rows[0].value}`).toBe("Des passages ont échoué"); // french-ok: the rendered words
-    expect(i18next.t("screens.system.codeErrors")).toBe("Passages en échec"); // french-ok: the section's heading
-    expect(`${rows[0].label} ${rows[0].value}`.toLowerCase()).not.toContain("code");
-  });
-
+  // Every failed passage read « une étape a planté », a refused configuration and a health check's findings included.
   it.each([
     ["health_anomalies", "le contrôle de santé a relevé des anomalies"], // french-ok: the rendered words
     ["config_invalid", "la configuration des fournisseurs est invalide"], // french-ok: the rendered words

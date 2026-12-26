@@ -19,7 +19,7 @@ await i18next.changeLanguage("fr");
 const JOBS = SCHEDULERS as unknown as Schemas["SchedulerFact"][];
 
 describe("a scheduled job's name", () => {
-  it.each(JOBS.map((job) => [job.id, job] as const))("%s: is the same on Système and on its schedule in Réglages", (id, job) => {
+  it.each(JOBS.map((job) => [job.id, job] as const))("%s: is the same on the machine's page and on its schedule in the settings", (id, job) => {
     const inSettings = settingSubject({ key: `schedules.jobs.${id}.cron` } as never);
     expect(inSettings).not.toBe(id);
     expect(schedulerRow(job).label).toBe(inSettings);
@@ -27,7 +27,7 @@ describe("a scheduled job's name", () => {
 });
 
 describe("a tracker's seed time", () => {
-  it("is named on its panel as its setting is in Réglages", () => {
+  it("is named on its panel as its setting is in the settings", () => {
     expect(i18next.t("screens.trackers.minSeedTime")).toBe(i18next.t("settings.labels.min_seed_time"));
   });
 });

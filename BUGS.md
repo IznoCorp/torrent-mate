@@ -83,7 +83,11 @@ browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outb
 stale comment · [preprod reading] a finished download's rung reads « téléchargé fait » with no date
 before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod reading] two posters for
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
-default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
+default, `conf/models/scraper.py:38`), the torrent card the follow's French poster · [preprod reading]
+Système's « Erreurs de code » counts every failed passage, a refused configuration and a health
+check's findings included: its latest failure now says its own cause, but the block is either renamed
+(the harness rule `machine.py` finds the list by that heading) or made to count crashes alone — a
+decision.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block, defaults drawn as
 written values · [868] the delete permit reads the tracker rules once at start · [653] a
