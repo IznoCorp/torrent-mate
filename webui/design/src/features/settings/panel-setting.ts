@@ -14,7 +14,7 @@ import i18next from "i18next";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { registerVerb } from "../../lib/verbs";
 import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
-import { send, sharedQueryClient } from "../../lib/query-client";
+import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { configurationStatusQuery, secretsQuery, settingsQuery } from "./queries";
 import { missingKeyOf } from "./provider-keys";
 import { saveEdits } from "./save-edits";
@@ -204,6 +204,9 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
                 target: { cancelsetting: identifier },
               }
             : null,
+          // « FERMER », A CONTROL THAT CAN BE TAPPED. The note below says « Fermez ce panneau », and at phone width
+          // the panel showed only its handle to do it with. On every setting's panel, read-only ones too.
+          { text: translate("panels.setting.close"), target: { closesetting: identifier } },
         ],
       },
       // NO SAVE IS PROMISED WHERE NOTHING CAN BE EDITED: a structure has no field here.
@@ -347,11 +350,18 @@ async function restart(): Promise<void> {
   // flag used to be dropped on `SETTINGS_STATE` and the service was never told
   // anything — an interface saying a restart had happened over a call nobody
   // made, which is NE-DOIT-PAS-1 from the closest range.
+  let answer: unknown;
   try {
-    await send("POST", "/api/v1/config/restart-web");
+    answer = await send("POST", "/api/v1/config/restart-web");
   } catch (failure) {
     // A RESTART REFUSED IS SAID, and stays owed: nothing was asked of the service.
     toast?.show({ message: refusalWords(failure, "refusals.internal") });
+    return;
+  }
+  // A RESTART THE NETWORK KEPT HAS NOT HAPPENED: the write waits in the outbox, the service was told nothing,
+  // and « Service redémarré » over it was an act said done that nobody had asked yet. It stays owed.
+  if (answer === HELD) {
+    toast?.show({ message: i18next.t("screens.settings.restartHeld") });
     return;
   }
   await sharedQueryClient?.invalidateQueries({
@@ -377,6 +387,8 @@ export const settingsVerbs: SettingsVerbs = {
    `lib/verbs.ts` exists for, and what ARM 7 of the markup guard refuses to let
    anyone forget. */
 registerVerb("commitsetting", commitEdit);
+// « FERMER » closes the panel and nothing else: a pending edit stays pending, as after a tap outside.
+registerVerb("closesetting", () => panel.close());
 
 registerProducer("setting", {
   produce: settingPanel,

@@ -2061,7 +2061,7 @@
       "transportSub": "le cookie n'est envoyé que sur une connexion sûre",
       "where": "Où elle vit",
       "whereValue": "sur le serveur",
-      "whereSub": "la session EST le cookie ; se déconnecter demande au serveur de le lâcher, et l'écran ne fait que refléter ce qui a déjà eu lieu",
+      "whereSub": "votre navigateur ne garde qu'un cookie qui la désigne ; vous déconnecter la ferme sur le serveur",
       "signOut": "Se déconnecter",
       "role": "Rôle",
       "roleSub": "un seul par compte ; ses droits sont les vôtres",
@@ -2416,7 +2416,8 @@
       "conflictFiles_other": " {{files}} ont changé sur le disque pendant que vous les éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
       "replayConflict": "Conflit de version : {{files}} a changé sur le disque avant le retour du réseau. Rien n'y a été écrit.",
       "defaultProfileTitle": "Profil de qualité par défaut",
-      "defaultProfileSubtitle": "Les pistes audio qu'une release doit porter, pour tous les suivis."
+      "defaultProfileSubtitle": "Les pistes audio qu'une release doit porter, pour tous les suivis.",
+      "restartHeld": "Hors connexion : le redémarrage n'a pas encore été demandé au service. Il partira au retour du réseau."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -2532,7 +2533,12 @@
       "adminOwnerOnly": "Seul le propriétaire du serveur Plex promeut un compte Admin.",
       "ownerOnly": "réservé au propriétaire",
       "ownerStaysAdmin": "Le compte du propriétaire du serveur Plex reste Admin : sinon, plus personne ne pourrait redonner le rôle Admin.",
-      "ownerStays": "le propriétaire reste Admin"
+      "ownerStays": "le propriétaire reste Admin",
+      "roleHolds_one": "Ce rôle détient {{count}} droit : {{rights}}.",
+      "roleHolds_other": "Ce rôle détient {{count}} droits : {{rights}}.",
+      "roleHoldsNothing": "Ce rôle ne détient aucun droit.",
+      "rightHeld": "détenu",
+      "rightNotHeld": "non détenu"
     },
     "crossSeed": {
       "states": {
@@ -3126,7 +3132,8 @@
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",
-      "noChoices": "Cette liste ne peut rien recevoir pour l'instant : rien de ce qu'elle nomme n'est configuré."
+      "noChoices": "Cette liste ne peut rien recevoir pour l'instant : rien de ce qu'elle nomme n'est configuré.",
+      "close": "Fermer"
     },
     "sort": {
       "title": "Trier la médiathèque",

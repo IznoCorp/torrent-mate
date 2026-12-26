@@ -2061,7 +2061,7 @@
       "transportSub": "the cookie is only sent over a secure connection",
       "where": "Where it lives",
       "whereValue": "on the server",
-      "whereSub": "the session IS the cookie; signing out asks the server to let go of it, and the screen only reflects what has already happened",
+      "whereSub": "your browser keeps only a cookie that names it; signing out closes it on the server",
       "signOut": "Sign out",
       "role": "Role",
       "roleSub": "only one per account; its rights are yours",
@@ -2416,7 +2416,8 @@
       "conflictFiles_other": " {{files}} changed on disk while you were editing them: what is on screen no longer describes what is saved. Nothing was written to them.",
       "replayConflict": "Version conflict: {{files}} changed on disk before the network came back. Nothing was written to it.",
       "defaultProfileTitle": "Default quality profile",
-      "defaultProfileSubtitle": "The audio tracks a release must carry, for every follow."
+      "defaultProfileSubtitle": "The audio tracks a release must carry, for every follow.",
+      "restartHeld": "Offline: the restart has not been asked of the service yet. It will leave when the network is back."
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -2532,7 +2533,12 @@
       "adminOwnerOnly": "Only the Plex server's owner promotes an account to Admin.",
       "ownerOnly": "owner only",
       "ownerStaysAdmin": "The Plex server owner's account stays Admin: otherwise nobody could give the Admin role back.",
-      "ownerStays": "the owner stays Admin"
+      "ownerStays": "the owner stays Admin",
+      "roleHolds_one": "This role holds {{count}} right: {{rights}}.",
+      "roleHolds_other": "This role holds {{count}} rights: {{rights}}.",
+      "roleHoldsNothing": "This role holds no right.",
+      "rightHeld": "held",
+      "rightNotHeld": "not held"
     },
     "crossSeed": {
       "states": {
@@ -3126,7 +3132,8 @@
       "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
       "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
       "choices": "This list takes these names only: {{names}}.",
-      "noChoices": "This list can take nothing for now: nothing of what it names is configured."
+      "noChoices": "This list can take nothing for now: nothing of what it names is configured.",
+      "close": "Close"
     },
     "sort": {
       "title": "Sort the library",
