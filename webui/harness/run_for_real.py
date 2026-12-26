@@ -48,7 +48,7 @@ BLOCK = "#sheet [data-part='maintenance/real']"
 REAL = "#sheet [data-run-for-real]"
 DRY = "#sheet [data-maintenance-run]"
 CONFIRM = "[data-part='dialog/button'][data-tone='danger']"
-CONFIRM_WRITE = "[data-part='dialog/button'][data-tone='primary']"
+CONFIRM_WRITE = "[data-part='dialog/button']:not([data-dialog-dismiss])"
 CANCEL = "[data-part='dialog/button'][data-dialog-dismiss]"
 
 READ = """() => {
