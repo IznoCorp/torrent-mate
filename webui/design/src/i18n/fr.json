@@ -770,7 +770,8 @@
         "obligationMetEarlier": "Obligation en cours : elle avait été atteinte le {{date}} sous la règle écrite à l'ajout, elle ne l'est pas sous celle d'aujourd'hui.",
         "obligationMetNowBy": {
           "seedTime": "terminée, par le temps de partage",
-          "ratio": "terminée, par le ratio"
+          "ratio": "terminée, par le ratio",
+          "elapsed": "terminée, par le temps écoulé depuis sa prise"
         },
         "observed": "Relevé du torrent",
         "hours": "{{hours}} h",
@@ -801,6 +802,7 @@
         "seedTime": "Les {{hours}} h de seed demandées par le tracker sont atteintes.",
         "ratio": "Le ratio de {{ratio}} est atteint sur ce tracker (son minimum plus une marge de 0,1).",
         "ratioReached": "Le ratio demandé par le tracker est atteint.",
+        "elapsed": "Les {{hours}} h de seed demandées sont écoulées depuis la prise ; le torrent n'a pas été relevé ici.",
         "unknown": "La raison n'est pas connue.",
         "released": {
           "removedHere": "Le torrent a été retiré de qBittorrent depuis TorrentMate",

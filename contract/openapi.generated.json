@@ -4953,6 +4953,7 @@
             "enum": [
               "seedTime",
               "ratio",
+              "elapsed",
               null
             ],
             "title": "Satisfiedby",

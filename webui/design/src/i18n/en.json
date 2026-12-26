@@ -770,7 +770,8 @@
         "obligationMetEarlier": "Obligation running: it had been fulfilled on {{date}} under the rule written when added, it is not under today's.",
         "obligationMetNowBy": {
           "seedTime": "fulfilled, by seed time",
-          "ratio": "fulfilled, by ratio"
+          "ratio": "fulfilled, by ratio",
+          "elapsed": "fulfilled, by the time elapsed since it was taken"
         },
         "observed": "Torrent's reading",
         "hours": "{{hours}} h",
@@ -801,6 +802,7 @@
         "seedTime": "The {{hours}} h of seeding the tracker requires are reached.",
         "ratio": "The ratio of {{ratio}} is reached on this tracker (its minimum plus a margin of 0.1).",
         "ratioReached": "The ratio the tracker asks for is reached.",
+        "elapsed": "The {{hours}} h of seeding asked for have elapsed since it was taken; the torrent was not read here.",
         "unknown": "The reason is not known.",
         "released": {
           "removedHere": "The torrent was removed from qBittorrent through TorrentMate",

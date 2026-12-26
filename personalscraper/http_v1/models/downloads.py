@@ -25,8 +25,8 @@ from personalscraper.http_v1.models.cards import ReplacementWithheldModel
 
 #: The contract's nullable ``satisfiedBy``: written as the contract writes a nullable enum.
 _SatisfiedByOrNone = Annotated[
-    Literal["seedTime", "ratio"] | None,
-    WithJsonSchema({"type": ["string", "null"], "enum": ["seedTime", "ratio", None]}),
+    Literal["seedTime", "ratio", "elapsed"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["seedTime", "ratio", "elapsed", None]}),
 ]
 
 #: The contract's nullable ``releasedBy``.

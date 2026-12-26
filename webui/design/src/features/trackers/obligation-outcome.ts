@@ -23,7 +23,7 @@ const SECONDS_PER_HOUR = 3600;
 
 /** What ended an obligation, as the panel needs it — null while it runs. */
 export type ObligationOutcome =
-  | { outcome: "met"; at: number; reason: "seedTime" | "ratio" | "unknown" }
+  | { outcome: "met"; at: number; reason: "seedTime" | "ratio" | "elapsed" | "unknown" }
   | {
       outcome: "released";
       at: number;
@@ -92,9 +92,10 @@ function say(key: string, values: Record<string, string> = {}): string {
  * @param reason The arm that met it.
  * @returns The sentence.
  */
-function metWhy(obligation: Obligation, reason: "seedTime" | "ratio" | "unknown"): string {
-  if (reason === "seedTime") {
-    return say("seedTime", { hours: written(obligation.minimumSeedTimeSeconds / SECONDS_PER_HOUR, 0) });
+function metWhy(obligation: Obligation, reason: "seedTime" | "ratio" | "elapsed" | "unknown"): string {
+  if (reason === "seedTime" || reason === "elapsed") {
+    // ELAPSED is the same floor counted on the wall clock since the writing, for a torrent no sweep ever read.
+    return say(reason, { hours: written(obligation.minimumSeedTimeSeconds / SECONDS_PER_HOUR, 0) });
   }
   if (reason === "ratio") {
     // A ROW SERVED NO RATIO THAT FREES IT (time-only or unknown now, row 907) still says the ratio arm met it.

@@ -3141,10 +3141,10 @@ export interface components {
             /** @description when it was met, Unix-epoch seconds, while the sweep's stamp holds under the binding rule; null when it is not met, and for an obligation met only since a stricter rule bound it (its old stamp is no date of that) */
             satisfiedAt: number | null;
             /**
-             * @description which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why
+             * @description which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`; `elapsed`, no sweep ever read the torrent (it sits outside this instance's category since the obligation was written) and `minimumSeedTimeSeconds` has elapsed since `addedAt`, which is what the delete permit frees it on: no arm was observed, and `satisfiedAt` is null. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why
              * @enum {string|null}
              */
-            satisfiedBy: "seedTime" | "ratio" | null;
+            satisfiedBy: "seedTime" | "ratio" | "elapsed" | null;
             /** @description when it was broken, Unix-epoch seconds, or null */
             breachedAt: number | null;
             /** @description when it ended early — a removal confirmed in the app always sets this — Unix-epoch seconds, or null */
