@@ -516,3 +516,140 @@ class TestSpanOwnership:
 
         assert is_owned(conn, kind="episode", tvdb_id=79168, tmdb_id=None, imdb_id=None, season=10, episode=17) is False
         assert is_owned(conn, kind="episode", tvdb_id=79168, tmdb_id=None, imdb_id=None, season=10, episode=18) is False
+
+
+def _insert_named_file(conn: sqlite3.Connection, release_id: int, path_id: int, filename: str, size_bytes: int) -> None:
+    """Attach one live file of a given name and size to a release."""
+    conn.execute(
+        """INSERT INTO media_file(release_id, path_id, filename, size_bytes,
+           mtime_ns, oshash, scan_generation, last_verified_at, deleted_at)
+           VALUES (?,?,?,?,?,?,1,?,NULL)""",
+        (release_id, path_id, filename, size_bytes, NOW * 10**9, "abcd1234abcd1234", NOW),
+    )
+
+
+class TestOnlyAVideoWithContentIsOwned:
+    """A release holding only sidecars or an empty video owns nothing (journeys 2026-12-25, « The Twilight Zone »)."""
+
+    def _show_with_sidecar_episodes(self) -> sqlite3.Connection:
+        """Seed a show whose S01E02 holds a thumb and an empty nfo, S02E03 a 0-byte video, S01E05 a real video."""
+        conn = _open_db()
+        disk_id = _insert_disk(conn)
+        path_id = _insert_path(conn, disk_id, "series/La quatrieme dimension (1959)/Saison 01")
+        item_id = _insert_show_item(conn, tvdb_id=73587)
+        first = _insert_season(conn, item_id, 1)
+        second = _insert_season(conn, item_id, 2)
+        sidecars = _insert_release(conn, episode_id=_insert_episode(conn, first, 2))
+        _insert_named_file(conn, sidecars, path_id, "Show S01E02-thumb.jpg", 48_000)
+        _insert_named_file(conn, sidecars, path_id, "Show S01E02.nfo-orig", 0)
+        empty = _insert_release(conn, episode_id=_insert_episode(conn, second, 3))
+        _insert_named_file(conn, empty, path_id, "Show S02E03.avi", 0)
+        held = _insert_release(conn, episode_id=_insert_episode(conn, first, 5))
+        _insert_named_file(conn, held, path_id, "Show S01E05.MKV", 700_000_000)
+        _insert_named_file(conn, held, path_id, "Show S01E05-thumb.jpg", 48_000)
+        return conn
+
+    def test_an_episode_holding_only_sidecars_is_not_owned(self) -> None:
+        """A thumb and an empty nfo under S01E02 are no episode: the follow engine still has it to take."""
+        conn = self._show_with_sidecar_episodes()
+
+        assert is_owned(conn, kind="episode", tvdb_id=73587, tmdb_id=None, imdb_id=None, season=1, episode=2) is False
+
+    def test_an_empty_video_is_not_owned(self) -> None:
+        """A 0-byte .avi holds nothing to play."""
+        conn = self._show_with_sidecar_episodes()
+
+        assert is_owned(conn, kind="episode", tvdb_id=73587, tmdb_id=None, imdb_id=None, season=2, episode=3) is False
+
+    def test_the_pairs_hold_only_the_episode_with_a_video(self) -> None:
+        """The bulk reading follows the same rule, whatever the extension's case."""
+        from personalscraper.indexer.ownership import owned_episode_pairs
+
+        conn = self._show_with_sidecar_episodes()
+
+        assert owned_episode_pairs(conn, tvdb_id=73587) == {(1, 5)}
+        assert is_owned(conn, kind="episode", tvdb_id=73587, tmdb_id=None, imdb_id=None, season=1, episode=5) is True
+
+    def test_a_film_folder_holding_only_its_poster_is_not_owned(self) -> None:
+        """A film whose folder kept its poster and NFO but lost its video is not held."""
+        conn = _open_db()
+        path_id = _insert_path(conn, _insert_disk(conn))
+        release = _insert_release(conn, item_id=_insert_movie_item(conn, tmdb_id=4242))
+        _insert_named_file(conn, release, path_id, "poster.jpg", 90_000)
+        _insert_named_file(conn, release, path_id, "Film (2020).nfo", 2_000)
+
+        assert is_owned(conn, kind="movie", tvdb_id=None, tmdb_id=4242, imdb_id=None) is False
+
+
+MEGABYTE = 1024 * 1024
+
+
+class TestAVideoUnderAnUnlistedExtensionIsOwned:
+    """A held copy is told by what it is not, a side file, never by a list of extensions (torrent-mate#1538)."""
+
+    def _episode(self, filename: str, size_bytes: int) -> sqlite3.Connection:
+        """Seed a show whose S01E03 holds one file of that name and size."""
+        conn = _open_db()
+        path_id = _insert_path(conn, _insert_disk(conn), "series/Old Show (1998)/Saison 01")
+        season = _insert_season(conn, _insert_show_item(conn, tvdb_id=4711), 1)
+        release = _insert_release(conn, episode_id=_insert_episode(conn, season, 3))
+        _insert_named_file(conn, release, path_id, filename, size_bytes)
+        return conn
+
+    def _owns_episode(self, conn: sqlite3.Connection) -> bool:
+        """Ask the predicate for S01E03."""
+        return is_owned(conn, kind="episode", tvdb_id=4711, tmdb_id=None, imdb_id=None, season=1, episode=3)
+
+    def _film(self, filename: str, size_bytes: int) -> bool:
+        """Seed a film holding one file of that name and size, and ask whether it is owned."""
+        conn = _open_db()
+        path_id = _insert_path(conn, _insert_disk(conn))
+        release = _insert_release(conn, item_id=_insert_movie_item(conn, tmdb_id=4242))
+        _insert_named_file(conn, release, path_id, filename, size_bytes)
+        return is_owned(conn, kind="movie", tvdb_id=None, tmdb_id=4242, imdb_id=None)
+
+    def test_an_episode_kept_under_another_video_extension_is_owned(self) -> None:
+        """« S01E03.divx », « .ogm », « .asf », « .m2v »: the follow engine must not take it again."""
+        from personalscraper.indexer.ownership import owned_episode_pairs
+
+        for name in ("Old Show S01E03.divx", "Old Show S01E03.OGM", "Old Show S01E03.asf", "Old Show S01E03.m2v"):
+            conn = self._episode(name, 180 * MEGABYTE)
+
+            assert self._owns_episode(conn) is True, name
+            assert owned_episode_pairs(conn, tvdb_id=4711) == {(1, 3)}, name
+
+    def test_a_film_kept_as_a_disc_image_is_owned(self) -> None:
+        """A film kept as one « .iso » is held."""
+        assert self._film("Film (2020).iso", 4_400 * MEGABYTE) is True
+
+    def test_a_side_file_is_never_a_held_copy_whatever_it_weighs(self) -> None:
+        """Subtitles, metadata, artwork and audio beside a video hold nothing, even a 160 MB theme."""
+        for name, size in (
+            ("Old Show S01E03.fr.srt", 119_000),
+            ("Old Show S01E03.nfo", 682_000),
+            ("landscape.jpg.wrongid.bak", 20 * MEGABYTE),
+            ("poster.jpg", 11 * MEGABYTE),
+            ("theme.mp3", 160 * MEGABYTE),
+            ("EpisodeGuide.json", 20 * MEGABYTE),
+        ):
+            assert self._owns_episode(self._episode(name, size)) is False, name
+
+    def test_a_name_with_no_readable_extension_is_not_a_held_copy(self) -> None:
+        """« trailer #1 », « theme.mp3_DOSATTRIB », « S01E01.nfo-orig »: names the production index holds."""
+        for name in ("trailer #1", "theme.mp3_DOSATTRIB", "Old Show S01E03.nfo-orig", "Mr. Robot - Saison 1 - trailer"):
+            assert self._owns_episode(self._episode(name, 52 * MEGABYTE)) is False, name
+
+    def test_a_small_file_of_an_unlisted_extension_is_not_a_held_copy(self) -> None:
+        """An unknown file lighter than any video (a « Thumbs.db », an « .ini ») is no episode."""
+        assert self._owns_episode(self._episode("Old Show S01E03.dat", 2 * MEGABYTE)) is False
+
+    def test_a_sample_or_a_trailer_is_not_a_held_copy(self) -> None:
+        """A release holding only its preview clip, or a film folder only its trailer, owns nothing."""
+        assert self._owns_episode(self._episode("Old Show S01E03-sample.mkv", 40 * MEGABYTE)) is False
+        assert self._owns_episode(self._episode("sample.avi", 40 * MEGABYTE)) is False
+        assert self._film("Film (2020)-trailer.mp4", 30 * MEGABYTE) is False
+
+    def test_a_full_size_video_named_like_a_sample_is_owned(self) -> None:
+        """« Show.S02E03.The.Sample.mkv » at full size is an episode (N-7), and a title holding the word is one."""
+        assert self._owns_episode(self._episode("Old.Show.S01E03.The.Sample.mkv", 700 * MEGABYTE)) is True
+        assert self._owns_episode(self._episode("Free.Sample.S01E03.x264.mkv", 40 * MEGABYTE)) is True

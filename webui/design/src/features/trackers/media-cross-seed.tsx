@@ -112,10 +112,10 @@ export function MediaCrossSeed(
   // OUTAGE; a client the configuration switched off is no refusal, the read says so itself (`clientOff`).
   const away = data === undefined && refusalCode(error) === "download.client_unavailable";
   const off = data?.clientOff === true;
-  // « PAS ENCORE CHERCHÉ » WITH THE ENGINE OFF IS NOT « NOT YET »: no search will come until it is
-  // switched on, and the torrent's panel says so over the same pairs.
-  const engineOff = useEngineOff(sees)
-    && (data?.torrents ?? []).some((origin) => origin.pairs.some((pair) => pair.state === "notSearched"));
+  // THE ENGINE OFF IS SAID WHENEVER THE BLOCK HAS A TORRENT TO SPEAK OF, as the torrent's panel says it
+  // over the same pairs: « pas encore cherché » is then not « not yet », and « aucun autre tracker n'est
+  // éligible » alone left out that nothing is searched at all (journeys 2026-12-25).
+  const engineOff = useEngineOff(sees) && (data?.torrents ?? []).length > 0;
   if (!sees || (!away && !off && (data === undefined || data.torrents.length === 0))) return null;
   return (
     <section className={sheetFacts()} data-part="media/cross-seed" aria-label={t("screens.crossSeed.media.heading")}>

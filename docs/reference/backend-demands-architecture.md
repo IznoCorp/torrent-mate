@@ -127,7 +127,7 @@ operator ruled on 2026-09-27; the roles it names are seed VALUES, not a fixed se
 - **Reshaped 2026-09-27 (organisation ruling 18, round 9 Q7 — replaces the prior « release verb »
   reading above).** « **Retirer de qBittorrent** »: a write that removes one or more qBittorrent
   entries (an original grab and every entry sharing its files — a grouped removal, round 9 Q7),
-  files deleted by default and decheckable, answering which trackers still held a running obligation
+  files kept unless the box is ticked, answering which trackers still held a running obligation
   on what was removed so the interface can name them. An obligation ends when its torrent leaves
   qBittorrent, by this gesture or by the operator's own hand outside the interface — the SAME
   reconciliation demand as before (never a silent anomaly, NE-DOIT-PAS-5), now needing a STREAM EVENT
