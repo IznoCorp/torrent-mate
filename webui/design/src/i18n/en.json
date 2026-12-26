@@ -119,6 +119,7 @@
       "timeout_per_tracker": "Timeout per tracker",
       "search_query_format": "Shape of the YouTube search query",
       "tiers": "Tracker tiers",
+      "acquire.cadence.tiers": "Search frequency",
       "preferred_resolution": "Preferred resolution",
       "preferred_codec": "Preferred codec",
       "fallback_codecs": "Codecs accepted as a fallback",
@@ -2529,7 +2530,11 @@
       "restarting": "Restarting…",
       "restartUnderWay": " are being taken into account: the service stops and starts again, and this page updates as soon as it answers.",
       "restartStillOwed": "The restart was asked for, but after {{seconds}} s the service answers without having restarted. Try again in a moment.",
-      "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back."
+      "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back.",
+      "restartUnavailable": "The restart cannot be asked from here: it is done on the machine.",
+      "restartBar": "Restart needed",
+      "restartBarFiles": "To take {{files}} into account.",
+      "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here."
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -3136,7 +3141,11 @@
     "refusedOnSending_other": "{{count}} actions were refused by the server when sent.",
     "unsent_one": "Action not sent, abandoned: {{gesture}}. Do it again if you still want it.",
     "unsent_other": "{{count}} actions not sent, abandoned: {{gestures}}. Do them again if you still want them.",
-    "acknowledge": "Got it"
+    "acknowledge": "Got it",
+    "sending": "Sending…",
+    "sentNow": "Sent to the server.",
+    "stillWaiting": "The server still does not answer: the action is still waiting.",
+    "sendFailed": "The action is still waiting. {{reason}}"
   },
   "navigation": {
     "pages": {
@@ -3268,7 +3277,11 @@
       "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
       "choices": "This list takes these names only: {{names}}.",
       "noChoices": "This list can take nothing for now: nothing of what it names is configured.",
-      "close": "Close"
+      "close": "Close",
+      "notSavedToast": "Not saved — {{files}}. {{reason}}",
+      "conflictToast": "Not saved — {{files}} changed on disk while you were editing it.",
+      "restartToast": "A restart is needed for it to apply.",
+      "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending."
     },
     "sort": {
       "title": "Sort the library",

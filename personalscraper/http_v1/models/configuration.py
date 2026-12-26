@@ -284,10 +284,15 @@ class ConfigurationStatus(ContractModel):
     Attributes:
         restart_required: A process holds something else than what is on disk.
         processes: Those processes.
+        files: The files they have not loaded as they are now, as the catalogue names them; ``.env`` for
+            the secrets.
+        restart_available: A restart can be asked of this server; without it the interface offers none.
     """
 
     restart_required: bool
     processes: list[BootProcess]
+    files: list[str]
+    restart_available: bool
 
     @classmethod
     def of(cls, status: RestartStatus) -> ConfigurationStatus:
@@ -302,6 +307,8 @@ class ConfigurationStatus(ContractModel):
         return cls(
             restart_required=status.restart_required,
             processes=[BootProcess(process) for process in status.processes],
+            files=list(status.files),
+            restart_available=status.restart_available,
         )
 
 

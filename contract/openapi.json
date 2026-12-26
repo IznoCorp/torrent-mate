@@ -5952,11 +5952,24 @@
                         ]
                       },
                       "description": "the processes holding something else than what is on disk"
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the files those processes have not loaded as they are now, named as the catalogue names them; « .env » for the secrets"
+                    },
+                    "restartAvailable": {
+                      "type": "boolean",
+                      "description": "whether this server can be restarted from here; the interface offers no restart otherwise"
                     }
                   },
                   "required": [
                     "restartRequired",
-                    "processes"
+                    "processes",
+                    "files",
+                    "restartAvailable"
                   ]
                 }
               }

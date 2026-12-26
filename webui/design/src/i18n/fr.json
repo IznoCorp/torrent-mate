@@ -119,6 +119,7 @@
       "timeout_per_tracker": "Délai d'attente par tracker",
       "search_query_format": "Forme de la requête YouTube",
       "tiers": "Paliers de trackers",
+      "acquire.cadence.tiers": "Fréquence des recherches",
       "preferred_resolution": "Résolution préférée",
       "preferred_codec": "Codec préféré",
       "fallback_codecs": "Codecs acceptés à défaut",
@@ -2529,7 +2530,11 @@
       "restarting": "Redémarrage en cours…",
       "restartUnderWay": " sont en cours de prise en compte : le service s'arrête et repart, et cette page se met à jour dès qu'il répond de nouveau.",
       "restartStillOwed": "Le redémarrage a été demandé, mais après {{seconds}} s le service répond sans avoir redémarré. Réessayez dans un instant.",
-      "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu."
+      "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu.",
+      "restartUnavailable": "Le redémarrage ne peut pas être demandé d'ici : il se fait sur la machine.",
+      "restartBar": "Redémarrage nécessaire",
+      "restartBarFiles": "Pour prendre en compte {{files}}.",
+      "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -3136,7 +3141,11 @@
     "refusedOnSending_other": "{{count}} actions ont été refusées par le serveur à l'envoi.",
     "unsent_one": "Action non envoyée, abandonnée : {{gesture}}. Refaites-la si vous la voulez toujours.",
     "unsent_other": "{{count}} actions non envoyées, abandonnées : {{gestures}}. Refaites-les si vous les voulez toujours.",
-    "acknowledge": "J'ai compris"
+    "acknowledge": "J'ai compris",
+    "sending": "Envoi…",
+    "sentNow": "Envoyé au serveur.",
+    "stillWaiting": "Le serveur ne répond toujours pas : l'action attend encore.",
+    "sendFailed": "L'action attend encore. {{reason}}"
   },
   "navigation": {
     "pages": {
@@ -3268,7 +3277,11 @@
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",
       "noChoices": "Cette liste ne peut rien recevoir pour l'instant : rien de ce qu'elle nomme n'est configuré.",
-      "close": "Fermer"
+      "close": "Fermer",
+      "notSavedToast": "Non enregistré — {{files}}. {{reason}}",
+      "conflictToast": "Non enregistré — {{files}} a changé sur le disque pendant que vous l'éditiez.",
+      "restartToast": "Redémarrage nécessaire pour en tenir compte.",
+      "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente."
     },
     "sort": {
       "title": "Trier la médiathèque",

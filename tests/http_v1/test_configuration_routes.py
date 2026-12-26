@@ -385,12 +385,22 @@ class TestReads:
         """The status names the process, and the list marks the file."""
         client = client_for(_VIEW)
         record_boot(_services(client).app_store.boots, BootProcess.WEB, config_dir=config_dir, env_path=env_path)
-        assert client.get("/config/status").json() == {"restartRequired": False, "processes": []}
+        assert client.get("/config/status").json() == {
+            "restartRequired": False,
+            "processes": [],
+            "files": [],
+            "restartAvailable": False,
+        }
 
         path = config_dir / "thresholds.json5"
         path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
-        assert client.get("/config/status").json() == {"restartRequired": True, "processes": ["web"]}
+        assert client.get("/config/status").json() == {
+            "restartRequired": True,
+            "processes": ["web"],
+            "files": ["thresholds"],
+            "restartAvailable": False,
+        }
         files = {entry["name"]: entry["changed"] for entry in client.get("/config/files").json()}
         assert files["thresholds"] is True
         assert files["paths"] is False
@@ -818,6 +828,16 @@ class TestRestart:
         response = client_for(_WRITE).post("/config/restart-web")
 
         assert (response.status_code, response.json()["code"]) == (409, "restart.not_configured")
+
+    def test_an_instance_that_names_its_two_apps_says_a_restart_can_be_asked(
+        self, client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One name alone is not enough: the ask would be refused."""
+        client = client_for(_VIEW)
+        monkeypatch.setenv("PERSONALSCRAPER_PM2_NAME", "stub-web")
+        assert client.get("/config/status").json()["restartAvailable"] is False
+        monkeypatch.setenv("PERSONALSCRAPER_PM2_SUPERVISOR", "stub-supervisor")
+        assert client.get("/config/status").json()["restartAvailable"] is True
 
     def test_the_two_apps_of_this_environment_are_asked_once(
         self, client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch

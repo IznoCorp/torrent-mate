@@ -32,6 +32,16 @@ describe("a tracker's subject", () => {
   });
 });
 
+describe("the search's cadence", () => {
+  // `tiers` is the trailers' and the ranking's word for ranks of trackers; here it is how often a search is retried.
+  it.each([["fr", "Fréquence des recherches"], ["en", "Search frequency"]])("is named for what it sets, in %s", // french-ok: the rendered words
+    async (language, words) => {
+      await i18next.changeLanguage(language);
+      expect(settingLabels.label({ file: "acquire", key: "acquire.cadence.tiers", type: "structure", raw: [] })).toBe(words);
+      await i18next.changeLanguage("fr");
+    });
+});
+
 describe("a setting's words, in the interface's language", () => {
   it("labels and explains in English once the interface reads English", async () => {
     await i18next.changeLanguage("en");

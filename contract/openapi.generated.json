@@ -617,14 +617,25 @@
       },
       "ConfigurationStatus": {
         "additionalProperties": false,
-        "description": "Whether a restart is owed.\n\nAttributes:\n    restart_required: A process holds something else than what is on disk.\n    processes: Those processes.",
+        "description": "Whether a restart is owed.\n\nAttributes:\n    restart_required: A process holds something else than what is on disk.\n    processes: Those processes.\n    files: The files they have not loaded as they are now, as the catalogue names them; ``.env`` for\n        the secrets.\n    restart_available: A restart can be asked of this server; without it the interface offers none.",
         "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "processes": {
             "items": {
               "$ref": "#/components/schemas/BootProcess"
             },
             "title": "Processes",
             "type": "array"
+          },
+          "restartAvailable": {
+            "title": "Restartavailable",
+            "type": "boolean"
           },
           "restartRequired": {
             "title": "Restartrequired",
@@ -633,7 +644,9 @@
         },
         "required": [
           "restartRequired",
-          "processes"
+          "processes",
+          "files",
+          "restartAvailable"
         ],
         "title": "ConfigurationStatus",
         "type": "object"

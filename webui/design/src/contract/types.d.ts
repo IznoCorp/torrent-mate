@@ -7288,6 +7288,10 @@ export interface operations {
                         restartRequired: boolean;
                         /** @description the processes holding something else than what is on disk */
                         processes: ("supervisor" | "web")[];
+                        /** @description the files those processes have not loaded as they are now, named as the catalogue names them; « .env » for the secrets */
+                        files: string[];
+                        /** @description whether this server can be restarted from here; the interface offers no restart otherwise */
+                        restartAvailable: boolean;
                     };
                 };
             };

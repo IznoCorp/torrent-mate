@@ -332,8 +332,9 @@ describe("the restart says which processes owe it (K8-G11)", () => {
   it("declares `processes` and answers none until a write", () => {
     const declared = CONTRACT.paths["/config/status"].get.responses["200"].content["application/json"].schema;
     expect(declared.required).toContain("processes");
-    expect(call("GET", "/config/status").payload).toEqual({ restartRequired: false, processes: [] });
+    expect(call("GET", "/config/status").payload).toEqual({ restartRequired: false, processes: [], files: [], restartAvailable: true });
     save("thresholds", { edits: { [FREE_SPACE]: 41 }, digest: digestOf("thresholds") });
-    expect(call("GET", "/config/status").payload).toEqual({ restartRequired: true, processes: ["supervisor", "web"] });
+    expect(call("GET", "/config/status").payload).toEqual({
+      restartRequired: true, processes: ["supervisor", "web"], files: ["thresholds"], restartAvailable: true });
   });
 });
