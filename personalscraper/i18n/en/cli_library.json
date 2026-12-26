@@ -40,6 +40,7 @@
     "report_query_failed": "Warning: indexer DB query failed ({{error}}), skipping analysis.",
     "rescrape_category_help": "Rescrape only this category",
     "rescrape_disk_help": "Rescrape only this disk",
+    "rescrape_episodes_kept": "{{title}}: {{number}} video file(s) left as they are — the catalogue lists no episode for them: {{files}}. Nothing was renamed or deleted for them.",
     "rescrape_help": "Targeted re-scrape of library items via TMDB/TVDB.\n\nOnly repairs what is broken per item: missing NFO, missing artwork,\nunrenamed episodes. Items already conforming are skipped.\n\nWhen ``--item-id`` is given, exactly that item is targeted by indexer DB\nlook-up, bypassing the needs-rescrape predicate so that items with a\nvalid NFO can still be force-rescraped.  Requires the indexer DB to be\nconfigured.  Mutually exclusive with ``--disk`` and ``--category``.\n\nExamples:\n    personalscraper library-rescrape --dry-run\n    personalscraper library-rescrape --only artwork\n    personalscraper library-rescrape --disk {{disk_id}} --max-items 50\n    personalscraper library-rescrape --interactive\n    personalscraper library-rescrape --item-id 1600",
     "rescrape_id_mismatch": "{{title}}: nothing was rewritten — the stored id names “{{fetched}}” ({{fetchedYear}}), not this folder. Fix its identification from its page.",
     "rescrape_id_mismatch_no_title": "{{title}}: nothing was rewritten — the stored id names a record with no readable title, not this folder. Fix its identification from its page.",

@@ -1124,6 +1124,192 @@ class TestRescrapeEpisodes:
         mef.assert_not_called()
 
 
+def _season_catalogue(episodes_by_season: dict[int, dict[int, str]]) -> MagicMock:
+    """Build a TMDB client double whose seasons hold the given ``{episode: title}``.
+
+    Args:
+        episodes_by_season: The catalogue, by season number.
+
+    Returns:
+        A client whose ``get_tv_season`` answers each season with its own episodes.
+    """
+    from types import SimpleNamespace
+
+    def season(_show_id: int, number: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            episodes=[
+                SimpleNamespace(episode_number=episode, title=title, title_fallback=False, external_ids={})
+                for episode, title in episodes_by_season.get(number, {}).items()
+            ]
+        )
+
+    tmdb = MagicMock()
+    tmdb.get_tv_season.side_effect = season
+    return tmdb
+
+
+class TestRescrapeNeverInventsAnEpisode:
+    """The library rescrape leaves a file the catalogue has no episode for as it is (X-2).
+
+    The permanent library is never given a made-up identity: no « Episode N » title, no remap of
+    a season the catalogue does not list onto its last one. Each test runs the real match and the
+    real renames on a real tree.
+    """
+
+    def test_an_episode_the_catalogue_does_not_list_keeps_its_name_and_sidecars(self, tmp_path: Path) -> None:
+        """A raw-named S01E14 the catalogue does not list is not renamed « S01E14 - Episode 14 ».
+
+        Before: the match ran with its synthetic fallback, so the video was renamed to a made-up
+        title and its NFO and thumbnail were deleted.
+        """
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Show (2024)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        listed = season / "Show.S01E01.1080p.mkv"
+        listed.write_bytes(b"\x00" * 100)
+        video = season / "Show.S01E14.1080p.mkv"
+        video.write_bytes(b"\x00" * 100)
+        nfo = season / "Show.S01E14.1080p.nfo"
+        nfo.write_text("<episodedetails/>")
+        thumb = season / "Show.S01E14.1080p-thumb.jpg"
+        thumb.write_bytes(b"\xff\xd8")
+
+        kept: list[Path] = []
+        _rescrape_episodes(
+            show,
+            {"id": 1, "seasons": [{"season_number": 1}]},
+            "tmdb",
+            1,
+            _mock_registry(tmdb=_season_catalogue({1: {1: "Pilot", 2: "Second"}}), tvdb=MagicMock()),
+            NamingPatterns(),
+            dry_run=False,
+            kept=kept,
+        )
+
+        assert sorted(p.name for p in season.iterdir()) == [
+            "S01E01 - Pilot.mkv",
+            "Show.S01E14.1080p-thumb.jpg",
+            "Show.S01E14.1080p.mkv",
+            "Show.S01E14.1080p.nfo",
+        ]
+        assert kept == [video]
+
+    def test_a_special_is_not_renamed_as_an_episode_of_the_last_season(self, tmp_path: Path) -> None:
+        """A special (S00E06) is not remapped onto S03E06 of the catalogue's last season.
+
+        Before: season 0 is never a season the catalogue lists, so the special was taken for a
+        phantom season, renamed ``Saison 03/S03E06 - <that episode's title>`` and its NFO and
+        thumbnail deleted; the index then held an episode the library does not have.
+        """
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Show (2024)"
+        specials = show / "Saison 00"
+        specials.mkdir(parents=True)
+        (show / "Saison 03").mkdir()
+        video = specials / "S00E06 - Noël.mkv"
+        video.write_bytes(b"\x00" * 100)
+        nfo = specials / "S00E06 - Noël.nfo"
+        nfo.write_text("<episodedetails/>")
+        thumb = specials / "S00E06 - Noël-thumb.jpg"
+        thumb.write_bytes(b"\xff\xd8")
+
+        kept: list[Path] = []
+        _rescrape_episodes(
+            show,
+            {"id": 1, "seasons": [{"season_number": n} for n in (1, 2, 3)]},
+            "tmdb",
+            1,
+            _mock_registry(tmdb=_season_catalogue({3: {5: "Fifth", 6: "Sixth"}}), tvdb=MagicMock()),
+            NamingPatterns(),
+            dry_run=False,
+            kept=kept,
+        )
+
+        assert sorted(p.name for p in specials.iterdir()) == [
+            "S00E06 - Noël-thumb.jpg",
+            "S00E06 - Noël.mkv",
+            "S00E06 - Noël.nfo",
+        ]
+        assert list((show / "Saison 03").iterdir()) == []
+        assert kept == [video]
+
+    def test_a_trial_names_no_sidecar_of_a_file_the_catalogue_does_not_list(self, tmp_path: Path) -> None:
+        """A dry run promises no deletion for a file the real run leaves alone."""
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Show (2024)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        (season / "Show.S01E14.1080p.mkv").write_bytes(b"\x00" * 100)
+        (season / "Show.S01E14.1080p.nfo").write_text("<episodedetails/>")
+
+        doomed: list[Path] = []
+        _rescrape_episodes(
+            show,
+            {"id": 1, "seasons": [{"season_number": 1}]},
+            "tmdb",
+            1,
+            _mock_registry(tmdb=_season_catalogue({1: {1: "Pilot"}}), tvdb=MagicMock()),
+            NamingPatterns(),
+            dry_run=True,
+            doomed=doomed,
+        )
+
+        assert doomed == []
+
+    def test_the_item_result_names_the_files_left_as_they_are(self, tmp_path: Path) -> None:
+        """The item's action lists each file left as named, and the command words one line for it."""
+        from personalscraper.maintenance.rescraper import _rescrape_item, episodes_kept_lines
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.scraper.confidence import MatchResult
+
+        show = tmp_path / "Show (2024)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        (season / "Show.S01E01.1080p.mkv").write_bytes(b"\x00" * 100)
+        (season / "Show.S01E14.1080p.mkv").write_bytes(b"\x00" * 100)
+        # A video with no episode marker is what makes the run take the episode pass.
+        (season / "interview.mkv").write_bytes(b"\x00" * 100)
+
+        match = MatchResult(api_id=1, api_title="Show", api_year=2024, confidence=0.99, source="tmdb")
+        with (
+            patch("personalscraper.maintenance.rescraper.match_tvshow", return_value=match),
+            patch(
+                "personalscraper.scraper._tvdb_convert.fetch_show_data",
+                return_value=({"id": 1, "name": "Show", "seasons": [{"season_number": 1}]}, None),
+            ),
+        ):
+            action = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Show",
+                year=2024,
+                registry=_mock_registry(tmdb=_season_catalogue({1: {1: "Pilot"}}), tvdb=MagicMock()),
+                nfo_gen=MagicMock(),
+                artwork_dl=MagicMock(),
+                patterns=NamingPatterns(),
+                only="episodes",
+                interactive=False,
+                dry_run=False,
+            )
+
+        assert action is not None
+        assert action.errors == []
+        assert action.episodes_kept == ["Saison 01/Show.S01E14.1080p.mkv", "Saison 01/interview.mkv"]
+        assert (season / "Show.S01E14.1080p.mkv").is_file()
+        lines = episodes_kept_lines([action])
+        assert len(lines) == 1
+        assert "Show.S01E14.1080p.mkv" in lines[0] and "interview.mkv" in lines[0]
+
+
 class TestCollectRescrapeCandidates:
     """Tests for _collect_rescrape_candidates (filesystem walk + DB path)."""
 
