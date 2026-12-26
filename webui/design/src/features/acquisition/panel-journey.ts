@@ -29,7 +29,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
-import { ladderIdOf, seasonCode, tabHolding } from "../../lib/arrival-slots";
+import { ladderIdOf, leftByTheTriage, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
 import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -71,6 +71,7 @@ const NO_TIME = "—";
 const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
   done: "surfaces.ladder.doneUntimed",
   now: "surfaces.ladder.nowUntimed",
+  waiting: "surfaces.ladder.waitingUntimed",
 };
 
 /**
@@ -133,14 +134,15 @@ const REMOVED_LINE: Readonly<Record<string, string>> = {
  * The sheet's line for a journey whose follow or request was removed, while it still goes on (row 866 (a)).
  *
  * THE DOWNLOAD IS STILL FILED: a completed torrent opens its tunnel whatever its follow
- * (`app/tunnels/arrivals.py` `_torrent_tunnel`), and one the triage keeps for seeding only leaves
- * « En cours » server-side. A closed journey says its closure instead.
+ * (`app/tunnels/arrivals.py` `_torrent_tunnel`). A closed journey says its closure instead, and a download the
+ * triage leaves alone (seeding only, or not this instance's) is NOT filed: its sheet says the triage's reason, and
+ * « il sera tout de même rangé » would contradict it.
  *
  * @param own The sheet's card, if any.
- * @returns The line, or undefined where nobody's asking was removed, or the journey is closed.
+ * @returns The line, or undefined where nobody's asking was removed, the journey is closed, or the triage leaves it.
  */
 function removedLine(own: QueueCard | undefined): string | undefined {
-  if (own === undefined || own.closure != null) return undefined;
+  if (own === undefined || own.closure != null || leftByTheTriage(own)) return undefined;
   const vias = new Set([own.requester?.via, ...(own.requesters ?? []).map((one) => one.via)]);
   const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
   return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
@@ -406,6 +408,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.replacing === true ? [{ type: "note" as const, text: translate("panels.journey.replacing") }] : []),
       // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
       ...(removedLine(own) === undefined ? [] : [{ type: "note" as const, text: removedLine(own) as string }]),
+      // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE SAYS WHY, in its card's own sentence: the waiting rung below
+      // reads « en attente », and this line says of what.
+      ...(own === undefined || triageWait(own) === null ? []
+        : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${triageWait(own)}`) }]),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).

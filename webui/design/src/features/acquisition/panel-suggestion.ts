@@ -13,6 +13,7 @@
 import { icons } from "../../lib/shell-doors";
 import type { Schemas } from "../../lib/contract-schemas";
 import i18next from "i18next";
+import { ratingOf } from "../../lib/byte-size";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { suggestionsQuery } from "./queries";
 import { factsLine, reasonSegments } from "./suggestion-words";
@@ -43,7 +44,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
     // NO RATING CAME, NONE IS SAID (row 940).
     meta: suggestion.rating === null
       ? factsLine(suggestion)
-      : translate("panels.suggestion.metaRating", { facts: factsLine(suggestion), rating: suggestion.rating }),
+      : translate("panels.suggestion.metaRating", { facts: factsLine(suggestion), rating: ratingOf(suggestion.rating) }),
     blocs: [
       { type: "note", text: reasonSegments(suggestion.why) },
       {

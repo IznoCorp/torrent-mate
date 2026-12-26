@@ -48,7 +48,7 @@ describe("a setting's words, in the interface's language", () => {
     expect(settingNote("tracker.providers.v3x.club.cross_seed")).toBeDefined();
     expect(settingNote("categories.anime.folder_name")).toBeDefined();
     expect(settingNote("genre_mapping.tmdb_tv.16")).toBeDefined();
-    expect(settingNote("web.port")).toBeUndefined();
+    expect(settingNote("web.host")).toBeUndefined();
   });
 
   it("labels the trailer search query as YouTube's, never the tracker's", () => {

@@ -21,6 +21,8 @@ class SettingModel(ContractModel):
         type: What its value is.
         raw: The value as the file holds it.
         precision: How many decimals it is written with; left out when it has none.
+        minimum: The smallest number it takes; left out when its field declares none.
+        maximum: The largest number it takes; left out when its field declares none.
         written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.
     """
 
@@ -29,6 +31,8 @@ class SettingModel(ContractModel):
     type: SettingType
     raw: Any
     precision: int = 0
+    minimum: float = 0
+    maximum: float = 0
     written: bool = True
 
     @classmethod
@@ -39,7 +43,8 @@ class SettingModel(ContractModel):
             setting: The setting.
 
         Returns:
-            The body, ``precision`` unset where the setting has none (the route leaves it out).
+            The body, ``precision`` and each bound unset where the setting has none (the route
+            leaves them out).
         """
         fields: dict[str, Any] = {
             "file": setting.file,
@@ -50,6 +55,10 @@ class SettingModel(ContractModel):
         }
         if setting.precision is not None:
             fields["precision"] = setting.precision
+        if setting.minimum is not None:
+            fields["minimum"] = setting.minimum
+        if setting.maximum is not None:
+            fields["maximum"] = setting.maximum
         return cls(**fields)
 
 

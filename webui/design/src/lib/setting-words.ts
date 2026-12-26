@@ -53,6 +53,45 @@ function twoDigits(value: number | string): string {
   return String(value).padStart(2, "0");
 }
 
+// One cron field as the scheduler's arithmetic reads it: `*`, a number or a range, an optional step, in a list.
+const CRON_FIELD = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$/;
+// The range of each of the five fields, as the scheduler bounds them (`personalscraper/scheduler.py`): minute, hour,
+// day of the month, month, day of the week (7 is Sunday again).
+const CRON_BOUNDS: readonly (readonly [number, number])[] = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+
+/**
+ * Whether one part of a cron field stays in its field's range, as the scheduler reads it: a step of one or more,
+ * and `low <= first <= last <= high`.
+ *
+ * @param part One member of the field's list: `*`, a number or a range, with an optional step.
+ * @param low The field's smallest value.
+ * @param high The field's largest value.
+ * @returns True when the scheduler takes it.
+ */
+function cronPartInRange(part: string, low: number, high: number): boolean {
+  const [body, step] = part.split("/");
+  if (step !== undefined && Number(step) < 1) return false;
+  if (body === "*") return true;
+  const [first, last] = body.includes("-") ? body.split("-").map(Number)
+    : [Number(body), step === undefined ? Number(body) : high];
+  return low <= first && first <= last && last <= high;
+}
+
+/**
+ * Whether a text is a schedule the scheduler takes: five fields, each in its range.
+ *
+ * THE SERVER'S OWN BOUNDS, mirrored: « 61 25 * * * » has the right shape, was filed as a pending edit and worded
+ * « chaque jour à 25 h 61 », and the save refused it.
+ *
+ * @param expression The cron expression.
+ * @returns True when it is one.
+ */
+export function validSchedule(expression: string): boolean {
+  const fields = expression.trim().split(/\s+/);
+  return fields.length === CRON_BOUNDS.length && fields.every((field, index) =>
+    CRON_FIELD.test(field) && field.split(",").every((part) => cronPartInRange(part, ...CRON_BOUNDS[index])));
+}
+
 /**
  * Says one cron expression in words.
  *
@@ -60,14 +99,14 @@ function twoDigits(value: number | string): string {
  * one or more hours every day; and one hour on one weekday. An expression
  * outside them answers with ITSELF rather than with a sentence — the engine's
  * own last resort, and the only honest one: a schedule nobody can read is not a
- * schedule that runs at midnight.
+ * schedule that runs at midnight. A figure out of its field's range is one of them: no clock reads « 25 h 61 ».
  *
  * @param expression The cron expression.
  * @returns The sentence, or the expression when it cannot be read.
  */
 export function scheduleInWords(expression: string): string {
   const fields = expression.trim().split(/\s+/);
-  if (fields.length !== 5) return expression;
+  if (fields.length !== 5 || !validSchedule(expression)) return expression;
   const [minute, hours, dayOfMonth, month, weekday] = fields;
   if (dayOfMonth !== "*" || month !== "*") return expression;
   if (!/^\d+$/.test(minute)) return expression;
@@ -96,6 +135,34 @@ export function scheduleInWords(expression: string): string {
 const DURATION_UNITS = [["w", 604_800], ["d", 86_400], ["h", 3_600], ["m", 60], ["s", 1]] as const;
 // A duration as the configuration writes it: a whole number, then one unit.
 const WRITTEN_DURATION = /^(\d+)\s*([smhdw])$/i;
+// A duration as the configuration TAKES it when typed: the same, with nothing between the number and its unit
+// (`conf/models/_duration.py` refuses a sign, a decimal, a space inside and a bare number).
+const TYPED_DURATION = /^\d+[smhdw]$/i;
+
+/**
+ * Whether a typed text is a duration the configuration takes.
+ *
+ * @param text What was typed.
+ * @returns True when it is a whole number followed by one of s, m, h, d, w.
+ */
+export function validDuration(text: string): boolean {
+  return TYPED_DURATION.test(text.trim());
+}
+
+// A size as the ranking file writes a threshold: a number, then a decimal unit.
+const WRITTEN_SIZE = /^(\d+(?:\.\d+)?)\s*([kmgt]b)$/i;
+
+/**
+ * A ranking threshold's « at » in the interface's words: a size in its unit (« 1 Go »), anything else as it is.
+ *
+ * @param at The threshold as the file writes it.
+ * @returns What the editor prints.
+ */
+export function thresholdInWords(at: unknown): string {
+  const size = WRITTEN_SIZE.exec(String(at).trim());
+  if (size === null) return String(at);
+  return `${settingInWords("number", Number(size[1]))} ${i18next.t(`settings.units.${size[2].toLowerCase()}`)}`;
+}
 
 /**
  * A duration in the interface's words: « 72 heures », « 5 jours ».
@@ -122,12 +189,15 @@ function durationInWords(value: unknown): string {
  * @param kind The setting's kind, as the contract names it.
  * @param value What the setting holds.
  * @param precision How many decimals the value is written with at least, when it has one.
+ * @param whole Whether a list names every member: the setting's panel, whose field lists them all just above. A
+ *     row keeps the cut, for its width.
  * @returns What the panel shows for it.
  */
 export function settingInWords(
   kind: string,
   value: unknown,
   precision?: number,
+  whole = false,
 ): string {
   // AN EMPTY TEXT IS NOT SET: said as one, never drawn as nothing.
   if (value === null || value === undefined || value === "") return say("undefined");
@@ -158,7 +228,7 @@ export function settingInWords(
       return say("entries", { count: value.length });
     }
     const said = value.map(String);
-    if (said.length <= NAMED_MEMBERS) return said.join(", ");
+    if (whole || said.length <= NAMED_MEMBERS) return said.join(", ");
     return say("andMore", {
       named: said.slice(0, NAMED_MEMBERS).join(", "),
       rest: said.length - NAMED_MEMBERS,

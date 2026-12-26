@@ -9,7 +9,8 @@
 // récupérés » says the same thing in the voice of a report that found something.
 import { useTranslation } from "react-i18next";
 import { actionButton } from "../../ui/variants/controls";
-import { guidance, liveDot, liveStrip } from "../../ui/variants";
+import { crossReference, crossReferenceLink, guidance, liveDot, liveStrip } from "../../ui/variants";
+import { watchSubject } from "./variants";
 import { useLaunchedWatch, useWatchRun } from "./watch-run";
 import { detectionFigures, detectionWords, type DetectionCounts } from "./detection-words";
 import { useSchedulers } from "./queries";
@@ -107,8 +108,14 @@ export function WatchBlock(): ReactElement {
   const notEnded = standing ? NOT_ENDED[standing] : undefined;
   const live = !launched?.failed && (run?.outcome ?? standing) === "running";
 
+  // A FAILED CHECK LEADS TO ITS PASSAGE, where its error is said in full: the sentence alone said that it failed.
+  const failedRun = launched === undefined && run === undefined && endedBadly !== undefined ? job?.lastRunUid : undefined;
+
   return (
     <div data-part="levers/watch">
+      {/* THE BLOCK NAMES WHAT IT CHECKS: under the automatic-processing switch, « Dernière vérification » and
+          « Vérifier maintenant » read as that switch's. */}
+      <h3 className={watchSubject()} data-part="levers/watch-subject">{t("panels.standby.title")}</h3>
       {/* WHILE A VEILLE RUNS, the line is the live strip Découvrir draws: its dot
           is seen, and it says the run is going now. */}
       <div className={live ? liveStrip() : guidance()} data-part="levers/figures">
@@ -144,8 +151,13 @@ export function WatchBlock(): ReactElement {
           lastCheck(run, t)
         )}
       </div>
+      {failedRun ? (
+        <button className={crossReference()} data-part="levers/watch-run" data-run={failedRun}>
+          <span className={crossReferenceLink()}>{t("screens.system.watchSeeRun")}</span>
+        </button>
+      ) : null}
       <button className={actionButton({ kind: "cardFoot" })} data-part="levers/watch-now" data-watch-now="">
-        {t("panels.standby.runNow")}
+        {t("screens.system.watchNow")}
       </button>
     </div>
   );

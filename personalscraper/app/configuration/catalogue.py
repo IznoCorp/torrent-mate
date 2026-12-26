@@ -9,12 +9,13 @@ setting, an object is its keys. No word is served: the interface words topics an
 from __future__ import annotations
 
 import types
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Final, Union, get_args, get_origin
 
+from annotated_types import Ge, Gt, Le, Lt
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined, to_jsonable_python
 
@@ -125,6 +126,8 @@ class Setting:
         type: What its value is.
         raw: The value as that file holds it, or the default where it holds none.
         precision: How many decimals a whole number is written with, when it has any.
+        minimum: The smallest number its field takes, when the model declares one.
+        maximum: The largest number its field takes, when the model declares one.
         written: Whether that file holds the key. ``False`` where it holds none and ``raw`` is the default
             that applies: a reader must not call that value stored.
     """
@@ -134,6 +137,8 @@ class Setting:
     type: SettingType
     raw: Any
     precision: int | None = None
+    minimum: float | None = None
+    maximum: float | None = None
     written: bool = True
 
 
@@ -223,7 +228,42 @@ def _type_of(annotation: Any, value: Any, marks: Mapping[str, Any]) -> SettingTy
     return SettingType.TEXT
 
 
-def _walk(annotation: Any, value: Any, default: Any, key: str, marks: Mapping[str, Any]) -> Iterator[Setting]:
+def _bounds(annotation: Any, constraints: Iterable[Any]) -> tuple[float | None, float | None]:
+    """Read the inclusive bounds a number's field declares.
+
+    A strict bound on a whole number is the next whole number; a strict bound on a decimal has no
+    inclusive form and is not served (the save still refuses it).
+
+    Args:
+        annotation: The field's type, unwrapped.
+        constraints: The field's metadata (``annotated_types`` constraints among it).
+
+    Returns:
+        The smallest and the largest value taken, ``None`` where none is declared.
+    """
+    whole = annotation is int
+    minimum: float | None = None
+    maximum: float | None = None
+    for constraint in constraints:
+        if isinstance(constraint, Ge):
+            minimum = constraint.ge  # type: ignore[assignment]
+        elif isinstance(constraint, Le):
+            maximum = constraint.le  # type: ignore[assignment]
+        elif isinstance(constraint, Gt) and whole:
+            minimum = constraint.gt + 1  # type: ignore[operator]
+        elif isinstance(constraint, Lt) and whole:
+            maximum = constraint.lt - 1  # type: ignore[operator]
+    return minimum, maximum
+
+
+def _walk(
+    annotation: Any,
+    value: Any,
+    default: Any,
+    key: str,
+    marks: Mapping[str, Any],
+    constraints: Iterable[Any] = (),
+) -> Iterator[Setting]:
     """List the settings under one key, with no file named yet.
 
     Args:
@@ -232,6 +272,7 @@ def _walk(annotation: Any, value: Any, default: Any, key: str, marks: Mapping[st
         default: What applies where the file holds nothing, or ``_MISSING``.
         key: The dotted key.
         marks: The field's ``json_schema_extra``.
+        constraints: The field's metadata, where its bounds are declared.
 
     Yields:
         One setting per leaf; none under an optional object that is not set.
@@ -259,12 +300,16 @@ def _walk(annotation: Any, value: Any, default: Any, key: str, marks: Mapping[st
     written = value is not _MISSING
     if not written:
         value = None if default is _MISSING else to_jsonable_python(default)
+    kind = _type_of(base, value, marks)
+    minimum, maximum = _bounds(base, constraints) if kind is SettingType.NUMBER else (None, None)
     yield Setting(
         file="",
         key=key,
-        type=_type_of(base, value, marks),
+        type=kind,
         raw=value,
         precision=1 if isinstance(value, float) and value.is_integer() else None,
+        minimum=minimum,
+        maximum=maximum,
         written=written,
     )
 
@@ -289,7 +334,7 @@ def _walk_model(
         if marks.get("unread"):
             # Accepted by the model, read by nothing: not a setting.
             continue
-        yield from _walk(field.annotation, held.get(name, _MISSING), fallback, f"{prefix}{name}", marks)
+        yield from _walk(field.annotation, held.get(name, _MISSING), fallback, f"{prefix}{name}", marks, field.metadata)
 
 
 class SettingsCatalogue:

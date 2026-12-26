@@ -1,0 +1,50 @@
+// « Appareils connectés » says what the server knows of a session's use (preprod reading of 2026-12-26).
+//
+// « Cet appareil — Dernière activité 02 h 03 » stood at the sign-in time after fifteen minutes of use: the instant
+// served is the session's last token renewal, written at most once an hour, never its last request. The device
+// in hand is in use now, and another device's instant is an approximate one.
+//
+// WHAT MAKES THIS NON-VACUOUS. The section is rendered over a current session and another one, and each row's own
+// text is read: the current row must carry no instant, the other one must say its instant is approximate.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import i18next from "i18next";
+import "../../i18n";
+import { SESSIONS_KEY, WORDS } from "./session-end";
+
+// No end is under way: the store of endings is a browser one, with no server snapshot to render from.
+vi.mock("./session-end", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./session-end")>()),
+  useEndings: () => ({}),
+}));
+
+const { SessionsSection } = await import("./sessions-section");
+
+await i18next.changeLanguage("fr");
+
+/** The text of each drawn session row, in order. */
+function rows(): string[] {
+  const client = new QueryClient();
+  client.setQueryData(SESSIONS_KEY, { sessions: [
+    { id: 1, current: true, device: "Tablet One", lastSeenAt: 1_800_000_000 },
+    { id: 2, current: false, device: "Reader One", lastSeenAt: 1_800_000_000 },
+  ] });
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SessionsSection)));
+  return html.split('data-part="profile/session"').slice(1).map((row) => row.replace(/<[^>]+>/g, " "));
+}
+
+describe("a session's last use", () => {
+  it("says the device in hand is in use now, never an instant an hour old", () => {
+    const [current] = rows();
+    expect(current).toContain(i18next.t(`${WORDS}.inUse`));
+    expect(current).not.toContain("Dernière activité"); // french-ok: the words it must not draw
+  });
+
+  it("says another device's instant is approximate", () => {
+    const [, other] = rows();
+    expect(other).toContain("Dernière activité vers "); // french-ok: the rendered words
+    expect(other).not.toContain(i18next.t(`${WORDS}.inUse`));
+  });
+});

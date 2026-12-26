@@ -5,6 +5,8 @@
 // the engine's `SETTINGS_STATE.modifs`, read through the published reference
 // until that object has a home of its own; what a field DRAWS and what a tap
 // FILES are this feature's.
+import i18next from "i18next";
+import { toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { settingIdentifier } from "./catalog";
 import { heldDigest, heldSettings } from "./queries";
@@ -53,6 +55,7 @@ export function sameValue(first: unknown, second: unknown): boolean {
  * AN EMPTY ROW IS NOT A VALUE: nothing is filed for it, and the row stays open. A list of numbers takes a number:
  * the list as drawn says what it holds, and once the person has emptied it, the list the file holds does. A list
  * empty in the file too names no kind (the catalogue types a list, not its items), and takes the text as typed.
+ * A VALUE THE LIST ALREADY HOLDS IS NOT ADDED TWICE: it is said, and the row stays open for another.
  *
  * Args:
  *     identifier: The list setting's `<file>:<key>`.
@@ -69,8 +72,13 @@ export function addListItem(identifier: string, text: string): boolean {
   const items = Array.isArray(drawn) ? [...(drawn as unknown[])] : [];
   const witness = items.length > 0 ? items : Array.isArray(setting.raw) ? (setting.raw as unknown[]) : [];
   const numeric = witness.length > 0 && witness.every((item) => typeof item === "number") && !Number.isNaN(Number(typed));
+  const added = numeric ? Number(typed) : typed;
+  if (items.some((item) => String(item) === String(added))) {
+    toast?.show({ message: i18next.t("settings.field.alreadyInList", { value: String(added) }) });
+    return false;
+  }
   SETTINGS_STATE.adding = null;
-  changeSetting(identifier, [...items, numeric ? Number(typed) : typed]);
+  changeSetting(identifier, [...items, added]);
   return true;
 }
 

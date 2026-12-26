@@ -240,3 +240,34 @@ describe("a release's row", () => {
     expect(html.indexOf('data-chip="freeleech"')).toBeLessThan(html.indexOf("WEB-DL-COUNTED"));
   });
 });
+
+// A medium whose follow was removed after a release was grabbed (preprod reading of 2026-12-26, « Avatar 5 »): the
+// server answers no candidate by construction, and the screen blamed the quality profile because the title's card
+// counted as an acquisition under way.
+describe("the release list of a title whose release was already taken, its follow removed", () => {
+  const RUNGS = ["requested", "searched", "grabbed", "downloading", "arrived"];
+  const cardAt = (done: number) => ({
+    title: "Dune",
+    ladder: RUNGS.map((rung, index) => ({ rung, state: index < done ? "done" : index === done ? "now" : "pending" })),
+  });
+
+  it("says a release was already taken, and neither blames nor opens the profile", async () => {
+    reads.follows = [];
+    reads.releases = [];
+    reads.queue = { inFlight: [], arrivals: [], blocked: [cardAt(4)] };
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.alreadyTaken"));
+    expect(text).not.toContain(i18next.t("screens.releases.rescount", { count: 0 }));
+    expect(text).not.toContain(i18next.t("screens.acquisition.noConformRelease"));
+    expect(text).not.toContain(i18next.t("screens.releases.openProfile"));
+  });
+
+  it("keeps the count line while the title's search still runs", async () => {
+    reads.follows = [];
+    reads.releases = [];
+    reads.queue = { inFlight: [cardAt(1)], arrivals: [], blocked: [] };
+    const text = await screenText();
+    expect(text).not.toContain(i18next.t("screens.releases.alreadyTaken"));
+    expect(text).toContain(i18next.t("screens.acquisition.noConformRelease"));
+  });
+});

@@ -61,7 +61,21 @@ const TRIAGE_WAITS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own"
  * @returns True when a rung of its ladder waits on the triage.
  */
 export function leftByTheTriage(card: Pick<QueueCard, "ladder">): boolean {
-  return (card.ladder ?? []).some((rung) => rung.state === "waiting" && TRIAGE_WAITS.has(rung.reason ?? ""));
+  return triageWait(card) !== null;
+}
+
+/**
+ * Why the triage leaves a card's complete download alone — the reason its waiting rung carries.
+ *
+ * ONE READING of the wait: the card's foot, its panel, its journey sheet and its film's sheet all say the same
+ * reason, in the catalogue's `surfaces.ladder.reasons` and `causeShort` words.
+ *
+ * @param card A card of any list of the queue's answer.
+ * @returns The triage's reason, or null when no rung of the card waits on the triage.
+ */
+export function triageWait(card: Pick<QueueCard, "ladder">): string | null {
+  const rung = (card.ladder ?? []).find((one) => one.state === "waiting" && TRIAGE_WAITS.has(one.reason ?? ""));
+  return rung?.reason ?? null;
 }
 
 /** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */

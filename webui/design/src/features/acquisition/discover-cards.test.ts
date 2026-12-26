@@ -61,9 +61,27 @@ describe("a suggestion with no rating (row 940)", () => {
   it("draws a rating that came, on each of the three", async () => {
     await i18next.changeLanguage("fr");
 
-    expect(suggestionRow(rated(7.5), 0)).toContain(`class="${cardRating()}">7.5<`);
+    expect(suggestionRow(rated(7.5), 0)).toContain(`class="${cardRating()}">7,5<`);
     expect(suggestionTile(rated(7.5), 0)).toContain('data-part="tile/badge"');
-    expect(deckCard(rated(7.5), 0, 0)).toContain(`7.5${i18next.t("discover.onTmdb")}`);
+    expect(deckCard(rated(7.5), 0, 0)).toContain(`7,5${i18next.t("discover.onTmdb")}`);
+  });
+
+  // THE PROVIDER'S AVERAGE IS A RAW FLOAT (preprod reading of 2026-12-26: « 7,788 sur TMDB »): one decimal, everywhere.
+  it("rounds the provider's raw average to one decimal, on each of the three", async () => {
+    await i18next.changeLanguage("fr");
+
+    expect(suggestionRow(rated(7.788), 0)).toContain(`class="${cardRating()}">7,8<`);
+    expect(suggestionTile(rated(7.788), 0)).toContain(">7,8<");
+    expect(deckCard(rated(7.788), 0, 0)).toContain(`7,8${i18next.t("discover.onTmdb")}`);
+    expect(deckCard(rated(7.788), 0, 0)).not.toContain("788");
+  });
+
+  // THE CARDS BEHIND SAY « THERE IS MORE » AND NOTHING ELSE (same reading): the reason line of the card behind showed
+  // in the strip under the top card. The caption is the top card's alone.
+  it("hides the caption of every card behind the top one", () => {
+    const frame = deckCard(rated(7.5), 1, 1).match(/<article class="([^"]*)"/)?.[1] ?? "";
+    expect(frame).toContain("[&:not([data-depth='0'])_.cap]:opacity-0");
+    expect(deckCard(rated(7.5), 1, 1)).toContain('class="cap ');
   });
 });
 
@@ -71,6 +89,6 @@ describe("a suggestion with a real zero rating (row 940)", () => {
   it("draws the zero on the slide: only a missing rating is hidden", async () => {
     await i18next.changeLanguage("fr");
 
-    expect(deckCard(rated(0), 0, 0)).toContain(`0${i18next.t("discover.onTmdb")}`);
+    expect(deckCard(rated(0), 0, 0)).toContain(`0,0${i18next.t("discover.onTmdb")}`);
   });
 });

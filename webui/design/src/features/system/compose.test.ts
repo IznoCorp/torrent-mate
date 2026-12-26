@@ -85,32 +85,32 @@ describe("a disk", () => {
   it("says a library disk's free space of its size, against the library disks' floor (row 905)", () => {
     const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12, floorBytes: 400 * GIB });
     expect(row).toMatchObject({ label: "Disk2", value: "bientôt plein", tone: "warning" }); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("312 Go libres sur 3,7 To · seuil 400 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("312 Gio libres sur 3,7 Tio · seuil 400 Gio"); // french-ok: the rendered line
   });
 
   it("says the staging's own floor, not the library disks' (row 905)", () => {
     const row = diskRow({ id: "staging", state: "room", freeBytes: 34e9, totalBytes: 1e12, floorBytes: 20 * GIB });
     expect(row.value).toBe("de la place"); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("31,7 Go libres sur 931 Go · seuil 20 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("31,7 Gio libres sur 931 Gio · seuil 20 Gio"); // french-ok: the rendered line
   });
 
   it("says the free space and the floor alone when the size is not served", () => {
     const row = diskRow({ id: "Disk1", state: "room", freeBytes: 34e9, totalBytes: null, floorBytes: 20 * GIB });
-    expect(flat(row.secondaryLine)).toBe("31,7 Go libres · seuil 20 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("31,7 Gio libres · seuil 20 Gio"); // french-ok: the rendered line
   });
 
   it("prints the floor as the person set it, never the engine's unit rewritten (« seuil 107 Go » for 100)", () => {
     const set = (gigabytes: number) =>
       flat(diskRow({ id: "Disk1", state: "room", freeBytes: 500e9, totalBytes: null, floorBytes: Math.round(gigabytes * GIB) }).secondaryLine);
-    expect(set(100)).toBe("466 Go libres · seuil 100 Go"); // french-ok: the rendered line
-    expect(set(20)).toBe("466 Go libres · seuil 20 Go"); // french-ok: the rendered line
-    expect(set(2.5)).toBe("466 Go libres · seuil 2,5 Go"); // french-ok: the rendered line
+    expect(set(100)).toBe("466 Gio libres · seuil 100 Gio"); // french-ok: the rendered line
+    expect(set(20)).toBe("466 Gio libres · seuil 20 Gio"); // french-ok: the rendered line
+    expect(set(2.5)).toBe("466 Gio libres · seuil 2,5 Gio"); // french-ok: the rendered line
   });
 
   it("writes the free space in the floor's unit: under the floor, it reads under it", () => {
     // 21 decimal gigabytes are under a floor of 20 binary ones: « 21 Go libres · seuil 20 Go » read above it.
     const row = diskRow({ id: "Disk1", state: "nearly_full", freeBytes: 21e9, totalBytes: null, floorBytes: 20 * GIB });
-    expect(flat(row.secondaryLine)).toBe("19,6 Go libres · seuil 20 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("19,6 Gio libres · seuil 20 Gio"); // french-ok: the rendered line
   });
 
   it("says a volume that is not mounted, and invents no figure for it", () => {
@@ -439,5 +439,69 @@ describe("a recommendation source's row (row 916)", () => {
       tone: "neutral",
       secondaryLine: undefined,
     });
+  });
+});
+
+// Preprod reading of 2026-12-26.
+describe("what the preprod reading asked of the system page's rows", () => {
+  const job = (extra: Partial<Schemas["SchedulerFact"]>): Schemas["SchedulerFact"] => ({
+    id: "follow-detect", enabled: true, cron: "30 3 * * *", lastAt: SINCE, lastOutcome: "success",
+    lastRunUid: "a", nextAt: SINCE + 3600, state: "on_time", command: "follow-detect", offBy: null, ...extra,
+  });
+
+  // A job on time whose last pass failed wore the green « à l'heure »: the failure stood on the grey line alone.
+  it.each(["error", "killed"] as const)("a job on time whose last pass ended %s wears the failure, never the green pill", (lastOutcome) => {
+    const row = schedulerRow(job({ lastOutcome }));
+    expect(row.value).toBe(i18next.t("screens.system.schedulerFailed"));
+    expect(row.tone).toBe("alert");
+    // ITS PUNCTUALITY IS STILL SAID, on the second line.
+    expect(row.secondaryLine).toContain(i18next.t("states.on_time"));
+    expect(row.secondaryLine).toContain("dernier passage en échec : "); // french-ok: the rendered words
+  });
+
+  it("a job whose last pass stayed incomplete warns, and one that went well keeps its punctuality", () => {
+    expect(schedulerRow(job({ lastOutcome: "incomplete" }))).toMatchObject(
+      { value: i18next.t("screens.system.schedulerIncomplete"), tone: "warning" });
+    expect(schedulerRow(job({}))).toMatchObject({ value: i18next.t("states.on_time"), tone: "success" });
+    // A LATE JOB IS LATE FIRST: its last pass is old news.
+    expect(schedulerRow(job({ state: "late", lastOutcome: "error" })).value).toBe(i18next.t("states.late"));
+  });
+
+  // Every failed passage read « une étape a planté », a refused configuration and a health check's findings included.
+  it.each([
+    ["health_anomalies", "le contrôle de santé a relevé des anomalies"], // french-ok: the rendered words
+    ["config_invalid", "la configuration des fournisseurs est invalide"], // french-ok: the rendered words
+    ["job_failed", "la tâche s'est arrêtée sur une erreur"], // french-ok: the rendered words
+  ])("words the latest failure's own cause (%s), never a crashed step", (code, words) => {
+    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "health-check", step: null, code } });
+    expect(rows[0].secondaryLine).toContain(words);
+    expect(rows[0].secondaryLine).not.toContain("une étape a planté"); // french-ok: the words of another cause
+    expect(rows[0].secondaryLine).not.toContain(code);
+  });
+
+  it("prints no bare code for a cause it has no short word for", () => {
+    const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: null, step: "ingest", code: "ingest_refused" } });
+    expect(rows[0].secondaryLine).not.toContain("ingest_refused");
+    expect(rows[0].secondaryLine).toContain("une étape a planté"); // french-ok: the rendered words
+  });
+
+  // The outbox's pill was the generic « à nettoyer » beside « 1 écriture à propager », with no act named: nothing
+  // cleans it, the index's next write propagates it.
+  it("says pending writes wait, and what propagates them, never « à nettoyer »", () => {
+    const row = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: null, mode: null });
+    expect(row.value).toBe(i18next.t("screens.system.outboxWaiting"));
+    expect(row.value).not.toBe(i18next.t("states.to_clean"));
+    expect(row.tone).toBe("warning");
+    expect(row.secondaryLine).toContain("1 écriture à propager"); // french-ok: the rendered words
+    expect(row.secondaryLine).toContain(i18next.t("screens.system.outboxPropagatedBy"));
+    // THE OTHER FIGURES KEEP THEIR WORD.
+    expect(indexRow({ id: "repair_queue", count: 2, state: "to_clean", parts: null, at: null, mode: null }).value)
+      .toBe(i18next.t("states.to_clean"));
+  });
+
+  // « 2,9 To » for 3 147 534 663 680 bytes: the division is binary (the floor's), the name was the decimal unit's.
+  it("labels a disk's binary figures as binary, as Trackers does", () => {
+    const row = diskRow({ id: "Disk2", state: "room", freeBytes: 335e9, totalBytes: 3147534663680, floorBytes: 400 * GIB });
+    expect(flat(row.secondaryLine)).toBe("312 Gio libres sur 2,9 Tio · seuil 400 Gio"); // french-ok: the rendered line
   });
 });

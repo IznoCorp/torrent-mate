@@ -935,7 +935,9 @@ class SystemReads:
         if row is None:
             return Errors(total, out_of, None)
         step = failed_step(row.steps)
-        code = None if step is None else STEP_ERROR_CODE
+        # THE RUN'S OWN CODE FIRST: a refused configuration or a health check that found an anomaly says so, and
+        # is no crashed step. A failed step with no code of its own keeps the one word every such step has.
+        code = row.error_code or (None if step is None else STEP_ERROR_CODE)
         return Errors(total, out_of, LatestError(row.started_at, row.run_uid, command_of(row), step, code))
 
     def disks(self) -> tuple[DiskFact, ...]:

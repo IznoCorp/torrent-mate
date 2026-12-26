@@ -42,7 +42,7 @@ class WebConfig(_StrictModel):
 
     enabled: bool = True
     host: str = "127.0.0.1"
-    port: int = 8710
+    port: int = Field(default=8710, ge=1, le=65535)
     redis_url: str = "redis://127.0.0.1:6379/0"
     stream_key: str = "personalscraper:events"
     stream_maxlen: int = 10000

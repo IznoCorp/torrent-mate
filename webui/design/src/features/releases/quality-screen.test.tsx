@@ -126,7 +126,7 @@ describe("the quality screen opened on the global profile", () => {
   it("names the profile « profil par défaut », not its id", async () => {
     route.name = "global";
     const { note, text } = await readQualityScreen();
-    expect(note).toBe("profil par défaut"); // french-ok: the header's name for the global profile
+    expect(note).toBe("Profil par défaut"); // french-ok: the header's name for the global profile, a title
     expect(text).toContain("tous les suivis"); // french-ok: the global profile's scope line
     expect(text).not.toContain("ce suivi seulement"); // french-ok: the per-follow scope line it must not show
   });
@@ -269,6 +269,8 @@ describe("the quality screen's count of kept candidates", () => {
 
   it("says no candidate is listed, never « 0 sur 0 »", async () => {
     route.name = "Dune";
+    // A FOLLOW STANDS: the count is a follow's fact, and a medium no follow carries draws none.
+    held.follow = DUNE;
     releases.data = [];
     const { text } = await readQualityScreen();
     expect(text).toContain(`${LABEL}${NONE}`);
@@ -293,5 +295,31 @@ describe("the quality screen's count of kept candidates", () => {
     const { text } = await readQualityScreen();
     expect(text).not.toContain(NONE);
     expect(text).not.toMatch(/\d sur \d/); // french-ok: the fraction's shape
+  });
+});
+
+// A key no standing follow carries (preprod reading of 2026-12-26, /quality/tvdb:77041): the bar read « profil par
+// défaut », « Candidats retenus par ce profil » stayed empty for ever, and the scope and the rule note spoke of a
+// follow that does not exist.
+describe("the quality screen opened on a key no follow carries", () => {
+  it("names no default profile, and says nothing of a follow that does not exist", async () => {
+    route.name = "tvdb:1";
+    held.follow = undefined;
+    releases.data = undefined;
+    const { note, text } = await readQualityScreen();
+    expect(note).toBe(i18next.t("screens.profile.unknownMedium"));
+    expect(note).not.toBe(i18next.t("screens.profile.defaultProfile"));
+    expect(text).toContain(i18next.t("screens.profile.notFollowed"));
+    expect(text).not.toContain(i18next.t("screens.profile.scopeThisFollow"));
+    expect(text).not.toContain(i18next.t("screens.profile.candidatesKept"));
+    expect(text).not.toContain(i18next.t("screens.profile.rulenote"));
+  });
+
+  it("keeps its facts for a follow that stands", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    const { text } = await readQualityScreen();
+    expect(text).toContain(i18next.t("screens.profile.scopeThisFollow"));
+    expect(text).toContain(i18next.t("screens.profile.rulenote"));
   });
 });

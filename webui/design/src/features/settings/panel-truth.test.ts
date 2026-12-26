@@ -24,6 +24,8 @@ const TOPICS = [{
   settings: [
     { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "40 3 * * *" },
     { file: "schedules", key: "schedules.enabled", type: "boolean", raw: true },
+    { file: "disks", key: "disks", type: "structure", raw: [{ id: "disk-a", path: "/Volumes/Disk A" }] },
+    { file: "ranking", key: "ranking.fallback_codecs", type: "list", raw: ["x265", "x264", "av1", "vp9"] },
   ],
 }];
 const SECRETS = [{ key: "TMDB_API_KEY", defined: true }, { key: "OMDB_API_KEY", defined: false }];
@@ -87,5 +89,33 @@ describe("a secret's panel", () => {
     expect(posed()).not.toBe(absent());
     expect(said).not.toContain(posed());
     expect(said).toContain(absent());
+  });
+});
+
+// Preprod reading of 2026-12-26.
+describe("what a panel says of what it cannot do, and of what it holds", () => {
+  it("promises no save to a structure, which has no field to edit", () => {
+    expect(notes("setting", "disks:disks")).not.toContain(i18next.t("panels.setting.nothingWritten"));
+    expect(notes("setting", "schedules:schedules.jobs.search.cron")).toContain(i18next.t("panels.setting.nothingWritten"));
+  });
+
+  it("names every member of a list in « Valeur enregistrée », as the field above it does", () => {
+    const facts = blocks("setting", "ranking:ranking.fallback_codecs")
+      .find((block) => block.type === "faits") as unknown as { lignes: { v: string }[] };
+    expect(facts.lignes[0].v).toBe("x265, x264, av1, vp9");
+  });
+
+  /** The words of a secret panel's first act. */
+  const act = (key: string) => (blocks("secret", key).flatMap((block) => block.actions ?? [])[0] as { text?: string }).text;
+
+  it("offers to define an absent secret, and to replace one that is set", () => {
+    expect(act("OMDB_API_KEY")).toBe(i18next.t("panels.secret.define"));
+    expect(act("TMDB_API_KEY")).toBe(i18next.t("panels.secret.replace"));
+    expect(i18next.t("panels.secret.define")).not.toBe(i18next.t("panels.secret.replace"));
+  });
+
+  it("labels the field « value », never « key »: an address is a secret too", () => {
+    expect(i18next.t("panels.secret.newKeyLabel").toLowerCase()).not.toContain("clé"); // french-ok: the word the field must not say
+    expect(i18next.t("panels.secret.newKeyPlaceholder").toLowerCase()).not.toContain("clé"); // french-ok: the word the field must not say
   });
 });

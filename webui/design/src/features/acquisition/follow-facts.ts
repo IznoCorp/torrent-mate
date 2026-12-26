@@ -35,7 +35,9 @@ import type { Follow, FollowSubject } from "./types";
 import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
 import { failureInWords } from "../../lib/reasons";
-import { inFlightCards, ladderIdOf, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
+import {
+  inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
+} from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { opensProfile } from "./todo-order";
@@ -82,6 +84,11 @@ export type FollowFacts = {
    * or null.
    */
   stage: string | null;
+  /**
+   * Why the triage leaves its complete download alone (`kept_for_seeding`, `not_own`), or null: the panel says the
+   * card's own sentence of it and offers no identification.
+   */
+  triageWait: string | null;
   /** Waiting to be taken. */
   toTake: boolean;
   /** Waiting for the operator to resolve it. */
@@ -388,7 +395,12 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
   // rung is passed it is being acquired, at the rung its card stands on.
   const ladder = (acquisition ?? arrival)?.ladder;
-  const standing = ladder !== undefined && ladder.length > 0
+  // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE (seeding only, or not this instance's): its panel says the reason its
+  // card says, never the rung « copie… » as one under way, and offers no identification — no folder stands behind it.
+  const triageReason = acquisition === undefined ? null : triageWait(acquisition);
+  const standing = triageReason !== null
+    ? i18next.t(`surfaces.ladder.causeShort.${triageReason}`)
+    : ladder !== undefined && ladder.length > 0
     ? acquisition?.foundNothing
       // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
       ? i18next.t(acquisition.allFiltered === true ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing")
@@ -461,7 +473,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     ?? everyCard(answer, stagingHeld(cache.held<Staging>(currentStagingQuery().queryKey))).find(subject.own);
   const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
-  const resolving = resolvable.filter(subject.own);
+  // « RÉSOUDRE » IS THE CARD'S FOOT'S OWN DERIVATION (R43, one card, one behaviour): a card the triage leaves alone
+  // is read, never resolved (`causeOf`).
+  const resolving = resolvable.filter(subject.own).filter((one) => !leftByTheTriage(one));
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
   const setAsideCard = answer ? setAsideCards(answer).find(subject.own) : undefined;
@@ -488,9 +502,12 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     // its card's own words.
     stage: closed !== undefined
       ? i18next.t("surfaces.ladder.closed")
+      : triageReason !== null
+      ? standing
       : !isFollowed && inFlight
       ? nothingFound ? i18next.t("surfaces.ladder.notFound", { rung: standing }) : standing
       : null,
+    triageWait: triageReason,
     toTake,
     toResolve,
     toProfile,

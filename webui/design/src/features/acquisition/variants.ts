@@ -152,6 +152,9 @@ export const deckCardFrame = cva(
     "data-[depth='1']:[transform:translateY(9px)_scale(0.955)] data-[depth='1']:opacity-75 " +
     "data-[depth='2']:[transform:translateY(18px)_scale(0.91)] data-[depth='2']:opacity-45 " +
     "data-[depth='3']:[transform:translateY(30px)_scale(0.86)] data-[depth='3']:opacity-0 " +
+    // THE CAPTION IS THE TOP CARD'S ALONE: the strip a card behind shows under the pile says « there is more », and
+    // the last line of its caption (its reason) was cut there by the pile's edge.
+    "[&:not([data-depth='0'])_.cap]:opacity-0 " +
     "[&.dragging]:transition-none [&.out]:opacity-0 " +
     "select-none [-webkit-touch-callout:none] [&_img]:[-webkit-user-drag:none] [&_img]:[-webkit-touch-callout:none]",
 );
@@ -168,6 +171,7 @@ export const deckPoster = cva(
  */
 export const deckCaption = cva(
   "absolute [inset:auto_0_0] pt-[40px] pr-[76px] pb-[12px] pl-[14px] text-left " +
+    "[transition:opacity_var(--duration-3)_var(--ease-standard)] " +
     "[background:linear-gradient(to_bottom,transparent,color-mix(in_oklab,var(--color-card)_72%,transparent)_46%,var(--color-card))]",
 );
 

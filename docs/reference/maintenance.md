@@ -160,9 +160,10 @@ two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-
 - whether it is long-running, and whether it offers a dry run.
 
 `library-reconcile` is treated as read-only in v1 (it sends no option, so its writing flag is never passed). The destructive
-actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`, `library-fix-orphan-files`,
+actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`,
 `library-dedup-titles`, `library-keep-best-copy`, `library-remove-phantom-rows`, `library-merge-duplicate-items` and
-`library-retire-ghost-items`. An entry carries no wording: the interface words the id.
+`library-retire-ghost-items`. `library-fix-orphan-files` is a write: its two purge flags are the command line's alone
+(no option is served), so the run the interface asks for re-links rows and deletes none. An entry carries no wording: the interface words the id.
 
 ### Asking
 

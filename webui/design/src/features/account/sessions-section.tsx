@@ -102,8 +102,10 @@ export function SessionsSection(): ReactElement {
                   {session.current ? (
                     <div className="my-1 flex"><Chip tone="success" label={t(`${WORDS}.current`)} /></div>
                   ) : null}
+                  {/* THE INSTANT SERVED IS THE LAST TOKEN RENEWAL, written at most once an hour, never the last
+                      request: the device in hand is in use now, and another device's instant is approximate. */}
                   <div className={qualityHint()}>
-                    {t(`${WORDS}.lastSeen`, { moment: momentOf(session.lastSeenAt) })}
+                    {session.current ? t(`${WORDS}.inUse`) : t(`${WORDS}.lastSeen`, { moment: momentOf(session.lastSeenAt) })}
                   </div>
                   {ending?.kind === "held" ? (
                     <div className={qualityHint()} role="status" data-part="profile/session-held">{t(`${WORDS}.held`)}</div>

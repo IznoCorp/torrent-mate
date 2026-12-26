@@ -21,7 +21,10 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
 import { settingLabel, unitOf } from "../../features/settings/labels";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
-import { fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listRemove, panelField } from "./variants";
+import {
+  fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listMove, listRemove, panelField, structureEntry, structureLine,
+} from "./variants";
+import { settingInWords } from "../../lib/setting-words";
 import { ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
 import { panel } from "../../lib/shell-doors";
@@ -38,6 +41,32 @@ declare module "../../ui/panel/contract" {
 // one implementation, read by the page that lists the settings and by this
 // panel alike, so a curated label cannot say one thing on a row and another
 // above it.
+
+/**
+ * The entries of a structure, each as its keys and values: a list of objects is its members, an object is itself.
+ *
+ * @param raw The structure as the file holds it.
+ * @returns The entries, each a list of key and value.
+ */
+function structureEntries(raw: unknown): [string, unknown][][] {
+  const members = Array.isArray(raw) ? raw : raw !== null && typeof raw === "object" ? [raw] : [];
+  return members
+    .filter((member): member is Record<string, unknown> => member !== null && typeof member === "object")
+    .map((member) => Object.entries(member));
+}
+
+/**
+ * One value of a structure's entry, in the interface's words.
+ *
+ * @param value The value as the file holds it.
+ * @returns A list named whole, an object as its JSON, anything else as a setting's value is said.
+ */
+function structureValue(value: unknown): string {
+  if (Array.isArray(value) && value.every((member) => member === null || typeof member !== "object"))
+    return settingInWords("list", value, undefined, true);
+  if (value !== null && typeof value === "object") return JSON.stringify(value);
+  return settingInWords("text", value);
+}
 
 function FieldBlock({
   block,
@@ -58,7 +87,20 @@ function FieldBlock({
 
   if (setting.type === "structure")
     return (
-      <div className={panelField({ readOnly: true })} data-part="field" data-read-only="">
+      <div className={panelField({ list: true, readOnly: true })} data-part="field" data-read-only="">
+        {/* WHAT THE STRUCTURE HOLDS, READ-ONLY: « 1 entrée » and a note sending to the file showed a disk's path and
+            categories nowhere in Réglages. It is still not edited here (the note below says why). STACKED, as a
+            list's rows are: laid out in the field's default row, the entries and the note ran out of the panel. */}
+        {structureEntries(v).map((entry, index) => (
+          <dl className={structureEntry()} data-part="field/structure-entry" key={index}>
+            {entry.map(([name, value]) => (
+              <div className={structureLine()} key={name}>
+                <dt>{name}</dt>
+                <dd>{structureValue(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        ))}
         <p className={ruleNote()}>
           {t("settings.field.structureBefore")}{" "}
           <b>{t("settings.field.structureWord")}</b>{" "}
@@ -92,6 +134,21 @@ function FieldBlock({
           items.map((x, index) => (
             <div className={listItem()} data-part="field/list-item" key={index}>
               <span>{String(x)}</span>
+              {/* ONE PLACE UP OR DOWN, where the list has an order to change: the ends offer no move that does nothing. */}
+              {items.length > 1 ? [-1, 1].map((by) => (
+                <button
+                  key={by}
+                  className={listMove()}
+                  data-part="field/list-move"
+                  data-movefield={id}
+                  data-index={index}
+                  data-by={by}
+                  disabled={index + by < 0 || index + by >= items.length}
+                  aria-label={t(by < 0 ? "settings.field.moveUpAria" : "settings.field.moveDownAria", { value: String(x) })}
+                >
+                  <Icon paths={by < 0 ? icons.up : icons.down} />
+                </button>
+              )) : null}
               <button
                 className={listRemove()}
                 data-part="field/list-remove"
@@ -151,7 +208,7 @@ function FieldBlock({
   const unit = unitOf(setting);
 
   return (
-    <div className={panelField()} data-part="field">
+    <div className={panelField({ wraps: !unit && setting.type === "duration" })} data-part="field">
       <input
         // KEYED BY THE SETTING, and this is a correctness fix, not a hint.
         // `#sheetin` is a persistent node now, where the legacy layer replaced
@@ -200,7 +257,7 @@ function FieldBlock({
       {unit ? (
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
-        <span className={fieldUnit()}>{t("settings.field.durationFormat")}</span>
+        <span className={fieldUnit({ sentence: true })}>{t("settings.field.durationFormat")}</span>
       ) : setting.type === "schedule" ? (
         <span className={fieldUnit()}>{t("settings.field.scheduleFormat")}</span>
       ) : null}

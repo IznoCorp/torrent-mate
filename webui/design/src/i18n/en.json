@@ -319,7 +319,17 @@
       "minutes": "minutes",
       "m": "minutes",
       "s": "seconds",
-      "ratio": "ratio"
+      "sec": "seconds",
+      "kb": "KB",
+      "mb": "MB",
+      "tb": "TB",
+      "bytes": "bytes",
+      "ratio": "ratio",
+      "tracker.timeout_per_tracker": "seconds",
+      "thresholds.circuit_breaker_cooldown": "seconds",
+      "indexer.scan.read_rate_mb_per_sec": "MB/s",
+      "thresholds.min_free_space_staging_gb": "GiB",
+      "thresholds.min_free_space_disk_gb": "GiB"
     },
     "genre": "Genre",
     "field": {
@@ -332,7 +342,13 @@
       "newItemAria": "New value",
       "newItemPlaceholder": "Type the value to add",
       "undefinedPlaceholder": "not set",
-      "durationFormat": "72h format",
+      "durationFormat": "a number and its unit: s, m, h, d (days) or w (weeks) — “72h”",
+      "durationRefused": "This duration cannot be read: it is written as a whole number followed by its unit, with no space — s, m, h, d (days) or w (weeks) — “72h” for 72 hours. Nothing was kept.",
+      "numberBelow": "This value cannot be lower than {{minimum}}. Nothing was kept.",
+      "numberAbove": "This value cannot be higher than {{maximum}}. Nothing was kept.",
+      "alreadyInList": "“{{value}}” is already in the list: nothing was added.",
+      "moveUpAria": "Move {{value}} up",
+      "moveDownAria": "Move {{value}} down",
       "scheduleFormat": "minute hour day month weekday",
       "scheduleRefused": "This schedule cannot be read: it is written in five fields, minute, hour, day of the month, month and weekday (“40 3 * * *” for every day at 3:40). Nothing was kept.",
       "emptyRow": "Type a value before applying: an empty row adds nothing."
@@ -439,6 +455,9 @@
       "thresholds.min_free_space_disk_gb": "Below it, nothing more is filed onto a storage disk.",
       "thresholds.circuit_breaker_threshold": "After this many errors in a row, a provider is no longer asked.",
       "thresholds.circuit_breaker_cooldown": "The time, in seconds, before asking it again.",
+      "web.port": "The port the web server listens on, from 1 to 65535. Changing it needs a restart, and the proxy pointed at the new port.",
+      "pipeline.tunnels.max_parallel": "How many media are processed at once, from the finished download to the filing. At least 1; the others wait their turn.",
+      "tracker.timeout_per_tracker": "The time, in seconds, each tracker is given to answer a search.",
       "ingest.min_ratio": "The ratio a torrent must reach before it is ingested. 0: no wait.",
       "ingest.force_copy": "Always copy on ingest, keeping the client's file intact.",
       "sort.verify_seed_pure": "Sorting checks that it touches no torrent it must not touch.",
@@ -535,7 +554,7 @@
       "empty": "No tracker configured.",
       "emptyBody": "Trackers are declared in the configuration; each one will appear here with its ratio.",
       "minRatio": "Minimum ratio",
-      "minSeedTime": "Minimum seed time",
+      "minSeedTime": "Minimum seeding time",
       "alertBelowThreshold": "Below the alert threshold of {{threshold}}",
       "brokenObligations_one": "{{count}} obligation breached",
       "brokenObligations_other": "{{count}} obligations breached",
@@ -763,7 +782,8 @@
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
       "openProfile": "Open the quality profile →",
-      "nothingSought": "Nothing is being acquired for this title: there is no release to choose."
+      "nothingSought": "Nothing is being acquired for this title: there is no release to choose.",
+      "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -900,6 +920,8 @@
     "profile": {
       "back": "Back",
       "defaultProfile": "default profile",
+      "defaultProfileHeading": "Default profile",
+      "unknownMedium": "Medium not followed",
       "leadBefore": "This profile",
       "leadEmphasis": "filters",
       "leadAfter": ": it eliminates what will never do. It does not order — what survives is separated by the global ranking.",
@@ -1224,7 +1246,7 @@
       },
       "diskSpace": "{{free}} free of {{total}} · floor {{floor}}",
       "diskSpaceNoTotal": "{{free}} free · floor {{floor}}",
-      "diskFloor": "{{figure}} GB",
+      "diskFloor": "{{figure}} GiB",
       "diskUnmounted": "the volume is not mounted",
       "indexFact": {
         "items": "Library",
@@ -1292,8 +1314,21 @@
       "errorsNone": "none of the {{over}} runs failed",
       "errorStep": "step “{{step}}”",
       "errorCode": {
-        "step_error": "a step crashed"
+        "step_error": "a step crashed",
+        "health_anomalies": "the health check found anomalies",
+        "config_invalid": "the providers' configuration is invalid",
+        "job_failed": "the task stopped on an error",
+        "engine_error": "the engine met an unexpected error",
+        "queue_timeout": "the pipeline's lock stayed held too long",
+        "requeue_timeout": "the pipeline's lock stayed held too long",
+        "step_timeout": "a step ran past its time limit"
       },
+      "schedulerFailed": "last pass failed",
+      "schedulerIncomplete": "last pass incomplete",
+      "outboxWaiting": "waiting",
+      "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",
+      "watchNow": "Check for new releases now",
+      "watchSeeRun": "See this pass →",
       "lockHolder": {
         "pipeline": "held by a pipeline pass",
         "rescrape": "held by a re-identification",
@@ -1307,8 +1342,8 @@
       "runStart": "start {{when}}",
       "runEnd": "end {{when}}",
       "job": {
-        "index-full": "Full index scan",
-        "index-enrich": "Index enrichment",
+        "index-full": "Index the library · full analysis",
+        "index-enrich": "Index the library · enrichment",
         "backfill-ids": "Id completion",
         "suggestions-refresh": "Suggestions refresh",
         "follow-detect": "Follow detection",
@@ -1317,7 +1352,7 @@
         "health-check": "Health check",
         "seed-sweep": "Seed obligations follow-up",
         "seed-purge": "Preprod torrent purge",
-        "library-catalogue-refresh": "Aired catalogue refresh",
+        "library-catalogue-refresh": "Refresh the aired catalogue",
         "cross-seed-sweep": "Cross-seed catch-up"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
@@ -1929,7 +1964,8 @@
         "retry": "Try again",
         "unknownDevice": "Unknown device",
         "current": "This device",
-        "lastSeen": "Last active {{moment}}",
+        "lastSeen": "Last active around {{moment}}",
+        "inUse": "In use now",
         "onlyCurrent": "No other session is open on your account.",
         "end": "End session",
         "ending": "Ending…",
@@ -2172,7 +2208,7 @@
         },
         "library-relink": {
           "title": "Relink orphan files",
-          "description": "Links the media_file rows with no release_id to their media_release."
+          "description": "Reads the path of each file with no release again to find its medium, then links it; also relinks a season's files that read as episodes."
         },
         "library-analyze": {
           "title": "Analyse the library",
@@ -2208,7 +2244,7 @@
         },
         "library-fix-orphan-files": {
           "title": "Repair orphan files",
-          "description": "Links the media_file rows with no release_id to their media_release (two levels: item and episode)."
+          "description": "Links the files with no release to the one their medium already holds in the index, for the item and for each episode. Deletes nothing."
         },
         "library-fix-season-counts": {
           "title": "Fix the episode count",
@@ -2287,8 +2323,8 @@
       "cannotRun": "Cannot run: \"{{secret}}\" is missing (see Secrets and access).",
       "keyRefused": "{{provider}} refuses this key (last try {{time}}).",
       "stoppedByMaster": "Does not run: every scheduled pass is stopped.",
-      "secretsNoteLead": "Write only what was typed.",
-      "secretsNoteRest": " A field left empty erases nothing: only a key actually entered goes to the server, otherwise opening this screen and saving would be enough to erase everything.",
+      "secretsNoteLead": "A value is never shown back.",
+      "secretsNoteRest": " Each secret is written alone, from its panel, as soon as you confirm; a field left empty changes nothing there.",
       "rankingTitle": "Release ranking",
       "rankingSubtitle": "What makes one release preferred over another. Adjusted with a live preview, hence a screen of its own.",
       "arrow": "→",
@@ -2720,6 +2756,7 @@
       "step": "· {{name}}",
       "doneUntimed": "done",
       "nowUntimed": "in progress",
+      "waitingUntimed": "waiting",
       "nowSince_one": "running for {{count}} min",
       "nowSince_other": "running for {{count}} min",
       "nowJustNow": "running for less than a minute",
@@ -2954,6 +2991,8 @@
       "durationImmediate": "immediate",
       "dryRun": "Dry run",
       "dryRunImpossible": "not possible",
+      "dryRunAvailable": "available",
+      "dryRunFirst": "required first",
       "destructiveEmphasis": "This command deletes.",
       "destructiveNote": " The dry run stays on as long as nothing has shown what would be destroyed: an “are you sure?” gets answered without reading, a list gets looked at. Run it dry, read what it names, then run it for real.",
       "runDry": "Run dry",
@@ -3003,9 +3042,10 @@
       "absentNote": "No value is set. The one you type will never be returned by the server nor shown here.",
       "readOnly": "Read-only on this instance",
       "replace": "Replace the value",
+      "define": "Set the value",
       "removeKey": "Remove the key",
-      "newKeyLabel": "New key",
-      "newKeyPlaceholder": "Enter the new key",
+      "newKeyLabel": "New value",
+      "newKeyPlaceholder": "Enter the new value",
       "removeConfirmHeading": "Remove the {{provider}} key?",
       "removeConfirmBody": "The key will be removed for every account of the household. This provider will stop answering until a new key is entered.",
       "removeConfirmGo": "Remove the key",
@@ -3073,6 +3113,9 @@
       "nextPass": "Next check",
       "neverRan": "None yet",
       "noNext": "None: detection is switched off",
+      "lastFailed": "{{when}} — it failed",
+      "lastKilled": "{{when}} — it was interrupted",
+      "lastIncomplete": "{{when}} — it stayed incomplete",
       "runNow": "Check now"
     },
     "suggestion": {
@@ -3341,7 +3384,7 @@
     "secret": {
       "replaceDone": "Key replaced.",
       "replaceRefused": "The key could not be replaced.",
-      "replaceEmpty": "Enter the new key before confirming.",
+      "replaceEmpty": "Enter the new value before confirming.",
       "removeDone": "Key removed.",
       "removeRefused": "The key could not be removed."
     },

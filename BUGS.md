@@ -43,7 +43,6 @@ Nothing known.
 | Système | Its figures against Réglages and the library (counts, jobs active or not) [760] | to read on the application |
 | Notifications | A scheduled job that fails pushes nothing: « Pipeline en échec » is sent on a step error of the batch pipeline only, so a search, a detection or a health check that dies is said by no push [preprod reading] | code: `app/notifications/push_events.py:485`, sole emitter `pipeline.py:856` |
 | Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
-| Découvrir | Empty on the preprod: its overlay lists no recommendation source [944] | `~/.torrentmate/config-staging/providers.json5` |
 | Notifications | A push the health check sent is kept nowhere readable: « Avis » lists no push, and a full-disk warning leaves no trace once the disk is back over its floor (journeys of 2026-12-25) | needs a new read: `app/jobs/health_check.py:225-300` persists nothing a screen serves |
 | Follow | The server queues a search for a follow that is paused or holds no open ask, and the idle pass tells nobody; the interface no longer offers that search (journeys of 2026-12-25) | code: `app/acquisition/triggers.py:147`; a refusal needs its own problem code |
 | Système | A prime whose search concluded nothing is worded « code de sortie 1 »: its step now reads failed, but no code names the cause (journeys of 2026-12-25) | code: `app/supervisor/worker.py:620`; needs a `RunErrorCode` |
@@ -70,7 +69,10 @@ renamed outside the index reads deleted · [840] two-folder deletion answers « 
 [831, 835] restore edge cases · [650] trailer intermediates in the media folder · [649] two-digit
 seasons in `enforce/structure_validator.py:307` · [728, 804, 815, 951, 752, 789] index edge cases on a
 new, small or copied disk · [799, 800, 953, 963] unreadable NFO rewritten, journal write swallowed,
-`chmod` through a link, non-atomic `.bak`.
+`chmod` through a link, non-atomic `.bak` · [preprod reading] a scanner move whose source path is
+written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
+(2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
+a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
 
 Screens and words: [895] « À jour » beside a pending
 ask · [811, 813] two titles for one medium, no date
@@ -80,7 +82,11 @@ browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outb
 stale comment · [preprod reading] a finished download's rung reads « téléchargé fait » with no date
 before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod reading] two posters for
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
-default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
+default, `conf/models/scraper.py:38`), the torrent card the follow's French poster · [preprod reading]
+Système's « Erreurs de code » counts every failed passage, a refused configuration and a health
+check's findings included: its latest failure now says its own cause, but the block is either renamed
+(the harness rule `machine.py` finds the list by that heading) or made to count crashes alone — a
+decision.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
 the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
@@ -92,9 +98,10 @@ a deletion veto no screen lifts · [917, 926] migration restore
 and numbering · [212] a dead push token on a real device · [preprod reading] Réglages › « Comment ils
 sont nommés » announces renaming patterns and the encoding of file names, where the rubric holds the
 transit's subfolders and the video, audio and subtitle norms (`app/configuration/catalogue.py:59`,
-`i18n/fr.json` `nommage.line`) · [preprod reading] a duration field's help says « format 72h » where
-the grammar takes s, m, h, d and w, and two delays carry no unit on their line
-(`timeout_per_tracker`, `circuit_breaker_cooldown`).
+`i18n/fr.json` `nommage.line`) · [preprod reading] a path setting is not checked where typed: an
+emptied required path waits for the save to be refused, and a relative `staging_dir` is resolved
+against the project root instead of refused (`conf/models/paths.py:40`; whether a relative path is
+refused is a decision).
 
 ## 5. Not defects: not built
 

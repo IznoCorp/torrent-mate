@@ -34,14 +34,16 @@ describe("the suggestion panel's meta (row 940)", () => {
     expect(String(unrated.meta)).not.toContain("null");
 
     const rated = metaOf(7.5);
-    expect(rated.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: rated.facts, rating: 7.5 }));
-    expect(String(rated.meta)).toContain("7.5");
+    expect(rated.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: rated.facts, rating: "7,5" }));
+    // THE RAW AVERAGE IS ROUNDED (preprod reading of 2026-12-26: « 7,788 »): one decimal, as the sheet writes it.
+    expect(String(metaOf(7.788).meta)).toContain("7,8");
+    expect(String(metaOf(7.788).meta)).not.toContain("788");
   });
 
   it("draws a real zero as a rating, not as a missing one", async () => {
     await i18next.changeLanguage("fr");
 
     const zero = metaOf(0);
-    expect(zero.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: zero.facts, rating: 0 }));
+    expect(zero.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: zero.facts, rating: "0,0" }));
   });
 });

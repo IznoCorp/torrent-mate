@@ -71,6 +71,19 @@ registerVerb("deletefield", (identifier, element) =>
     items.splice(Number(element.dataset.index), 1);
   }));
 
+// ONE PLACE UP OR DOWN (`data-by`): an order list is reordered where it is read, never by removing and re-adding.
+// A move past either end is no move, and files nothing.
+registerVerb("movefield", (identifier, element) => {
+  const from = Number(element.dataset.index);
+  const to = from + Number(element.dataset.by);
+  const setting = heldSetting(identifier);
+  const drawn = setting === undefined ? undefined : rawValue(setting);
+  if (!Array.isArray(drawn) || to < 0 || to >= drawn.length || from < 0 || from >= drawn.length) return;
+  fileList(identifier, (items) => {
+    items.splice(to, 0, ...items.splice(from, 1));
+  });
+});
+
 // « AJOUTER » OPENS AN EMPTY ROW, and files nothing: the value is the person's to type. It used to push the words
 // « valeur N » into the list, which the save then wrote into the configuration.
 registerVerb("addfield", (identifier) => {

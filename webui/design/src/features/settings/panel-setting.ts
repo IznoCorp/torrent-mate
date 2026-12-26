@@ -97,7 +97,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   const readOnly = !heldRights().holds("configuration.write");
   const shown = valueShown(setting, pending);
   const changed = pending.has(identifier);
-  const words = (value: unknown): string => settingInWords(setting.type, value, setting.precision);
+  // THE WHOLE LIST, as the field just above names it: « x265, x264, av1 +1 » under four listed members was a cut.
+  const words = (value: unknown): string => settingInWords(setting.type, value, setting.precision, true);
   const note = settingNote(setting.key);
   // DOIT-2: an enabled provider that lacks its key says it cannot run, here as on the row.
   const lacks = missingKeyOf(
@@ -197,7 +198,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
             : null,
         ],
       },
-      byHand ? null : { type: "note", text: translate("panels.setting.nothingWritten") },
+      // NO SAVE IS PROMISED WHERE NOTHING CAN BE EDITED: a structure has no field here.
+      byHand || setting.type === "structure" ? null : { type: "note", text: translate("panels.setting.nothingWritten") },
     ],
   };
 }

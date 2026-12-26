@@ -162,7 +162,7 @@
   {
     "id": "library-fix-orphan-files",
     "group": "fix",
-    "risk": "destructive",
+    "risk": "write",
     "long": true,
     "dryRun": true,
     "unavailable": null

@@ -319,7 +319,17 @@
       "minutes": "minutes",
       "m": "minutes",
       "s": "secondes",
-      "ratio": "ratio"
+      "sec": "secondes",
+      "kb": "Ko",
+      "mb": "Mo",
+      "tb": "To",
+      "bytes": "octets",
+      "ratio": "ratio",
+      "tracker.timeout_per_tracker": "secondes",
+      "thresholds.circuit_breaker_cooldown": "secondes",
+      "indexer.scan.read_rate_mb_per_sec": "Mo/s",
+      "thresholds.min_free_space_staging_gb": "Gio",
+      "thresholds.min_free_space_disk_gb": "Gio"
     },
     "genre": "Genre",
     "field": {
@@ -332,7 +342,13 @@
       "newItemAria": "Nouvelle valeur",
       "newItemPlaceholder": "Saisir la valeur à ajouter",
       "undefinedPlaceholder": "non défini",
-      "durationFormat": "format 72h",
+      "durationFormat": "un nombre et son unité : s, m, h, d (jours) ou w (semaines) — « 72h »",
+      "durationRefused": "Cette durée n'est pas lisible : elle s'écrit en un nombre entier suivi de son unité, sans espace — s, m, h, d (jours) ou w (semaines) —, « 72h » pour 72 heures. Rien n'a été retenu.",
+      "numberBelow": "Cette valeur ne peut pas être inférieure à {{minimum}}. Rien n'a été retenu.",
+      "numberAbove": "Cette valeur ne peut pas dépasser {{maximum}}. Rien n'a été retenu.",
+      "alreadyInList": "« {{value}} » est déjà dans la liste : rien n'a été ajouté.",
+      "moveUpAria": "Monter {{value}}",
+      "moveDownAria": "Descendre {{value}}",
       "scheduleFormat": "minute heure jour mois jour-de-semaine",
       "scheduleRefused": "Ce passage n'est pas lisible : il s'écrit en cinq champs, minute, heure, jour du mois, mois et jour de la semaine (« 40 3 * * * » pour tous les jours à 3 h 40). Rien n'a été retenu.",
       "emptyRow": "Saisissez une valeur avant de valider : une ligne vide n'ajoute rien."
@@ -439,6 +455,9 @@
       "thresholds.min_free_space_disk_gb": "En dessous, plus rien n'est rangé sur un disque de stockage.",
       "thresholds.circuit_breaker_threshold": "Après ce nombre d'erreurs d'affilée, un fournisseur n'est plus interrogé.",
       "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
+      "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
+      "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
+      "tracker.timeout_per_tracker": "Le temps, en secondes, laissé à chaque tracker pour répondre à une recherche.",
       "ingest.min_ratio": "Le ratio qu'un torrent doit atteindre avant d'être ingéré. 0 : aucune attente.",
       "ingest.force_copy": "Toujours copier à l'ingestion, en gardant le fichier du client intact.",
       "sort.verify_seed_pure": "Le tri vérifie qu'il ne touche à aucun torrent qu'il ne doit pas toucher.",
@@ -535,7 +554,7 @@
       "empty": "Aucun tracker configuré.",
       "emptyBody": "Les trackers se déclarent dans la configuration ; chacun apparaîtra ici avec son ratio.",
       "minRatio": "Ratio plancher",
-      "minSeedTime": "Temps de seed minimal",
+      "minSeedTime": "Durée de partage minimale",
       "alertBelowThreshold": "Sous le seuil d'alerte de {{threshold}}",
       "brokenObligations_one": "{{count}} obligation rompue",
       "brokenObligations_other": "{{count}} obligations rompues",
@@ -763,7 +782,8 @@
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
-      "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir."
+      "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir.",
+      "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -900,6 +920,8 @@
     "profile": {
       "back": "Retour",
       "defaultProfile": "profil par défaut",
+      "defaultProfileHeading": "Profil par défaut",
+      "unknownMedium": "Média non suivi",
       "leadBefore": "Ce profil",
       "leadEmphasis": "filtre",
       "leadAfter": ": il élimine ce qui ne conviendra jamais. Il n'ordonne pas — ce qui survit est départagé par le classement global.",
@@ -1224,7 +1246,7 @@
       },
       "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
       "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
-      "diskFloor": "{{figure}} Go",
+      "diskFloor": "{{figure}} Gio",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1292,8 +1314,21 @@
       "errorsNone": "aucune des {{over}} exécutions n'a échoué",
       "errorStep": "étape « {{step}} »",
       "errorCode": {
-        "step_error": "une étape a planté"
+        "step_error": "une étape a planté",
+        "health_anomalies": "le contrôle de santé a relevé des anomalies",
+        "config_invalid": "la configuration des fournisseurs est invalide",
+        "job_failed": "la tâche s'est arrêtée sur une erreur",
+        "engine_error": "le moteur a rencontré une erreur inattendue",
+        "queue_timeout": "le verrou du pipeline est resté tenu trop longtemps",
+        "requeue_timeout": "le verrou du pipeline est resté tenu trop longtemps",
+        "step_timeout": "une étape a dépassé son délai"
       },
+      "schedulerFailed": "dernier passage en échec",
+      "schedulerIncomplete": "dernier passage incomplet",
+      "outboxWaiting": "en attente",
+      "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
+      "watchNow": "Vérifier les nouveautés maintenant",
+      "watchSeeRun": "Voir ce passage →",
       "lockHolder": {
         "pipeline": "tenu par un passage du pipeline",
         "rescrape": "tenu par une nouvelle identification",
@@ -1307,8 +1342,8 @@
       "runStart": "début {{when}}",
       "runEnd": "fin {{when}}",
       "job": {
-        "index-full": "Analyse complète de l'index",
-        "index-enrich": "Enrichissement de l'index",
+        "index-full": "Indexer la médiathèque · analyse complète",
+        "index-enrich": "Indexer la médiathèque · enrichissement",
         "backfill-ids": "Complétion des identifiants",
         "suggestions-refresh": "Rafraîchissement des suggestions",
         "follow-detect": "Détection des suivis",
@@ -1317,7 +1352,7 @@
         "health-check": "Contrôle de santé",
         "seed-sweep": "Suivi des obligations de seed",
         "seed-purge": "Purge des torrents de la préproduction",
-        "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
+        "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
@@ -1929,7 +1964,8 @@
         "retry": "Réessayer",
         "unknownDevice": "Appareil inconnu",
         "current": "Cet appareil",
-        "lastSeen": "Dernière activité {{moment}}",
+        "lastSeen": "Dernière activité vers {{moment}}",
+        "inUse": "Utilisé en ce moment",
         "onlyCurrent": "Aucune autre session n'est ouverte sur votre compte.",
         "end": "Mettre fin",
         "ending": "Fin en cours…",
@@ -2172,7 +2208,7 @@
         },
         "library-relink": {
           "title": "Relier les fichiers orphelins",
-          "description": "Rattache à leur release les fichiers qui n'en ont aucune."
+          "description": "Relit le chemin de chaque fichier sans release pour retrouver son média, puis le rattache ; relie aussi les fichiers d'une saison lus comme des épisodes."
         },
         "library-analyze": {
           "title": "Analyser la médiathèque",
@@ -2208,7 +2244,7 @@
         },
         "library-fix-orphan-files": {
           "title": "Réparer les fichiers orphelins",
-          "description": "Rattache les fichiers sans release à celle de leur média, pour l'élément comme pour chaque épisode."
+          "description": "Rattache les fichiers sans release à celle que leur média possède déjà dans l'index, pour l'élément comme pour chaque épisode. Ne supprime rien."
         },
         "library-fix-season-counts": {
           "title": "Corriger le compte d'épisodes",
@@ -2287,8 +2323,8 @@
       "cannotRun": "Ne peut pas tourner : il manque « {{secret}} » (voir Secrets et accès).",
       "keyRefused": "{{provider}} refuse cette clé (dernier essai {{time}}).",
       "stoppedByMaster": "Ne tourne pas : tous les passages programmés sont arrêtés.",
-      "secretsNoteLead": "Écrire seulement ce qu'on a tapé.",
-      "secretsNoteRest": " Un champ laissé vide n'efface rien : seule une clé réellement saisie part vers le serveur, sinon ouvrir cet écran et l'enregistrer suffirait à tout effacer.",
+      "secretsNoteLead": "Une valeur n'est jamais réaffichée.",
+      "secretsNoteRest": " Chaque secret s'écrit seul, depuis son panneau, dès que vous validez ; un champ laissé vide n'y change rien.",
       "rankingTitle": "Classement des releases",
       "rankingSubtitle": "Ce qui fait préférer une release à une autre. S'ajuste avec un aperçu en direct, donc c'est un écran à part.",
       "arrow": "→",
@@ -2720,6 +2756,7 @@
       "step": "· {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
+      "waitingUntimed": "en attente",
       "nowSince_one": "en cours depuis {{count}} min",
       "nowSince_other": "en cours depuis {{count}} min",
       "nowJustNow": "en cours depuis moins d'une minute",
@@ -2954,6 +2991,8 @@
       "durationImmediate": "immédiate",
       "dryRun": "Essai à blanc",
       "dryRunImpossible": "impossible",
+      "dryRunAvailable": "disponible",
+      "dryRunFirst": "obligatoire d'abord",
       "destructiveEmphasis": "Cette commande supprime.",
       "destructiveNote": " L'essai à blanc reste activé tant que rien n'a montré ce qui serait détruit : un « êtes-vous sûr ? » se répond sans lire, une liste se regarde. Lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
       "runDry": "Lancer à blanc",
@@ -3003,9 +3042,10 @@
       "absentNote": "Aucune valeur n'est posée. Celle que vous saisirez ne sera jamais renvoyée par le serveur ni affichée ici.",
       "readOnly": "Lecture seule sur cette instance",
       "replace": "Remplacer la valeur",
+      "define": "Définir la valeur",
       "removeKey": "Retirer la clé",
-      "newKeyLabel": "Nouvelle clé",
-      "newKeyPlaceholder": "Saisir la nouvelle clé",
+      "newKeyLabel": "Nouvelle valeur",
+      "newKeyPlaceholder": "Saisir la nouvelle valeur",
       "removeConfirmHeading": "Retirer la clé {{provider}} ?",
       "removeConfirmBody": "La clé sera retirée pour tous les comptes du foyer. Ce fournisseur ne répondra plus tant qu'une nouvelle clé n'est pas saisie.",
       "removeConfirmGo": "Retirer la clé",
@@ -3073,6 +3113,9 @@
       "nextPass": "Prochaine vérification",
       "neverRan": "Aucune pour l'instant",
       "noNext": "Aucune : la détection est désactivée",
+      "lastFailed": "{{when}} — elle a échoué",
+      "lastKilled": "{{when}} — elle a été interrompue",
+      "lastIncomplete": "{{when}} — elle est restée incomplète",
       "runNow": "Vérifier maintenant"
     },
     "suggestion": {
@@ -3341,7 +3384,7 @@
     "secret": {
       "replaceDone": "Clé remplacée.",
       "replaceRefused": "La clé n'a pas pu être remplacée.",
-      "replaceEmpty": "Saisir la nouvelle clé avant de valider.",
+      "replaceEmpty": "Saisir la nouvelle valeur avant de valider.",
       "removeDone": "Clé retirée.",
       "removeRefused": "La clé n'a pas pu être retirée."
     },

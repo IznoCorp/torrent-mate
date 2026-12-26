@@ -182,3 +182,35 @@ describe("the veille's last check, at rest", () => {
     expect(text).not.toContain("jamais lancée"); // french-ok: the rendered line
   });
 });
+
+// Preprod reading of 2026-12-26: under the automatic-processing switch, « Dernière vérification : … — elle a échoué. » and
+// « Vérifier maintenant » named no subject. The block names what it checks, and a failed check leads to its passage.
+describe("the veille's block names its subject", () => {
+  it("is headed by the detection's name, whatever its last check", async () => {
+    held.launched = undefined;
+    held.run = detection(OWNED);
+    held.schedulers = job({ lastOutcome: "error" });
+    const { html, text } = await drawn();
+    expect(html).toMatch(/data-part="levers\/watch-subject"[^>]*>Détection des nouveautés</); // french-ok: the block's heading
+    expect(text.indexOf("Détection des nouveautés")).toBeLessThan(text.indexOf("Dernière vérification")); // french-ok: the rendered words
+  });
+
+  it("words its button with what it checks", async () => {
+    held.launched = undefined;
+    held.run = detection(OWNED);
+    held.schedulers = job();
+    const { html } = await drawn();
+    const button = html.match(/<button[^>]*data-watch-now=""[^>]*>([^<]*)</)?.[1];
+    expect(button).toBe(i18next.t("screens.system.watchNow"));
+    expect(button).not.toBe(i18next.t("panels.standby.runNow"));
+  });
+
+  it("leads a failed check to its passage, and a check that went well to none", async () => {
+    held.launched = undefined;
+    held.run = detection(OWNED);
+    held.schedulers = job({ lastOutcome: "error", lastRunUid: "failed-run" });
+    expect((await drawn()).html).toContain('data-run="failed-run"');
+    held.schedulers = job();
+    expect((await drawn()).html).not.toContain("data-run=");
+  });
+});
