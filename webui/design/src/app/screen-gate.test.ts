@@ -33,7 +33,7 @@ describe("a screen of the settings page", () => {
 describe("a screen that asks for more than its page", () => {
   it("is closed to an account whose page opens and whose right is not held", () => {
     expect(screenOpens("acq", rights("library.read"), ["acquisition.request"])).toBe(false);
-    expect(screenOpens("acq", rights("acquisition.view_all"), ["acquisition.request"])).toBe(false);
+    expect(screenOpens("acq", rights("acquisition.see.others"), ["acquisition.request"])).toBe(false);
   });
 
   it("opens to an account that holds it", () => {

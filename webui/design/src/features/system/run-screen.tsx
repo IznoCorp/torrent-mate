@@ -349,7 +349,8 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
         </div>
       ) : null}
 
-      {going ? null : run.outputTail ? (
+      {/* NOTHING IS OWED YET by a passage that waits or goes: « not kept » is said of one that ended. */}
+      {going || run.outcome === "queued" ? null : run.outputTail ? (
         <Disclosure
           summary={
             <span data-part="run/log-toggle">{t("screens.run.rawLog")}</span>
