@@ -25,6 +25,7 @@ import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
 import { rateOf, sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
+import { stampOf } from "../../lib/clock";
 import { bindsEntry, entryKey, type Download, type Obligation, type Tracker } from "./queries";
 import { isComplete, isSearchable, trackerOffBy } from "./cross-seed-state";
 import { stateOf } from "./obligation-state";
@@ -243,6 +244,9 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
   return marks;
 }
 
+/** How near a deadline says its hour beside its day: two days. */
+const HOUR_SAID_WITHIN_MS = 48 * 3600 * 1000;
+
 /** The states whose obligation is closed: its own line or mark already says it, with its date. */
 const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met", "breached", "released"]);
 
@@ -251,13 +255,17 @@ const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met",
  * nothing owed: unknown is said unknown, and only a closed obligation says nothing here.
  *
  * @param entry The download client's entry.
- * @returns Its day when the deadline is dated, else the words of its state; `null` when its
+ * @param now The moment it is read at.
+ * @returns Its day when the deadline is dated, its hour with it within two days, else the words of its state; `null` when its
  *   obligation is closed (met, broken or released), which its obligation's own line says.
  */
-export function deadlineOf(entry: Download): { date: string | null; words: string } | null {
+export function deadlineOf(entry: Download, now: Date = new Date()): { date: string | null; words: string } | null {
   if (CLOSED_DEADLINES.has(entry.deadlineState)) return null;
   if (entry.deadlineState === "dated" && entry.deadline !== null) {
-    const date = dayOf(entry.deadline);
+    // WITHIN TWO DAYS THE HOUR IS SAID: « le 26 décembre » over a deadline of today left its hour to the
+    // deletion dialog alone (preprod reading, 2026-12-26). Further off, the day is the whole of it.
+    const near = entry.deadline * 1000 - now.getTime() < HOUR_SAID_WITHIN_MS;
+    const date = near ? stampOf(entry.deadline) : dayOf(entry.deadline);
     return { date, words: date };
   }
   // A DATE THE SERVER SERVED NONE FOR is unknown, never « dated » with no day.

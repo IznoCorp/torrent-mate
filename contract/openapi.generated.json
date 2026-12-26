@@ -8315,7 +8315,7 @@
       },
       "SettingModel": {
         "additionalProperties": false,
-        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.",
+        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
         "properties": {
           "file": {
             "title": "File",
@@ -8335,6 +8335,11 @@
           },
           "type": {
             "$ref": "#/components/schemas/SettingType"
+          },
+          "written": {
+            "default": true,
+            "title": "Written",
+            "type": "boolean"
           }
         },
         "required": [

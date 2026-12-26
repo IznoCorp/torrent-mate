@@ -125,6 +125,8 @@ class Setting:
         type: What its value is.
         raw: The value as that file holds it, or the default where it holds none.
         precision: How many decimals a whole number is written with, when it has any.
+        written: Whether that file holds the key. ``False`` where it holds none and ``raw`` is the default
+            that applies: a reader must not call that value stored.
     """
 
     file: str
@@ -132,6 +134,7 @@ class Setting:
     type: SettingType
     raw: Any
     precision: int | None = None
+    written: bool = True
 
 
 @dataclass(frozen=True)
@@ -253,7 +256,8 @@ def _walk(annotation: Any, value: Any, default: Any, key: str, marks: Mapping[st
         for name in names:
             yield from _walk(value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", {})
         return
-    if value is _MISSING:
+    written = value is not _MISSING
+    if not written:
         value = None if default is _MISSING else to_jsonable_python(default)
     yield Setting(
         file="",
@@ -261,6 +265,7 @@ def _walk(annotation: Any, value: Any, default: Any, key: str, marks: Mapping[st
         type=_type_of(base, value, marks),
         raw=value,
         precision=1 if isinstance(value, float) and value.is_integer() else None,
+        written=written,
     )
 
 

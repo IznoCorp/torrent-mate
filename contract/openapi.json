@@ -10119,7 +10119,11 @@
             ]
           },
           "raw": {
-            "description": "the value as the file holds it"
+            "description": "the value as the file holds it, or the default that applies where it holds none"
+          },
+          "written": {
+            "type": "boolean",
+            "description": "whether the file holds the key. `false` where it holds none and `raw` is the default that applies: the interface then says a default, never a stored value"
           },
           "precision": {
             "type": "integer",

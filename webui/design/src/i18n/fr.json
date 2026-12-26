@@ -540,7 +540,7 @@
       "seen": "Vu",
       "seenMark": "Vue",
       "alertThreshold": "Seuil d'alerte du ratio",
-      "floorGuidance": "Le ratio à partir duquel un torrent peut être retiré sans dette envers le tracker — un plancher, pas une cible.",
+      "floorGuidance": "Sur ce tracker, un torrent est libéré dès que sa durée de partage minimale est atteinte, ou dès que son ratio dépasse le plancher d'une marge : le premier des deux. Le ratio exact qui le libère est dit sur le panneau de chaque torrent.",
       "timeOnlyGuidance": "Sur ce tracker, seule la durée de partage libère un torrent : aucun ratio ne le libère avant.",
       "policyUnset": "Aucune politique réglée pour ce tracker.",
       "policyErrorSubject": "la politique de ce tracker",
@@ -659,8 +659,7 @@
         "transfer": "Réception et envoi",
         "sources": "Popularité",
         "added": "Ajouté le",
-        "ratio": "Ratio sur ce tracker",
-        "ratioAlone": "Ratio du torrent",
+        "ratio": "Ratio du torrent",
         "obligation": "Obligation",
         "deadline": "Échéance",
         "unknown": "inconnu",
@@ -1558,6 +1557,7 @@
       "emptySearchElsewhereEnd": " depuis Acquisition.",
       "emptyCategoryLead": "Aucun média dans {{category}}.",
       "emptyCategoryFallback": "cette vue",
+      "categoryNamed": "« {{label}} »",
       "emptyCategoryMiddle": "Votre médiathèque en compte ",
       "emptyCategoryEnd": ", mais cette maquette n'embarque que les 260 titres les plus récents — cette catégorie n'y figure pas.",
       "emptyIncompleteLead": "Aucun média incomplet dans {{category}}.",
@@ -2996,6 +2996,7 @@
       "edited": "modifié, pas encore écrit",
       "pendingValue": "Nouvelle valeur",
       "storedValue": "Valeur enregistrée",
+      "defaultValue": "Valeur par défaut",
       "readOnly": "Lecture seule sur cette instance",
       "cancelEdit": "Annuler la modification",
       "nothingWritten": "Rien n'est écrit tant que vous n'avez pas enregistré. Fermez ce panneau : la barre d'enregistrement, en bas de l'écran, dit quels fichiers seront touchés.",
@@ -3340,7 +3341,7 @@
         "bodyFiles": ".",
         "filesLead": "Ses fichiers restent sur le disque, sauf si vous cochez la case. La cocher supprime la copie téléchargée :",
         "filesSize": " — {{size}}",
-        "filesKeptRule": "Même cochée, le serveur garde les fichiers rangés dans la bibliothèque, ceux qu'un autre torrent partage encore et ceux qui sont hors des dossiers de cet environnement.",
+        "filesKeptRule": "Même cochée, le serveur garde les fichiers rangés dans la médiathèque, ceux qu'un autre torrent partage encore et ceux qui sont hors des dossiers de cet environnement.",
         "deleteFiles": "Supprimer aussi les fichiers téléchargés",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
         "obligation": "Obligation en cours sur {{tracker}}.",
@@ -3353,7 +3354,7 @@
         "partial": "Retrait incomplet : les torrents qui partageaient ses fichiers ont quitté qBittorrent, « {{title}} » y est encore.",
         "refused": "Le retrait n'a pas abouti.",
         "kept": {
-          "library": "Fichiers conservés : ils sont dans la bibliothèque.",
+          "library": "Fichiers conservés : ils sont dans la médiathèque.",
           "shared": "Fichiers conservés : un autre torrent les partage encore.",
           "outsideSandbox": "Fichiers conservés : ils sont hors des dossiers de cet environnement."
         }
@@ -3764,22 +3765,22 @@
     },
     "journey": {
       "ended": "Ce parcours est terminé : rien ne peut plus le relancer.",
-      "filed": "Ce média est déjà rangé dans la bibliothèque : il n'est pas re-scrapé ici.",
+      "filed": "Ce média est déjà rangé dans la médiathèque : il n'est pas re-scrapé ici.",
       "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
-      "not_filed": "Ce titre n'est pas encore rangé dans la bibliothèque : écartez plutôt son dossier du staging.",
+      "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier du staging.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre aucun élément pour ce dossier."
     },
     "tunnel": {
-      "medium_filed": "Ce titre est déjà rangé dans la bibliothèque : il n'est plus dans le staging."
+      "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans le staging."
     },
     "decision": {
       "not_found": "Cette décision n'existe plus.",
       "not_pending": "Cette décision est déjà réglée.",
       "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
       "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
-      "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la bibliothèque.",
+      "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
     },
     "tracker": {
@@ -3955,7 +3956,7 @@
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",
-        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque ou sa base des acquisitions est refusée. Voir Système."
+        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa base de la médiathèque ou sa base des acquisitions est refusée. Voir Système."
       }
     },
     "account": {
@@ -4028,7 +4029,7 @@
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
-          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque ou sa base des acquisitions est refusée."
+          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa base de la médiathèque ou sa base des acquisitions est refusée."
         }
       },
       "account": {
@@ -4048,7 +4049,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
+        "boot_refused": "Le superviseur n'a pas démarré : sa base de la médiathèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },

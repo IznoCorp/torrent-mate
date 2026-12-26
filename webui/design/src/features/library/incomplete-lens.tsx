@@ -46,7 +46,9 @@ const EVERY_CATEGORY = "all";
 export function emptyIncompleteLead(category: { id: string; label: string } | undefined): string {
   if (category?.id === EVERY_CATEGORY) return i18next.t("screens.library.emptyIncompleteEvery");
   return i18next.t("screens.library.emptyIncompleteLead", {
-    category: category?.label.toLowerCase() ?? i18next.t("screens.library.emptyCategoryFallback"),
+    category: category === undefined
+      ? i18next.t("screens.library.emptyCategoryFallback")
+      : i18next.t("screens.library.categoryNamed", { label: category.label }),
   });
 }
 

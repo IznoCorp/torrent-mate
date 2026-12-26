@@ -17,7 +17,8 @@ export function EmptyLibrary(): ReactElement {
   const { t } = useTranslation();
   const { data: CATS = [] } = useLibraryCategories();
   const category = CATS.find((entry) => entry.id === state.libCat);
-  const filter = category && category.includes ? category.label.toLowerCase() : null;
+  // THE CATEGORY AS ITS PILL WRITES IT, quoted: lower-cased after « dans » it read « dans animation ».
+  const filter = category && category.includes ? t("screens.library.categoryNamed", { label: category.label }) : null;
   if ((state.q as string).trim() !== "") {
     return (
       <div className={NOTE} data-part="empty-state">

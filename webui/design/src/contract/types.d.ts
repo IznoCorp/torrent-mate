@@ -2500,8 +2500,10 @@ export interface components {
              * @enum {string}
              */
             type: "boolean" | "duration" | "empty" | "list" | "number" | "path" | "schedule" | "structure" | "text";
-            /** @description the value as the file holds it */
+            /** @description the value as the file holds it, or the default that applies where it holds none */
             raw: unknown;
+            /** @description whether the file holds the key. `false` where it holds none and `raw` is the default that applies: the interface then says a default, never a stored value */
+            written?: boolean;
             /** @description how many decimals the value is WRITTEN with, when it has any. JSON holds one number for 4 and 4.0 and the interface shows two different settings — a size in whole gigabytes and a ratio to one decimal — so the schema is the only thing that knows which. */
             precision?: number;
         };

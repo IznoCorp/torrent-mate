@@ -32,6 +32,9 @@ const LENSES: readonly { id: string; includes: readonly string[] | null }[] = [
   { id: "theater", includes: ["theater"] },
 ];
 
+/** The lenses' ids, in the offered order — what the address's `cat` dial is checked against. */
+export const LENS_IDS: readonly string[] = LENSES.map((lens) => lens.id);
+
 /**
  * The leaves one lens keeps, read from the table alone — what the listing's
  * `category` parameter carries, known before any count has landed.

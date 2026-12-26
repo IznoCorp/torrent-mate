@@ -28,6 +28,7 @@ Nothing known.
 | Defect | Where |
 | --- | --- |
 | A release named after a spin-off may be taken for the followed parent show [798] | not established: needs a test on a real pair of names |
+| The date a refused deletion names (« owed until ») is the obligation's writing plus its seed time, not the deadline the card and the dialog serve from the sweep's reading; and the client's seed counter of an idle torrent jumps (3 249 s in 1 019 s on the preprod), cause not established on qBittorrent [preprod reading] | code: `acquire/delete_authority.py:1010` (`added_at + owed`) against `app/trackers/downloads.py` (`_met_by_time_at`) |
 
 ## 3. Seen, or to be seen, on a main journey
 
@@ -83,12 +84,12 @@ before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod read
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
 default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
 
-Settings and accounts: [887, 909] no economy fields for a tracker without its block, defaults drawn as
-written values · [868] the delete permit reads the tracker rules once at start · [653] a
+Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
+the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
+margin is served on an obligation only (`requiredRatio`), not on the roster · [868] the delete permit reads the tracker rules once at start · [653] a
 password change keeps sessions open, a requester reads every requester's decisions · [947, 948, 888] a
 refused provider or tracker key said as an outage · [982] a failed first read of a sentence catalogue
-cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (panel without the
-wall clock, byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
+cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
 a deletion veto no screen lifts · [917, 926] migration restore
 and numbering · [212] a dead push token on a real device · [preprod reading] Réglages › « Comment ils
 sont nommés » announces renaming patterns and the encoding of file names, where the rubric holds the

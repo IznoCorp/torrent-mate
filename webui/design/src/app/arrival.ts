@@ -16,6 +16,7 @@ import { onEngineBack } from "./layers";
 import { walk } from "./page-switch";
 import { NAVIGATION } from "./navigation";
 import { OPENING_DIALS } from "./opening-dials";
+import { rememberedSort } from "../features/library/sorting";
 
 /* The interface's opening state, before the address has said anything. */
 const INITIAL_STATE = {
@@ -42,8 +43,6 @@ const INITIAL_STATE = {
   },
   addKind: "Tout",
   idProv: "TMDB",
-  sortKey: "recent",
-  sortReversed: false,
   resolveTarget: null,
   phase: "ready",
   tmdb: true,
@@ -72,7 +71,9 @@ const INITIAL_STATE = {
  *     store: The interface's store, already created by the shell.
  */
 export function installArrival(store: Store): void {
-  store.adoptState(INITIAL_STATE);
+  // THE SORT IS THE DEVICE'S: read when the document opens, never at module evaluation, so it is the choice
+  // kept at this opening.
+  store.adoptState({ ...INITIAL_STATE, ...rememberedSort() });
   // THE BOOT IS AN ARRIVAL TOO: every page resets its dials the way a landing
   // from elsewhere does — the feature decides what they open on, so a page
   // reached later from the bar opens where its feature says — and an address
@@ -129,11 +130,14 @@ export function installArrival(store: Store): void {
      opens on the dials its landing chose — the tab opened last, say — and the
      address says the view it opened, or a copied link would open another. A
      REPLACE, for the same reason as the root's. */
+  // AND A DIAL'S VALUE THE PAGE DOES NOT OFFER IS TAKEN OFF: the page opens on
+  // that dial's own opening, and an address still naming the value would say a
+  // view nobody is looking at.
   const typedSearch = addressSeam.withoutPanel(arrivalSearch);
   const settled = addressSeam.compose(store.read().state);
   const plain = !arrival.notFound && typedSearch === "" && settled.split("?")[0] === location.pathname;
   const arrivalAddress =
-    location.pathname === "/" || plain
+    location.pathname === "/" || plain || arrival.ignored
       ? settled
       : location.pathname + typedSearch;
   /* TWO WAYS AN ADDRESSED PANEL IS DROPPED BEFORE ANYTHING CAN DECLINE IT: an

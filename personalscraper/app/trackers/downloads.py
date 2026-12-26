@@ -532,6 +532,14 @@ class DownloadsRead:
     ) -> int | None:
         """Say when the entry's obligation is met by seed time.
 
+        The date is the row's own stored reading: the instant the sweep last read the torrent seeding, plus
+        the seed time it then still owed. It was ``now`` plus what the client's live counter left owed, and
+        qBittorrent answers an idle torrent's counter from a cache: the date slid later minute for minute at
+        each read, then jumped back (preprod reading, 2026-12-26). A stored reading moves only when a sweep
+        writes another. A row no sweep read seeding (never read, or read while still downloading, or whose
+        torrent left the client since) has nothing stored to date it: there the live estimate stands, and it
+        is exact for a download in progress, whose seeding starts when it ends.
+
         Args:
             item: The client's entry.
             obligations: Its unreleased obligations.
@@ -539,15 +547,16 @@ class DownloadsRead:
                 row 960), the stricter of its written floor and today's.
 
         Returns:
-            ``now`` plus the seed time still owed, the longest of the unmet ones; ``None`` when none
-            is unmet or the client reports no seed time.
+            The latest of the unmet rows' dates; ``None`` when none is unmet or the client reports no seed
+            time.
         """
         seeded = item.seeding_time_s
         judged = zip(obligations, _verdicts(obligations, economies), strict=True)
-        unmet = [verdict for row, verdict in judged if row.breached_at is None and not verdict.met]
+        unmet = [(row, verdict) for row, verdict in judged if row.breached_at is None and not verdict.met]
         if seeded is None or not unmet:
             return None
-        return int(self._clock()) + max(max(0, one.rule.binding.min_seed_time_s - seeded) for one in unmet)
+        now = int(self._clock())
+        return max(_met_by_time_at(row, verdict.rule.binding.min_seed_time_s, seeded, now) for row, verdict in unmet)
 
     def _deadline_state(
         self,
@@ -718,6 +727,25 @@ def _folder_of(store: AcquireStore, info_hash: str, tunnel: Tunnel | None) -> st
             return tunnel.staging_path
     row = store.provenance.by_hash(info_hash)
     return row.current_path if row is not None and row.dispatched_at is None else None
+
+
+def _met_by_time_at(row: SeedObligation, owed_s: int, seeded: int, now: int) -> int:
+    """Date one unmet row: when its seed time is reached.
+
+    Args:
+        row: The obligation.
+        owed_s: The binding seed time it owes.
+        seeded: The client's live seed time for its torrent.
+        now: The read's instant.
+
+    Returns:
+        The stored reading's instant plus what it left owed, when a sweep read the torrent seeding and it is
+        still in the client; else ``now`` plus what the live figure leaves owed.
+    """
+    read_seeding = row.observed_at is not None and row.absent_since is None and (row.observed_seed_time_s or 0) > 0
+    if read_seeding and row.observed_at is not None and row.observed_seed_time_s is not None:
+        return row.observed_at + max(0, owed_s - row.observed_seed_time_s)
+    return now + max(0, owed_s - seeded)
 
 
 def _verdicts(obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]) -> list[Verdict]:
