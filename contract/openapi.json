@@ -2463,7 +2463,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.ambiguous` when two rows hold the key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/Problem"
@@ -14655,8 +14662,10 @@
           "acquisition.follow_shared",
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
+          "acquisition.nothing_sought",
           "follow.not_restorable",
           "follow.ambiguous",
+          "follow.paused",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

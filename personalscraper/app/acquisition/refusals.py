@@ -22,6 +22,8 @@ __all__ = [
     "refuse_film_only",
     "refuse_not_found",
     "refuse_not_held",
+    "refuse_nothing_sought",
+    "refuse_paused",
     "refuse_not_requester",
     "refuse_ownership_unknown",
     "refuse_not_restorable",
@@ -153,6 +155,38 @@ def refuse_release_unavailable(key: AcquisitionKey) -> AppConflict:
     return AppConflict(
         "The release's row is not waiting to be taken.",
         code=RefusalCode.ACQUISITION_RELEASE_UNAVAILABLE,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_paused(key: AcquisitionKey) -> AppConflict:
+    """A search asked of a follow paused in force: no pass takes its rows.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 follow.paused`` refusal.
+    """
+    return AppConflict(
+        "The follow is paused: no search takes its asks.",
+        code=RefusalCode.FOLLOW_PAUSED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_nothing_sought(key: AcquisitionKey) -> AppConflict:
+    """A search asked of a follow none of whose asks waits on a search.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 acquisition.nothing_sought`` refusal.
+    """
+    return AppConflict(
+        "No ask of this follow waits on a search.",
+        code=RefusalCode.ACQUISITION_NOTHING_SOUGHT,
         params={_KEY_PARAM: key.wire},
     )
 

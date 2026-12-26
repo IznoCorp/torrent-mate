@@ -190,6 +190,7 @@ def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory
     """``searchForFollow`` (O-6 B): 202 ``{queued: true, runUid}``, no result in the answer; twice, one run."""
     client = v1_client()
     _follow(client)
+    _offer(client, "Silo S01E01 1080p-AAA", "pending")
     path = f"/acquisition/followed/{SILO_KEY}/search"
 
     first, second = client.post(path), client.post(path)
@@ -197,6 +198,26 @@ def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory
     assert (first.status_code, second.status_code) == (202, 202)
     ((uid, _),) = _jobs(client, JobKind.SEARCH)
     assert first.json() == second.json() == {"queued": True, "runUid": uid}
+
+
+@pytest.mark.parametrize(
+    ("paused", "code"), [(True, "follow.paused"), (False, "acquisition.nothing_sought")]
+)
+def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
+    v1_client: ClientFactory, paused: bool, code: str
+) -> None:
+    """A paused follow, or one holding no ask that waits on a search: refused by its own code, never « en file »."""
+    client = v1_client()
+    _follow(client)
+    if paused:
+        _offer(client, "Silo S01E01 1080p-AAA", "pending")
+        assert client.patch(f"/acquisition/followed/{SILO_KEY}", json={"status": "disabled"}).status_code == 200
+
+    response = client.post(f"/acquisition/followed/{SILO_KEY}/search")
+
+    assert (response.status_code, response.json().get("code")) == (409, code)
+    assert response.json()["params"] == {"followedId": SILO_KEY}
+    assert _jobs(client, JobKind.SEARCH) == []
 
 
 def test_a_grab_is_queued_and_asked_twice_answers_one_run(v1_client: ClientFactory) -> None:
@@ -418,6 +439,7 @@ def test_the_status_follows_the_run_asked_until_it_settles(v1_client: ClientFact
     """``runUid``: queued, then running, then settled, read from the supervisor's queue (O-6 B)."""
     client = v1_client()
     _follow(client)
+    _offer(client, "Silo S01E01 1080p-AAA", "pending")
     uid = client.post(f"/acquisition/followed/{SILO_KEY}/search").json()["runUid"]
     runs = _services(client).app_store.runs
 
@@ -445,6 +467,7 @@ def test_the_status_follows_a_run_where_no_pass_is_scheduled(
     client = v1_client()
     monkeypatch.setattr(_services(client).acquisition.triggers, "_environment", lambda: Environment.DEV)
     _follow(client)
+    _offer(client, "Silo S01E01 1080p-AAA", "pending")
     uid = client.post(f"/acquisition/followed/{SILO_KEY}/search").json()["runUid"]
 
     answered = client.get("/acquisition/status", params={"runUid": uid}).json()

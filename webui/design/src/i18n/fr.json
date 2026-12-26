@@ -3839,11 +3839,13 @@
       "not_requester": "Ce n'est pas votre acquisition : seuls ceux qui l'ont demandée la règlent.",
       "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
-      "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant."
+      "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
+      "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée."
     },
     "follow": {
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
-      "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier."
+      "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier.",
+      "paused": "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher."
     },
     "replacement": {
       "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",

@@ -32,6 +32,8 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
     refuse_not_requester,
+    refuse_nothing_sought,
+    refuse_paused,
     refuse_release_unavailable,
 )
 from personalscraper.app.acquisition.releases import release_handle
@@ -46,6 +48,7 @@ from personalscraper.scheduler import next_fire
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import WantedKind
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.model import AcquisitionKey, Follow
@@ -57,6 +60,13 @@ __all__ = ["AcquisitionRuns", "AcquisitionSchedule"]
 
 #: The field a handle that names nothing is refused on.
 _RELEASE_FIELD: Final = "releaseId"
+
+#: The wanted statuses the search pass takes: a row waiting on a search, or claimed by one (a stale claim
+#: is swept back by the pass itself).
+_SEARCHABLE: Final = frozenset({"pending", "searching"})
+
+#: The row families a follow's asks are read over.
+_WANTED_KINDS: Final[tuple[WantedKind, ...]] = ("episode", "season", "movie")
 
 #: Separates a release handle's wanted row from its digest.
 _HANDLE_SEPARATOR: Final = ":"
@@ -142,10 +152,13 @@ class AcquisitionRuns:
             AppNotFound: ``acquisition.not_found`` when no standing follow or request holds the key.
             AppForbidden: ``acquisition.not_requester`` on an acquisition that is not the actor's, or
                 the instance's own refusals.
-            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.paused`` when the
+                follow is paused in force; ``acquisition.nothing_sought`` when none of its asks waits
+                on a search.
         """
         with closing(self._open_store()) as store:
             follow = self._own(store, actor, key)
+            _refuse_idle_search(store, int(follow.id), key)
         job = AcquisitionJob(JobKind.SEARCH, followed_id=int(follow.id))
         return str(self._runs.ask_acquisition(actor, job).uid)
 
@@ -256,6 +269,36 @@ class AcquisitionRuns:
         if not actor.is_requester([one.account_id for one in follow.requesters_or_owner(self._owner())]):
             raise refuse_not_requester(key)
         return follow
+
+
+def _refuse_idle_search(store: AcquireStore, followed_id: int, key: AcquisitionKey) -> None:
+    """Refuse a search no pass would act on: a paused follow, or one none of whose asks waits on a search.
+
+    The search pass drops every row of a follow that is not active and takes only the rows waiting on a
+    search: queued for such a follow it ran idle and told nobody.
+
+    Args:
+        store: The open acquire store.
+        followed_id: The follow's row.
+        key: Its wire key, which a refusal names it by.
+
+    Raises:
+        AppConflict: ``follow.paused`` when the follow's row is not active (its pause in force is
+            projected there); ``acquisition.nothing_sought`` when no row of it is ``pending`` or
+            ``searching``.
+    """
+    row = store.follow.get(followed_id)
+    if row is not None and not row.active:
+        log.info("app.acquisition.search_refused_paused", followed_id=followed_id)
+        raise refuse_paused(key)
+    waiting = any(
+        item.status in _SEARCHABLE
+        for kind in _WANTED_KINDS
+        for item in store.wanted.list_for_followed(followed_id, kind=kind)
+    )
+    if not waiting:
+        log.info("app.acquisition.search_refused_nothing_sought", followed_id=followed_id)
+        raise refuse_nothing_sought(key)
 
 
 def _picked(store: AcquireStore, followed_id: int, key: AcquisitionKey, release_id: str) -> tuple[int, str]:
