@@ -7,7 +7,6 @@
 import { installArtworkArrival } from "./artwork-arrival";
 import { flushSync } from "react-dom";
 import {
-  followsEvents,
   holderFor,
   needsFor,
   producerFor,
@@ -17,12 +16,13 @@ import {
   registeredProducers,
   type PanelDescriptor,
 } from "../ui/panel/contract";
-import { hashKey, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
+import { followStaleReads } from "./panel-stale-read";
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
 import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
 
@@ -285,38 +285,10 @@ function producePanel(kind: string, subject = ""): void {
   });
 }
 
-/* AN EVENT MADE ONE OF THE PANEL'S READS STALE, AND NOBODY READ IT AGAIN. A producer is called, not mounted: its
-   reads have no observer, so an invalidation only marks them, and the panel said the old fact until the page was
-   reloaded (« Dernière vérification », 2026-12-26). The panel opens at once on what is held, the stale read is
-   asked, and the panel is put back when it lands. Not under a finger that types: a redraw would take the field. */
-function readStaleNeeds(kind: string, subject: string): void {
-  const stale = needsFor(kind, subject).filter(
-    (required) => queryClient.getQueryState(required.queryKey)?.isInvalidated === true,
-  );
-  if (stale.length === 0) return;
-  void Promise.all(stale.map((required) => queryClient.prefetchQuery(required))).then(() => {
-    // A READ THAT FAILED IS STILL STALE: the panel keeps what it says, and is not asked again in a loop.
-    const landed = stale.some(
-      (required) => queryClient.getQueryState(required.queryKey)?.isInvalidated !== true,
-    );
-    if (!landed || !isPanelOpen() || openKind !== kind || openSubject !== subject || isTypingInPanel()) return;
-    redrawPanel();
-  });
-}
-
-/* Whether the finger is in one of the open panel's fields. */
-function isTypingInPanel(): boolean {
-  const focused = document.activeElement;
-  return focused !== null && focused.closest?.("#sheet") != null && focused.matches("input, textarea, select");
-}
-
-/* THE SAME, WHILE THE PANEL IS OPEN, for the kinds that ask for it (`followsEvents`). */
-queryClient.getQueryCache().subscribe((event) => {
-  if (event.type !== "updated" || event.action.type !== "invalidate") return;
-  if (openKind === null || !followsEvents(openKind) || !isPanelOpen()) return;
-  const moved = event.query.queryHash;
-  if (!needsFor(openKind, openSubject).some((required) => hashKey(required.queryKey) === moved)) return;
-  readStaleNeeds(openKind, openSubject);
+/* A READ AN EVENT MADE STALE is asked again, and the open panel put back on it (`panel-stale-read.ts`). */
+const readStaleNeeds = followStaleReads(queryClient, {
+  open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject }),
+  redraw: redrawPanel,
 });
 
 /* WHAT A PRODUCER SEES OF THE CACHE, and all it sees. `getQueryData` answers

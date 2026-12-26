@@ -77,9 +77,9 @@ export const identifierHint = cva("text-2 text-muted-foreground");
  *
  * « 1 média ajouté » is the last child and sticks to the bottom only once the content is taller than the screen:
  * under a short list of results it floated in the middle. The column gives it the free space (`mt-auto`); its
- * children keep their height.
+ * children keep their height, and the column's width: a centred child of a flex column is only as wide as its words.
  */
-export const addViewport = cva("flex flex-col [&>*]:shrink-0");
+export const addViewport = cva("flex flex-col [&>*]:shrink-0 [&>*]:w-full");
 
 /**
  * The screen's footer.

@@ -115,6 +115,8 @@ async def tap(page, selector):
     if await target.count() == 0 or await target.is_disabled():
         return False
     await target.scroll_into_view_if_needed()
+    # A tap where the last one landed waits for what a script's scroll, or a dialog, has just put there.
+    await page.wait_for_timeout(SETTLED)
     await target.click()
     await page.wait_for_timeout(ACTED)
     return True

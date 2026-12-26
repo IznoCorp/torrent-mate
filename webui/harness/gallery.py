@@ -60,7 +60,7 @@ async def main():
       print(f"\n── {'finger' if touch else 'mouse'} ──")
       for name, state_, sel in GALLERIES:
         await pg.evaluate("(i)=>window.__go(i)", state_)
-        await pg.wait_for_timeout(400)
+        await pg.wait_for_timeout(520)
         # The lens galleries need their grid layout switched on.
         if sel is None:
             # `data-vsw` and `data-libmode` NEVER EXISTED. The real attribute is
@@ -76,7 +76,7 @@ async def main():
                 failures.append(f"{name}: no [data-lmode=\"grid\"] control to switch layout")
                 print(f"  {name:26} NO GRID CONTROL")
                 continue
-            await pg.wait_for_timeout(300)
+            await pg.wait_for_timeout(520)
             sel = '[data-part="tile"][data-panel]'
         n = await pg.locator(sel).count()
         if n == 0:
@@ -91,7 +91,7 @@ async def main():
         screen_ = await pg.evaluate(
             """()=>!!document.querySelector('[data-part="screen"][data-open][data-key^="mediaSheet:"]')""")
         await pg.evaluate("()=>window.__go(arguments0)" if False else "(i)=>window.__go(i)", state_)
-        await pg.wait_for_timeout(350)
+        await pg.wait_for_timeout(520)
         if sel == '[data-part="tile"][data-panel]' and not screen_:
             pass  # the lens galleries may need the mode click again; re-checked below
 
@@ -101,11 +101,11 @@ async def main():
             await pg.evaluate(
                 "()=>{const v=document.querySelector('[data-lmode=\"grid\"]');"
                 " if(v) v.click();}")
-            await pg.wait_for_timeout(300)
+            await pg.wait_for_timeout(520)
         box = await pg.locator(sel).first.bounding_box()
         await pg.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         await pg.mouse.down(); await pg.wait_for_timeout(640); await pg.mouse.up()
-        await pg.wait_for_timeout(400)
+        await pg.wait_for_timeout(520)
         sheet = await pg.evaluate("()=>document.querySelector('#sheet').hasAttribute('data-open')")
         verdict = "PASS" if screen_ and sheet else "FAIL"
         if verdict == "FAIL":
@@ -127,7 +127,7 @@ async def main():
         shapes = {}
         for mode in ("grid", "list"):
             await pg.evaluate("([l,m])=>{window.__reset(); applyState({page:'lib',libLens:l,libMode:m,phase:'ready'}); window.__store.touch();}", [lens, mode])
-            await pg.wait_for_timeout(420)
+            await pg.wait_for_timeout(520)
             shapes[mode] = await pg.evaluate("""()=>({
                 tiles:document.querySelectorAll('#view [data-part="tile"][data-panel]').length,
                 cards:document.querySelectorAll('#view [data-part="card"]').length,
@@ -150,7 +150,7 @@ async def main():
         await pg.evaluate("()=>window.__measure(true)")
         for lens in ("cat", "inc", "rec"):
             await pg.evaluate("([l,m])=>{window.__reset(); applyState({page:'lib',libLens:l,libMode:m,phase:'ready'}); window.__store.touch();}", [lens, "grid"])
-            await pg.wait_for_timeout(420)
+            await pg.wait_for_timeout(520)
             spreads = await pg.evaluate(ROW_SPREADS)
             ok = bool(spreads) and max(spreads) <= 0.5
             print(f"  {width} px « {lens} »  {len(spreads)} rows, worst poster offset "

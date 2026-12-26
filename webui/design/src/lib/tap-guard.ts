@@ -213,9 +213,14 @@ function layerReading(state: LayerState, slide: LayerSlide): string | null {
  * @param followState Calls back at each change of that state.
  */
 export function installTapGuard(readState: () => LayerState, followState: (changed: () => void) => void): void {
+  // THE CLOCK AND ITS TIMERS ARE TAKEN ONCE: a clock swapped under the page restarts at zero and knows none of the
+  // timers already set, and a layer would never be still again.
+  const now = performance.now.bind(performance);
+  const repeat = window.setInterval.bind(window);
+  const stopRepeating = window.clearInterval.bind(window);
   const guard = createTapGuard({
     controlAt: (point) => controlOf(document.elementFromPoint(point.x, point.y)),
-    now: () => performance.now(),
+    now,
   });
   let readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
   followState(() => {
@@ -245,9 +250,9 @@ export function installTapGuard(readState: () => LayerState, followState: (chang
     if (!event.isPrimary || event.button !== 0 || isVirtual(event)) return;
     landing = { x: event.clientX, y: event.clientY };
     refused = !guard.landed(landing);
-    window.clearInterval(watch);
-    watch = window.setInterval(() => {
-      if (!guard.look()) window.clearInterval(watch);
+    stopRepeating(watch);
+    watch = repeat(() => {
+      if (!guard.look()) stopRepeating(watch);
     }, LOOK_MILLISECONDS);
   }, { capture: true, passive: true });
   // A FINGER THAT TRAVELS IS NOT TAPPING: what it brings under itself is what it wants there.
