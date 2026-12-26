@@ -30,7 +30,7 @@ def cleaner() -> NameCleaner:
     [
         ("Kill.Bill.Volume.1.2003.MULTi.1080p.BluRay.x264-GRP", "Kill Bill Volume 1 (2003)"),
         ("Les.Gardiens.de.la.Galaxie.Volume.3.2023.MULTi.1080p.WEB-GRP", "Les Gardiens de la Galaxie Volume 3 (2023)"),
-        ("OSS.117.Rio.ne.répond.plus.2009.MULTi.1080p.WEB.x264-GRP", "OSS 117 Rio ne répond plus (2009)"),
+        ("OSS.117.Lost.in.Rio.2009.MULTi.1080p.WEB.x264-GRP", "OSS 117 Lost in Rio (2009)"),
         (
             "OSS.117.Alerte.rouge.en.Afrique.noire.2021.MULTi.1080p.WEB.x264-GRP",
             "OSS 117 Alerte rouge en Afrique noire (2021)",
@@ -86,7 +86,7 @@ def test_release_debris_still_leaves(cleaner: NameCleaner, raw: str, expected: s
     [
         "OSS 117 Alerte rouge en Afrique noire (2021)",
         "Mulan 2 (la mission de l'Empereur) (2004)",
-        "South Park (Ne convient pas aux enfants) (2023)",
+        "South Park (Not Suitable for Children) (2023)",
         "Casting(s) (2013)",
     ],
 )

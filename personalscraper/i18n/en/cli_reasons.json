@@ -182,6 +182,11 @@
   },
   "short": {
     "step": {
+      "sort": {
+        "parked_left": {
+          "unknown": "a copy the sort set aside is still there"
+        }
+      },
       "dispatch": {
         "identity_unverified": {
           "old_style_nfo": "NFO file in place in an old format",
