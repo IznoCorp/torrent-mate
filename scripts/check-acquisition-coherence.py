@@ -42,8 +42,9 @@ Ownership and queue shape:
   rule: once the pointer is followed, the only in-flight readings left are ``grabbed``
   (already GRABBED_HASH_MISSING) and this one. A rule that can only ever duplicate another
   is a false witness — it suggests coverage it does not provide.
-- DUPLICATE_WANTED    — two or more wanted rows sharing
-  (followed_id, kind, season, episode) — NULL-safe grouping.
+- DUPLICATE_WANTED    — two or more OPEN wanted rows sharing
+  (followed_id, kind, season, episode) — NULL-safe grouping. A closed row beside an open
+  one is the history of a request asked again, never a duplicate.
 - FOLLOW_NO_REF       — a follow whose media_ref_json has no tvdb/tmdb/imdb id
   (detect silently skips it).
 - SHOW_NO_CATALOG     — an ACTIVE show follow with zero aired_episode rows
@@ -674,10 +675,14 @@ def collect_anomalies(
 
     # ------------------------------------------------------------------
     # Rule 5 — DUPLICATE_WANTED (NULL-safe grouping in Python: None is a
-    # perfectly good dict-key component, unlike SQL NULL equality).
+    # perfectly good dict-key component, unlike SQL NULL equality). OPEN rows
+    # only: a request asked again after it closed keeps its closed row, which is
+    # history (an episode queued again after its season's release failed).
     # ------------------------------------------------------------------
     groups: dict[tuple[int | None, str, int | None, int | None], list[int]] = {}
     for w in wanted_rows:
+        if w["status"] not in OPEN_WANTED_STATUSES:
+            continue
         groups.setdefault((w["followed_id"], w["kind"], w["season"], w["episode"]), []).append(w["id"])
     for (followed_id, kind, season, episode), ids in groups.items():
         if len(ids) >= 2:
@@ -690,7 +695,7 @@ def collect_anomalies(
                     episode=episode,
                     wanted_ids=sorted(ids),
                     followed_id=followed_id,
-                    explanation=f"{len(ids)} wanted rows share (followed_id, kind, season, episode)",
+                    explanation=f"{len(ids)} open wanted rows share (followed_id, kind, season, episode)",
                 )
             )
 
