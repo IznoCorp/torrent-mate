@@ -496,7 +496,7 @@ class TestSeasonOfARequest:
         """The R2 conversion's reads (aired episodes, titles) key on the request row like a follow's."""
         request_id = _request(store, 100, "Owned Show")
         store.aired.replace_for_followed(
-            request_id, [(1, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 4)], now=_ENQUEUED_AT
+            request_id, [(1, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 4)], now=_ENQUEUED_AT
         )
         orch = MagicMock(spec=GrabOrchestrator)
         service = _service(store, orch)
@@ -766,7 +766,7 @@ class TestRequestEnds:
         wanted_id = _season_row(store, request_id, 100)
         store.wanted.mark_grabbed(wanted_id, "abc123")
         store.aired.replace_for_followed(
-            request_id, [(1, 1, "E1", "2024-01-01"), (1, 2, "E2", "2024-01-08")], now=_ENQUEUED_AT
+            request_id, [(1, 1, "E1", "2023-01-01"), (1, 2, "E2", "2023-01-08")], now=_ENQUEUED_AT
         )
 
         _reconcile(store, owned={(1, 1), (1, 2)})

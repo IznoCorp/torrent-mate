@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.delete_authority import build_delete_authority
+from personalscraper.acquire.domain import aired_of_season
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import RatioStanding, tracker_economies
 from personalscraper.acquire.store import build_acquire_store
@@ -133,7 +134,8 @@ def build_orchestrator_resolvers(
         if item.season is None:
             return None
         aired = store.aired.list_for_followed(item.followed_id)
-        return len([r for r in aired if r.season == item.season]) or None
+        # Aired by today (row 706): the cache holds the announced episodes too.
+        return len(aired_of_season(aired, item.season)) or None
 
     # Season-year resolver (prod audit 2026-12-12): the years a release of
     # the item's season may carry, from the aired catalog cache, so the

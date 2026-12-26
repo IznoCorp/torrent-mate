@@ -79,6 +79,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
+from personalscraper.acquire.domain import aired_of_season
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
@@ -230,7 +231,9 @@ def _season_ownership(
     except Exception as exc:  # noqa: BLE001 — fail-soft: no catalog is no answer
         log.warning("acquire.reconcile.season_catalog_error", wanted_id=row.id, error=str(exc))
         return _SeasonOwnership(aired=0, missing=None)
-    episodes = sorted({int(r.episode) for r in aired if r.season == row.season})
+    # The AIRED episodes (row 706): the cache holds the announced ones too, and an episode not yet aired is
+    # no gap of a pack: read as missing, it sent a whole season back to episodes not searchable yet.
+    episodes = sorted({int(r.episode) for r in aired_of_season(aired, row.season)})
     if not episodes:
         return _SeasonOwnership(aired=0, missing=None)
     missing: list[int] = []

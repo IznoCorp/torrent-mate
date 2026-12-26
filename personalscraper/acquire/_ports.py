@@ -1332,8 +1332,13 @@ class AiredSubStore(Protocol):
         episodes: Sequence[tuple[int, int, str | None, str]],
         *,
         now: int,
+        undated_seasons: Sequence[int] = (),
     ) -> int:
         """Replace one series' cached catalog with ``(season, episode, title, air_date)`` rows."""
+        ...
+
+    def undated_seasons(self, followed_id: int) -> frozenset[int]:
+        """Return the seasons of a follow the provider lists an undated episode of (row 706)."""
         ...
 
     def list_for_followed(self, followed_id: int) -> list[AiredEpisodeRow]:
