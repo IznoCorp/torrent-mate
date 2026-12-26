@@ -8,9 +8,9 @@ them. An account is shared by every environment and by the torrents added by han
 ACCOUNT's, never this environment's. :func:`fold_days` turns the readings into calendar days in Europe/Paris;
 the statistics poll keeps them in ``tracker_day`` before it prunes the readings.
 
-WHAT IS NOT KNOWN IS SAID SO: a day no two readings measure has no figure, a day partly read says it is, a
-trend needs :data:`MIN_TREND_SECONDS` of readings, and no room is computed for an account whose published
-ratio is not its Upload over its Download.
+WHAT IS NOT KNOWN IS SAID SO: a day no two readings measure has no figure and says whether it was
+read, a day partly read says it is, a trend needs :data:`MIN_TREND_SECONDS` of readings, and no room is
+computed for an account whose published ratio is not its Upload over its Download.
 """
 
 from __future__ import annotations
@@ -46,9 +46,9 @@ __all__ = [
     "RoomUnknownReason",
     "ThresholdKind",
     "TrackerLedger",
+    "calendar_day",
     "fold_days",
     "fresh_days",
-    "paris_day",
     "threshold_of",
     "trend_of",
 ]
@@ -87,7 +87,9 @@ class DayState(StrEnum):
     RUNNING = "running"
     #: Readings are missing, or a counter went down: the figures are a minimum.
     PARTIAL = "partial"
-    #: Nothing measures it.
+    #: Read, and no two readings measure any of it: its volumes are unknown.
+    UNMEASURED = "unmeasured"
+    #: No reading was made that day.
     UNREAD = "unread"
 
 
@@ -218,7 +220,7 @@ def _day_of(at: float) -> date:
     return datetime.fromtimestamp(at, _ZONE).date()
 
 
-def paris_day(at: float) -> str:
+def calendar_day(at: float) -> str:
     """Write the Paris calendar day an instant falls on.
 
     Args:
@@ -333,24 +335,27 @@ def fresh_days(store: TrackerObservationSubStore, tracker: str) -> list[TrackerD
     return fold_days(readings, before)
 
 
-def _state_of(day: TrackerDay, today: date) -> DayState:
+def _state_of(day: TrackerDay, today: date, followed_at: float) -> DayState:
     """Say how much of a day its figures cover.
+
+    A past day is whole when the reading after its last one came in time: later than :data:`_GAP_SECONDS`,
+    what moved between the two is in neither day (:func:`fold_days`), however close to midnight the last stood.
 
     Args:
         day: The day.
         today: The day it is read on.
+        followed_at: Unix epoch seconds of the first reading after the day, now while none was made.
 
     Returns:
         The state.
     """
     if day.uploaded_delta is None:
-        return DayState.UNREAD
+        return DayState.UNMEASURED
     if not day.from_start or day.restarted:
         return DayState.PARTIAL
-    on = date.fromisoformat(day.day)
-    if on == today:
+    if day.day == today.isoformat():
         return DayState.RUNNING
-    return DayState.WHOLE if _midnight(on + timedelta(days=1)) - day.last_at <= _GAP_SECONDS else DayState.PARTIAL
+    return DayState.WHOLE if followed_at - day.last_at <= _GAP_SECONDS else DayState.PARTIAL
 
 
 def trend_of(days: Sequence[TrackerDay], now: float) -> LedgerTrend | None:
@@ -512,12 +517,17 @@ class LedgerRead:
             latest = readings.latest(tracker)
             held = {day.day: day for day in readings.days(tracker, since)}
             held.update((day.day, day) for day in fresh_days(readings, tracker) if day.day >= since)
-        trend = trend_of([held[day] for day in sorted(held)], now)
+        ordered = [held[day] for day in sorted(held)]
+        trend = trend_of(ordered, now)
+        # Each day that holds a reading with the first reading made after it; none yet, now stands for it.
+        followed = {day.day: later.first_at for day, later in zip(ordered, ordered[1:], strict=False)}
         unknown = _room_unknown(latest)
         return TrackerLedger(
             tracker=tracker,
             observed_at=None if latest is None else latest.observed_at,
-            days=tuple(_ledger_day(first + timedelta(days=offset), held, today) for offset in range(days)),
+            days=tuple(
+                _ledger_day((first + timedelta(days=offset)).isoformat(), held, followed, now) for offset in range(days)
+            ),
             trend=trend,
             thresholds=tuple(
                 threshold_of(kind, ratio, latest if unknown is None else None, trend, now)
@@ -527,18 +537,20 @@ class LedgerRead:
         )
 
 
-def _ledger_day(day: date, held: dict[str, TrackerDay], today: date) -> LedgerDay:
+def _ledger_day(day: str, held: dict[str, TrackerDay], followed: dict[str, int], now: float) -> LedgerDay:
     """Answer one day of the period.
 
     Args:
-        day: The day.
+        day: The day, ``YYYY-MM-DD``.
         held: The days that hold a reading, by their day.
-        today: The day it is read on.
+        followed: The first reading made after each of them, by their day; the newest has none.
+        now: Unix epoch seconds now.
 
     Returns:
-        The day, unread when nothing measures it.
+        The day, unread when no reading was made on it.
     """
-    row = held.get(day.isoformat())
+    row = held.get(day)
     if row is None:
-        return LedgerDay(day.isoformat(), None, None, DayState.UNREAD)
-    return LedgerDay(row.day, row.uploaded_delta, row.downloaded_delta, _state_of(row, today))
+        return LedgerDay(day, None, None, DayState.UNREAD)
+    state = _state_of(row, _day_of(now), followed.get(day, now))
+    return LedgerDay(day, row.uploaded_delta, row.downloaded_delta, state)

@@ -10185,6 +10185,7 @@
               "whole",
               "running",
               "partial",
+              "unmeasured",
               "unread"
             ],
             "title": "State",

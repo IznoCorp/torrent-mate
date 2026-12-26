@@ -118,6 +118,14 @@ class TestAcquireMigrations:
         apply_migrations(conn, MIGRATIONS_DIR)
         assert _user_version(conn) == _LATEST_VERSION
 
+    def test_the_scripts_are_numbered_without_a_hole_nor_a_number_twice(self) -> None:
+        """The runner skips a script at or under the store's version: one that fills a hole later never runs.
+
+        A branch that numbers its script past another one still open is red here until that one is merged.
+        """
+        numbers = sorted(int(script.name.split("_")[0]) for script in MIGRATIONS_DIR.glob("*.sql"))
+        assert numbers == list(range(numbers[0], _LATEST_VERSION + 1))
+
     def test_all_tables_present(self, tmp_path: Path) -> None:
         """After applying the full chain, all 6 domain tables + schema_version exist."""
         db_path = tmp_path / "acquire.db"

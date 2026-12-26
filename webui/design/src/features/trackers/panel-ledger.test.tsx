@@ -52,8 +52,14 @@ describe("a day of the ledger", () => {
     expect(daySentence({ ...day, state: "running" })).toContain("jusqu'ici"); // french-ok: the rendered line
     expect(daySentence({ ...day, state: "partial" })).toContain("au moins"); // french-ok: the rendered line
     const unread = daySentence({ day: "2026-10-01", uploadedBytes: null, downloadedBytes: null, state: "unread" });
-    expect(unread).toContain("inconnus"); // french-ok: the rendered line
+    expect(unread).toContain("pas de relevé, volumes inconnus"); // french-ok: the rendered line
     expect(unread).not.toContain("0");
+  });
+
+  it("does not say a day was not read when it was, with nothing to compare its reading to", () => {
+    const read = daySentence({ day: "2026-10-01", uploadedBytes: null, downloadedBytes: null, state: "unmeasured" });
+    expect(read).toBe("1 octobre : pas assez de relevés, volumes inconnus."); // french-ok: the rendered line
+    expect(drawn()).toContain("Volumes inconnus"); // french-ok: the legend covers both reasons
   });
 
   it("draws a small volume, and draws nothing for none", () => {

@@ -3421,10 +3421,10 @@ export interface components {
             /** @description bytes downloaded; null when nothing measures it, never 0 */
             downloadedBytes: number | null;
             /**
-             * @description how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: the figures are a minimum), or nothing
+             * @description how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: the figures are a minimum), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made
              * @enum {string}
              */
-            state: "whole" | "running" | "partial" | "unread";
+            state: "whole" | "running" | "partial" | "unmeasured" | "unread";
         };
         /** @description the rate an account moves at, with the period it rests on */
         TrackerLedgerTrend: {

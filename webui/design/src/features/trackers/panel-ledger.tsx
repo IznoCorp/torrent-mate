@@ -3,10 +3,10 @@
 //
 // MEASURE AND SHOW: nothing here starts, prefers or stops a download, and nothing hints at it.
 //
-// A FIGURE SAYS WHAT IT IS. A day nothing measures is a dashed ghost and « pas de relevé », never a zero;
-// a day partly read says « au moins »; the rate names the period it rests on; a room nothing can compute
-// reads « inconnu », with its reason. And the volumes are the ACCOUNT's, shared by three environments and
-// the torrents added by hand: the block says so before the first figure.
+// A FIGURE SAYS WHAT IT IS. A day nothing measures is a dashed ghost and says why (not read, or too few
+// readings), never a zero; a day partly read says « au moins »; the rate names the period it rests on; a
+// room nothing can compute reads « inconnu », with its reason. And the volumes are the ACCOUNT's, shared by
+// three environments and the torrents added by hand: the block says so before the first figure.
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
@@ -55,7 +55,10 @@ function say(key: string, values: Record<string, string> = {}): string {
  */
 export function daySentence(day: LedgerDay): string {
   const date = dayOf(epochOfDay(day.day));
-  if (day.uploadedBytes === null || day.downloadedBytes === null) return say("day.unread", { date });
+  if (day.uploadedBytes === null || day.downloadedBytes === null) {
+    // READ AND NOT MEASURED IS NOT « NO READING »: the first reading after an outage has nothing to be compared to.
+    return say(day.state === "unmeasured" ? "day.unmeasured" : "day.unread", { date });
+  }
   return say(`day.${day.state}`, {
     date, uploaded: sizeOf(day.uploadedBytes), downloaded: sizeOf(day.downloadedBytes),
   });
@@ -116,7 +119,7 @@ function LedgerChart({ days }: { days: LedgerDay[] }): ReactElement {
     { key: "downloaded", tone: "waiting", label: say("legend.downloaded") },
   ];
   if (days.some((day) => day.uploadedBytes === null)) {
-    entries.push({ key: "unread", tone: "unknown", label: say("legend.unread") });
+    entries.push({ key: "unknown", tone: "unknown", label: say("legend.unknown") });
   }
   return (
     <>

@@ -672,7 +672,7 @@
         "legend": {
           "uploaded": "Uploaded",
           "downloaded": "Downloaded",
-          "unread": "No reading"
+          "unknown": "Volumes unknown"
         },
         "peak": "highest day: {{volume}}",
         "today": "today",
@@ -680,6 +680,7 @@
           "whole": "{{date}}: {{uploaded}} uploaded, {{downloaded}} downloaded.",
           "running": "{{date}}, so far: {{uploaded}} uploaded, {{downloaded}} downloaded.",
           "partial": "{{date}}, incomplete readings: at least {{uploaded}} uploaded and {{downloaded}} downloaded.",
+          "unmeasured": "{{date}}: not enough readings, volumes unknown.",
           "unread": "{{date}}: no reading, volumes unknown."
         },
         "trend": "The account's rate",

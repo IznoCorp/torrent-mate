@@ -32,7 +32,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 
-_PARIS = ZoneInfo("Europe/Paris")
+_ZONE = ZoneInfo("Europe/Paris")
 _GIB = 1024**3
 _DAY = 86_400
 
@@ -46,7 +46,7 @@ def _at(text: str) -> int:
     Returns:
         Unix epoch seconds.
     """
-    return int(datetime.fromisoformat(text).replace(tzinfo=_PARIS).timestamp())
+    return int(datetime.fromisoformat(text).replace(tzinfo=_ZONE).timestamp())
 
 
 def _read(at: str | int, up: int, down: int, **extra: object) -> TrackerObservation:
@@ -102,7 +102,7 @@ class TestFoldDays:
         ]
         assert [day.from_start for day in days] == [False, True]
 
-    def test_the_day_is_cut_at_midnight_in_paris_not_in_utc(self) -> None:
+    def test_the_day_is_cut_at_the_operator_s_midnight_not_in_utc(self) -> None:
         """A quarter past midnight in Paris is still the day before in UTC."""
         (day,) = fold_days([_read("2026-07-10 00:15", 1, 1)])
         assert day.day == "2026-07-10"
@@ -432,6 +432,46 @@ class TestLedgerRead:
         _keep(store, _hourly("2026-03-07 22:00", 20, up=1))
         assert _of(ledger, _NOW).days[2].state is DayState.PARTIAL
 
+    @pytest.mark.parametrize(
+        ("next_reading", "state"),
+        [
+            # 5 h 30 after the last one: what moved between them is in neither day.
+            ("2026-03-08 02:30", DayState.PARTIAL),
+            ("2026-03-09 10:00", DayState.PARTIAL),
+            # 3 h 15 after it, the most that is no gap: the step is the next day's, nothing is lost.
+            ("2026-03-08 00:15", DayState.WHOLE),
+        ],
+    )
+    def test_a_day_whose_last_step_was_given_to_no_day_is_partial(
+        self, ledger: LedgerRead, store: ConcreteAcquireStore, next_reading: str, state: DayState
+    ) -> None:
+        """Its last reading stands close to midnight; it is the reading after it that says what was lost."""
+        _keep(store, _hourly("2026-03-06 21:00", 24, up=_GIB))
+        _keep(store, [_read(next_reading, 200 * _GIB, 500)])
+        day = _of(ledger, _NOW).days[1]
+        assert (day.day, day.uploaded_bytes, day.state) == ("2026-03-07", 22 * _GIB, state)
+
+    @pytest.mark.parametrize(("now", "state"), [("00:30", DayState.WHOLE), ("02:30", DayState.PARTIAL)])
+    def test_yesterday_not_followed_by_a_reading_is_whole_until_the_next_one_is_overdue(
+        self, ledger: LedgerRead, store: ConcreteAcquireStore, now: str, state: DayState
+    ) -> None:
+        """No reading since 22:00: past the longest step that is no gap, the evening is lost."""
+        _keep(store, _hourly("2026-03-06 22:00", 24, up=_GIB))
+        day = _of(ledger, _at(f"2026-03-08 {now}")).days[-2]
+        assert (day.day, day.state) == ("2026-03-07", state)
+
+    def test_a_day_read_without_a_step_to_measure_is_not_a_day_never_read(
+        self, ledger: LedgerRead, store: ConcreteAcquireStore
+    ) -> None:
+        """The first reading after a night's outage: the account was read, its volume is unknown."""
+        _keep(store, [_read("2026-03-09 20:00", 100, 10), _read("2026-03-10 09:00", 500, 90)])
+        found = _of(ledger, _NOW)
+        assert [(day.uploaded_bytes, day.state) for day in found.days[-3:]] == [
+            (None, DayState.UNREAD),
+            (None, DayState.UNMEASURED),
+            (None, DayState.UNMEASURED),
+        ]
+
     def test_the_thresholds_are_the_ones_set_in_their_order(self, ledger: LedgerRead) -> None:
         """An alert switched off and a floor at 0 are no threshold."""
         assert [(one.kind.value, one.ratio) for one in _of(ledger, _NOW).thresholds] == [
@@ -485,5 +525,5 @@ class TestLedgerRead:
         store.tracker_observations.prune_before(_NOW - 30 * _DAY)
         found = _of(ledger, _NOW, days=60)
         assert [day.uploaded_bytes for day in found.days[:-1]] == [48] * 59
-        first = datetime.fromtimestamp(_NOW, _PARIS).date() - timedelta(days=59)
+        first = datetime.fromtimestamp(_NOW, _ZONE).date() - timedelta(days=59)
         assert found.days[0].day == first.isoformat()

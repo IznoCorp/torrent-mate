@@ -81,12 +81,17 @@
       "states": {
         "running": "en cours",
         "partial": "incomplets : au moins",
+        "unmeasured": "pas assez de relevés",
         "unread": "pas de relevé"
       },
       "unknown": "inconnu",
-      "decimal_mark": ",",
-      "gib": "Gio",
-      "tib": "Tio",
+      "units": {
+        "b": "o",
+        "kib": "Kio",
+        "mib": "Mio",
+        "gib": "Gio",
+        "tib": "Tio"
+      },
       "trend": "Rythme du {{since}} au {{until}} : {{uploaded}} envoyés et {{downloaded}} téléchargés par jour.",
       "no_trend": "Rythme : pas assez de relevés récents.",
       "threshold": "{{kind}} {{ratio}} : {{room}} ; {{when}}.",

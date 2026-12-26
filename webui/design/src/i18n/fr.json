@@ -672,7 +672,7 @@
         "legend": {
           "uploaded": "Envoyé",
           "downloaded": "Téléchargé",
-          "unread": "Pas de relevé"
+          "unknown": "Volumes inconnus"
         },
         "peak": "jour le plus haut : {{volume}}",
         "today": "aujourd'hui",
@@ -680,6 +680,7 @@
           "whole": "{{date}} : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
           "running": "{{date}}, jusqu'ici : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
           "partial": "{{date}}, relevés incomplets : au moins {{uploaded}} envoyés et {{downloaded}} téléchargés.",
+          "unmeasured": "{{date}} : pas assez de relevés, volumes inconnus.",
           "unread": "{{date}} : pas de relevé, volumes inconnus."
         },
         "trend": "Rythme du compte",

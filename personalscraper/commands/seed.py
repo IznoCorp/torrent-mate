@@ -54,7 +54,7 @@ from personalscraper.app.trackers.ledger import (
     RoomUnknownReason,
     ThresholdKind,
     TrackerLedger,
-    paris_day,
+    calendar_day,
 )
 from personalscraper.app.trackers.stats_poll import (
     AccountStatsPoll as AccountStatsPoll,  # re-exported: the tests patch its run here
@@ -67,7 +67,7 @@ from personalscraper.conf.environment import store_path
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
-from personalscraper.i18n import t
+from personalscraper.i18n import format_decimal, t
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -453,37 +453,34 @@ def seed_purge(
             raise typer.Exit(code=result.code)
 
 
-_GIB = 1024**3
+#: The units a volume is written in, each 1024 of the one before, with the decimals it carries.
+_VOLUME_UNITS = (("b", 0), ("kib", 1), ("mib", 1), ("gib", 1), ("tib", 3))
 
 
 def _volume(size: int | None) -> str:
-    """Write an account volume in the units the trackers count in.
+    """Write an account volume in the largest unit that keeps it at one or more: only 0 reads 0.
 
     Args:
         size: Bytes, ``None`` when unknown.
 
     Returns:
-        « 12.3 GiB », « 1.234 TiB » from 1024 GiB on, or the word for unknown.
+        « 40.0 MiB », « 12.3 GiB », « 1.234 TiB », or the word for unknown.
     """
+    words = {
+        "b": t("cli_acquisition.seed.ledger.units.b"),
+        "kib": t("cli_acquisition.seed.ledger.units.kib"),
+        "mib": t("cli_acquisition.seed.ledger.units.mib"),
+        "gib": t("cli_acquisition.seed.ledger.units.gib"),
+        "tib": t("cli_acquisition.seed.ledger.units.tib"),
+    }
     if size is None:
         return str(t("cli_acquisition.seed.ledger.unknown"))
-    gib = size / _GIB
-    if round(gib, 1) >= 1024:
-        return _figure(gib / 1024, 3) + " " + t("cli_acquisition.seed.ledger.tib")
-    return _figure(gib, 1) + " " + t("cli_acquisition.seed.ledger.gib")
-
-
-def _figure(value: float, decimals: int) -> str:
-    """Write a figure with fixed decimals.
-
-    Args:
-        value: The figure.
-        decimals: How many decimals it carries.
-
-    Returns:
-        The figure, in the language's own decimal mark.
-    """
-    return f"{value:.{decimals}f}".replace(".", t("cli_acquisition.seed.ledger.decimal_mark"))
+    value, rank = float(size), 0
+    # Rounded before the unit is chosen: a volume just under the next unit is never « 1024.0 » of its own.
+    while round(value, 1) >= 1024 and rank < len(_VOLUME_UNITS) - 1:
+        value, rank = value / 1024, rank + 1
+    unit, decimals = _VOLUME_UNITS[rank]
+    return f"{format_decimal(value, decimals)} {words[unit]}"
 
 
 def _threshold_line(threshold: LedgerThreshold) -> str:
@@ -500,7 +497,7 @@ def _threshold_line(threshold: LedgerThreshold) -> str:
         ThresholdKind.FLOOR: t("cli_acquisition.seed.ledger.kinds.floor"),
         ThresholdKind.TARGET: t("cli_acquisition.seed.ledger.kinds.target"),
     }
-    day = "" if threshold.crosses_at is None else paris_day(threshold.crosses_at)
+    day = "" if threshold.crosses_at is None else calendar_day(threshold.crosses_at)
     if threshold.below:
         room = t("cli_acquisition.seed.ledger.missing", volume=_volume(threshold.upload_missing_bytes))
         outlooks = {
@@ -523,7 +520,7 @@ def _threshold_line(threshold: LedgerThreshold) -> str:
         t(
             "cli_acquisition.seed.ledger.threshold",
             kind=kinds[threshold.kind],
-            ratio=_figure(threshold.ratio, 2),
+            ratio=format_decimal(threshold.ratio, 2),
             room=room,
             when=outlooks.get(threshold.outlook, t("cli_acquisition.seed.ledger.outlook_unknown")),
         )
@@ -543,6 +540,7 @@ def _say_ledger(ledger: TrackerLedger) -> None:
         DayState.WHOLE: "",
         DayState.RUNNING: t("cli_acquisition.seed.ledger.states.running"),
         DayState.PARTIAL: t("cli_acquisition.seed.ledger.states.partial"),
+        DayState.UNMEASURED: t("cli_acquisition.seed.ledger.states.unmeasured"),
         DayState.UNREAD: t("cli_acquisition.seed.ledger.states.unread"),
     }
     table = Table(title=t("cli_acquisition.seed.ledger.title", tracker=ledger.tracker))
@@ -559,8 +557,8 @@ def _say_ledger(ledger: TrackerLedger) -> None:
         console.print(
             t(
                 "cli_acquisition.seed.ledger.trend",
-                since=paris_day(ledger.trend.since),
-                until=paris_day(ledger.trend.until),
+                since=calendar_day(ledger.trend.since),
+                until=calendar_day(ledger.trend.until),
                 uploaded=_volume(ledger.trend.uploaded_per_day),
                 downloaded=_volume(ledger.trend.downloaded_per_day),
             )

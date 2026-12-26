@@ -81,12 +81,17 @@
       "states": {
         "running": "under way",
         "partial": "incomplete: at least",
+        "unmeasured": "not enough readings",
         "unread": "no reading"
       },
       "unknown": "unknown",
-      "decimal_mark": ".",
-      "gib": "GiB",
-      "tib": "TiB",
+      "units": {
+        "b": "B",
+        "kib": "KiB",
+        "mib": "MiB",
+        "gib": "GiB",
+        "tib": "TiB"
+      },
       "trend": "Rate from {{since}} to {{until}}: {{uploaded}} uploaded and {{downloaded}} downloaded a day.",
       "no_trend": "Rate: not enough recent readings.",
       "threshold": "{{kind}} {{ratio}}: {{room}}; {{when}}.",

@@ -221,7 +221,7 @@ class TrackerLedgerDayModel(ContractModel):
     day: str
     uploaded_bytes: int | None
     downloaded_bytes: int | None
-    state: Literal["whole", "running", "partial", "unread"]
+    state: Literal["whole", "running", "partial", "unmeasured", "unread"]
 
     @classmethod
     def from_day(cls, day: LedgerDay) -> TrackerLedgerDayModel:
