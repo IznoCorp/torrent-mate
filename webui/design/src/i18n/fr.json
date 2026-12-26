@@ -564,6 +564,7 @@
       "seenMark": "Vue",
       "alertThreshold": "Seuil d'alerte du ratio",
       "floorGuidance": "Sur ce tracker, un torrent est libéré dès que sa durée de partage minimale est atteinte, ou dès que son ratio dépasse le plancher d'une marge : le premier des deux. Le ratio exact qui le libère est dit sur le panneau de chaque torrent.",
+      "floorGuidanceFigure": "Sur ce tracker, un torrent est libéré dès que sa durée de partage minimale est atteinte, ou dès que son ratio atteint {{ratio}} (le plancher plus la marge) : le premier des deux.",
       "timeOnlyGuidance": "Sur ce tracker, seule la durée de partage libère un torrent : aucun ratio ne le libère avant.",
       "policyUnset": "Aucune politique réglée pour ce tracker.",
       "policyErrorSubject": "la politique de ce tracker",

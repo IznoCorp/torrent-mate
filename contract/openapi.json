@@ -12711,6 +12711,13 @@
             ],
             "description": "the ratio under which the tracker is in alert — its own setting, distinct from the floor and the target — or null when none is set"
           },
+          "releaseRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the ratio that frees a torrent written on this tracker today: its floor plus the margin the engine judges with (the figure an obligation serves as `requiredRatio`), so the tracker's panel says the figure and not « a margin »; null when no ratio frees a torrent there — seed time alone does, or the tracker's rules are not written"
+          },
           "brokenObligations": {
             "type": "array",
             "items": {
@@ -12775,6 +12782,7 @@
           "name",
           "ratioUnknownReason",
           "reachable",
+          "releaseRatio",
           "trend",
           "unreachableSince"
         ]

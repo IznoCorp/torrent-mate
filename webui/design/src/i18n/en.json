@@ -564,6 +564,7 @@
       "seenMark": "Seen",
       "alertThreshold": "Ratio alert threshold",
       "floorGuidance": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio is above the floor by a margin: whichever comes first. The exact ratio that frees it is said on each torrent's panel.",
+      "floorGuidanceFigure": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio reaches {{ratio}} (the floor plus the margin): whichever comes first.",
       "timeOnlyGuidance": "On this tracker, seed time alone frees a torrent: no ratio frees it earlier.",
       "policyUnset": "No policy set for this tracker.",
       "policyErrorSubject": "this tracker's policy",

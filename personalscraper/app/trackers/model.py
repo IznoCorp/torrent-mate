@@ -179,6 +179,8 @@ class Tracker:
         trend: Where the ratio heads, ``None`` with too little history.
         alert_threshold: The ratio under which it is in alert, ``None`` when the alert is off.
         broken_obligations: Its broken obligations whose torrent left the client.
+        release_ratio: The ratio that frees a torrent written on it today, its floor plus the judge's
+            margin; ``None`` when seed time alone frees one, or its rules are not written.
         enabled: The ``tracker.providers.<name>.enabled`` setting.
         disabled: ``None`` while on; who switched it off and why otherwise.
         cross_seed: Its cross-seed at rest.
@@ -198,3 +200,4 @@ class Tracker:
     reachable: bool
     unreachable_since: int | None
     ratio_unknown_reason: RatioUnknownReason | None
+    release_ratio: float | None = None
