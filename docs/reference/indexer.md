@@ -433,6 +433,10 @@ single invocation:
 personalscraper library-index --mode full --disk <id> --confirm-bulk-change
 ```
 
+A frozen walk leaves a `scan_event` named `indexer.scan.bulk_change_frozen` with its `scan_run` (marked `failed`); its
+payload holds the disk and what the sample counted (`gone`, `changed`, `unreadable`, `asked`). The System page reads it:
+the last scan's state is `frozen`, with those counts and the option that lifts it.
+
 ---
 
 ## Registry integration

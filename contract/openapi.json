@@ -15571,9 +15571,10 @@
               "succeeded",
               "late",
               "failed",
+              "frozen",
               null
             ],
-            "description": "`none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour; null for a quantity or a scan still running"
+            "description": "`none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour, `frozen` when the bulk-change guard stopped it before anything was indexed (`parts` then holds its sample: `gone`, `changed`, `unreadable`, `asked`); null for a quantity or a scan still running"
           },
           "parts": {
             "type": [
@@ -15598,14 +15599,6 @@
               "null"
             ],
             "description": "the last scan's mode, as a code"
-          },
-          "frozenDisk": {
-            "type": "string",
-            "description": "for a last scan that failed: the disk whose walk the bulk-change guard froze. More of its sampled files changed at once than the configured share, which reads as a mass restore or a swapped disk, so the walk stopped before recording it. The screen says the freeze and what lifts it (the walk run again with the change confirmed), never a bare « échoué ». Left out for every other figure and for a scan that guard did not stop (row 804)"
-          },
-          "frozenPercent": {
-            "type": "integer",
-            "description": "the share of that disk's sampled files that changed at once, in percent. Left out with no freeze"
           }
         },
         "required": [
@@ -15793,6 +15786,7 @@
           "step.sort.merge_landing_kept",
           "step.sort.folder_unlisted",
           "step.sort.failed",
+          "step.sort.parked_left",
           "step.clean.extracted",
           "step.clean.would_extract",
           "step.clean.extract_failed",

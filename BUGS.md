@@ -40,11 +40,7 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-Files and index: [694] a film the sorter
-parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
-cleaned · [650] trailer intermediates in the media folder · [951] a path row kept by retired file rows
-keeps its old spelling after its folder is deleted, and a folder re-created under the same name is
-indexed under it.
+Nothing known.
 
 ## 5. Not defects: not built
 

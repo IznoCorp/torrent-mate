@@ -36,7 +36,7 @@ from typing import ContextManager, Final, Literal
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
-from personalscraper.indexer.merkle import BULK_CHANGE_FREEZE_EVENT
+from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
 from personalscraper.indexer.ownership import VIDEO_WITH_CONTENT_SQL
 from personalscraper.indexer.repos import item_repo
 
@@ -238,17 +238,14 @@ class ScanRecord:
         mode: The scan's mode.
         status: ``running``, ``ok``, ``failed`` or ``aborted``.
         started_at: When it started, epoch seconds.
-        frozen_disk: The label of the disk whose walk the bulk-change guard froze (row 804); ``None`` for a
-            scan that guard did not stop.
-        frozen_delta: The share of that disk's sampled files that changed at once, 0.0 to 1.0; ``None``
-            with no freeze.
+        frozen: What the bulk-change guard's sample counted (``gone``, ``changed``, ``unreadable``,
+            ``asked``) when it froze this scan; ``None`` for a scan it did not freeze.
     """
 
     mode: str
     status: str
     started_at: float
-    frozen_disk: str | None = None
-    frozen_delta: float | None = None
+    frozen: Mapping[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -880,42 +877,40 @@ class LibraryReader:
         ).fetchone()
         if row is None:
             return None
-        frozen_disk, frozen_delta = self._freeze_of(int(row["id"])) if row["status"] == "failed" else (None, None)
         return ScanRecord(
             mode=str(row["mode"]),
             status=str(row["status"]),
             started_at=float(row["started_at"]),
-            frozen_disk=frozen_disk,
-            frozen_delta=frozen_delta,
+            frozen=self._freeze_of(int(row["id"])),
         )
 
-    def _freeze_of(self, scan_id: int) -> tuple[str | None, float | None]:
-        """The disk the bulk-change guard froze a scan on, and the share of its files that changed (row 804).
+    def _freeze_of(self, scan_id: int) -> dict[str, int] | None:
+        """What the bulk-change guard counted when it froze a scan.
 
         Args:
             scan_id: The scan.
 
         Returns:
-            ``(disk label, delta)``; ``(None, None)`` for a scan the guard did not stop. A disk the index no
-            longer lists is named by its uuid.
+            Its sample's counts; ``None`` for a scan the guard did not freeze. A freeze whose record
+            cannot be read is still a freeze, with no count.
         """
-        event = self._conn.execute(
+        row = self._conn.execute(
             "SELECT payload_json FROM scan_event WHERE scan_id = ? AND event = ? ORDER BY id DESC LIMIT 1",
-            (scan_id, BULK_CHANGE_FREEZE_EVENT),
+            (scan_id, BULK_CHANGE_FROZEN_EVENT),
         ).fetchone()
-        if event is None or not event["payload_json"]:
-            return None, None
+        if row is None:
+            return None
         try:
-            payload = json.loads(event["payload_json"])
+            payload = json.loads(row["payload_json"] or "{}")
         except ValueError:
-            return None, None
-        uuid = str(payload.get("disk_uuid") or "")
-        disk = self._conn.execute("SELECT label FROM disk WHERE uuid = ?", (uuid,)).fetchone()
-        delta = payload.get("delta")
-        return (
-            str(disk["label"]) if disk is not None and disk["label"] else uuid or None,
-            float(delta) if isinstance(delta, (int, float)) else None,
-        )
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        return {
+            name: int(payload[name])
+            for name in ("gone", "changed", "unreadable", "asked")
+            if isinstance(payload.get(name), int)
+        }
 
     def index_figures(self) -> IndexFigures:
         """Count what the index holds and what waits on it.

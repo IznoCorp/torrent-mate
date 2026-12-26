@@ -271,17 +271,15 @@ class TestDiskSwapFreeze:
         assert exc.disk_uuid == disk.uuid
         assert exc.delta > _FREEZE_THRESHOLD, f"Expected delta > {_FREEZE_THRESHOLD}, got {exc.delta}"
 
-        # WHY THE RUN FAILED IS KEPT ON IT (row 804): the command line said the freeze and no screen could.
-        kept = conn.execute(
-            "SELECT r.status, e.payload_json FROM scan_run r JOIN scan_event e ON e.scan_id = r.id"
-            " WHERE e.event = 'indexer.scan.bulk_change_freeze' ORDER BY r.id DESC LIMIT 1"
-        ).fetchone()
-        assert kept is not None, "the frozen run keeps no bulk-change event"
-        assert kept["status"] == "failed"
-        payload = json.loads(kept["payload_json"])
-        assert payload["disk_uuid"] == disk.uuid
-        assert payload["delta"] == exc.delta
-        assert (payload["gone"], payload["changed"], payload["unreadable"], payload["asked"]) == (
+        # The freeze is kept with its run, failed, so a screen says it and not a plain failure (row 804).
+        frozen = conn.execute(
+            "SELECT r.status, e.payload_json FROM scan_event e JOIN scan_run r ON r.id = e.scan_id WHERE e.event = ?",
+            ("indexer.scan.bulk_change_frozen",),
+        ).fetchall()
+        assert [row["status"] for row in frozen] == ["failed"]
+        kept = json.loads(frozen[0]["payload_json"])
+        assert kept["disk_uuid"] == disk.uuid
+        assert (kept["gone"], kept["changed"], kept["unreadable"], kept["asked"]) == (
             exc.gone,
             exc.changed,
             exc.unreadable,

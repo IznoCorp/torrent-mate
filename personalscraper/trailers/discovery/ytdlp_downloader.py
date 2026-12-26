@@ -16,6 +16,7 @@ import os
 import shutil
 import signal
 import stat
+import tempfile
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -23,7 +24,6 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER
 from personalscraper.logger import get_logger
 
 logger = get_logger(__name__)
@@ -38,6 +38,9 @@ _BOT_DETECTION_PHRASES = ("sign in", "not a bot", "confirm your age")
 
 # Default wall-clock timeout for a single download attempt (DESIGN §12).
 _DEFAULT_WALL_CLOCK_SEC = 180
+
+# Prefix of the work folder a download runs in, outside the library (row 650).
+_WORK_PREFIX = "tm-trailer-"
 
 # Default max filesize cap; overridden by caller via max_filesize_bytes constructor arg.
 # 500 MiB is a safe ceiling for trailer-quality clips.
@@ -270,6 +273,7 @@ class YtdlpDownloader:
         cookie_config: CookieConfig | None,
         max_filesize_bytes: int = _DEFAULT_MAX_FILESIZE_BYTES,
         max_wall_clock_sec: int = _DEFAULT_WALL_CLOCK_SEC,
+        work_root: Path | None = None,
     ) -> None:
         """Initialise the downloader and check for ffmpeg on PATH.
 
@@ -281,7 +285,10 @@ class YtdlpDownloader:
             cookie_config: Optional cookie authentication configuration.
             max_filesize_bytes: Maximum download size cap passed to yt-dlp.
             max_wall_clock_sec: SIGALRM wall-clock timeout (Unix only).
+            work_root: Where each download makes its work folder (``tm-trailer-*``); the system's
+                temporary directory when ``None``. Never a folder of the library.
         """
+        self._work_root = work_root
         self._output_dir = output_dir
         self._ytdlp_format = ytdlp_format
         self._socket_timeout_sec = socket_timeout_sec
@@ -415,71 +422,126 @@ class YtdlpDownloader:
 
         return None
 
-    def _cleanup_partial_files(self, output_path: Path, url: str) -> None:
-        """Remove yt-dlp partial/fragment files left by a failed download.
-
-        Enumerates ``output_path.parent`` for files sharing the same stem as
-        ``output_path`` but with a different suffix (e.g. ``.part``, ``.frag1``,
-        ``.temp.xxx``). Unlinks each one and emits a single summary log event. Then
-        removes ``output_path.parent`` when it is a ``Trailers`` folder left empty: yt-dlp
-        creates it before it writes, and an empty one blocks the dispatch at verify
-        (``no_empty_dirs``), which the pipeline's verify step does not fix.
-
-        Args:
-            output_path: The intended final output path (its suffix is kept).
-            url: Original download URL, forwarded to the log event for tracing.
-        """
-        stem = output_path.with_suffix("").name
-        removed = 0
-        for candidate in output_path.parent.glob(f"{stem}.*"):
-            if candidate.suffix == output_path.suffix:
-                # Keep the actual completed file (if any) — callers verify it
-                # separately.
-                continue
-            try:
-                candidate.unlink()
-                removed += 1
-            except OSError as exc:
-                logger.warning(
-                    "ytdlp_partial_cleanup_error",
-                    path=str(candidate),
-                    error=str(exc),
-                )
-        logger.info("ytdlp_partial_cleanup", url=url, removed=removed)
-        self._remove_empty_trailers_dir(output_path.parent)
-
-    @staticmethod
-    def _remove_empty_trailers_dir(folder: Path) -> None:
-        """Remove ``folder`` when it is an empty ``Trailers`` folder, and only then.
-
-        ``Path.rmdir`` refuses a non-empty directory, so a ``Trailers`` folder that holds
-        a file (another trailer) is kept. A folder with any other name (a movie's own
-        folder, where the trailer sits flat) is never touched.
-
-        Args:
-            folder: The parent directory of the failed download's output path.
-        """
-        if folder.name != TV_TRAILER_SUBFOLDER:
-            return
-        try:
-            folder.rmdir()
-        except OSError:
-            # Not empty (or already gone): nothing to remove.
-            logger.debug("ytdlp_trailers_dir_kept", path=str(folder))
-
     def download(self, url: str, output_path: Path) -> DownloadResult:
-        """Download a video from url to output_path using yt-dlp.
+        """Download a video from url to output_path, through a work folder outside the library (row 650).
 
-        Tries with cookies first; if bot-detection error occurs, retries
-        once without cookies. Never raises — returns DownloadResult.
+        yt-dlp writes its fragments, its ``.part`` files and the streams it merges beside its
+        output. Written in the media folder, a failed download left a second video there, which
+        blocks the medium's filing, and the sweep that removed them by name removed a trailer
+        already there under another extension. The download now runs in a work folder of its
+        own, under the system's temporary directory (or ``work_root``); only the finished
+        trailer is copied into the media folder, never over a file that is there; the work
+        folder is removed on every way out, a raise included.
 
-        After each successful yt-dlp call, verifies that the expected output
-        file exists and is non-empty (C3). On any failure path, removes partial
-        files (``.part``, ``.frag*``, ``.temp.*``) via a ``finally`` sweep (C4).
+        Never raises — returns DownloadResult.
 
         Args:
             url: YouTube (or other yt-dlp-supported) video URL.
             output_path: Destination file path for the downloaded video.
+
+        Returns:
+            DownloadResult with status and optional path or error message.
+        """
+        try:
+            work = Path(tempfile.mkdtemp(prefix=_WORK_PREFIX, dir=self._work_root))
+        except OSError as exc:
+            logger.warning("ytdlp_work_dir_failed", url=url, error=str(exc))
+            return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message=f"no work folder: {exc}")
+        try:
+            staged = work / output_path.name
+            result = self._download_staged(url, staged)
+            if result.status is not DownloadStatus.SUCCESS:
+                return result
+            return self._place(staged, output_path)
+        finally:
+            try:
+                shutil.rmtree(work)
+            except OSError as exc:
+                # Outside the library: what is left blocks no filing; said so that it is cleaned.
+                logger.warning("ytdlp_work_dir_left", path=str(work), error=str(exc))
+
+    def _place(self, staged: Path, output_path: Path) -> DownloadResult:
+        """Copy the finished trailer into its media folder, never over anything already there.
+
+        The file is created exclusively: a trailer (or anything else) already at *output_path* is
+        kept and the download is answered as failed. A copy that fails or comes out short removes
+        only the file this call created, and the ``Trailers`` folder this call created when it is
+        left empty (an empty one blocks the dispatch at verify). A failure before the exclusive
+        create (the staged trailer unreadable, the create refused) created no file: whatever stands
+        at *output_path* then is not this call's and stays.
+
+        Args:
+            staged: The finished trailer, in the work folder.
+            output_path: Its place in the media folder.
+
+        Returns:
+            ``SUCCESS`` with *output_path*, or ``YTDLP_ERROR`` naming what refused.
+        """
+        folder = output_path.parent
+        made_folder = False
+        created = False
+        try:
+            if not folder.is_dir():
+                folder.mkdir(parents=True)
+                made_folder = True
+            with staged.open("rb") as source, output_path.open("xb") as target:
+                created = True
+                shutil.copyfileobj(source, target)
+        except OSError as exc:
+            if isinstance(exc, FileExistsError) and not created:
+                logger.warning("ytdlp_output_already_there", output_path=str(output_path))
+                self._withdraw(None, folder if made_folder else None)
+                return DownloadResult(
+                    status=DownloadStatus.YTDLP_ERROR, error_message="a file is already at the output"
+                )
+            logger.warning("ytdlp_place_failed", output_path=str(output_path), error=str(exc))
+            self._withdraw(output_path if created else None, folder if made_folder else None)
+            return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message=f"trailer not placed: {exc}")
+        try:
+            whole = output_path.stat().st_size == staged.stat().st_size
+        except OSError as exc:
+            logger.warning("ytdlp_place_unread", output_path=str(output_path), error=str(exc))
+            whole = False
+        if not whole:
+            self._withdraw(output_path, folder if made_folder else None)
+            return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message="trailer copied short")
+        logger.info("ytdlp_trailer_placed", output_path=str(output_path))
+        return DownloadResult(status=DownloadStatus.SUCCESS, output_path=output_path)
+
+    @staticmethod
+    def _withdraw(created: Path | None, made_folder: Path | None) -> None:
+        """Remove the partial trailer this download created, and the folder it created for it.
+
+        Args:
+            created: The file :meth:`_place` created exclusively (nothing was there before), or ``None``
+                when it created none: a file standing at the output is then left alone.
+            made_folder: The ``Trailers`` folder :meth:`_place` created, or ``None`` when it was there.
+        """
+        if created is not None:
+            try:
+                created.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.error("ytdlp_partial_trailer_left", path=str(created), error=str(exc))
+                return
+        if made_folder is None:
+            return
+        try:
+            # ``rmdir`` refuses a folder that holds anything.
+            made_folder.rmdir()
+        except OSError as exc:
+            logger.warning("ytdlp_trailers_dir_kept", path=str(made_folder), error=str(exc))
+
+    def _download_staged(self, url: str, output_path: Path) -> DownloadResult:
+        """Run yt-dlp against a path of the work folder, with the retry without cookies.
+
+        Tries with cookies first; if bot-detection error occurs, retries
+        once without cookies. After each successful yt-dlp call, verifies that the expected
+        output file exists and is non-empty (C3). Whatever yt-dlp leaves beside it goes with
+        the work folder (:meth:`download`).
+
+        Args:
+            url: YouTube (or other yt-dlp-supported) video URL.
+            output_path: The trailer's path in the work folder.
 
         Returns:
             DownloadResult with status and optional path or error message.
@@ -490,8 +552,6 @@ class YtdlpDownloader:
             self._attempt_download(url, output_path, opts)
         except _WallClockTimeout:
             logger.warning("ytdlp_download_timeout", url=url, wall_clock_sec=self._max_wall_clock_sec)
-            # C4: clean up partial files left by a timed-out download.
-            self._cleanup_partial_files(output_path, url)
             return DownloadResult(
                 status=DownloadStatus.YTDLP_ERROR,
                 error_message="wall-clock timeout",
@@ -507,8 +567,6 @@ class YtdlpDownloader:
                     error_type=type(exc).__name__,
                     exc_info=True,
                 )
-                # C4: clean up partial files left by the failed download.
-                self._cleanup_partial_files(output_path, url)
                 return DownloadResult(
                     status=DownloadStatus.YTDLP_ERROR,
                     error_message=error_msg,
@@ -529,8 +587,6 @@ class YtdlpDownloader:
                     url=url,
                     wall_clock_sec=self._max_wall_clock_sec,
                 )
-                # C4: clean up partial files left by a timed-out retry.
-                self._cleanup_partial_files(output_path, url)
                 return DownloadResult(
                     status=DownloadStatus.YTDLP_ERROR,
                     error_message="wall-clock timeout (retry without cookies)",
@@ -542,8 +598,6 @@ class YtdlpDownloader:
                 # the state store applies normal retry-after semantics.
                 if _is_bot_detection_error(retry_msg):
                     logger.warning("ytdlp_bot_detected_retry_failed", url=url, error=retry_msg, exc_info=True)
-                    # C4: clean up partial files.
-                    self._cleanup_partial_files(output_path, url)
                     return DownloadResult(
                         status=DownloadStatus.BOT_DETECTED,
                         error_message=retry_msg,
@@ -554,8 +608,6 @@ class YtdlpDownloader:
                     error=retry_msg,
                     error_type=type(retry_exc).__name__,
                 )
-                # C4: clean up partial files.
-                self._cleanup_partial_files(output_path, url)
                 return DownloadResult(
                     status=DownloadStatus.YTDLP_ERROR,
                     error_message=retry_msg,
@@ -565,15 +617,12 @@ class YtdlpDownloader:
             # C3: verify the retry output file before declaring success.
             verify_result = self._verify_output(output_path)
             if verify_result is not None:
-                self._cleanup_partial_files(output_path, url)
                 return verify_result
             return DownloadResult(status=DownloadStatus.SUCCESS, output_path=output_path)
 
         # First attempt succeeded — C3: verify the output file before declaring success.
         verify_result = self._verify_output(output_path)
         if verify_result is not None:
-            # C4: clean up any partial/sibling files (e.g. the .webm from a failed merge).
-            self._cleanup_partial_files(output_path, url)
             return verify_result
 
         logger.info("ytdlp_download_success", url=url, output_path=str(output_path))

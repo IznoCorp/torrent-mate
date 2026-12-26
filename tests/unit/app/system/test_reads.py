@@ -588,36 +588,31 @@ def test_the_last_scan_says_how_it_ended_or_that_it_is_late(
     assert facts["last_scan"].state == state
 
 
-def test_a_scan_the_bulk_change_guard_froze_says_its_disk_and_its_share(
+def test_a_scan_the_bulk_change_guard_froze_is_said_frozen_with_what_it_counted(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """A failed scan that carries the freeze names the disk by its label and the share that changed (row 804)."""
-    _sql(config, "INSERT INTO disk (uuid, label, is_mounted) VALUES ('uuid-invented', 'disk_2', 0)")
-    scan = _sql(
+    """Not a failure like another (row 804): the state is ``frozen`` and the sample's counts are served."""
+    scan_id = _sql(
         config,
         "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'failed', ?, 1)",
         int(clock.now) - 60,
     )
     _sql(
         config,
-        "INSERT INTO scan_event (scan_id, ts, event, payload_json) VALUES (?, 1, 'indexer.scan.bulk_change_freeze', ?)",
-        scan,
-        '{"disk_uuid": "uuid-invented", "delta": 0.62, "gone": 3, "changed": 28, "unreadable": 0, "asked": 50}',
+        "INSERT INTO scan_event (scan_id, ts, event, payload_json) VALUES (?, ?, 'indexer.scan.bulk_change_frozen', ?)",
+        scan_id,
+        int(clock.now) - 59,
+        '{"disk_uuid": "uuid-a", "delta": 0.8, "gone": 3, "changed": 1, "unreadable": 0, "asked": 5}',
     )
 
     facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
 
-    assert (facts["last_scan"].state, facts["last_scan"].frozen_disk, facts["last_scan"].frozen_percent) == (
-        "failed",
-        "disk_2",
-        62,
-    )
+    assert facts["last_scan"].state == "frozen"
+    assert facts["last_scan"].parts == {"gone": 3, "changed": 1, "unreadable": 0, "asked": 5}
 
 
-def test_a_scan_that_failed_otherwise_and_a_later_scan_say_no_freeze(
-    config: Config, store: AppStore, clock: _Clock
-) -> None:
-    """A failure with no freeze says none; a scan run after a frozen one says its own end, not the freeze."""
+def test_a_freeze_of_an_older_scan_does_not_freeze_the_last_one(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The walk run again with the confirmation succeeded: the last scan says so."""
     frozen = _sql(
         config,
         "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'failed', ?, 1)",
@@ -625,26 +620,21 @@ def test_a_scan_that_failed_otherwise_and_a_later_scan_say_no_freeze(
     )
     _sql(
         config,
-        "INSERT INTO scan_event (scan_id, ts, event, payload_json) VALUES (?, 1, 'indexer.scan.bulk_change_freeze', ?)",
+        "INSERT INTO scan_event (scan_id, ts, event, payload_json) VALUES (?, ?, 'indexer.scan.bulk_change_frozen', ?)",
         frozen,
-        '{"disk_uuid": "uuid-gone", "delta": 0.9}',
+        int(clock.now) - 599,
+        "{}",
     )
-    # The frozen run, its disk no longer listed, is named by the uuid it kept.
-    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
-    assert (facts["last_scan"].frozen_disk, facts["last_scan"].frozen_percent) == ("uuid-gone", 90)
-
     _sql(
         config,
-        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'failed', ?, 1)",
+        "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('quick', 'ok', ?, 2)",
         int(clock.now) - 60,
     )
+
     facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
 
-    assert (facts["last_scan"].state, facts["last_scan"].frozen_disk, facts["last_scan"].frozen_percent) == (
-        "failed",
-        None,
-        None,
-    )
+    assert facts["last_scan"].state == "succeeded"
+    assert facts["last_scan"].parts is None
 
 
 def test_an_index_never_scanned_has_no_last_scan(config: Config, store: AppStore, clock: _Clock) -> None:

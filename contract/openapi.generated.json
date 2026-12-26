@@ -3027,7 +3027,7 @@
       },
       "IndexFact": {
         "additionalProperties": false,
-        "description": "One figure of the index's health (the contract's ``IndexFact``).\n\nAttributes:\n    id: Which figure.\n    count: The figure; ``None`` for the last scan.\n    state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a\n        running scan.\n    parts: What the figure is made of.\n    at: When the last scan started, epoch seconds; for ``outbox``, when the oldest write still\n        waiting was published; ``None`` otherwise.\n    mode: The last scan's mode.\n    frozen_disk: The disk whose walk the bulk-change guard froze, for a last scan that failed on it\n        (row 804); left out otherwise.\n    frozen_percent: The share of that disk's sampled files that changed at once, in percent; left out\n        with no freeze.",
+        "description": "One figure of the index's health (the contract's ``IndexFact``).\n\nAttributes:\n    id: Which figure.\n    count: The figure; ``None`` for the last scan.\n    state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a\n        running scan.\n    parts: What the figure is made of.\n    at: When the last scan started, epoch seconds; for ``outbox``, when the oldest write still\n        waiting was published; ``None`` otherwise.\n    mode: The last scan's mode.",
         "properties": {
           "at": {
             "anyOf": [
@@ -3050,28 +3050,6 @@
               }
             ],
             "title": "Count"
-          },
-          "frozenDisk": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frozendisk"
-          },
-          "frozenPercent": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frozenpercent"
           },
           "id": {
             "enum": [
@@ -3118,6 +3096,7 @@
               "succeeded",
               "late",
               "failed",
+              "frozen",
               null
             ],
             "type": [
@@ -3144,7 +3123,8 @@
           "to_clean",
           "succeeded",
           "late",
-          "failed"
+          "failed",
+          "frozen"
         ],
         "title": "IndexState",
         "type": "string"
@@ -9515,6 +9495,7 @@
           "step.sort.merge_landing_kept",
           "step.sort.folder_unlisted",
           "step.sort.failed",
+          "step.sort.parked_left",
           "step.clean.extracted",
           "step.clean.would_extract",
           "step.clean.extract_failed",

@@ -158,18 +158,19 @@ describe("the index's figures", () => {
     expect(row.secondaryLine).toBe(`balayage complet · ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
 
-  it("says a walk the bulk-change guard froze, on which disk, and what lifts it (row 804)", () => {
+  // A WALK THE BULK-CHANGE GUARD FROZE (row 804): before, the row read « échoué » and nothing said what lifts it.
+  it("says a frozen walk, what its sample counted and what lifts it", () => {
     const row = indexRow(fact({
-      id: "last_scan", state: "failed", at: SINCE, mode: "quick", frozenDisk: "disk_2", frozenPercent: 62,
+      id: "last_scan", state: "frozen", at: SINCE, mode: "quick",
+      parts: { gone: 3, changed: 1, unreadable: 0, asked: 5 },
     }));
-    const line = flat(row.secondaryLine);
-    expect(line).toContain(`balayage rapide · ${momentOf(SINCE)} — gelé : 62 % des fichiers sondés de`); // french-ok: the rendered line
-    expect(line).toContain("--confirm-bulk-change");
-  });
-
-  it("says nothing of a freeze for a scan that failed otherwise", () => {
-    const row = indexRow(fact({ id: "last_scan", state: "failed", at: SINCE, mode: "quick" }));
-    expect(row.secondaryLine).toBe(`balayage rapide · ${momentOf(SINCE)}`); // french-ok: the rendered line
+    expect(row).toMatchObject({ value: i18next.t("states.frozen"), tone: "alert" });
+    expect(row.value).not.toBe(i18next.t("states.failed"));
+    const said = i18next.t("screens.system.scanFrozen", { gone: 3, changed: 1, unreadable: 0, asked: 5 });
+    expect(row.secondaryLine).toBe(`balayage rapide · ${momentOf(SINCE)} — ${said}`); // french-ok: the rendered line
+    expect(said).toContain("--confirm-bulk-change");
+    expect(said).toContain("3");
+    expect(said).not.toContain("{{");
   });
 });
 

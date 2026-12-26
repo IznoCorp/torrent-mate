@@ -73,10 +73,6 @@ class IndexFact(ContractModel):
         at: When the last scan started, epoch seconds; for ``outbox``, when the oldest write still
             waiting was published; ``None`` otherwise.
         mode: The last scan's mode.
-        frozen_disk: The disk whose walk the bulk-change guard froze, for a last scan that failed on it
-            (row 804); left out otherwise.
-        frozen_percent: The share of that disk's sampled files that changed at once, in percent; left out
-            with no freeze.
     """
 
     id: Literal["items", "last_scan", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified"]
@@ -85,8 +81,6 @@ class IndexFact(ContractModel):
     parts: dict[str, int] | None
     at: float | None
     mode: str | None
-    frozen_disk: str | None = None
-    frozen_percent: int | None = None
 
     @classmethod
     def from_fact(cls, fact: reads.IndexFact) -> IndexFact:
@@ -106,8 +100,6 @@ class IndexFact(ContractModel):
                 "parts": fact.parts,
                 "at": fact.at,
                 "mode": fact.mode,
-                **({} if fact.frozen_disk is None else {"frozen_disk": fact.frozen_disk}),
-                **({} if fact.frozen_percent is None else {"frozen_percent": fact.frozen_percent}),
             }
         )
 

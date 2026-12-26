@@ -3550,3 +3550,72 @@ def test_a_delete_that_fails_keeps_the_grab_records_on_the_folder(
         _staged_media(config, store).delete(_ADMIN, _media_id_of(config, folder))
 
     assert _grab_row(config).current_path == str(folder)
+
+
+# ---------------------------------------------------------------------------
+# a film the sorter parked and that is still beside its place (row 694)
+# ---------------------------------------------------------------------------
+
+
+def test_the_staging_tree_names_a_film_the_sorter_parked_beside_a_taken_place(config: Config) -> None:
+    """The hidden folder no staging reader lists is read, under both of the sorter's names, with the film's own."""
+    _stage(config, "001-MOVIES", "Dune (2021)")
+    parked = _stage(config, "001-MOVIES", ".tmp_sort_old_Dune (2021)")
+    _stage(config, "001-MOVIES", "Heat (1995)")
+    legacy = _stage(config, "001-MOVIES", "Heat (1995).old.tmp")
+    tree = StagingTree(config)
+
+    read = [(one.path, one.name) for one in tree.parked_folders(now=time.time() + 3600)]
+
+    assert read == [(str(parked), "Dune (2021)"), (str(legacy), "Heat (1995)")]
+    # The hidden one is still no medium on its way; the legacy name was listed as one and stays so.
+    assert str(parked) not in {folder.path for folder in tree.staged_folders()}
+
+
+def test_a_parked_film_whose_place_is_free_is_not_said(config: Config) -> None:
+    """The crash-recovery sweep puts it back by itself: nothing is asked of a hand."""
+    _stage(config, "001-MOVIES", ".tmp_sort_old_Dune (2021)")
+
+    assert StagingTree(config).parked_folders(now=time.time() + 3600) == []
+
+
+def test_a_film_parked_a_moment_ago_is_not_said_yet(config: Config) -> None:
+    """A replacement at work parks the old film for the time of its move."""
+    _stage(config, "001-MOVIES", "Dune (2021)")
+    _stage(config, "001-MOVIES", ".tmp_sort_old_Dune (2021)")
+
+    assert StagingTree(config).parked_folders() == []
+
+
+def test_a_hidden_folder_of_another_name_or_of_a_show_is_not_a_parked_film(config: Config) -> None:
+    """Only the sorter's two names, in a film directory."""
+    _stage(config, "001-MOVIES", "Dune (2021)")
+    _stage(config, "001-MOVIES", ".Dune (2021)")
+    _stage(config, "002-TVSHOWS", "Silo")
+    _stage(config, "002-TVSHOWS", ".tmp_sort_old_Silo")
+
+    assert StagingTree(config).parked_folders(now=time.time() + 3600) == []
+
+
+def test_a_removal_the_sorter_could_not_finish_is_what_the_staging_tree_names(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End to end: the sorter replaces a staged film, the removal of the old one fails, the tree names it."""
+    from personalscraper.sorter.sorter import Sorter  # noqa: PLC0415
+
+    place = _stage(config, "001-MOVIES", "Dune (2021)")
+    incoming = _stage(config, "097-TEMP", "Dune (2021)")
+    parked = place.parent / ".tmp_sort_old_Dune (2021)"
+    real_rmtree = shutil.rmtree
+
+    def rmtree(path: object, *args: object, **kwargs: object) -> None:
+        if Path(str(path)) == parked:
+            raise OSError(errno.EACCES, "denied")
+        real_rmtree(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    Sorter(config)._replace(incoming, place)
+
+    assert [(one.path, one.name) for one in StagingTree(config).parked_folders(now=time.time() + 3600)] == [
+        (str(parked), "Dune (2021)")
+    ]

@@ -164,6 +164,7 @@ class IndexState(StrEnum):
     SUCCEEDED = "succeeded"
     LATE = "late"
     FAILED = "failed"
+    FROZEN = "frozen"
 
 
 class LockHolder(StrEnum):
@@ -295,9 +296,6 @@ class IndexFact:
         at: When the last scan started, epoch seconds; for the outbox, when the oldest write still waiting
             was published; ``None`` for every other figure, and for an outbox where none waits.
         mode: The last scan's mode.
-        frozen_disk: The disk whose walk the bulk-change guard froze, for a last scan that failed on it
-            (row 804); ``None`` otherwise.
-        frozen_percent: The share of that disk's sampled files that changed at once, in percent.
     """
 
     id: str
@@ -305,8 +303,6 @@ class IndexFact:
     state: IndexState | None = None
     parts: dict[str, int] | None = None
     at: float | None = None
-    frozen_disk: str | None = None
-    frozen_percent: int | None = None
     mode: str | None = None
 
 
@@ -697,7 +693,10 @@ def _scan_state(scan: ScanRecord, now: float) -> IndexState | None:
     """
     if scan.status == "running":
         return IndexState.LATE if now - scan.started_at > SCAN_LATE_AFTER_S else None
-    return IndexState.SUCCEEDED if scan.status == "ok" else IndexState.FAILED
+    if scan.status == "ok":
+        return IndexState.SUCCEEDED
+    # A walk the bulk-change guard froze is not a failure like another: a hand lifts it (row 804).
+    return IndexState.FROZEN if scan.frozen is not None else IndexState.FAILED
 
 
 def _command_of_job(job: JobId) -> str:
@@ -997,18 +996,8 @@ class SystemReads:
         ]
         if scan is not None:
             state = _scan_state(scan, self._clock())
-            facts.append(
-                IndexFact(
-                    "last_scan",
-                    state=state,
-                    at=scan.started_at,
-                    mode=scan.mode,
-                    # WHY IT FAILED, when the bulk-change guard froze it (row 804): the screen says the
-                    # freeze and what lifts it, never a bare « échoué ».
-                    frozen_disk=scan.frozen_disk,
-                    frozen_percent=None if scan.frozen_delta is None else round(scan.frozen_delta * 100),
-                )
-            )
+            counted = dict(scan.frozen) if state is IndexState.FROZEN and scan.frozen else None
+            facts.append(IndexFact("last_scan", state=state, parts=counted, at=scan.started_at, mode=scan.mode))
         facts += [
             _counted("repair_queue", figures.repair_pending),
             # SINCE WHEN A WRITE WAITS (preprod reading): a count alone said « 1 en attente » of a write

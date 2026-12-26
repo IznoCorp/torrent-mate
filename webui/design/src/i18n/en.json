@@ -1375,8 +1375,7 @@
         "unidentified_one": "{{figure}} title",
         "unidentified_other": "{{figure}} titles"
       },
-      "scanFrozen": "frozen: {{percent}}% of the sampled files of {{disk}} changed at once (a mass restore, or a replaced disk?). Nothing was recorded. Check the disk, then run it again with the change confirmed: “personalscraper library-index --mode quick --confirm-bulk-change”.",
-      "scanFrozenNoShare": "frozen: too many files of {{disk}} changed at once (a mass restore, or a replaced disk?). Nothing was recorded. Check the disk, then run it again with the change confirmed: “personalscraper library-index --mode quick --confirm-bulk-change”.",
+      "scanFrozen": "nothing was indexed: of {{asked}} files sampled, {{gone}} gone, {{changed}} changed, {{unreadable}} unreadable. Check the disk, then run the scan again from the command line with --confirm-bulk-change",
       "scanMode": {
         "quick": "quick scan",
         "incremental": "incremental scan",
@@ -3014,6 +3013,7 @@
     "late": "late",
     "unknown": "unknown",
     "failed": "failed",
+    "frozen": "frozen",
     "none_masculine": "none",
     "inactive_feminine": "inactive"
   },
@@ -4468,7 +4468,8 @@
         "already_exists": "{{name}}: already at the destination",
         "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
-        "failed": "{{name}}: sorting failed ({{errorClass}})"
+        "failed": "{{name}}: sorting failed ({{errorClass}})",
+        "parked_left": "{{name}}: a copy the sort had set aside is still in the staging ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
       },
       "clean": {
         "extracted": "{{name}}: archive extracted",
@@ -4598,6 +4599,11 @@
     },
     "short": {
       "step": {
+        "sort": {
+          "parked_left": {
+            "unknown": "a copy the sort set aside is still there"
+          }
+        },
         "dispatch": {
           "identity_unverified": {
             "old_style_nfo": "NFO file in place in an old format",

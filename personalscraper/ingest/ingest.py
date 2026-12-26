@@ -20,7 +20,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from personalscraper.api.torrent._base import scoped, scoped_hashes, tags_to_take, triage_skip_reason
+from personalscraper.api.torrent._base import list_whole, scoped, scoped_hashes, tags_to_take, triage_skip_reason
 from personalscraper.api.torrent._errors import (
     TorrentAuthError,
     TorrentLockoutError,
@@ -666,6 +666,9 @@ class IngestContext:
             ``config.ingest.min_ratio``, the one floor every ingest defers under (row 826:
             a tracker's ``economy.min_ratio`` is its obligation floor only, so no caller
             passes it here).
+        filed_at: Reads, by info-hash, the library folder a torrent's medium was filed in, ``None`` when
+            no record says it was; ``None`` here when nothing can be asked. A source a move left behind
+            is cleaned on that proof alone once its staged copy is gone (row 725).
     """
 
     config: Config
@@ -680,6 +683,7 @@ class IngestContext:
     provenance: StagingProvenanceWriter | None = None
     tally: IngestTally = field(default_factory=IngestTally)
     min_ratio: float | None = None
+    filed_at: Callable[[str], Path | None] | None = None
 
 
 def _mark_taken(torrent: TorrentItem, ctx: IngestContext) -> None:
@@ -755,6 +759,10 @@ def _read_presence(path: Path) -> bool | None:
 def _overlaps(first: Path, second: Path) -> bool:
     """Tell whether two paths are the same file, or one lies inside the other.
 
+    A path read missing is no file of the other's, yet it can still be named inside the other (a torrent
+    whose files are not written yet): the two are then compared as they are spelled, symlinks of the
+    part that exists resolved. Any other failure to read is a doubt, and a doubt overlaps.
+
     Args:
         first: A path.
         second: Another path.
@@ -765,18 +773,199 @@ def _overlaps(first: Path, second: Path) -> bool:
     try:
         if os.path.samefile(first, second):
             return True
+    except FileNotFoundError:
+        pass
     except OSError:
         return True
     first_real, second_real = Path(os.path.realpath(first)), Path(os.path.realpath(second))
     return first_real.is_relative_to(second_real) or second_real.is_relative_to(first_real)
 
 
+def filed_reader(provenance: object | None) -> Callable[[str], Path | None] | None:
+    """Build the read of where a torrent's medium was filed, from the journey record when it can answer.
+
+    The record is the acquire store's ``staging_provenance``: its ``by_hash`` row names the dispatch
+    path once the dispatch has filed the medium. A torrent no record follows (added by hand) has no
+    row: nothing says its copy was filed, and its left source is kept.
+
+    Args:
+        provenance: The provenance store, or ``None``. Looked up on the class: a mock answers any
+            attribute, a real store declares ``by_hash``.
+
+    Returns:
+        The read, or ``None`` when the record cannot be asked.
+    """
+    if provenance is None or not callable(getattr(type(provenance), "by_hash", None)):
+        return None
+
+    def filed_at(info_hash: str) -> Path | None:
+        row = provenance.by_hash(info_hash)  # type: ignore[attr-defined]
+        if row is None or not row.dispatch_path or row.dispatched_at is None:
+            return None
+        return Path(row.dispatch_path)
+
+    return filed_at
+
+
+#: How much of two files is read at a time when they are compared byte for byte.
+_COMPARE_CHUNK = 1024 * 1024
+
+
+def _same_content(first: Path, second: Path) -> bool:
+    """Compare two files byte for byte, stopping at the first difference.
+
+    Args:
+        first: One file.
+        second: The other.
+
+    Returns:
+        True when both were read to their end and every byte matched.
+
+    Raises:
+        OSError: A file could not be opened or read.
+    """
+    with first.open("rb") as one, second.open("rb") as other:
+        while True:
+            left, right = one.read(_COMPARE_CHUNK), other.read(_COMPARE_CHUNK)
+            if left != right:
+                return False
+            if not left:
+                return True
+
+
+def _uncovered_by(source: Path, filed: Path) -> str | None:
+    """Name the first file left in *source* that the filed medium does not hold, byte for byte.
+
+    The filing renames the files, so names prove nothing: a source file is covered when the filed
+    medium holds a file of the same size and the same content. Sizes are compared first, for every
+    file, so that nothing is read when one file has no candidate. An entry that cannot be listed or
+    read on either side covers nothing.
+
+    Args:
+        source: What the move left in the download root (a folder or a file).
+        filed: The library folder the medium was filed in.
+
+    Returns:
+        ``None`` when every file of the source is in the filed medium, else the relative path of the
+        first one (in sorted order, an unread entry first) that is not.
+    """
+    try:
+        source_sizes, source_unread = _tree_listing(source)
+        filed_sizes, _filed_unread = _tree_listing(filed)
+    except OSError as exc:
+        log.warning("left_source_unread", source=str(source), filed=str(filed), error=str(exc))
+        return "."
+    if source_unread:
+        return sorted(source_unread)[0]
+    by_size: dict[int, list[str]] = {}
+    for rel, size in filed_sizes.items():
+        by_size.setdefault(size, []).append(rel)
+    wanted = sorted(source_sizes)
+    for rel in wanted:
+        if source_sizes[rel] not in by_size:
+            return rel
+    for rel in wanted:
+        left = source if rel == "." else source / rel
+        try:
+            held = any(
+                _same_content(left, filed if candidate == "." else filed / candidate)
+                for candidate in sorted(by_size[source_sizes[rel]])
+            )
+        except OSError as exc:
+            log.warning("left_source_unread", source=str(left), filed=str(filed), error=str(exc))
+            return rel
+        if not held:
+            return rel
+    return None
+
+
+def _held_by_a_torrent(torrent: TorrentItem, source: Path, ctx: IngestContext) -> str | None:
+    """Say what in the client still holds the files a move left behind, if anything does.
+
+    The torrent itself holds them when it seeds again or when what it owes is not positively nothing
+    (the judgement the move was made on, read again). Another entry of the client holds them when its
+    content path is the source, lies in it or contains it (a cross-seed of the same files), whoever's
+    it is: the listing is the whole client's. A client that cannot be listed holds them: unknown keeps.
+
+    Args:
+        torrent: The torrent whose move left its source.
+        source: The path left.
+        ctx: The ingest context.
+
+    Returns:
+        Why the files are held, or ``None`` when no torrent of the client holds them.
+    """
+    try:
+        if ctx.client.is_seeding(torrent):
+            return "the torrent seeds again"
+        state = ctx.seed_checker.obligation_state(torrent) if ctx.seed_checker is not None else ObligationState.UNKNOWN
+        if state is not ObligationState.FREE:
+            return f"its seed obligation is {state}"
+        for other in list_whole(ctx.client):
+            if other.hash.lower() == torrent.hash.lower():
+                continue
+            if _overlaps(source, ctx.client.get_content_path(other)):
+                return f"torrent {other.hash} holds the same files"
+    except Exception as exc:  # noqa: BLE001 — a client or a store that cannot answer keeps the files
+        log.warning("left_source_holders_unread", source=str(source), error=str(exc))
+        return "the client could not be read"
+    return None
+
+
+def _filed_copy_frees(torrent: TorrentItem, source: Path, ctx: IngestContext) -> bool:
+    """Whether a source a move left behind may go: its copy is filed whole, and no torrent holds it (row 725).
+
+    Once the sort has consumed the staged destination, the source was said left on every run until a
+    hand removed it. It goes on two proofs, both read at the moment of the removal: the record of the
+    torrent's journey names the library folder its medium was filed in, that folder is there and holds
+    every file of the source byte for byte (:func:`_uncovered_by`); and no torrent of the client still
+    holds the files (:func:`_held_by_a_torrent`). Anything unknown keeps the source.
+
+    Args:
+        torrent: The torrent whose move left its source.
+        source: The path left, read present.
+        ctx: The ingest context.
+
+    Returns:
+        True only when both proofs hold.
+    """
+    if ctx.filed_at is None:
+        return False
+    try:
+        filed = ctx.filed_at(torrent.hash)
+    except Exception as exc:  # noqa: BLE001 — a record that cannot be read proves nothing
+        log.warning("left_source_filing_unread", hash=torrent.hash, error=str(exc))
+        return False
+    if filed is None or _read_presence(filed) is not True:
+        return False
+    try:
+        overlapping = _overlaps(source, filed)
+    except OSError as exc:
+        log.warning("left_source_filing_unread", hash=torrent.hash, filed=str(filed), error=str(exc))
+        return False
+    if overlapping:
+        # The torrent was relocated onto the filed medium: the tree covers itself, and is the only copy.
+        log.warning("transfer_source_is_dest", source=str(source), dest=str(filed))
+        return False
+    held = _held_by_a_torrent(torrent, source, ctx)
+    if held is not None:
+        log.info("left_source_held", source=str(source), reason=held)
+        return False
+    uncovered = _uncovered_by(source, filed)
+    if uncovered is not None:
+        log.info("left_source_not_covered", source=str(source), filed=str(filed), first=uncovered)
+        return False
+    log.info("left_source_covered_by_filed_copy", source=str(source), filed=str(filed))
+    return True
+
+
 def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[str, object]) -> None:
     """Retry, alone, the removal of a source a verified move left behind.
 
     The source goes only when the recorded destination is still in place and covers every file of what
-    is left of it (:func:`_tree_mismatch` with ``allow_extra``): the sort may have consumed the
-    destination since, and then nothing proves the source safe to remove. While the source stays, the
+    is left of it (:func:`_tree_mismatch` with ``allow_extra``), or, once the sort has consumed that
+    destination, when the medium is filed whole and no torrent of the client holds the files
+    (:func:`_filed_copy_frees`): otherwise nothing proves the source safe to remove. While the source stays, the
     torrent stays in the client and the left path is said again. Once it is gone the torrent is removed
     from the client and the entry becomes a plain ``moved``. Gone is a positive reading
     (:func:`_read_presence`), and a content path that is the destination, or holds it, or lies in it, is
@@ -800,6 +989,9 @@ def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[st
         # The torrent was relocated onto its own destination: the tree covers itself, and is the only copy.
         log.warning("transfer_source_is_dest", source=str(source), dest=str(dest))
         removable = False
+    if not removable and not ctx.dry_run and _read_presence(source) is True:
+        # The sort consumed the staged destination: the copy to prove is the one the dispatch filed (row 725).
+        removable = _filed_copy_frees(torrent, source, ctx)
     if removable:
         try:
             # The path is read again from the shared client, which may have moved the files since: a purge is
@@ -1278,6 +1470,7 @@ def run_ingest(
                 dry_run=dry_run,
                 seed_checker=seed_checker,
                 provenance=provenance,
+                filed_at=filed_reader(provenance),
                 tally=tally,
             )
             consecutive_errors = 0

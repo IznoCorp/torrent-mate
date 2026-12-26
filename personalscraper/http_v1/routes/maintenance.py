@@ -47,8 +47,6 @@ def read_disks(
     "/maintenance/index-health",
     operation_id="readIndexHealth",
     response_model=list[IndexFact],
-    # A freeze is left out, never null, on every figure but a last scan the guard stopped.
-    response_model_exclude_unset=True,
     status_code=200,
     responses=PROBLEM_RESPONSES,
 )
