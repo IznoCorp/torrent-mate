@@ -160,6 +160,8 @@ def test_index_quick_bulk_change_protection_fires_without_confirm(tmp_path, test
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("UPDATE media_file SET size_bytes = size_bytes + 999999 WHERE filename = 'test_000.mkv'")
     conn.execute("UPDATE media_file SET size_bytes = size_bytes + 999999 WHERE filename = 'test_001.mkv'")
+    # Every sampled file differs: on a disk this small, a share alone no longer freezes the walk (row 804).
+    conn.execute("UPDATE media_file SET size_bytes = size_bytes + 999999 WHERE filename = 'test_002.mkv'")
     conn.execute("UPDATE disk SET merkle_root = '0000000000000000'")
     conn.commit()
     conn.close()

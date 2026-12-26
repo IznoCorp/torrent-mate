@@ -30,7 +30,7 @@ from personalscraper.scraper.decision_triage import (
 )
 from personalscraper.scraper.plexmatch import write_plexmatch
 from personalscraper.scraper.rename_service import _cleanup_stale_files, apply_canonical_dir_rename
-from personalscraper.text_utils import sanitize_filename
+from personalscraper.text_utils import canonical_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -423,10 +423,14 @@ class MovieServiceMixin:
         # with a real no-year path.)
         # The folder name is the settled Kodi contract and NEVER carries a match
         # hint — the Plex hint lives in the .plexmatch sidecar written below.
+        # A TITLE OF DOTS ALONE NAMES NO FOLDER (row 789): refused and said, never renamed to a bare year.
+        if not canonical_name(resolved_title):
+            result.error = f"Rename refused, the title has no character a folder can be named by: {resolved_title!r}"
+            return result
         clean_name = (
             self.patterns.format("movie_dir", Title=resolved_title, Year=api_year)
             if api_year
-            else sanitize_filename(resolved_title)
+            else canonical_name(resolved_title)
         )
 
         # Rename the folder to its canonical name via the shared rename block

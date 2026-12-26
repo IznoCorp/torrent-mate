@@ -125,6 +125,25 @@ class DownloadDeferral:
 
 
 @dataclass(frozen=True)
+class HeldPoster:
+    """What the library holds to draw a medium with: the sources its tile draws from.
+
+    Attributes:
+        kind: ``"movie"`` or ``"show"``.
+        ids: The ids of the library row holding it.
+        folder_poster: Whether its library folder holds a poster file.
+        provider_url: The provider poster URL its NFO names, or ``None``.
+        language_poster_url: The poster a follow of it holds (the metadata language's), or ``None``.
+    """
+
+    kind: Literal["movie", "show"]
+    ids: Mapping[str, int | str]
+    folder_poster: bool
+    provider_url: str | None
+    language_poster_url: str | None
+
+
+@dataclass(frozen=True)
 class Download:
     """One client entry (the contract's ``Download``).
 
@@ -161,6 +180,8 @@ class Download:
         download_rate: Bytes per second, ``None`` when unknown.
         upload_rate: Bytes per second, ``None`` when unknown.
         poster: The medium's poster, ``None`` when none is held.
+        held_poster: What the library holds to draw the medium with, read only when its follow holds no
+            poster: the same sources the library's tile draws from; ``None`` when the library does not hold it.
         folder: The staging folder the engine holds for it, ``None`` when none.
         cross_seed: The origin's cross-seed, tracker by tracker; ``None`` on a cross-seed's own entry.
         replacement_withheld: Why the reswitch holds back the replacement of this download judged dead, and since
@@ -202,6 +223,7 @@ class Download:
     cross_seed: TorrentCrossSeed | None = None
     replacement_withheld: ReplacementWithheld | None = None
     freeleech: bool | None = None
+    held_poster: HeldPoster | None = None
 
 
 @dataclass(frozen=True)
@@ -257,6 +279,7 @@ class _Medium:
         ids: The provider ids, if identified.
         poster: The follow card's poster, if any.
         folder: The staging folder held for it, if any.
+        held_poster: What the library holds to draw it with, read when the follow card has no poster.
     """
 
     title: str
@@ -266,6 +289,7 @@ class _Medium:
     ids: MediaRef | None
     poster: str | None
     folder: str | None
+    held_poster: HeldPoster | None = None
 
 
 @dataclass(frozen=True)
@@ -296,6 +320,7 @@ class DownloadsRead:
         pairs: PairsRead,
         switches: Callable[[], Config],
         clock: Callable[[], float] = time.time,
+        held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None = None,
     ) -> None:
         """Wire the read.
 
@@ -307,7 +332,9 @@ class DownloadsRead:
             pairs: Reads the origins' cross-seed.
             switches: The configuration with its cross-seed switches as they are now.
             clock: Unix epoch seconds now.
+            held_poster: Reads what the library holds to draw a medium with; ``None`` reads nothing.
         """
+        self._held_poster = held_poster
         self._config = config
         self._open_store = open_store
         self._tunnels = tunnels
@@ -461,6 +488,7 @@ class DownloadsRead:
             download_rate=item.download_speed,
             upload_rate=item.upload_speed,
             poster=medium.poster,
+            held_poster=medium.held_poster,
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
             replacement_withheld=withheld if withheld is not None and withheld.stands_at(item.progress) else None,
@@ -552,14 +580,23 @@ class DownloadsRead:
         else:
             kind, season, episode = _kind_of_name(item.name)
             ids = ids_of(tunnel.media_key) if tunnel is not None else None
+        poster = None if card is None else card.poster_url
+        # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one
+        # film is never drawn with a poster on one screen and none, or another, on the other.
+        held = (
+            self._held_poster(ids, "movie" if kind == "movie" else "show")
+            if poster is None and ids is not None and self._held_poster is not None
+            else None
+        )
         return _Medium(
             title=title,
             kind=kind,
             season=season,
             episode=episode,
             ids=ids,
-            poster=None if card is None else card.poster_url,
+            poster=poster,
             folder=_folder_of(store, item.hash.lower(), tunnel),
+            held_poster=held,
         )
 
     def _deadline(

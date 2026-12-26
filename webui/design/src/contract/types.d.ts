@@ -4088,7 +4088,7 @@ export interface components {
             parts: {
                 [key: string]: number;
             } | null;
-            /** @description when the last scan started, epoch seconds */
+            /** @description when the last scan started, epoch seconds; for `outbox`, when the oldest write still waiting was published; null for every other figure, and for an outbox where none waits */
             at: number | null;
             /** @description the last scan's mode, as a code */
             mode: string | null;

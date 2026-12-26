@@ -58,12 +58,10 @@ the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and re
 
 Files and index: [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
-cleaned · [688] a second library folder after a staging rename (not established) · [650] trailer
-intermediates in the media folder · [728, 804, 815, 951, 752, 789] index edge cases on a
-new, small or copied disk · [preprod reading] a scanner move whose source path is
-written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
-(2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
-a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
+cleaned · [650] trailer intermediates in the media folder · [951] a path row kept by retired file rows
+keeps its old spelling after its folder is deleted, and a folder re-created under the same name is
+indexed under it · [804] the bulk-change freeze of a walk is said on the command line only (exit 3):
+no screen says a walk is frozen nor what lifts it (`indexer/scanner/_merkle_gate.py`).
 
 Screens and words: [811] one medium read under two titles: the follow keeps the provider's title of the
 day it was asked, the library the title of its folder (read in the dev stores on 2026-12-26: « Pinky and
@@ -71,12 +69,7 @@ the Brain » in Suivis and « Minus et Cortex » in the library, tvdb 72880; « 
 « Dexter Resurrection », tvdb 452595); one title per medium is a choice across the follows and the index,
 not made · [813] a film not released yet says no date: no store holds a film's release date
 (`followed_series` keeps its year alone, `derive_movie_status` has no « announced »), so its card reads
-« cherché, rien trouvé »; needs the provider's date read at the follow and a column · [987] the rescrape
-toast when the guard skips (the toast is said when the ask is accepted, `features/media/media-verbs.ts:94`;
-the guard skips the item later, inside the run, and no event carries that outcome to the sheet) ·
-[preprod reading] two posters for
-one film: the library tile draws the folder's poster file, taken in the artwork language (English by
-default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
+« cherché, rien trouvé »; needs the provider's date read at the follow and a column.
 
 Settings and accounts: [887] no economy fields for a tracker without its block: the block's required keys
 (`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do

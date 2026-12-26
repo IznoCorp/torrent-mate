@@ -1440,6 +1440,7 @@ def test_a_volume_unmounted_under_an_existing_folder_replaces_nothing(
     """RS-4 (b): the save folder exists but sits on no mounted volume (the system disk under /Volumes): withheld."""
     rowid, item = _lone_broken_past_deadline(store, "umnt0001")
     monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: False, raising=False)
+    monkeypatch.setattr("personalscraper.acquire._reswitch._names_a_volume", lambda _path: True)
     client = _ListingClient([item])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
@@ -1825,6 +1826,7 @@ def test_an_incomplete_download_written_to_an_unmounted_volume_is_not_replaced(
     store.stall_watch.mark("dlum0001", int(_NOW - 3 * _HOUR), 0.5)
     item, written = _written_apart(tmp_path, "dlum0001")
     monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda path: path != written)
+    monkeypatch.setattr("personalscraper.acquire._reswitch._names_a_volume", lambda _path: True)
     client = _ListingClient([item])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
@@ -2505,3 +2507,40 @@ def test_hashes_are_read_whatever_their_letter_case(store: ConcreteAcquireStore)
     _settle(store, "disk_full", {"abcd0001": 0.2})
 
     assert _held(store, "AbCd0001") == {"abcd0001": ("disk_full", int(_NOW), int(_NOW))}
+
+
+@pytest.mark.parametrize(
+    ("path", "names"),
+    [
+        ("/Volumes/Disk One/torrents/incomplete", True),
+        ("/mnt/disk1/incomplete", True),
+        ("/run/media/someone/disk/incomplete", True),
+        ("/Users/someone/torrents/incomplete", False),
+        ("/Volumes", False),
+        ("/private/tmp/incomplete", False),
+    ],
+)
+def test_only_a_path_under_a_volume_can_be_unmounted(path: str, names: bool) -> None:
+    """A folder of the system disk names no volume: it is never read « unmounted » (row 752)."""
+    from personalscraper.acquire._reswitch import _names_a_volume  # noqa: PLC0415 — the seam under test
+
+    assert _names_a_volume(path) is names
+
+
+def test_a_download_root_on_the_system_disk_is_not_read_unmounted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 752: ``is_mounted`` refuses the system disk, so a root on it withheld every pass as « unmounted ».
+
+    The mount read answers here what the real one answers for any folder of the system disk: false.
+    """
+    from personalscraper.acquire import _reswitch  # noqa: PLC0415 — the module under test
+
+    monkeypatch.setattr(_reswitch, "is_mounted", lambda _path: False)
+    written = tmp_path / "incomplete"
+    written.mkdir()
+    item = SimpleNamespace(
+        hash="a" * 40, save_path=str(tmp_path), download_path=str(written), size_bytes=10, progress=0.5
+    )
+
+    assert _reswitch._root_withheld(item) is None  # type: ignore[arg-type]

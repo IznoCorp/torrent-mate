@@ -2198,3 +2198,32 @@ def test_drain_a_folder_deletion_whose_sibling_spelling_cannot_be_listed_fails_i
 
     assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
     assert [row[0] for row in conn.execute("SELECT status FROM index_outbox")] == ["failed"]
+
+
+def test_drain_a_folder_deletion_published_in_decomposed_unicode_finds_the_composed_rows(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A deletion event naming its folder in decomposed Unicode retires the rows indexed in the composed form.
+
+    The preprod's reading: the event of a deleted film whose title carries an accent named the folder as
+    the filesystem spelled it (a letter and a combining accent), the index held it composed, and the write
+    stayed pending. The paths are compared in one normal form; no file is renamed for it.
+    """
+    composed = unicodedata.normalize("NFC", "movies/R\u00e8gne invent\u00e9 (2031)")
+    decomposed = unicodedata.normalize("NFD", composed)
+    assert composed != decomposed
+    mount = tmp_path / "Disk"
+    (mount / "movies").mkdir(parents=True)
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _insert_path(conn, disk_id, "movies")
+    _path, _item, _release, gone_id = _seed_linked_item(conn, disk_id, composed, "film.mkv")
+    _deletion_row(conn, disk_id, decomposed)
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (1, 0)
+    assert _outbox_statuses(conn) == ["done"]
+    assert conn.execute("SELECT deleted_at IS NOT NULL FROM media_file WHERE id = ?", (gone_id,)).fetchone()[0] == 1
+    # The row still holds its retired file, so it stays (row 923's rule); nothing else was touched.
+    assert _path_rows(conn) == {"movies", composed}

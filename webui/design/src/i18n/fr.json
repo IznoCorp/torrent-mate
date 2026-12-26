@@ -1415,6 +1415,7 @@
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
       "outboxWaiting": "en attente",
+      "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
       "watchNow": "Vérifier les nouveautés maintenant",
       "watchAsked": "Vérification demandée…",
@@ -3417,6 +3418,9 @@
       "deletedMany": "{{count}} médias supprimés.",
       "deleteRefused": "La suppression a été refusée : rien n'a été supprimé.",
       "deleteHeld": "La suppression partira dès que le serveur répondra.",
+      "deleteReading": "Lecture de ce qui serait supprimé…",
+      "deleteGoing": "Suppression de « {{title}} » prise en compte : elle est en cours.",
+      "deleteGoingMany": "Suppression de {{count}} médias prise en compte : elle est en cours.",
       "deleteUnidentified": "« {{title}} » n'a aucune identité dans la médiathèque : il ne peut pas être supprimé d'ici."
     },
     "acquisition": {
@@ -3503,6 +3507,10 @@
       "rescrapeQueued": "Re-scrape de « {{title}} » en file — pipeline en cours.",
       "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
       "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
+      "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
+      "rescrapeRefreshed": "Re-scrape de « {{title}} » terminé : ses métadonnées sont rafraîchies.",
+      "rescrapeUnchanged": "Re-scrape de « {{title}} » terminé : rien n'a été modifié, le média a été laissé tel quel.",
+      "rescrapeFailed": "Le re-scrape de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
       "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à re-scraper tant qu'il n'est pas identifié.",
       "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer.",
       "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."
@@ -3578,6 +3586,9 @@
         "done": "« {{title}} » a quitté qBittorrent.",
         "partial": "Retrait incomplet : les torrents qui partageaient ses fichiers ont quitté qBittorrent, « {{title}} » y est encore.",
         "refused": "Le retrait n'a pas abouti.",
+        "reading": "Lecture du torrent à retirer…",
+        "going": "Retrait de « {{title}} » pris en compte : il est en cours.",
+        "seenGoing": "« Vu » pris en compte : enregistrement en cours.",
         "kept": {
           "library": "Fichiers conservés : ils sont dans la médiathèque.",
           "shared": "Fichiers conservés : un autre torrent les partage encore.",
@@ -3652,6 +3663,8 @@
       "uploadsOffDone": "{{tracker}} n'accepte plus les uploads : aucun torrent n'y sera publié.",
       "conflict": "Rien n'a été enregistré : la configuration a changé entre-temps. Recommencez.",
       "held": "Hors connexion : le changement partira au retour du réseau.",
+      "going": "Demande prise en compte : elle est en cours.",
+      "switchGoing": "Changement pris en compte sur {{tracker}} : enregistrement en cours.",
       "refusedUpload": {
         "cross_seed": {
           "duplicate": "Une demande est déjà en file pour ce tracker.",

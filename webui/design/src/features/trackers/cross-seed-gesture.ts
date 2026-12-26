@@ -7,6 +7,7 @@ import { holdingOf } from "../../lib/write-holding";
 import { refusalCode, refusalWords } from "../../lib/refusal";
 import { downloadsKey, mediaCrossSeedKey, obligationsKey, trackersKey } from "./queries";
 import type { Schemas } from "../../lib/contract-schemas";
+import { whileTaken } from "../../lib/act-taken";
 
 /** The settings catalogue's key. */
 export const CATALOGUE_KEY = ["/api/v1/config/schema"];
@@ -76,11 +77,30 @@ export function answeredBy(failure: unknown): boolean {
  * @param path The operation's address.
  * @param body What it sends, if anything.
  * @param done What is said of a success, from its answer.
- * @param options The gesture whose words a refusal takes.
+ * @param options The gesture whose words a refusal takes, and the control tapped when it is still on screen.
  */
 export async function gesture<Answer>(
   method: "POST" | "PUT" | "DELETE", path: string, body: unknown, done: (answer: Answer | undefined) => string,
-  options: { refusals?: RefusalContext } = {},
+  options: { refusals?: RefusalContext; control?: Element | null } = {},
+): Promise<void> {
+  // TAKEN AT THE TAP (the operator, 2026-12-26): said in progress until the answer is, and the same gesture
+  // made again meanwhile asks nothing.
+  await whileTaken(`${method} ${path} ${JSON.stringify(body ?? null)}`, say("going"), options.control,
+    () => gestureTaken(method, path, body, done, options));
+}
+
+/**
+ * Sends a gesture already taken, and says what it came to.
+ *
+ * @param method The method.
+ * @param path The operation's address.
+ * @param body What it sends, if anything.
+ * @param done What is said of a success, from its answer.
+ * @param options The gesture whose words a refusal takes.
+ */
+async function gestureTaken<Answer>(
+  method: "POST" | "PUT" | "DELETE", path: string, body: unknown, done: (answer: Answer | undefined) => string,
+  options: { refusals?: RefusalContext },
 ): Promise<void> {
   const { refusals } = options;
   const neverHeld = holdingOf(method, path, body) === "never";

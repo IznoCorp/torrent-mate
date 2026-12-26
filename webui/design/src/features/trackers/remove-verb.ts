@@ -17,6 +17,7 @@ import { sizeOf } from "../../lib/byte-size";
 import { standsOpen, stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 import { trackerName } from "../../lib/tracker-name";
+import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
 const REFRESHED = [downloadsKey, obligationsKey];
@@ -73,6 +74,23 @@ async function refresh(): Promise<void> {
  * @param deleteFiles Whether its files leave the disk with it.
  */
 export async function removeEntry(entry: Schemas["Download"], deleteFiles: boolean): Promise<void> {
+  // TAKEN AT THE CONFIRMATION: the dialog has closed; the removal is said in progress until its answer is.
+  const end = takeAct(`torrent-remove:${entryKey(entry)}`, say("going", { title: entry.title }));
+  if (end === null) return;
+  try {
+    await removeTaken(entry, deleteFiles);
+  } finally {
+    end();
+  }
+}
+
+/**
+ * Sends one entry's removal and says what the server did of it.
+ *
+ * @param entry The entry.
+ * @param deleteFiles Whether its files leave the disk with it.
+ */
+async function removeTaken(entry: Schemas["Download"], deleteFiles: boolean): Promise<void> {
   let answered: Removed | undefined | typeof HELD;
   try {
     answered = await send<Removed>(
@@ -113,18 +131,21 @@ export async function removeEntry(entry: Schemas["Download"], deleteFiles: boole
  * @param infoHash The entry's hash.
  * @param tracker The tracker the entry runs on, empty when it runs on none.
  */
-export function openRemoveConfirm(infoHash: string, tracker: string): void {
+export function openRemoveConfirm(infoHash: string, tracker: string, control?: Element | null): void {
   const client = sharedQueryClient;
   if (client === undefined) return;
+  // ITS REMOVAL ALREADY IN PROGRESS: nothing is asked over it.
+  if (actIsTaken(`torrent-remove:${infoHash}:${tracker}`)) return;
   const held = <Result>(address: string) =>
     client.ensureQueryData({ queryKey: [address], queryFn: async () => read<Result>(address) });
-  void Promise.all([
+  // THE TAP IS SAID TAKEN while the entry is read: the control is busy until the confirmation opens.
+  void whileTaken(`torrent-remove-read:${infoHash}:${tracker}`, say("reading"), control, () => Promise.all([
     held<Schemas["Downloads"]>("/api/v1/acquisition/downloads"),
     held<Schemas["Obligations"]>("/api/v1/acquisition/obligations"),
   ]).then(([downloads, obligations]) => {
     const entry = downloads.downloads.find((one) => entryKey(one) === `${infoHash}:${tracker}`);
     if (entry !== undefined) openConfirm(entry, downloads.downloads, obligations.items);
-  }, quietWhenCancelled);
+  }, quietWhenCancelled));
 }
 
 /**
@@ -220,7 +241,7 @@ function openConfirm(
 }
 
 /* THE ROW SAYS WHICH ENTRY: its hash, and the tracker it runs on, empty for none. */
-registerVerb("torrent-remove", (value) => {
+registerVerb("torrent-remove", (value, element) => {
   const [infoHash, tracker] = value.split(":");
-  if (infoHash && tracker !== undefined) openRemoveConfirm(infoHash, tracker);
+  if (infoHash && tracker !== undefined) openRemoveConfirm(infoHash, tracker, element);
 });

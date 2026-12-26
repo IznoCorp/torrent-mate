@@ -323,6 +323,7 @@
   },
   "indexer_scan": {
     "backfill_requires_enrich": "--backfill-streams exige --mode enrich",
+    "disk_outside_sandbox": "le disque {{disk}} n'est pas parcouru : sa ligne d'index est montée sur {{path}}, hors des racines de cet environnement (un index copié d'un autre environnement). Pointez la ligne sur le disque de cet environnement, ou retirez-la, puis relancez le balayage.",
     "bulk_restore": "le disque {{disk}} ressemble à une restauration en masse ({{delta}} fichiers modifiés : {{gone}} disparus, {{changed}} modifiés, {{unreadable}} illisibles, sur {{asked}}). Relancez avec --confirm-bulk-change pour continuer.",
     "config_error": "Erreur de configuration : {{error}}",
     "invalid_mode": "Mode invalide '{{mode}}'. Modes valides : {{valid_modes}}"

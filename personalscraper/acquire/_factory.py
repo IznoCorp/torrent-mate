@@ -18,7 +18,7 @@ from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import RatioStanding, tracker_economies
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._factory import build_tracker_registry
-from personalscraper.core.ownership import NullOwnershipChecker
+from personalscraper.core.ownership import NullOwnershipChecker, UnconfiguredOwnershipChecker
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -156,6 +156,23 @@ def build_orchestrator_resolvers(
         season_years_resolver=_season_years_resolver,
         tracker_ratio_state_resolver=_tracker_ratio_state,
     )
+
+
+def _default_ownership(*, can_grab: bool) -> OwnershipChecker:
+    """The checker of a context nobody gave one (row 728).
+
+    A context that can grab and was given no checker used to answer « not owned » to everything: every
+    wanted item the library already holds would have been downloaded again. It now answers « unknown »,
+    which the engine reads as « do not grab ». A context that cannot grab keeps the lenient answer.
+
+    Args:
+        can_grab: Whether the context holds a grab core.
+
+    Returns:
+        :class:`UnconfiguredOwnershipChecker` for a context that can grab, else
+        :class:`NullOwnershipChecker`.
+    """
+    return UnconfiguredOwnershipChecker() if can_grab else NullOwnershipChecker()
 
 
 def build_acquire_context(
@@ -348,9 +365,9 @@ def build_acquire_context(
     # strict IndexerOwnershipChecker (owned, not owned, or OwnershipUnknown) is
     # built+injected at the composition root; this frame only forwards it
     # (acquire/ stays free of any indexer/ import). When no checker is injected
-    # (tests, the screens), fall back to NullOwnershipChecker so the field is
-    # always a valid port impl: it answers « not owned » to everything, so it
-    # never stands in for the engine's checker.
+    # (tests, the screens), the field still holds a valid port impl
+    # (:func:`_default_ownership`): « not owned » only where nothing can be
+    # grabbed on that answer.
     return AcquireContext(
         tracker_registry=tracker_registry,
         store=store,
@@ -358,7 +375,7 @@ def build_acquire_context(
         torrent_client=torrent_client,
         grab=grab,
         cross_seed=cross_seed,
-        ownership=ownership if ownership is not None else NullOwnershipChecker(),
+        ownership=ownership if ownership is not None else _default_ownership(can_grab=grab is not None),
         film_year=film_year,
     )
 
