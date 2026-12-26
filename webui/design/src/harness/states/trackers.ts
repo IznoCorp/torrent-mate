@@ -82,9 +82,9 @@ const FIGURES = {
   downloadRate: 0,
   uploadRate: 0,
 };
-// An upload under way: 310 Ko/s.
+// An upload under way: 303 Kio/s.
 const UPLOAD_RATE = 310000;
-// Les Zinzins de l'Espace downloading, a third received, at 2,4 Mo/s — composed.
+// Les Zinzins de l'Espace downloading, a third received, at 2,3 Mio/s — composed.
 const DOWNLOADING_SIZE = 1200000000;
 const DOWNLOADING = {
   addedAt: 1790860805 - DAY,

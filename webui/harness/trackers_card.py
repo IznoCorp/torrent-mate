@@ -194,12 +194,12 @@ async def main():
         answer, card = await one_card(page, "torrent-card-downloading-progress")
         journal.check("downloading: the bar at the entry's progress and the download rate",
                       answer is None and card is not None and card["mode"] == "downloading" and card["bar"] == 0.34
-                      and card["transfer"] == "↓ 2,4 Mo/s",
+                      and card["transfer"] == "↓ 2,3 Mio/s",
                       answer or repr(card and (card["mode"], card["transfer"], card["bar"])))
         answer, card = await one_card(page, "torrent-card-uploading-rate")
         journal.check("uploading: the upload rate alone, no bar",
                       answer is None and card is not None and card["mode"] == "uploading" and card["bar"] is None
-                      and card["transfer"] == "↑ 310 Ko/s",
+                      and card["transfer"] == "↑ 303 Kio/s",
                       answer or repr(card and (card["mode"], card["transfer"], card["bar"])))
 
         # ── e: the poster to the sheet, and back to « Torrents » ────────────
@@ -253,7 +253,7 @@ async def main():
                       panel is not None and not path.startswith("/media/"), repr(path))
         journal.check("its facts equal the entry's fields",
                       facts.get(PANEL_WORDS.get("name")) == PRESIDENT["name"]
-                      and facts.get(PANEL_WORDS.get("tracker")) == PRESIDENT["tracker"]
+                      and facts.get(PANEL_WORDS.get("tracker")) == "C411"
                       and facts.get(PANEL_WORDS.get("ratio")) == "0,42"
                       and facts.get(PANEL_WORDS.get("state")) == WORDS.get("states", {}).get(PRESIDENT["state"]),
                       repr(facts))

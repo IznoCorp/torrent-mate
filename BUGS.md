@@ -70,7 +70,9 @@ lists the whole client once per torrent it decides on (`acquire/preprod_purge.py
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
 (`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
-the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id) · [film journey] a search that takes a release stores none of its
+the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id) · [preprod reading] the release picker and the size ceiling of a search still count in decimal
+« Go » (`http_v1/models/acquisition_reads.py` `size_gigabytes`, `screens.releases.goUnit`), as the
+setting `max_release_size_gb` they are compared with does; every other size is binary (« Gio ») · [film journey] a search that takes a release stores none of its
 refusals, so no screen says the size ceiling refused the others: `wanted.last_search_refusals_json` is
 written only when nothing was kept (`acquire/_search_pass.py:363`) · [film journey] neither the
 torrent card nor the film sheet says the release taken was freeleech, though
