@@ -660,12 +660,12 @@ class TestSpinOffIsNotTheParent:
             ("Lego.Masters.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Lego Masters", "LEGO Masters"]),
             (
                 "Pekin.Express.La.Route.Des.Tribus.S01E03.FRENCH.1080p.WEB.H264-GRP",
-                ["Pékin Express", "Pékin Express"],
+                ["Pekin Express", "Pekin Express"],
             ),
             ("Koh.Lanta.Le.Totem.Maudit.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Koh-Lanta", "Koh-Lanta"]),
         ],
     )
-    def test_a_programme_named_with_its_country_or_its_season_is_kept(self, release: str, titles: list[str]) -> None:
+    def test_a_show_named_with_its_country_or_its_season_is_kept(self, release: str, titles: list[str]) -> None:
         """A French programme's release spells its country out, or carries the season's subtitle."""
         pack = release.replace("S01E03", "S01")
 
