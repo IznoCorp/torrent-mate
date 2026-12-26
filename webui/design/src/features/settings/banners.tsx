@@ -104,14 +104,22 @@ export function SettingsBanners(): ReactElement {
       ))}
       {restartOwed ? (
         <div data-part="settings/notice"><SurfaceError tone="warning" part="notice">
-          <b>{t("screens.settings.restartLead")}</b>{" "}
+          <b>{t(SETTINGS_STATE.restarting ? "screens.settings.restartAsked" : "screens.settings.restartLead")}</b>{" "}
           {changedFiles().length > 0
             ? t("screens.settings.restartFiles", { files: changedFiles().map(fileName).join(", ") })
             : t("screens.settings.restartSomeSettings")}
-          {t("screens.settings.restartRest")}{" "}
-          <button className={loadErrorAction()} data-restart="1">
-            {t("screens.settings.restartNow")}
-          </button>
+          {/* UNDER WAY FROM THE TAP (`restart.ts`): the banner says so and the button can ask nothing twice, until
+              the service answers on its new process. */}
+          {SETTINGS_STATE.restarting ? t("screens.settings.restartUnderWay") : t("screens.settings.restartRest")}{" "}
+          {SETTINGS_STATE.restarting ? (
+            <button className={loadErrorAction()} data-part="settings/restarting" disabled aria-busy="true">
+              {t("screens.settings.restarting")}
+            </button>
+          ) : (
+            <button className={loadErrorAction()} data-restart="1">
+              {t("screens.settings.restartNow")}
+            </button>
+          )}
         </SurfaceError></div>
       ) : null}
     </>
@@ -159,8 +167,10 @@ export function SaveBar(): ReactElement | null {
         </b>{" "}
         {t("screens.settings.willWrite", { files })}
       </span>
-      <button className={actionButton({ kind: "submit" })} disabled={SETTINGS_STATE.saving !== null} data-save="1">
-        {t("screens.settings.save")}
+      {/* THE SAVE UNDER WAY IS SAID ON THE BUTTON THAT ASKED IT: disabled alone, it read as a tap not taken. */}
+      <button className={actionButton({ kind: "submit" })} disabled={SETTINGS_STATE.saving !== null}
+        aria-busy={SETTINGS_STATE.saving !== null || undefined} data-save="1">
+        {SETTINGS_STATE.saving !== null ? t("screens.settings.saving") : t("screens.settings.save")}
       </button>
     </div>
   );

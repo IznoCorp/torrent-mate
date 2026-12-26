@@ -14,17 +14,17 @@ import i18next from "i18next";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { registerVerb } from "../../lib/verbs";
 import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./catalog";
-import { HELD, send, sharedQueryClient } from "../../lib/query-client";
-import { configurationStatusQuery, secretsQuery, settingsQuery } from "./queries";
+import { sharedQueryClient } from "../../lib/query-client";
+import { secretsQuery, settingsQuery } from "./queries";
 import { missingKeyOf } from "./provider-keys";
+import { askToRestart, restartService } from "./restart";
 import { saveEdits } from "./save-edits";
 import type { Secret, Setting, SettingsTopic } from "./types";
-import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
+import { panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
-import { refusalWords } from "../../lib/refusal";
 import { addListItem, sameValue } from "./pending-edits";
-import { SETTINGS_STATE, fileName } from "./state";
+import { SETTINGS_STATE, fileName, refusalOf } from "./state";
 import { commitRenewal, fileTypedText } from "./typed-commit";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
@@ -181,13 +181,11 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
           // decisions, written in `panel-field.tsx` — and this is a second
           // way to the same act, never a replacement.
           //
-          // OFFERED FOR THE FIELDS THAT HAVE A PENDING VALUE TO FILE, which is
-          // the ones the reader TYPES into. A switch and a list file their
-          // edit on the tap that changes them, so there is nothing held back
-          // for a « Valider » to release, and a button that files what is
-          // already filed is a button that teaches the wrong thing.
-          // AND FOR A LIST WHOSE NEW ROW IS OPEN: that row is typed too.
-          readOnly || byHand || !(TYPED_FIELDS.has(setting.type) || SETTINGS_STATE.adding === identifier)
+          // IT ENDS THE ACT WHERE THE SAVE IS (`commitEdit`): a value taken closes the panel onto the page and
+          // its save bar. So it is offered wherever an edit waits or can be typed: a field the reader types
+          // into, a list whose new row is open, and a switch or a list ONCE CHANGED — they file on the tap that
+          // changes them, and the panel then stood over the save bar with nothing saying the edit was taken.
+          readOnly || byHand || !(TYPED_FIELDS.has(setting.type) || SETTINGS_STATE.adding === identifier || changed)
             ? null
             : {
                 text: translate("panels.setting.commit"),
@@ -196,6 +194,9 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
                 target: { commitsetting: identifier },
                 // ANOTHER BUTTON AFTER EACH REFUSED TEXT (`typed-commit.ts`): one refusal for one gesture.
                 renewal: commitRenewal(),
+                // THE PRESS LEAVES THE FIELD ITS FOCUS: a blur filed the text and re-produced the panel between
+                // the press and its click, the button moved under the finger and the click could land nowhere.
+                keepsFocus: true,
               },
           changed
             ? {
@@ -204,8 +205,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
                 target: { cancelsetting: identifier },
               }
             : null,
-          // « FERMER », A CONTROL THAT CAN BE TAPPED. The note below says « Fermez ce panneau », and at phone width
-          // the panel showed only its handle to do it with. On every setting's panel, read-only ones too.
+          // « FERMER », A CONTROL THAT CAN BE TAPPED: at phone width the panel showed only its handle to close it
+          // with. On every setting's panel, read-only ones too.
           { text: translate("panels.setting.close"), target: { closesetting: identifier } },
         ],
       },
@@ -261,36 +262,56 @@ type SettingsVerbs = {
   restart: () => void | Promise<void>;
 };
 
-/* « VALIDER » — filing the edit the field is holding, on a tap (B-341).
+/** Closes the panel on the page an edit was taken from: the save bar is there, and the setting's row is marked. */
+function closeOntoSaveBar(): void {
+  panel.close();
+  redraw();
+}
+
+/* « VALIDER » — filing the edit the field is holding, on a tap (B-341), and ending the act.
 
    THE FIELD IS READ WHERE IT IS DRAWN. The input carries the setting's own
    identity (`data-field`), so this reads the element the reader typed into
    rather than a value handed along a chain — and there is exactly one such
    element open at a time, inside the panel.
 
-   IT RE-PRODUCES THE PANEL, as the native path does: the pending chip, the two
-   value lines and the bottom bar all read the edit, and a file that landed
-   without the surface moving is the species this wave exists to end. A text
-   refused re-produces it too, with another commit button (`typed-commit.ts`).
+   A VALUE TAKEN CLOSES THE PANEL. It used to re-produce it, with a chip and one more button, over the save bar
+   the foot note sent the person to: « Clic sur validé rien ne se passe on ne sait pas si ça valide » (the
+   operator, preprod, 2026-12-26). The page under it shows the row marked and the bar that saves. A VALUE REFUSED
+   KEEPS THE PANEL, re-produced with its refusal and another commit button (`typed-commit.ts`).
 */
 function commitEdit(identifier: string): void {
   // A LIST'S NEW ROW is filed at the list's end; left empty, it files nothing and stays open.
   const row = document.querySelector<HTMLInputElement>(
     `#sheetin [data-part="field/list-input"][data-field="${CSS.escape(identifier)}"]`);
   if (row !== null) {
-    if (addListItem(identifier, row.value)) panel.produce("setting", identifier);
+    if (addListItem(identifier, row.value)) {
+      // RE-PRODUCED FIRST: the row filed leaves the panel, and the keyboard with it.
+      panel.produce("setting", identifier);
+      closeOntoSaveBar();
+    }
     // AN EMPTY ROW FILES NOTHING, and says so: a tap that changed nothing and said nothing read as a broken button.
     else if (row.value.trim() === "") toast?.show({ message: i18next.t("settings.field.emptyRow") });
     return;
   }
   const field = document.querySelector<HTMLInputElement>(
     `#sheetin [data-part="field/input"][data-field="${CSS.escape(identifier)}"]`);
-  if (field === null) return;
+  // NO FIELD HOLDS A TEXT: a switch or a list filed its edit on the tap that changed it.
+  if (field === null) {
+    closeOntoSaveBar();
+    return;
+  }
   const setting = flattenSettings(
     (sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey))
       ?? []).find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
+  const taken = refusalOf(setting, field.value) === null;
   fileTypedText(setting, identifier, field.value);
+  if (!taken) return;
+  // THE KEYBOARD LEAVES WITH THE PANEL, and before it: the field's own `change` files the same text again on
+  // this blur and re-produces the panel, which after the close would raise it back.
+  field.blur();
+  closeOntoSaveBar();
 }
 
 /* RELOADING after a conflict — the only honest verb. The editor's copy is
@@ -306,79 +327,13 @@ function reloadSettings(): void {
   redraw();
 }
 
-/* RESTARTING IS ASKED BEFORE IT IS DONE (B-300, §17).
-
-   « Redémarrer maintenant » used to restart on the tap: the flag dropped and a
-   toast said « Service redémarré ». A restart cuts the service for EVERY
-   account of the household — §17 — which is the case NE-DOIT-PAS-6's spirit
-   covers even though nothing is destroyed, and it is the one thing the sentence
-   below has to say rather than merely asking « êtes-vous sûr ? ».
-
-   THE CONFIRMATION IS `ui/dialog`, whose paragraph colour and danger contrast
-   R116 holds — so this adds no drawing primitive, only a use of
-   one. Cancelling leaves the restart OWED and says nothing about one having
-   happened: a confirmation that restarts anyway is a delay. */
-function askToRestart(): void {
-  const translate = i18next.t.bind(i18next);
-  dialog?.open({
-    heading: translate("screens.settings.restartConfirmHeading"),
-    body: [
-      {
-        type: "paragraph",
-        runs: [{ text: translate("screens.settings.restartConfirmBody") }],
-      },
-    ],
-    actions: [
-      {
-        text: translate("screens.settings.restartConfirmGo"),
-        tone: "danger",
-        target: { "data-confirmrestart": "1" },
-      },
-      {
-        text: translate("screens.settings.restartConfirmCancel"),
-        tone: "ghost",
-        dismiss: true,
-      },
-    ],
-  });
-}
-
-/** Restarts, and only once the operator has said so. */
-async function restart(): Promise<void> {
-  dialog?.close();
-  // ASKED OF THE LAYER, because that is where the fact lives now (B-343). The
-  // flag used to be dropped on `SETTINGS_STATE` and the service was never told
-  // anything — an interface saying a restart had happened over a call nobody
-  // made, which is NE-DOIT-PAS-1 from the closest range.
-  let answer: unknown;
-  try {
-    answer = await send("POST", "/api/v1/config/restart-web");
-  } catch (failure) {
-    // A RESTART REFUSED IS SAID, and stays owed: nothing was asked of the service.
-    toast?.show({ message: refusalWords(failure, "refusals.internal") });
-    return;
-  }
-  // A RESTART THE NETWORK KEPT HAS NOT HAPPENED: the write waits in the outbox, the service was told nothing,
-  // and « Service redémarré » over it was an act said done that nobody had asked yet. It stays owed.
-  if (answer === HELD) {
-    toast?.show({ message: i18next.t("screens.settings.restartHeld") });
-    return;
-  }
-  await sharedQueryClient?.invalidateQueries({
-    queryKey: configurationStatusQuery.queryKey });
-  redraw();
-  toast?.show({
-    message: i18next.t("screens.settings.restartDone"),
-  });
-}
-
 export const settingsVerbs: SettingsVerbs = {
   cancelEdit,
   commitEdit,
   save: saveEdits,
   reload: reloadSettings,
   askToRestart,
-  restart,
+  restart: restartService,
 };
 
 /* THE VERB THIS PANEL'S OWN BUTTON EMITS. `ui/panel` draws a `target` map onto

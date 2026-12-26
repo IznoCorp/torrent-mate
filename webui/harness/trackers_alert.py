@@ -231,9 +231,8 @@ async def main():
         if walked["field"]:
             await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.type(THRESHOLD)
+        # « Valider » closes the setting's panel itself, onto the page and its save bar.
         walked["commit"] = await tapped(page, "#sheetin [data-commitsetting]")
-        await page.go_back()
-        await page.wait_for_timeout(ACTED)
         walked["save"] = await tapped(page, "#savebar [data-save]")
         await page.wait_for_timeout(SETTLED)
         after = {"sum": await page.evaluate(SUM), "badge": await page.evaluate(BADGE)}
