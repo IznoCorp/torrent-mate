@@ -2003,7 +2003,7 @@
           "markAll": "Mark all as read",
           "marking": "Marking…",
           "markFailed": "The notices could not be marked as read.",
-          "pushLine": "{{title}} — {{body}}",
+          "pushLine": "{{title}}: {{body}}",
           "none": "No notice to report."
         }
       },

@@ -704,8 +704,10 @@ def test_a_failure_stored_with_its_english_line_alone_answers_the_code_the_line_
     code: RunErrorCode,
     facts: dict[str, Any],
 ) -> None:
-    """Preprod reading of 2026-12-26: the run page of an old failure printed « the job exited 1 » and
-    « RegistryConfigError — … » to its reader, because the row was stored before any code existed.
+    """A row stored before any code existed still answers the code its English line names.
+
+    Preprod reading of 2026-12-26: the run page of an old failure printed « the job exited 1 » and
+    « RegistryConfigError — … » to its reader.
     """
     _row(db_path, "old", started_at=1000.0, outcome="error", kind=kind, command=command, error=error, steps=steps)
 

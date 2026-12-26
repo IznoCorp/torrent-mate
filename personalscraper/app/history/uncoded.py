@@ -26,7 +26,9 @@ UNRECORDED: Final[str] = "unrecorded"
 _Facts = dict[str, str | int]
 
 _EXITED: Final[re.Pattern[str]] = re.compile(r"the (?:job|pass) exited (\d+)")
-_EXCEPTION: Final[re.Pattern[str]] = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Exit|Interrupt|Warning)) — ", re.S)
+_EXCEPTION: Final[re.Pattern[str]] = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Exit|Interrupt|Warning)) — ", re.S
+)
 
 
 def _facts(*names: str) -> Callable[[re.Match[str]], _Facts]:
@@ -43,7 +45,11 @@ def _facts(*names: str) -> Callable[[re.Match[str]], _Facts]:
 
 # Each line a tunnel's rung composed (``app/tunnels/kernels.py``, ``plex.py``), most specific first.
 _TUNNEL_LINES: Final[tuple[tuple[re.Pattern[str], RunErrorCode, Callable[[re.Match[str]], _Facts]], ...]] = (
-    (re.compile(r"the NFO of (.+) names no id to compare with Plex's match", re.S), RunErrorCode.NFO_NO_ID, _facts("folder")),
+    (
+        re.compile(r"the NFO of (.+) names no id to compare with Plex's match", re.S),
+        RunErrorCode.NFO_NO_ID,
+        _facts("folder"),
+    ),
     (re.compile(r"the tunnel has no filed folder to check in Plex"), RunErrorCode.NO_FILED_FOLDER, _facts()),
     (re.compile(r"no torrent client configured"), RunErrorCode.NO_TORRENT_CLIENT, _facts()),
     (re.compile(r"torrent (\S+) is not completed in the client"), RunErrorCode.TORRENT_NOT_COMPLETED, _facts("hash")),

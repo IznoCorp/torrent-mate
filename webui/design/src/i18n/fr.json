@@ -2003,7 +2003,7 @@
           "markAll": "Tout marquer comme lu",
           "marking": "Marquage…",
           "markFailed": "Les avis n'ont pas pu être marqués comme lus.",
-          "pushLine": "{{title}} — {{body}}",
+          "pushLine": "{{title}} : {{body}}",
           "none": "Aucun avis à signaler."
         }
       },

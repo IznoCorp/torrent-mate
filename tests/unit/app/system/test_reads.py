@@ -477,7 +477,12 @@ def _live(config: Config, item: int) -> None:
         config: The configuration.
         item: The item's id.
     """
-    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES (?, 'd', ?, 1)", f"u{item}", f"/vol/{item}")
+    disk = _sql(
+        config,
+        "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES (?, 'd', ?, 1)",
+        f"u{item}",
+        f"/vol/{item}",
+    )
     folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, ?)", disk, f"films/Film {item}")
     release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
     _file(config, release, folder, "film.mkv")

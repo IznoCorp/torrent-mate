@@ -887,7 +887,7 @@ class PushRelay:
                     for name, value in params.items()
                 }
                 self._notices.keep(account_id, code, kept)
-            except Exception as exc:  # a notice not written must not cost the push
+            except Exception as exc:  # noqa: BLE001 — a notice not written must not cost the push
                 log.warning("push_relay.notice_failed", code=code, account_id=account_id, error=type(exc).__name__)
 
     def _submit(self, send: Callable[[], None]) -> None:

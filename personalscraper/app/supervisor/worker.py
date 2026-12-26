@@ -618,9 +618,7 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
 
             causes: list[RunErrorCode] = []
             with opener(config, settings, job) as engine:
-                code = run_acquisition_job(
-                    job, engine, run_uid=request.uid, record=_record, on_failure=causes.append
-                )
+                code = run_acquisition_job(job, engine, run_uid=request.uid, record=_record, on_failure=causes.append)
             if code and causes:
                 # THE PASS SAID WHY: the row closes under that cause, never under a bare exit code.
                 raise _PassFailed(f"the pass exited {code}: {causes[0].value}", code=causes[0])
@@ -1246,7 +1244,7 @@ def _stored_error_code(config: Config, uid: RunUid) -> str | None:
     try:
         with RunHistoryIndex(config.app_db_path).reader() as reader:
             row = reader.run(uid)
-    except Exception:  # the history unread: the failure is pushed, a push too many beats a silence
+    except Exception:  # noqa: BLE001 — the history unread: the failure is pushed, a push too many beats a silence
         return None
     return None if row is None else row.error_code
 
