@@ -127,6 +127,16 @@ describe("a panel opened by a tap, then reloaded", () => {
   });
 });
 
+describe("a medium's address made of its title", () => {
+  it("opens nothing at once and says so, held or not: a title is no id", () => {
+    (client.value as QueryClient).setQueryData(["/api/v1/library/items", "drawn"], { pages: [{ items: [HELD] }] });
+    // A CALLER THAT CAN WAIT is refused too: no read to come can make an id of a title.
+    expect(reopenAddressedPanel("?panel=media:Held", false, true)).toBe(false);
+    expect(state.panelOpen).toBe(false);
+    expect(shown.messages).toEqual([i18next.t("navigation.panelNotReopened")]);
+  });
+});
+
 describe("a reassignment's address that leads to nothing", () => {
   it("is said where no served acquisition carries its key", async () => {
     reopenAddressedPanel("?panel=reassign:follow:tvdb:9", false);

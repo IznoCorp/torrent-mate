@@ -47,6 +47,9 @@ function servedId(kind: string): Opener {
  */
 const MEDIUM_KINDS: ReadonlySet<string> = new Set(["follow", "journey", "acquisition", "dossier", "ladder", "media", "reassign"]);
 
+/** What `media:` carries in an address: a kind, then a provider and its id. */
+const MEDIUM_ID = /^(movie|show):(tvdb|tmdb):[^:]+$/;
+
 const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   /* BY THE ID A SERVED ANSWER CARRIES, never a title (served-state P2, DESIGN § 3.2): a follow by the
      contract's key, a card by its tunnel's, its wanted row's or its staged folder's id, a journey sheet
@@ -115,7 +118,9 @@ export function reopenAddressedPanel(
   const separator = asked.panel.indexOf(":");
   const kind = separator > 0 ? asked.panel.slice(0, separator) : "";
   const subject = separator > 0 ? asked.panel.slice(separator + 1) : "";
-  const entry = REOPEN[kind];
+  /* A TITLE IS NO ID, and no read to come makes one of it: `media:<title>`, which a tap inside the application
+     may produce, is refused from an address at once, as a kind the table does not carry. */
+  const entry = kind === "media" && !MEDIUM_ID.test(subject) ? undefined : REOPEN[kind];
   /* NOT YET IS NOT NO, and telling them apart is what a cold load needs. Every
      entry of `REOPEN` answers « does this interface HOLD the subject », and
      those answers come from the query cache — the follows, the acquisitions in
