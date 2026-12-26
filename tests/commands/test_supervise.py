@@ -820,6 +820,23 @@ class TestWatchHelpers:
         assert asked == ["good"]
         assert state.cross_seed_dispatched == frozenset({"good"})
 
+    def test_no_completion_is_asked_while_cross_seed_is_off(self, test_config: Config) -> None:
+        """Row 816: with the engine off no request is queued, and the hashes stay dispatched."""
+        asked: list[str] = []
+        on = [False]
+        helpers = supervise_command.WatchHelpers(
+            test_config, MagicMock(), None, event_bus=EventBus(), ask=asked.append, cross_seed_on=lambda: on[0]
+        )
+        out = WatcherOutput(decision=WatcherDecision.FIRE_CROSS_SEED, new_state=WatcherState(), cross_seed_hashes=["h"])
+        dispatched = WatcherState(cross_seed_dispatched=frozenset({"h"}))
+
+        off = helpers.cross_seed(out, dispatched)
+        on[0] = True
+        helpers.cross_seed(out, dispatched)
+
+        assert off.cross_seed_dispatched == frozenset({"h"})
+        assert asked == ["h"]
+
     def test_a_completion_refused_three_times_is_given_up(self, test_config: Config) -> None:
         """As the watch daemon does: a hash asked for ever would keep the run's trigger from ever being read."""
 
@@ -1018,7 +1035,12 @@ class TestTheCrossSeedWiring:
         self, cli_runner: CliRunner, test_config: Config, tmp_path: Path
     ) -> None:
         """One poll of the command's own watcher half leaves a completion's request in ``app.db``."""
-        config = test_config.model_copy(update={"watch": test_config.watch.model_copy(update={"enabled": True})})
+        config = test_config.model_copy(
+            update={
+                "watch": test_config.watch.model_copy(update={"enabled": True}),
+                "cross_seed": test_config.cross_seed.model_copy(update={"enabled": True}),
+            }
+        )
         asked: list[tuple[RunTrigger, CrossSeedJob]] = []
 
         def drive(supervisor: Supervisor, store: ConcreteAcquireStore, launcher: FakeWorkerLauncher) -> None:

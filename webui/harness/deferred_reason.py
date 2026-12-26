@@ -125,7 +125,7 @@ async def main():
             journal.check(f"« {title} » says it is deferred, « {opening(token)} … »",
                           opening(token) in card["reason"], repr(card["reason"]))
             if token == "ratio_below_threshold":
-                sentence = REASONS[token].replace("{{tracker}}", TRACKER).replace("{{minimum}}", written(OWN))
+                sentence = REASONS[token].replace("{{tracker}}", "C411").replace("{{minimum}}", written(OWN))
                 journal.check(f"it names {TRACKER} and its own threshold {written(OWN)}, never the global {written(GLOBAL)}"
                               f" — « {sentence} »", sentence in card["reason"], repr(card["reason"]))
             ladder = await page.evaluate(

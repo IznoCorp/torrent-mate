@@ -10012,7 +10012,7 @@
       },
       "TrackerModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).\n    ratio_unknown_reason: Why its ratio is unknown, as a code the interface words; ``None`` when it is known.",
+        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    release_ratio: The ratio that frees a torrent written on it today; ``None`` when none does.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).\n    ratio_unknown_reason: Why its ratio is unknown, as a code the interface words; ``None`` when it is known.",
         "properties": {
           "alertThreshold": {
             "anyOf": [
@@ -10080,6 +10080,17 @@
             "title": "Reachable",
             "type": "boolean"
           },
+          "releaseRatio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Releaseratio"
+          },
           "trend": {
             "enum": [
               "up",
@@ -10106,6 +10117,7 @@
           "figures",
           "trend",
           "alertThreshold",
+          "releaseRatio",
           "brokenObligations",
           "enabled",
           "disabled",

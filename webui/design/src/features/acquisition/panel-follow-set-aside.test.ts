@@ -63,7 +63,7 @@ describe("what the search that took a release set aside", () => {
       },
     }, i18next.t);
     // french-ok: the rendered sentence
-    expect(sentence).toBe("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Go), 1 release hors freeleech sur c411.");
+    expect(sentence).toBe("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Go), 1 release hors freeleech sur C411.");
   });
 
   it("says nothing where the search set nothing aside, or only for a cause that is no cost limit", () => {

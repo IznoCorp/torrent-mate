@@ -565,6 +565,10 @@ class SeedSubStore(Protocol):
         """Keep the torrent's own ratio and seed time as the sweep last read them; return the row count."""
         ...
 
+    def set_seeding_since(self, obligation_id: int, since: int) -> int:
+        """Write the instant an open row's seeding is counted from; return the row count."""
+        ...
+
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on an obligation row."""
         ...

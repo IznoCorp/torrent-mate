@@ -102,6 +102,8 @@ OBLIGATIONS = (json.loads((SOURCE / "mocks/seeds/obligations.json").read_text(en
                + json.loads((SOURCE / "mocks/seeds/cross-seed.json").read_text(encoding="utf-8"))["obligations"])
 SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]
 WORDS = SCREENS["trackers"]
+# A tracker is written the roster's way everywhere: its name among the settings' subjects, else its key.
+NAMES = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["settings"]["subjects"]
 TORRENT_WORDS = SCREENS.get("torrents", {})
 # The « Gio » of an account volume: 1024-based, as the trackers write it.
 GIGABYTE = 1024 ** 3
@@ -189,7 +191,7 @@ async def torrents(page, journal):
     drawn = await page.evaluate(ROWS)
     journal.check("one row per download entry, in the answer's order",
                   [(row["hash"], row["tracker"]) for row in drawn]
-                  == [(entry["infoHash"], entry["tracker"]) for entry in DOWNLOADS],
+                  == [(entry["infoHash"], NAMES.get(entry["tracker"], entry["tracker"])) for entry in DOWNLOADS],
                   f"{len(drawn)} row(s) against {len(DOWNLOADS)} entries")
     # AN UNKNOWN ACCOUNT (`figures: null`) has no volume to divide by (K5-G6).
     volumes = {tracker["name"]: tracker["figures"]["downloadedBytes"] for tracker in TRACKERS if tracker["figures"]}
@@ -202,7 +204,7 @@ async def torrents(page, journal):
         # ratio on its own size) divided by the tracker's download volume.
         on_volume = french(entry["ratio"] * entry["sizeBytes"] / volumes[entry["tracker"]], 2)
         ratio = row.get("ratio") or ""
-        journal.check(f"{name}: its tracker is its own", row.get("tracker") == entry["tracker"],
+        journal.check(f"{name}: its tracker is its own", row.get("tracker") == NAMES.get(entry["tracker"], entry["tracker"]),
                       repr(row.get("tracker")))
         journal.check(f"{name}: its ratio is its own, {own}, on its own size — never {on_volume} on the tracker's volume",
                       own in ratio and (on_volume == own or on_volume not in ratio), repr(ratio))
@@ -253,11 +255,11 @@ async def filtered(page, journal):
     drawn = await page.evaluate(ROWS)
     wanted = [entry["infoHash"] for entry in DOWNLOADS if entry["tracker"] == named]
     journal.check(f"filtered to {named}: its rows alone",
-                  [row["hash"] for row in drawn] == wanted and all(row["tracker"] == named for row in drawn),
+                  [row["hash"] for row in drawn] == wanted and all(row["tracker"] == NAMES.get(named, named) for row in drawn),
                   f"{[(row['hash'][:6], row['tracker']) for row in drawn]}")
     line = await page.evaluate(FILTER)
     journal.check(f"the filter is said: the selector's pill names {named}, pressed",
-                  line is not None and line["text"] == named, repr(line))
+                  line is not None and line["text"] == NAMES.get(named, named), repr(line))
 
     answer = await enter(page, "torrents-empty")
     journal.check("the named state torrents-empty exists", answer is None, answer or "")

@@ -252,6 +252,7 @@ def _row_to_seed(row: sqlite3.Row) -> SeedObligation:
         observed_ratio=row["observed_ratio"] if "observed_ratio" in row.keys() else None,
         observed_seed_time_s=row["observed_seed_time_s"] if "observed_seed_time_s" in row.keys() else None,
         observed_at=row["observed_at"] if "observed_at" in row.keys() else None,
+        seeding_since=row["seeding_since"] if "seeding_since" in row.keys() else None,
     )
 
 

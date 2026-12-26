@@ -34,8 +34,7 @@ Nothing known.
 
 | Defect | Where |
 | --- | --- |
-| A release named after a spin-off may be taken for the followed parent show [798] | not established: needs a test on a real pair of names |
-| The date a refused deletion names (« owed until ») is the obligation's writing plus its seed time, not the deadline the card and the dialog serve from the sweep's reading; and the client's seed counter of an idle torrent jumps (3 249 s in 1 019 s on the preprod), cause not established on qBittorrent [preprod reading] | code: `acquire/delete_authority.py:1010` (`added_at + owed`) against `app/trackers/downloads.py` (`_met_by_time_at`) |
+| A release that puts words BEFORE the followed show's title is still taken for it (« Fear the Walking Dead » for « The Walking Dead »): a spin-off and a studio's prefix (« Marvel's Daredevil ») read alike there. The other direction, the parent's title followed by a subtitle (« NCIS Sydney » for « NCIS »), is refused, a country (« Top Chef France ») or a subtitle opening with a French article (« Pékin Express : La Route des tribus ») aside; a season's subtitle that opens otherwise (« True Detective Night Country » for season 4 of « True Detective ») is refused with the spin-offs, and a spin-off named by a country or a French article is taken [798] | code: `acquire/_filters.py` (`_adds_distinct_words` reads the words added after the title only, by their spelling); telling a spin-off from a season's subtitle or a studio's prefix needs the provider's list of a show's own titles and seasons |
 
 ## 3. Seen, or to be seen, on a main journey
 
@@ -52,15 +51,17 @@ Nothing known.
 
 Acquisition engine: [986] grab-pass status writes unguarded · [928] a hand-blocked tunnel ended on one
 client read · [732] a short client outage before a pass · [706] season airing rules · [709] a partly
-unreadable search · [855] a marked torrent reswitched like another · [839] releases read empty for a
-show key with no season · [834, 863, 670] audio and language tokens the ranking misses, ties with no
-break · [994–998] quarantined-store and reswitch states said nowhere · [678] unknown hit-and-run count
-stored as 0 · [816] a cross-seed request fired while cross-seed is off · [reading of torrent-mate#1527]
+unreadable search · [863] a release whose French is said by its tracker's label alone, or by no mark at
+all, scores no language in the ranking (a mark the map does not hold now scores its `FRENCH` entry) ·
+[994–998] quarantined-store and reswitch states said nowhere · [reading of torrent-mate#1527]
 the sandbox purge journals and releases after the client's delete, with no intent row before it, and
 lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py:1577`) · [film journey] the film sheet does not say the release taken was
+(`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
+the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id) · [preprod reading] the release picker and the size ceiling of a search still count in decimal
+« Go » (`http_v1/models/acquisition_reads.py` `size_gigabytes`, `screens.releases.goUnit`), as the
+setting `max_release_size_gb` they are compared with does; every other size is binary (« Gio ») · [film journey] the film sheet does not say the release taken was
 freeleech: `Download.freeleech` serves it and the torrent card and its panel say it, but the sheet
 reads no download.
 
@@ -90,19 +91,15 @@ answer; the system levers and « Vu » now say it, the other call sites of `send
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
 default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
 
-Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
-the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
-margin is served on an obligation only (`requiredRatio`), not on the roster · [868] the delete permit reads the tracker rules once at start · [947, 948, 888] a
-refused provider or tracker key said as an outage, but on the add screen's search, an identifier's lookup and a
-media sheet, which now answer `provider.key_refused`: Système's card and the push still say a provider that
-refuses its key « ne répond pas » (`app/tunnels/probes.py:139`, no key-refused state in the component watch), the
-run row carries the provider's raw English text, TVDB alone refusing is silent on the add screen, and a tracker's
-refusal is said only on Trackers after its switch-off, the blocked card giving no reason and the follow the
-outage's sentence (the served `lastSearchOutcome` is read by no screen) · [976, 922, 919, 988, 849] obligation edge cases (byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
-a deletion veto no screen lifts · [212] a dead push token on a real device: not established without one (tried
-2026-12-26: the dev store holds no failed nor revoked `push_subscription`, and the re-registration after
-`device.token_dead` is covered by `lib/push-registration.test.ts`; what a real device's SDK hands back after its
-token died is the part no test reaches).
+Settings and accounts: [887] no economy fields for a tracker without its block: the block's required keys
+(`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do
+(`app/configuration/catalogue.py` `_walk`) · [868] the delete permit reads the tracker rules once at start
+(`app/composition.py`, `tracker_economies(config.tracker.providers)` at composition; the live re-read
+covers the cross-seed switches only, `app/configuration/switches.py`) · [947, 948, 888] a refused provider or tracker key said as an outage, but on the add screen's search, an identifier's lookup and a media sheet, which now answer `provider.key_refused`: Système's card and the push still say a provider that refuses its key « ne répond pas » (`app/tunnels/probes.py:139`, no key-refused state in the component watch), the run row carries the provider's raw English text, TVDB alone refusing is silent on the add screen, and a tracker's refusal is said only on Trackers after its switch-off, the blocked card giving no reason and the follow the outage's sentence (the served `lastSearchOutcome` is read by no screen) · [976] an obligation no sweep reads (its torrent in another category of the client, or left it less than
+half an hour ago) is freed by the delete permit's wall clock on its writing while the panel says it owed
+(`acquire/obligations.py` `judge`; a row the sweep reads is now judged on that reading by both) · [849] a
+ratio deferral serves neither the floor compared nor the ratio observed (a dead path while
+`ingest.min_ratio` is 0 everywhere) · [914] a deletion veto no screen lifts · [212] a dead push token on a real device: not established without one (tried 2026-12-26: the dev store holds no failed nor revoked `push_subscription`, and the re-registration after `device.token_dead` is covered by `lib/push-registration.test.ts`; what a real device's SDK hands back after its token died is the part no test reaches).
 
 ## 5. Not defects: not built
 

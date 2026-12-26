@@ -1192,7 +1192,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             LIMIT 1
@@ -1221,7 +1221,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             ORDER BY id
@@ -1248,7 +1248,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NOT NULL
             ORDER BY released_at DESC, id DESC
@@ -1289,8 +1289,12 @@ class _SeedSubStore:
         media is not on disk yet); the dispatch-time correlation calls this to
         attach the destination so path-based HnR protection engages.
 
+        The hash is matched whatever its letter case, as :meth:`find_active_by_hash` reads it (row 922): a
+        row stored in another case than the one asked stayed path-less, and the permit, finding nothing
+        owed under the filed folder, let it go.
+
         Args:
-            info_hash: Torrent info-hash (hex string).
+            info_hash: Torrent info-hash (hex string), in any letter case.
             path: Absolute dispatched destination path.
 
         Returns:
@@ -1298,7 +1302,8 @@ class _SeedSubStore:
         """
         with _write_tx(self._conn):
             cur = self._conn.execute(
-                "UPDATE seed_obligation SET dispatched_path = ? WHERE info_hash = ? AND released_at IS NULL",
+                "UPDATE seed_obligation SET dispatched_path = ? "
+                "WHERE lower(info_hash) = lower(?) AND released_at IS NULL",
                 (path, info_hash),
             )
             return cur.rowcount
@@ -1325,7 +1330,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE dispatched_path IS NOT NULL
               AND satisfied_at IS NULL
@@ -1438,7 +1443,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE dispatched_path IS NULL
               AND released_at IS NULL
@@ -1471,7 +1476,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE dispatched_path IS NOT NULL
               AND released_at IS NULL
@@ -1492,7 +1497,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE satisfied_at IS NULL AND released_at IS NULL
             ORDER BY id
@@ -1515,7 +1520,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
             FROM seed_obligation
             WHERE released_at IS NULL
             ORDER BY id
@@ -1537,7 +1542,7 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since,
                    cross_seed_of, released_by, breach_seen_at
             FROM seed_obligation
             ORDER BY added_at DESC, id DESC
@@ -1710,6 +1715,23 @@ class _SeedSubStore:
             )
             return cur.rowcount
 
+    def set_seeding_since(self, obligation_id: int, since: int) -> int:
+        """Write the instant an open row's seeding is counted from (migration 050): its one deadline's origin.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+            since: Unix epoch seconds: the reading's instant minus the seed time read.
+
+        Returns:
+            The number of rows updated (0 when the row is released).
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE seed_obligation SET seeding_since = ? WHERE id = ? AND released_at IS NULL",
+                (since, obligation_id),
+            )
+            return cur.rowcount
+
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on a ``seed_obligation`` row.
 
@@ -1784,7 +1806,7 @@ class _SeedSubStore:
                 SELECT id, info_hash, source_tracker, dispatched_path,
                        min_seed_time_s, min_ratio, added_at,
                        satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                       satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                       satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
                 FROM seed_obligation
                 WHERE dispatched_path IS NOT NULL
                   AND released_at IS NULL
@@ -1807,7 +1829,7 @@ class _SeedSubStore:
                 RETURNING id, info_hash, source_tracker, dispatched_path,
                           min_seed_time_s, min_ratio, added_at,
                           satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                          satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                          satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
                 """,  # noqa: S608 — only "?" placeholders are formatted in; the ids are bound
                 (breached_at, *ids),
             ).fetchall()

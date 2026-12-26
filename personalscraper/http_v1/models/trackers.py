@@ -156,6 +156,7 @@ class TrackerModel(ContractModel):
         figures: The account's latest figures; ``None`` when unknown.
         trend: Where the ratio heads; ``None`` with too little history.
         alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.
+        release_ratio: The ratio that frees a torrent written on it today; ``None`` when none does.
         broken_obligations: Its broken obligations whose torrent left the client.
         enabled: The tracker's ``enabled`` setting.
         disabled: ``None`` while on; who switched it off and why otherwise.
@@ -169,6 +170,7 @@ class TrackerModel(ContractModel):
     figures: TrackerFiguresModel | None
     trend: Literal["up", "stable", "down", None]
     alert_threshold: float | None
+    release_ratio: float | None
     broken_obligations: list[BrokenObligationModel]
     enabled: bool
     disabled: TrackerDisabledModel | None
@@ -194,6 +196,7 @@ class TrackerModel(ContractModel):
             figures=None if tracker.figures is None else TrackerFiguresModel.from_figures(tracker.figures),
             trend=None if tracker.trend is None else tracker.trend.value,
             alert_threshold=tracker.alert_threshold,
+            release_ratio=tracker.release_ratio,
             broken_obligations=[BrokenObligationModel.from_broken(one) for one in tracker.broken_obligations],
             enabled=tracker.enabled,
             disabled=None if tracker.disabled is None else TrackerDisabledModel.from_disablement(tracker.disabled),

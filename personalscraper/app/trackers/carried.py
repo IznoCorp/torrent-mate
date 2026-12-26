@@ -59,7 +59,9 @@ def carry_obligation(
         if held:
             same = any(_comparable(one) == _comparable(obligation) for one in held)
             return CarriedAnswer.ALREADY_THERE if same else CarriedAnswer.DIFFERS
-        store.seed.add(obligation)
+        # Stored lower-case, as every v1 writer stores a hash (row 922): the readers fold the case, and a
+        # row kept in v0's letter case would be one a byte-exact match misses.
+        store.seed.add(replace(obligation, info_hash=asked))
     return CarriedAnswer.CARRIED
 
 

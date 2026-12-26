@@ -142,6 +142,8 @@ describe("the tracker panel's guidance under a ratio floor", () => {
 
   it("says a torrent is freed by its seed time or above the floor by a margin, never at the floor", async () => {
     await i18next.changeLanguage("fr");
+    // THE FIGURE, where the server names it (preprod reading, 2026-12-25: « d'une marge », with no figure).
+    expect(policyNote([], 2, false, 1.1)).toContain("1,10");
     const said = policyNote([], 2, false);
     expect(said).toContain(MARGIN);
     expect(said).toContain(SEED_TIME);

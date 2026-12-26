@@ -29,6 +29,7 @@ import { pageNow, stampOf } from "../../lib/clock";
 import { bindsEntry, entryKey, type Download, type Obligation, type Tracker } from "./queries";
 import { isComplete, isSearchable, trackerOffBy } from "./cross-seed-state";
 import { stateOf } from "./obligation-state";
+import { trackerName } from "../../lib/tracker-name";
 
 /** The tone each of the client's states wears — the legend reads the same map. */
 export const STATE_TONE: Readonly<Record<Download["state"], ChipTone>> = {
@@ -192,7 +193,7 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
       attributes: { "data-part": "torrents/origin", "data-origin": origin.value },
     },
     // NO TRACKER, NO MARK: an entry on none of the configured ones names none.
-    ...(entry.tracker === null ? [] : [{ label: entry.tracker, attributes: { "data-part": "torrents/tracker" } }]),
+    ...(entry.tracker === null ? [] : [{ label: trackerName(entry.tracker), attributes: { "data-part": "torrents/tracker" } }]),
   ];
   // A RELEASE TAKEN FREELEECH says so: the tracker's own statement at the grab's search, never a guess.
   if (entry.freeleech === true) {

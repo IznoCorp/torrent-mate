@@ -3307,6 +3307,8 @@ export interface components {
             trend: "up" | "stable" | "down" | null;
             /** @description the ratio under which the tracker is in alert — its own setting, distinct from the floor and the target — or null when none is set */
             alertThreshold: number | null;
+            /** @description the ratio that frees a torrent written on this tracker today: its floor plus the margin the engine judges with (the figure an obligation serves as `requiredRatio`), so the tracker's panel says the figure and not « a margin »; null when no ratio frees a torrent there — seed time alone does, or the tracker's rules are not written */
+            releaseRatio: number | null;
             /** @description the obligations the engine broke on this tracker, their torrent gone */
             brokenObligations: components["schemas"]["BrokenObligation"][];
             /** @description whether the tracker is switched on — read from the SAME setting the roster's switch and Réglages write, `tracker.providers.<name>.enabled`, so the two agree (a demand: nothing in the backend answers a tracker) */
