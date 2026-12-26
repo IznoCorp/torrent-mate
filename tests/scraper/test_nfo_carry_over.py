@@ -207,7 +207,7 @@ _OLD_STYLE = """<movie><title>{title}</title>{year}<tagline>Held.</tagline>{ids}
         ("Harbor Lights", "", "<id>tt7</id><tmdbid>9101</tmdbid>", True),
         # No id in common: the year, then the titles.
         ("Harbor Lights", "<year>1954</year>", "", False),
-        ("Les feux du port", "<year>1995</year>", "", True),
+        ("Las luces del puerto", "<year>1995</year>", "", True),
         ("Another Film", "", "", False),
         ("harbor lights (1995)", "", "<imdbid>tt9000001</imdbid>", True),
         ("", "", "<imdbid>tt9000001</imdbid>", False),
@@ -244,8 +244,8 @@ _EPISODE = """<episodedetails><title>{title}</title><showtitle>{show}</showtitle
 @pytest.mark.parametrize(
     ("title", "show", "ids", "kept"),
     [
-        ("Un", "The Quay (2031)", '<uniqueid type="tmdb">999</uniqueid>', True),
-        ("One", "Le quai", '<uniqueid type="tmdb">999</uniqueid>', True),
+        ("Uno", "The Quay (2031)", '<uniqueid type="tmdb">999</uniqueid>', True),
+        ("One", "El muelle", '<uniqueid type="tmdb">999</uniqueid>', True),
         ("One", "", "", True),
         ("Other", "", "", True),
         ("Other", "", '<uniqueid type="tmdb">999</uniqueid>', False),
@@ -290,9 +290,10 @@ def test_every_episode_of_a_double_file_stays(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "raw",
     [
-        _HELD.split("?>", 1)[1].replace("One light left.", "Un été.").encode("latin-1"),
-        _HELD.replace("One light left.", "Un été.").encode("utf-8") + b"\nhttps://provider.invalid/?tab=film&id=9101\n",
-        _HELD.replace("One light left.", "Un été.").replace("UTF-8", "UTF-16").encode("utf-16"),
+        _HELD.split("?>", 1)[1].replace("One light left.", "One £ left.").encode("latin-1"),
+        _HELD.replace("One light left.", "One £ left.").encode("utf-8")
+        + b"\nhttps://provider.invalid/?tab=film&id=9101\n",
+        _HELD.replace("One light left.", "One £ left.").replace("UTF-8", "UTF-16").encode("utf-16"),
     ],
     ids=["latin-1", "provider-address", "utf-16"],
 )
@@ -303,7 +304,7 @@ def test_an_nfo_kodi_reads_is_read(tmp_path: Path, raw: bytes) -> None:
 
     root = ET.fromstring(keep_what_nfo_held(_answered(), path))
 
-    assert root.findtext("tagline") == "Un été."
+    assert root.findtext("tagline") == "One £ left."
     assert root.findtext("trailer") == "https://video.invalid/watch?v=abc"
 
 
