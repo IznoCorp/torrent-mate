@@ -358,15 +358,15 @@ class TestSearchSaysTheTitleCause:
         assert verdict.outcome == "all_filtered"
         assert RefusalCause.TITLE not in verdict.refusals
 
-    def test_a_search_that_keeps_a_release_names_no_cause_though_another_film_was_dropped(self) -> None:
-        """Only a search that kept nothing says why: the film's own French release is taken."""
+    def test_a_search_that_keeps_a_release_counts_the_other_film_it_dropped(self) -> None:
+        """The film's own French release is taken, and what was left beside it is counted (film journey)."""
         releases = [
             _result("Distant.Lantern.2021.MULTi.1080p.WEB-NOGRP"),
             _result("Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP"),
         ]
         verdict = _orchestrator(releases).search(_movie(), QualityProfile())
         assert verdict.outcome == "available"
-        assert dict(verdict.refusals) == {}
+        assert dict(verdict.refusals) == {RefusalCause.TITLE: 1}
 
 
 class _ByQuery:
@@ -458,10 +458,10 @@ class TestTheCountComesFromTheAttemptThatStood:
         assert (verdict.raw_count, dict(verdict.refusals)) == (2, {RefusalCause.TITLE: 1, RefusalCause.LANGUAGE: 1})
 
     def test_a_release_taken_at_the_first_attempt_ends_the_search_without_a_retry(self) -> None:
-        """A French release of the wanted film: available at the first query, no second query, no cause."""
+        """A French release of the wanted film: available at the first query, no second query."""
         first = [_result(_OTHER_FILMS[0]), _result("Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP")]
         orchestrator, registry = _by_query(first, [_result(title) for title in _OTHER_FILMS])
         verdict = orchestrator.search(_movie(), QualityProfile())
         assert verdict.outcome == "available"
         assert len(registry.queries) == 1
-        assert dict(verdict.refusals) == {}
+        assert dict(verdict.refusals) == {RefusalCause.TITLE: 1}

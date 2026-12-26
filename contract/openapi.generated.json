@@ -1831,7 +1831,7 @@
       },
       "DownloadModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.",
+        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.\n    freeleech: What its tracker stated of the release when the grab that took it searched again;\n        ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.",
         "properties": {
           "addedAt": {
             "anyOf": [
@@ -1953,6 +1953,17 @@
               }
             ],
             "title": "Folder"
+          },
+          "freeleech": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeleech"
           },
           "ids": {
             "oneOf": [
@@ -2463,7 +2474,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search or one was never searched (the next pass takes it).\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search or one was never searched (the next pass takes it).\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -2655,6 +2666,16 @@
             "title": "Searchinconclusive"
           },
           "searchRefusals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRefusalsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "searchSetAside": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SearchRefusalsModel"
@@ -6678,8 +6699,10 @@
           "acquisition.follow_shared",
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
+          "acquisition.nothing_sought",
           "follow.not_restorable",
           "follow.ambiguous",
+          "follow.paused",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

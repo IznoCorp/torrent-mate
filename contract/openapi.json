@@ -2463,7 +2463,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.ambiguous` when two rows hold the key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/Problem"
@@ -9397,6 +9404,10 @@
             "$ref": "#/components/schemas/SearchRefusals",
             "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857)"
           },
+          "searchSetAside": {
+            "$ref": "#/components/schemas/SearchRefusals",
+            "description": "what the latest search that KEPT a release refused beside it, for a row whose release is offered or taken and not yet filed: the panel says the size ceiling or a freeleech-only tracker refused the others. Never served with a refusal of the same row: `searchRefusals` is of a search that kept none. Left out when that search refused no release"
+          },
           "owned": {
             "type": "integer",
             "description": "episodes held. Shows only"
@@ -12537,6 +12548,13 @@
               }
             ],
             "description": "when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954); null unless the download is still downloading, its grab still exists and the last pass held it back"
+          },
+          "freeleech": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "what the tracker stated of the release when the grab that took it searched again, just before adding the torrent: true freeleech, false not stated freeleech (counted, in whole or in part: a half-counted release is false); null when the tracker did not say, no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand), or the grab kept no reading of its own (the search pass's earlier reading is never served in its place). A fact of the grab: a freeleech window that closed since is not read back"
           }
         },
         "required": [
@@ -14689,8 +14707,10 @@
           "acquisition.follow_shared",
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
+          "acquisition.nothing_sought",
           "follow.not_restorable",
           "follow.ambiguous",
+          "follow.paused",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

@@ -973,6 +973,10 @@ class CandidateSubStore(Protocol):
         """Return the candidate set of one wanted row, the best rank first."""
         ...
 
+    def record_taken(self, wanted_id: int, info_hash: str, *, freeleech: bool | None, read_at: int) -> bool:
+        """Keep what the grab's own search read of the release it took, dated of that reading."""
+        ...
+
 
 @runtime_checkable
 class SuggestionSubStore(Protocol):

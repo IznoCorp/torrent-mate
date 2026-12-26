@@ -357,10 +357,13 @@ class SearchPassMixin(PassGatesMixin):
             verdict.outcome,
             found,
             best=_chosen_summary(verdict.chosen),
-            # Only a search that read releases and kept none says why (row 857): one that concluded with
-            # nothing takeable, or a dead swarm. An available one kept some; an outage read nothing.
+            # A search that read releases says why it left those it left (row 857): one that concluded with
+            # nothing takeable, a dead swarm, and one that kept a release while a filter refused others, so a
+            # screen can say the size ceiling refused them. An outage read nothing.
             refusals=_refusals_of(verdict)
-            if verdict.disposition == "not_found" or verdict.outcome == "no_seeders"
+            if verdict.disposition == "not_found"
+            or verdict.outcome == "no_seeders"
+            or (verdict.disposition == "available" and verdict.refusals)
             else None,
         )
         # Right after the verdict, before the status (the #320 order): a crash in between

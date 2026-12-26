@@ -45,14 +45,12 @@ Nothing known.
 | Acquisition | A download complete whose torrent the triage keeps (seeding only, or not this instance's) is said in « À traiter », but no act of the interface ends its request: only the mark lifted in qBittorrent does | code: `features/acquisition/request-drop.ts:64` refuses a grabbed request; no operation abandons a grabbed wanted row |
 | Acquisition | A download complete the arrival watch will not take for another cause than the triage (the ingest record already lists its hash, or its tunnel is done or closed « superseded ») and no open tunnel carries stays « En cours » at « arrivée » with no reason | code: `app/tunnels/arrivals.py:550` (`is_ingested`, `_free`), not seen on the application |
 | Acquisition | A film filed leaves the three tabs while its Plex check is still owed: about 50 s of « Rien en cours. » and « Aucun suivi. », with nothing saying the check is pending [film journey] | seen on dev: the engine removes the film's follow at the filing, before Plex agrees (log `tunnel.waiting` `rung=plex`, then `tunnel.plex_agrees`) |
-| Acquisition | The cost limits' refusal card and the freeleech-only filter were never seen on a real search: the one film played was taken, and every release offered was stated freeleech [film journey] | to play on dev: a search whose every release a limit refuses, and a counted release on a tracker of `acquire.freeleech_only_trackers` |
 | Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
 | Library | A library whose first read failed, or is still out, is drawn as an empty library under « 0 affichés sur 0 »: the list reads the harness's phase, always ready on a served build, not its own query [651] | code: `features/library/library-list.tsx:160-184`, `app/arrival.ts:47` |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
 | Library | The delete dialog says before the act only the seeding debts the client's entries show: a folder owed by a torrent that left the client, or one whose seeding state is not recorded, is still said kept only after the press | the exact verdict needs a dry-run deletion operation the contract does not hold; `features/library/delete-dialog.ts` (`readOwed`), `app/library/deletion.py:234` |
 | Sign-in | Plex sign-in on the preprod, never played end to end [741] | to play on the preprod with a Plex account: the door's refusals are tested, an unconfigured server now says so, but no session was opened through plex.tv by an agent (2026-12-26: it holds no Plex account to claim a PIN with) |
-| Follow | The server queues a search for a follow that is paused or holds no open ask, and the idle pass tells nobody; the interface no longer offers that search (journeys of 2026-12-25) | code: `app/acquisition/triggers.py:147`; a refusal needs its own problem code |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
@@ -66,11 +64,9 @@ the sandbox purge journals and releases after the client's delete, with no inten
 lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py:1577`) · [film journey] a search that takes a release stores none of its
-refusals, so no screen says the size ceiling refused the others: `wanted.last_search_refusals_json` is
-written only when nothing was kept (`acquire/_search_pass.py:363`) · [film journey] neither the
-torrent card nor the film sheet says the release taken was freeleech, though
-`wanted_candidate.freeleech` holds it: `Download` serves no such field.
+(`acquire/orchestrator.py:1577`) · [film journey] the film sheet does not say the release taken was
+freeleech: `Download.freeleech` serves it and the torrent card and its panel say it, but the sheet
+reads no download.
 
 Files and index: [690] an archive extraction overwrites a same-named file · [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
@@ -99,12 +95,9 @@ established from it on 2026-12-26 · [765] the journey panel may keep an empty a
 stale time (the old `panel-journey.ts:230`; the file has moved since and the case was not reproduced on
 2026-12-26) · [850] a write the outbox holds is announced as done by the verbs that do not read the held
 answer; the system levers and « Vu » now say it, the other call sites of `send` were not read again ·
-[preprod reading] a finished download's rung reads « téléchargé fait » with no date
-before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod reading] two posters for
+[preprod reading] two posters for
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
-default, `conf/models/scraper.py:38`), the torrent card the follow's French poster · [film journey]
-the « ajouté à votre liste » toast covers the add screen's search field
-and the top of its type tabs until dismissed.
+default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
 the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the

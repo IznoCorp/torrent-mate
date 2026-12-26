@@ -307,6 +307,7 @@ class Stores:
         season: int | None = 1,
         episode: int | None = 10,
         ref: MediaRef | None = None,
+        claimed_at: int = NOW,
     ) -> int:
         """Add a wanted row committed to a torrent.
 
@@ -317,6 +318,7 @@ class Stores:
             season: Its season.
             episode: Its episode.
             ref: Its provider ids.
+            claimed_at: When the grab that took it claimed the row.
 
         Returns:
             The wanted row's id.
@@ -332,6 +334,9 @@ class Stores:
                 episode=episode,
             )
         )
+        # As the grab does: a search concluded the row takeable, then the grab claims it and commits the hash.
+        self.seeding.wanted.set_status(wanted_id, "available")
+        self.seeding.wanted.claim_for_grab(wanted_id, claimed_at)
         self.seeding.wanted.mark_grabbed(wanted_id, info_hash)
         return wanted_id
 

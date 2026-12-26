@@ -20,7 +20,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
 from personalscraper.app.acquisition.triggers import AcquisitionRuns
-from personalscraper.app.errors import AppBadRequest, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import SchedulesConfig
@@ -72,11 +72,12 @@ def _triggers(
     )
 
 
-def _followed(world: FollowWorld) -> int:
+def _followed(world: FollowWorld, *, waiting: bool = True) -> int:
     """Alice follows :data:`SHOW`; its prime is settled away so the queue is empty.
 
     Args:
         world: The world.
+        waiting: Whether one episode of it waits on a search (season 1, episode 9): a search has an ask to take.
 
     Returns:
         The follow's row.
@@ -85,6 +86,8 @@ def _followed(world: FollowWorld) -> int:
     (row,) = world.store.follow.find_all_by_ref(SHOW.ref(), kind="show")
     assert row.id is not None
     world.settle_all()
+    if waiting:
+        world.episode(row.id, 1, 9, "pending")
     return row.id
 
 
@@ -178,6 +181,40 @@ def test_a_search_is_queued_for_its_follow_and_joined_when_asked_again(world: Fo
 
     assert first == second
     assert _queued(world) == [(first, AcquisitionJob(JobKind.SEARCH, followed_id=row))]
+
+
+def test_a_search_of_a_paused_follow_is_refused_and_queues_nothing(world: FollowWorld) -> None:
+    """No pass takes a paused follow's rows: its search is refused by its own code, never an idle pass.
+
+    The server queued the search, the pass skipped every row of the follow, and nobody was told (journeys
+    of 2026-12-25).
+    """
+    _followed(world)
+    world.follows.set_pause(actor(ALICE), SHOW, True)
+
+    with pytest.raises(AppConflict) as refused:
+        _triggers(world).search(actor(ALICE), SHOW)
+
+    assert refused.value.code is RefusalCode.FOLLOW_PAUSED
+    assert refused.value.params == {"followedId": SHOW.wire}
+    assert _queued(world) == []
+
+
+@pytest.mark.parametrize("status", [None, "available", "grabbed", "done", "abandoned"])
+def test_a_search_of_a_follow_with_no_open_ask_is_refused_and_queues_nothing(
+    world: FollowWorld, status: str | None
+) -> None:
+    """A follow none of whose rows waits on a search has nothing to search: refused, by its own code."""
+    row = _followed(world, waiting=False)
+    if status is not None:
+        world.episode(row, 1, 2, status)
+
+    with pytest.raises(AppConflict) as refused:
+        _triggers(world).search(actor(ALICE), SHOW)
+
+    assert refused.value.code is RefusalCode.ACQUISITION_NOTHING_SOUGHT
+    assert refused.value.params == {"followedId": SHOW.wire}
+    assert _queued(world) == []
 
 
 def test_a_search_behind_a_running_one_is_queued_never_refused(world: FollowWorld) -> None:
