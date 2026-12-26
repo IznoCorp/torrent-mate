@@ -444,9 +444,12 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
     """The seven figures, in the contract's order."""
-    _item(config, "movie", nfo="valid", provider="tmdb")
-    _item(config, "movie", nfo="invalid", provider=None)
-    _item(config, "show", nfo=None, provider="tvdb")
+    for item in (
+        _item(config, "movie", nfo="valid", provider="tmdb"),
+        _item(config, "movie", nfo="invalid", provider=None),
+        _item(config, "show", nfo=None, provider="tvdb"),
+    ):
+        _live(config, item)
     _sql(
         config,
         "INSERT INTO scan_run (mode, status, started_at, generation) VALUES ('full', 'ok', ?, 1)",
@@ -456,7 +459,7 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
     facts = _reads(config, store, clock).index_health()
 
     assert [(fact.id, fact.count, fact.state, fact.parts) for fact in facts] == [
-        ("items", 3, None, {"files": 0, "movies": 2, "shows": 1}),
+        ("items", 3, None, {"files": 3, "movies": 2, "shows": 1}),
         ("last_scan", None, "succeeded", None),
         ("repair_queue", 0, "none", None),
         ("outbox", 0, "none", None),
@@ -465,6 +468,36 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
         ("unidentified", 1, "to_clean", None),
     ]
     assert (facts[1].at, facts[1].mode) == (int(clock.now) - 100, "full")
+
+
+def _live(config: Config, item: int) -> None:
+    """Give one item a live file, as a title the library lists holds.
+
+    Args:
+        config: The configuration.
+        item: The item's id.
+    """
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES (?, 'd', ?, 1)", f"u{item}", f"/vol/{item}")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, ?)", disk, f"films/Film {item}")
+    release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+    _file(config, release, folder, "film.mkv")
+
+
+def test_a_title_with_no_live_file_is_not_counted_among_the_library_s(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Row 760: Système counted every row of the index, the library the live titles alone."""
+    _live(config, _item(config, "movie", nfo="valid", provider="tmdb"))
+    gone = _item(config, "movie", nfo="valid", provider="tvdb")
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('gone', 'd', '/vol/gone', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Gone (2020)')", disk)
+    _file(config, _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", gone), folder, "x.mkv", deleted_at=100)
+    _item(config, "show", nfo="valid", provider="tvdb")
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert facts["items"].count == 1
+    assert facts["items"].parts == {"files": 1, "movies": 1, "shows": 0}
 
 
 def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store: AppStore, clock: _Clock) -> None:

@@ -875,14 +875,18 @@ class LibraryReader:
     def index_figures(self) -> IndexFigures:
         """Count what the index holds and what waits on it.
 
+        A TITLE IS COUNTED WHILE A FILE OF IT LIVES (row 760): the library lists the live items alone, and
+        Système counted every row — an item whose files are all tombstoned stood in « Films » on one screen
+        and on no other.
+
         Returns:
             The figures.
         """
         row = self._conn.execute(
             "SELECT"
-            " (SELECT COUNT(*) FROM media_item) AS items,"
-            " (SELECT COUNT(*) FROM media_item WHERE kind = 'movie') AS movies,"
-            " (SELECT COUNT(*) FROM media_item WHERE kind = 'show') AS shows,"
+            f" (SELECT COUNT(*) FROM media_item m WHERE {_LIVE_SQL}) AS items,"
+            f" (SELECT COUNT(*) FROM media_item m WHERE m.kind = 'movie' AND {_LIVE_SQL}) AS movies,"
+            f" (SELECT COUNT(*) FROM media_item m WHERE m.kind = 'show' AND {_LIVE_SQL}) AS shows,"
             " (SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL) AS files,"
             " (SELECT COUNT(*) FROM media_item WHERE nfo_status = 'invalid') AS nfo_invalid,"
             " (SELECT COUNT(*) FROM media_item WHERE nfo_status = 'missing' OR nfo_status IS NULL) AS nfo_missing,"
