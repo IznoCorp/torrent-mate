@@ -21,7 +21,8 @@ Brought to `1bc8ed66e` on 2026-12-26. « [film journey] » marks what the journe
 dev that day, played end to end under the cost limits; what the pull requests merged since already
 fixed of it is not here. Five rows of the old record noted « before the switchover » had been neither
 fixed nor carried over on 2026-12-25 ([651], [664], [665], [666], [668]): each was read again in the
-code at `1bc8ed66e`, and what is still true of it is below, under its old number.
+code at `1bc8ed66e`, and what is still true of it is below, under its old number ([664] was fixed
+by torrent-mate#1544).
 
 A defect the operator or a tester reports enters here the same day, in their words.
 
@@ -47,7 +48,6 @@ Nothing known.
 | Acquisition | The cost limits' refusal card and the freeleech-only filter were never seen on a real search: the one film played was taken, and every release offered was stated freeleech [film journey] | to play on dev: a search whose every release a limit refuses, and a counted release on a tracker of `acquire.freeleech_only_trackers` |
 | Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
 | Library | A library whose first read failed, or is still out, is drawn as an empty library under « 0 affichés sur 0 »: the list reads the harness's phase, always ready on a served build, not its own query [651] | code: `features/library/library-list.tsx:160-184`, `app/arrival.ts:47` |
-| Library | A show's library rescrape ignores `allow_synthetic_rename_on_unmatched`: a special, or an episode the provider does not list, is renamed to another episode's identity or to a made-up title, and its NFO and thumbnail are deleted (journalled); no video is lost [664] | code: `maintenance/rescraper.py:1126` (`match_episode_files` left at its default `True`) |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
 | Library | The delete dialog says before the act only the seeding debts the client's entries show: a folder owed by a torrent that left the client, or one whose seeding state is not recorded, is still said kept only after the press | the exact verdict needs a dry-run deletion operation the contract does not hold; `features/library/delete-dialog.ts` (`readOwed`), `app/library/deletion.py:234` |
