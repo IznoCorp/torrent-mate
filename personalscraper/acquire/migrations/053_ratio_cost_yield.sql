@@ -1,4 +1,4 @@
--- 054: what a release costs in ratio, and what a held torrent gives back.
+-- 053: what a release costs in ratio, and what a held torrent gives back.
 --
 -- The operator's ratio module, form B (2026-12-25), parts 2 and 4: it measures and shows, nothing here
 -- decides a download, a removal or a seeding obligation.
@@ -59,7 +59,7 @@ CREATE TABLE torrent_upload_day (
     PRIMARY KEY (info_hash, day)
 );
 
-INSERT OR IGNORE INTO schema_version(version) VALUES (54);
-PRAGMA user_version = 54;
+INSERT OR IGNORE INTO schema_version(version) VALUES (53);
+PRAGMA user_version = 53;
 
 COMMIT;

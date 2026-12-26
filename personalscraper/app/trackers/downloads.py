@@ -193,7 +193,7 @@ class Download:
             say, no grab of this instance took this entry, or the grab kept no reading of its own.
         ratio_cost: What taking it added to the account's counted download, fixed at the grab; its factor is
             ``None``, the cost unknown, when the tracker did not say or the grab precedes the recording
-            (migration 054). ``None`` when no grab of this instance took this entry, a cross-seed's included.
+            (migration 053). ``None`` when no grab of this instance took this entry, a cross-seed's included.
     """
 
     info_hash: str

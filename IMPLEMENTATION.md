@@ -239,7 +239,7 @@ are still open.
   2. the ratio cost of each release (its size times the tracker's download factor), stored on the
      candidate and on the grab, and shown; the counted download by environment (prod, preprod, dev).
      **Built**: the factor each tracker states (digitalcore states a flag only), unknown where it states
-     none; fixed on the grab at the take (`grab_cost`, migration 054); on the release picker, the
+     none; fixed on the grab at the take (`grab_cost`, migration 053); on the release picker, the
      journey, the torrent's card and panel; the counted download of the environment's own grabs over 7
      and 30 days on the tracker's panel, dated from the start of the recording;
   3. then, on about two weeks of recorded grabs: the ranking that counts the cost (freeleech first,
@@ -247,7 +247,7 @@ are still open.
      then on the preprod;
   4. the yield of each held torrent (upload gained per GiB kept), sampled by the seed sweep and kept
      after the torrent's removal. It sees production's torrents only once v1 runs there. **Built**: one
-     figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 054; the days kept 90
+     figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 053; the days kept 90
      days, a removed torrent two years), the yield since the add and over the last 7 days on the
      torrent's panel, « pas assez de relevés » under a day of history.
 - **Form C, after the switchover (group C), on his word only** — his original request: a « downloaded

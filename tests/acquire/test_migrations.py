@@ -22,6 +22,7 @@ import pytest
 
 from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
+from personalscraper.core.sqlite._migrate import _migration_version
 
 # ---------------------------------------------------------------------------
 # Paths to real migration artefacts
@@ -30,7 +31,7 @@ from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 
 # Latest applied migration of the full chain (bump alongside every new script).
-_LATEST_VERSION = 54
+_LATEST_VERSION = 53
 
 _EXPECTED_TABLES = {
     "followed_series",
@@ -121,6 +122,11 @@ class TestAcquireMigrations:
         apply_migrations(conn, MIGRATIONS_DIR)
         assert _user_version(conn) == _LATEST_VERSION
 
+    def test_no_number_is_missing(self) -> None:
+        """A number skipped is a script to come that no store would ever run: the runner starts above the last one."""
+        numbers = sorted(_migration_version(script) for script in MIGRATIONS_DIR.glob("*.sql"))
+        assert numbers == list(range(numbers[0], numbers[-1] + 1))
+
     def test_all_tables_present(self, tmp_path: Path) -> None:
         """After applying the full chain, all 6 domain tables + schema_version exist."""
         db_path = tmp_path / "acquire.db"
@@ -192,7 +198,7 @@ class TestAcquireMigrations:
                 50,
                 51,
                 52,
-                54,
+                53,
             )
         ]
         assert rows == expected

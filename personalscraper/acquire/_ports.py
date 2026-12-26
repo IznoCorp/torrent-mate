@@ -1050,7 +1050,7 @@ class CandidateSubStore(Protocol):
 
 @runtime_checkable
 class GrabCostSubStore(Protocol):
-    """Writer + reader for the ``grab_cost`` table (migration 054)."""
+    """Writer + reader for the ``grab_cost`` table (migration 053)."""
 
     def record(self, grab: GrabCost) -> None:
         """Keep what a grab cost; a grab recorded twice keeps its first figures."""
@@ -1071,7 +1071,7 @@ class GrabCostSubStore(Protocol):
 
 @runtime_checkable
 class TorrentUploadSubStore(Protocol):
-    """Writer + reader for the ``torrent_upload`` and ``torrent_upload_day`` tables (migration 054)."""
+    """Writer + reader for the ``torrent_upload`` and ``torrent_upload_day`` tables (migration 053)."""
 
     def sample(self, readings: Sequence[UploadReading], now: int) -> None:
         """Add one pass's readings, one figure per torrent and Paris day, and drop what is past its age."""

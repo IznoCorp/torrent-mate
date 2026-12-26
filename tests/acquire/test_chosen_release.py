@@ -33,7 +33,8 @@ from personalscraper.acquire.domain import (
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService, RunSummary
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.api.torrent._base import TorrentLimits, TorrentSource
+from personalscraper.api.torrent._base import TorrentItem, TorrentLimits, TorrentSource
+from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._ranking import RankingConfig
@@ -62,10 +63,52 @@ _PREFER_DRAUPNIRR = RankingConfig(
 
 
 class _Client:
-    """A torrent client that records what it is asked to add (real methods: the grab checks its protocols)."""
+    """A torrent client that records what it is asked to add (real methods: the grab checks its protocols).
+
+    Attributes:
+        added: Every hash it was asked to add, a duplicate included: like the real ones, it answers a
+            duplicate's hash as a success.
+        unreadable: Whether its listings fail.
+    """
 
     def __init__(self) -> None:
         self.added: list[str] = []
+        self.unreadable = False
+
+    def get_completed(self) -> list[TorrentItem]:
+        """Answer that nothing is complete.
+
+        Returns:
+            No torrent.
+        """
+        return []
+
+    def get_all_hashes(self) -> set[str]:
+        """List what was added.
+
+        Returns:
+            The hashes.
+        """
+        return set(self.added)
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Look torrents up among those added.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            Those held.
+
+        Raises:
+            TorrentUnreachableError: The client is :attr:`unreadable`.
+        """
+        if self.unreadable:
+            raise TorrentUnreachableError(provider="qbittorrent", http_status=0, message="refused")
+        return [
+            TorrentItem(hash=one, name=one, size_bytes=1, progress=1.0, state="uploading")
+            for one in sorted(hashes & set(self.added))
+        ]
 
     def add(
         self,
@@ -1354,3 +1397,81 @@ def test_a_cost_that_cannot_be_written_never_fails_the_grab(
     summary, _ = _grab(store, client, [_result(_BEST, seeders=90), _result(_SECOND, seeders=40)])
 
     assert summary.grabbed == 1 and client.added == ["hash-aaa"]
+
+
+def test_a_release_the_client_already_holds_is_not_a_second_download(store: ConcreteAcquireStore) -> None:
+    """Nothing is downloaded when the torrent is already there: its cost stays the one really paid.
+
+    The client answers a duplicate add as a success, so the second row is grabbed all the same; the tracker
+    counted the release once, at the first take's factor, whatever it states today.
+    """
+    client = _Client()
+    paid = dataclasses.replace(_result(_BEST, seeders=90), download_factor=1.0)
+    wanted_id = _available(store, 5, candidates=[_BEST])
+    searched = store.candidates.list_for(wanted_id)
+    _grab(store, client, [paid])
+
+    # Its library copy deleted, the episode is asked again a day later: the torrent still seeds.
+    assert store.wanted.requeue_missing(wanted_id)
+    store.wanted.set_status(wanted_id, "available")
+    store.candidates.replace(wanted_id, searched)
+    free_now = dataclasses.replace(paid, download_factor=0.0, is_freeleech=True, freeleech_stated=True)
+    with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW + 86_400):
+        summary, _ = _grab(store, client, [free_now])
+
+    assert summary.grabbed == 1 and client.added == ["hash-aaa", "hash-aaa"], "the row is met by the torrent held"
+    [cost] = store.grab_costs.taken_since(0)
+    assert (cost.taken_at, cost.cost.download_factor) == (_PINNED_NOW, 1.0)
+    [candidate] = store.candidates.list_for(wanted_id)
+    assert (candidate.searched_at, candidate.freeleech) == (1, None), "today's freeleech is no fact of its take"
+
+
+def test_a_grab_over_a_client_that_could_not_be_read_has_an_unknown_cost(store: ConcreteAcquireStore) -> None:
+    """The torrent may have been there already: the grab is counted with an unknown cost, and never fails."""
+    _available(store, 5, candidates=[_BEST])
+    client = _Client()
+    client.unreadable = True
+
+    summary, _ = _grab(store, client, [dataclasses.replace(_result(_BEST, seeders=90), download_factor=1.0)])
+
+    assert summary.grabbed == 1
+    [cost] = store.grab_costs.taken_since(0)
+    assert cost.cost.download_factor is None and cost.cost.size_bytes > 0
+
+
+def test_a_torrent_the_listings_hide_is_still_held(store: ConcreteAcquireStore) -> None:
+    """The client that reads a category past what its listings hide is asked that way, uncategorised included."""
+
+    class _Hiding(_Client):
+        """A client whose listings show nothing of what it holds."""
+
+        def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+            """Hide everything.
+
+            Args:
+                hashes: Unused.
+
+            Returns:
+                No torrent.
+            """
+            return []
+
+        def held_category(self, info_hash: str) -> str | None:
+            """Answer « uncategorised » for what is held.
+
+            Args:
+                info_hash: The hash asked.
+
+            Returns:
+                ``""`` held, ``None`` not held.
+            """
+            return "" if info_hash in self.added else None
+
+    client = _Hiding()
+    client.added.append("hash-aaa")
+    _available(store, 5, candidates=[_BEST])
+
+    summary, _ = _grab(store, client, [dataclasses.replace(_result(_BEST, seeders=90), download_factor=1.0)])
+
+    assert summary.grabbed == 1
+    assert store.grab_costs.taken_since(0) == []

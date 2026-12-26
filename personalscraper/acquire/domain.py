@@ -833,7 +833,7 @@ class WantedCandidate:
             fact was kept (migration 049). Unknown is never free.
         download_factor: The share of the size the tracker counts (0 freeleech, 0.5 silverleech, 1
             whole), ``None`` when it did not say, and for a counted candidate stored before the factor
-            was kept (migration 054).
+            was kept (migration 053).
     """
 
     rank: int

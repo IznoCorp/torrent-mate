@@ -22,8 +22,10 @@ recovery rather than skipping it forever.
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -114,6 +116,8 @@ def _torrent(hash_: str, *, tags: list[str]) -> MagicMock:
     # Deterministic mid-download progress: the reconcile sweep now reads it for
     # the download-event emission (a bare MagicMock compares truthy vs 1.0).
     item.progress = 0.5
+    # Added when the test runs, like the torrent of a grab that just crashed.
+    item.added_on = datetime.now()
     return item
 
 
@@ -236,6 +240,38 @@ class TestCrashWindowRecovery:
         # Its cost is a grab of UNKNOWN cost: what the tracker counted was read by the grab that died.
         [cost] = store.grab_costs.taken_since(0)
         assert (cost.info_hash, cost.tracker, cost.cost) == (_HASH, _TRACKER, RatioCost(1_024, None))
+
+    def test_a_recovered_grab_whose_tracker_publishes_no_hash_is_counted(self, store: ConcreteAcquireStore) -> None:
+        """No stored candidate can name it: the torrent's own obligation does, and the client gives its size."""
+        rowid = _searching_row(store)
+        store.candidates.replace(rowid, [dataclasses.replace(_candidate(_HASH), info_hash=None)])
+        store.wanted.record_grab_intent(rowid, _HASH)
+        items = {_HASH: _torrent(_HASH, tags=[_TRACKER])}
+        client = MagicMock()
+        client.get_by_hashes.return_value = list(items.values())
+        rec = DeleteAuthority(
+            store=store, torrent_client=client, economy=_ECONOMY, event_bus=EventBus()
+        ).record_grab_obligation
+
+        reconcile_wanted(store, _ownership(owns=False), client_items=items, event_bus=_BUS, record_obligation=rec)
+
+        [cost] = store.grab_costs.taken_since(0)
+        assert (cost.info_hash, cost.tracker, cost.cost) == (_HASH, _TRACKER, RatioCost(1_024, None))
+
+    def test_a_recovered_grab_of_a_torrent_already_there_costs_nothing_more(self, store: ConcreteAcquireStore) -> None:
+        """The client added it before the row was claimed: the crashed grab downloaded nothing."""
+        rowid = _searching_row(store)
+        store.candidates.replace(rowid, [_candidate(_HASH)])
+        store.wanted.record_grab_intent(rowid, _HASH)
+        claimed_at = store.wanted.get(rowid).last_search_at  # type: ignore[union-attr]
+        assert claimed_at is not None
+        held = _torrent(_HASH, tags=[_TRACKER])
+        held.added_on = datetime.fromtimestamp(claimed_at - 60)
+
+        summary = reconcile_wanted(store, _ownership(owns=False), client_items={_HASH: held}, event_bus=_BUS)
+
+        assert summary.confirmed_grabbed == 1
+        assert store.grab_costs.taken_since(0) == []
 
     def test_absent_torrent_clears_the_intent_and_reopens_the_row(self, store: ConcreteAcquireStore) -> None:
         """The add never landed: the hash is cleared and the row is searchable again."""

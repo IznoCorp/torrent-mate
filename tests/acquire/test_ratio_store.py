@@ -1,4 +1,4 @@
-"""``grab_cost`` and ``torrent_upload`` (migration 054): written once, sampled daily, bounded, served."""
+"""``grab_cost`` and ``torrent_upload`` (migration 053): written once, sampled daily, bounded, served."""
 
 from __future__ import annotations
 
@@ -90,11 +90,11 @@ def _reading(info_hash: str, counter: int) -> UploadReading:
 
 
 def test_the_migration_keeps_every_candidate_and_knows_only_what_was_said(tmp_path: Path) -> None:
-    """A freeleech candidate stored before 054 has the factor 0; a counted one was whole or half: unknown."""
+    """A freeleech candidate stored before 053 has the factor 0; a counted one was whole or half: unknown."""
     before = tmp_path / "before"
     before.mkdir()
     for script in _MIGRATIONS_DIR.glob("*.sql"):
-        if _migration_version(script) < 54:
+        if _migration_version(script) < 53:
             shutil.copy(script, before / script.name)
     conn = sqlite3.connect(tmp_path / "acquire.db", isolation_level=None)
     apply_migrations(conn, before)
