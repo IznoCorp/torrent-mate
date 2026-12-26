@@ -43,10 +43,12 @@ export function ratingOf(value: number): string {
   return written(value, 1);
 }
 
-// THE UNITS A BYTE COUNT IS WRITTEN IN, each a thousand of the one before —
-// the decimal units the client and the disks both count in.
-const BYTE_UNITS = ["b", "kb", "mb", "gb", "tb"] as const;
-const THOUSAND = 1000;
+// THE UNITS A BYTE COUNT IS WRITTEN IN, each 1024 of the one before: the binary units, named as such
+// (« Mio », « Gio », « Tio »). The trackers count an account's volumes in 1024s and the Trackers page wrote
+// them « Tio » while its Torrents tab wrote a torrent's size in decimal « Go »: two unit systems on one
+// screen (preprod reading, 2026-12-26). Every size the interface says is now the same count.
+const BYTE_UNITS = ["b", "kib", "mib", "gib", "tib"] as const;
+const STEP = 1024;
 
 /**
  * A byte count in the largest unit that keeps it at one or more, and its unit's word.
@@ -57,8 +59,9 @@ const THOUSAND = 1000;
 function scaled(bytes: number): { value: string; unit: string } {
   let unit = 0;
   let value = bytes;
-  while (value >= THOUSAND && unit < BYTE_UNITS.length - 1) {
-    value /= THOUSAND;
+  // ROUNDED BEFORE THE UNIT IS CHOSEN, so « 1 024 Mio » is never written for a count just under the next unit.
+  while (Math.round(value) >= STEP && unit < BYTE_UNITS.length - 1) {
+    value /= STEP;
     unit += 1;
   }
   // A WHOLE NUMBER OF BYTES HAS NO DECIMAL; a figure under ten keeps one.
@@ -67,7 +70,7 @@ function scaled(bytes: number): { value: string; unit: string } {
 }
 
 /**
- * A size, as the interface writes it: « 766 Mo ».
+ * A size, as the interface writes it: « 766 Mio ».
  *
  * @param bytes The size in bytes.
  * @returns The size in words.
@@ -77,7 +80,7 @@ export function sizeOf(bytes: number): string {
 }
 
 /**
- * A rate, as the interface writes it: « 2,4 Mo/s ».
+ * A rate, as the interface writes it: « 2,4 Mio/s ».
  *
  * @param bytesPerSecond The rate.
  * @returns The rate in words.

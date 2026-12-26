@@ -64,14 +64,14 @@ const obligation = {
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the lead of a removal nothing holds back
-const OWED = "Un partage est encore dû sur c411 pour « Yannick »."; // french-ok: the debt's sentence, as rendered
+const OWED = "Un partage est encore dû sur C411 pour « Yannick »."; // french-ok: the debt's sentence, as rendered
 const DUE_ON = "Échéance connue : le "; // french-ok: the date the reads know, as rendered
 const NO_DATE = "Son échéance n'est pas connue."; // french-ok: a debt the reads serve no date for
 // french-ok: who rules, said after every debt
 const SERVER_RULES = "Le serveur décide à la suppression s'il garde ce dossier, et le dit.";
 // french-ok: the verdicts the dialog said before the server had ruled
 const VERDICTS = ["ne part pas", "le serveur garde ce dossier", "reste en place"];
-const UNWRITTEN = "Les règles de partage de c411 ne sont pas renseignées"; // french-ok: rules not written
+const UNWRITTEN = "Les règles de partage de C411 ne sont pas renseignées"; // french-ok: rules not written
 const UNREAD = "Les obligations de partage n'ont pas pu être lues."; // french-ok: the reads failed
 
 /** Every sentence of the dialog's body. */
@@ -120,7 +120,7 @@ describe("the delete dialog over a medium a tracker is still owed", () => {
     await openDeleteDialog([SAMBRE, { ...YANNICK, kind: "show" as const }]);
 
     expect(body()).toContain(EXACTLY);
-    expect(body()).not.toContain("c411");
+    expect(body()).not.toContain("C411");
   });
 
   it("says a debt with no date runs while the obligation does", async () => {

@@ -78,7 +78,7 @@ describe("an entry on no configured tracker", () => {
     expect(shown.dialogs).toHaveLength(1);
     const words = JSON.stringify(shown.dialogs[0]);
     expect(words).not.toContain("null");
-    expect(words).toContain("c411");
+    expect(words).toContain("C411");
   });
 });
 

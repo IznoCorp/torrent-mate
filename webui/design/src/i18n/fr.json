@@ -650,10 +650,8 @@
       },
       "units": {
         "b": "o",
-        "kb": "Ko",
-        "mb": "Mo",
-        "gb": "Go",
-        "tb": "To",
+        "kib": "Kio",
+        "mib": "Mio",
         "gib": "Gio",
         "tib": "Tio"
       },

@@ -30,6 +30,7 @@ import { ruleShownInWords } from "./rule-words";
 import "./panel-cross-seed";
 // The obligation's outcome, the message that leads the panel.
 import "./panel-obligation-outcome";
+import { trackerName } from "../../lib/tracker-name";
 
 /**
  * A sentence of the panel, in the interface's language.
@@ -189,7 +190,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
   const lines: FactLine[] = [
     { c: say("name"), v: entry.name, dotted: true },
     { c: say("medium"), v: medium },
-    ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: entry.tracker }]),
+    ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: trackerName(entry.tracker) }]),
     { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].line ?? ORIGIN_MARK[entry.provenance].word}`) },
     {
       c: say("state"),
@@ -235,7 +236,7 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
       {
         type: "faits",
         lignes: [
-          { c: say("tracker"), v: obligation.sourceTracker },
+          { c: say("tracker"), v: trackerName(obligation.sourceTracker) },
           { c: say("added"), v: dayOf(obligation.addedAt) },
           { c: say("obligation"), v: obligationOf(obligation) },
         ],
@@ -289,7 +290,7 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   return {
     address: `torrent:${subject}`,
     title: entry.title,
-    meta: entry.tracker ?? undefined,
+    meta: entry.tracker === null ? undefined : trackerName(entry.tracker),
     blocs: [
       // THE OUTCOME LEADS: it is what the push sent the reader here to read.
       message === null ? null : { type: "obligationOutcome", message },

@@ -650,10 +650,8 @@
       },
       "units": {
         "b": "B",
-        "kb": "KB",
-        "mb": "MB",
-        "gb": "GB",
-        "tb": "TB",
+        "kib": "KiB",
+        "mib": "MiB",
         "gib": "GiB",
         "tib": "TiB"
       },

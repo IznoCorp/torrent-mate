@@ -12,6 +12,7 @@ import { store } from "../../lib/store-access";
 import { registerProducer, type Choice, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";
 import { downloadsKey, trackersKey, type Tracker } from "./queries";
+import { trackerName } from "../../lib/tracker-name";
 
 /**
  * Builds the selector's descriptor.
@@ -41,7 +42,7 @@ function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | n
   return choicesDescriptor(say("selectorTitle"), say("selectorMeta"), [
     choice("", say("selectorAll"), downloads.length),
     ...trackers.map((tracker) =>
-      choice(tracker.name, tracker.name, downloads.filter((entry) => entry.tracker === tracker.name).length,
+      choice(tracker.name, trackerName(tracker.name), downloads.filter((entry) => entry.tracker === tracker.name).length,
         offWord(tracker))),
   ]);
 }
