@@ -14,7 +14,7 @@ journey was run on the real application since 2026-12-25.
 
 | Environment | Branch | Runs | State on 2026-12-26 |
 | --- | --- | --- | --- |
-| prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; two hotfixes of 2026-12-24 (`e0fd6e8dd`, `6fddba725`) are on `prod` and not merged back into `develop`, whose own code already guards both cases |
+| prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
 | preprod (`tm-staging`) | `staging` at `1bc8ed66e` | v1 | `main` at the same commit; torrent client, four trackers, schedules and supervisor active; no follow, test torrents of earlier agents left seeding until their obligation is met |
 | dev (`tm-design`) | `develop` at `1bc8ed66e` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; c411 and digitalcore in freeleech only); it holds the film of the journey of 2026-12-26, its torrent left seeding until its obligation is met, and a test set left by earlier agents |
 
@@ -100,8 +100,8 @@ January 2027 at the earliest (his ruling of 2026-12-26):
      public half);
    - the settings validated on dev and the preprod carried to production's overlay, `config-prod`: the
      command is built, it runs on the day;
-   - a rehearsal of the data take-over (`personalscraper/app/reprise/`) on his real data, before the
-     run of the day;
+   - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
+     rehearsed on copies of his real data on 2026-12-26;
 4. the measures of the ratio module's form B (§ 5, « The ratio module »): **merged**. The cost limits
    (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540), the ledger and
    forecast per tracker (torrent-mate#1559), the cost of each release and the yield of each torrent
@@ -200,14 +200,15 @@ of his replaced, is not here.
     day's table of steps, with `torrents adopt --apply` for the tags of his legacy torrents (his ruling A
     of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». Missing: his word on what
     acts on c411 by itself in production (cross-seed, publication), and the run of the day.
-  - *What stands in the way of the promotion* (read on 2026-12-26): two hotfixes of `prod`
-    (torrent-mate#1485, torrent-mate#1495) are not recorded as merged in `develop`, so
-    `scripts/promote.sh prod` refuses; v1's clone is built on an older commit than `staging`'s.
+  - *What stands in the way of the promotion* (read on 2026-12-26): v1's clone is built on an older
+    commit than `staging`'s; the day's order rebuilds it.
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
     seeding obligations and ratio states, cross-seed history, the destructive journal; the index
-    rebuilt by a full scan). The tool is built and never ran against production; missing: a check that
-    each of the six families has its carried line, a rehearsal on his real data, and the run of the
-    day.
+    rebuilt by a full scan). Rehearsed on 2026-12-26 on copies of production's stores: the six families
+    carried, save the closed requests for media the library owns or that no follow asks for, which stay
+    behind; a second run changes nothing, a killed run is run again, the undo and the way back come
+    back; `reprise --verify` checks it and `--undo` takes it back. Missing: the run of the day, whose
+    order is in `docs/reference/operations.md`, « The data take-over ».
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
     2026-12-21). The snapshots and the weekly copy run on the machine. The scripts are versioned
     (`tm-data-snapshot.sh`, `tm_snapshot_check.py`, `tm_secrets_backup.py`; `operations.md`, « The

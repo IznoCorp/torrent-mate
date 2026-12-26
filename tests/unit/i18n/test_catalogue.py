@@ -16,6 +16,7 @@ from personalscraper.app.library.deletion import PlexOutcome
 from personalscraper.app.reprise.plan import End, Reason, Table
 from personalscraper.app.reprise.refusals import Refusal
 from personalscraper.app.reprise.source import LeftBehind
+from personalscraper.app.reprise.verify import Rule
 from personalscraper.commands.library.audit import ReconcileSample
 from personalscraper.core.unread import UnreadReason
 from personalscraper.i18n import Language, _catalogue
@@ -49,6 +50,7 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_reprise.reason": Reason,
     "cli_reprise.left_behind": LeftBehind,
     "cli_reprise.refusal": Refusal,
+    "cli_reprise.rule": Rule,
     "cli_reasons": StepReasonCode,
     "cli_verify.description": CheckName,
 }

@@ -280,7 +280,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D5 | v1's web, with **no supervisor**: `scripts/deploy.sh --first-run`. The stores migrate at this boot | the script ends green: `GET /api/v1/health` answers the commit; the public address shows v1's sign-in page | *3 min* | `pm2 delete torrentmate-app`, then v0 starts again |
 | D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin | *2 min* | as D5 |
 | D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget` for the new files | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes | 318 s, 9 s, then the enrichment of the new files | as D5 |
-| D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice | the counts add up; **no obligation is left aside**; the second `--apply` carries 0 | 3 s, 4 s, 3 s | stop the web, set v1's `acquire.db` and `app.db` aside (with their `-wal` and `-shm`), start again at D5; v0's are untouched |
+| D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; the client shows the torrents, categories and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
 | D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
 | D11 | `personalscraper follow detect --dry-run`: what v1 would ask for | nothing that v0's last detection did not ask | 37 s | as D8. **The last step after which going back loses nothing** |
@@ -308,6 +308,50 @@ a second `--apply` reports `rebound=0`.
 
 It is needed once, on production, after v1 runs there: the previous version's index linked those shows at the show level, and a
 scan keeps a file's link. Its place in the day is step D7 ([The day](#the-day)).
+
+## The data take-over
+
+`personalscraper reprise` carries what the previous version holds of the operator's intent and debts: the follows with
+their profiles (all requested by the server's owner), the open and abandoned requests with the releases tried, the seed
+obligations, the ratio states (nothing written: each configured tracker is polled again), the cross-seed history, the
+destructive journal; and with them the ingest tracker, the media not filed yet and the date each title entered the library.
+
+**Before it.** The previous version is stopped and its apps are deleted from PM2, not only stopped (a cron restarts a stopped
+one); v1's web has run once (its `app.db` exists); the owner has signed in with Plex; the index is scanned
+(`library-index --mode full --no-budget`) and linked (`library-relink`); v1's supervisor is stopped. The command refuses to
+start, and says why, when one of these is missing.
+
+**The commands**, in v1's environment, `V0` being the previous version's data folder:
+
+1. `personalscraper reprise --from "$V0"` — the dry run: the same code on private copies. Read its report.
+2. `personalscraper reprise --from "$V0" --apply` — it first copies v1's stores into `reprise-before-<date>/` in v1's data
+   folder, and prints that folder; keep the first one.
+3. `personalscraper reprise --from "$V0" --apply` again — it carries nothing.
+4. `personalscraper reprise --from "$V0" --verify` — the last act: v0's rows and v1's compared one by one, without reading the
+   plan or its report. It writes nothing, names rules and counts, and exits 1 when a rule is broken. Do not start the
+   supervisor on a broken rule. It is for this moment only: once v1 works, its own changes differ from v0.
+
+**Times**, read on a rehearsal with copies of production's stores (2026-12-26): about 9 seconds for each of the first three,
+2 seconds for the check, 1 second for the undo. The full scan before it took 5 to 7 minutes on production's disks (v1's scans
+of 2026-12-21 and 2026-12-23, and the previous version's weekly ones).
+
+**When it goes wrong.** Each line is committed on its own: a run cut at any point is run again and ends in the same stores
+(rehearsed by killing it at seven moments). To take everything back before v1's supervisor starts:
+`personalscraper reprise --from "$V0" --undo <reprise-before folder>` puts the three stores and the ingest tracker back as that
+run found them. Take the folder of the FIRST run: a later one holds what the runs before it carried. Never delete v1's
+`acquire.db` instead: the catalogue of aired episodes in it takes days to fill again.
+
+**What is not carried**, by the operator's ruling (Q3): past runs, settled decisions and filed journeys. An obligation takes
+from its filed journey the folder it holds, so that v1 refuses to delete or replace it while its seeding is owed. A torrent
+the previous version filed with no obligation row loses the link to its folder; the seed sweep writes an obligation for one
+the client still holds.
+
+Left behind too, and counted in the report: a closed request for a medium the library owns, and a closed request that no
+follow asks for. Where a closed row stood at the same episode as a carried one, the carried one keeps the releases it tried.
+
+**A store of an earlier schema.** `--apply` brings v1's `acquire.db` to the schema of the code that runs it, a store an
+earlier run already carried included, and changes none of its carried rows. `--verify` writes nothing, so it does not: after
+an update of v1's code it says the rule on the stores is broken, and no other, until `--apply` is run again.
 
 ## The way back
 
