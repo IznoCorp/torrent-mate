@@ -19,6 +19,7 @@ maps the variant onto the result.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -128,6 +129,14 @@ class LibraryNfoMismatch(RestoreOutcome):
     item_id: int
     nfo_path: str
     reason: str
+
+
+@dataclass(frozen=True)
+class StagedNfoKept(RestoreOutcome):
+    """The staged folder already holds an NFO under the name the filed one would take: kept, nothing restored."""
+
+    item_id: int
+    nfo_path: str
 
 
 @dataclass(frozen=True)
@@ -485,6 +494,11 @@ def _restore_from_db(
         if refused is not None:
             return refused
         dest_nfo = movie_dir / dispatch_nfo.name
+        if os.path.lexists(dest_nfo):
+            # A restore brings what the staged folder lacks: it never writes over a staged file, and a
+            # staged NFO of that name is not the filed one.
+            log.info("movie_db_restore_refused_staged_nfo", title=title, nfo=str(dest_nfo))
+            return StagedNfoKept(item_id=item_id, nfo_path=str(dest_nfo))
 
         # 5. Locate artwork files (any image at the dispatch root)
         artwork_files: list[Path] = []
@@ -515,6 +529,10 @@ def _restore_from_db(
 
         for art_file in artwork_files:
             dest_art = movie_dir / art_file.name
+            if os.path.lexists(dest_art):
+                # The staged file is kept, and is not this restore's to take back on a failure.
+                log.info("movie_db_restore_kept_staged_artwork", dst=str(dest_art))
+                continue
             shutil.copy2(art_file, dest_art)
             copied_files.append(dest_art)
             log.info(

@@ -50,6 +50,8 @@ DOWNLOADS = json.loads((SOURCE / "mocks/seeds/downloads.json").read_text(encodin
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["torrents"]
 TRACKER_WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["trackers"]
 TRACKERS = json.loads((SOURCE / "mocks/seeds/trackers.json").read_text(encoding="utf-8"))
+# A tracker is written the roster's way: its name among the settings' subjects, else its key.
+NAMES = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["settings"]["subjects"]
 
 
 def off_word(tracker):
@@ -126,7 +128,7 @@ async def main():
         pill = await page.evaluate(PILL)
         named = DOWNLOADS[0]["tracker"]
         journal.check(f"filtered, the pill names {named}, pressed, counting its entries — and the old line is gone",
-                      pill is not None and pill["text"] == named and pill["pressed"] and not pill["line"]
+                      pill is not None and pill["text"] == NAMES.get(named, named) and pill["pressed"] and not pill["line"]
                       and pill["number"] == sum(1 for entry in DOWNLOADS if entry["tracker"] == named),
                       repr(pill))
 
@@ -141,7 +143,7 @@ async def main():
             await page.wait_for_timeout(ACTED)
         choices = await page.evaluate(CHOICES)
         wanted = [("", ALL, len(DOWNLOADS))] + [
-            (name, name, sum(1 for entry in DOWNLOADS if entry["tracker"] == name)) for name in roster]
+            (name, NAMES.get(name, name), sum(1 for entry in DOWNLOADS if entry["tracker"] == name)) for name in roster]
         journal.check("the pill opens the panel: « Tous les trackers », then every roster tracker in order, each counted",
                       choices is not None and bool(roster)
                       and [(choice["value"], choice["text"], choice["hint"].split(" ")[0]) for choice in choices]
@@ -166,7 +168,7 @@ async def main():
         pill = await page.evaluate(PILL)
         journal.check(f"a choice closes the panel and shows {CHOSEN}'s entries alone, the pill naming it",
                       not after["open"] and bool(rows) and set(rows) == {CHOSEN}
-                      and pill is not None and pill["text"] == CHOSEN and pill["pressed"], f"{rows} · {pill!r}")
+                      and pill is not None and pill["text"] == NAMES.get(CHOSEN, CHOSEN) and pill["pressed"], f"{rows} · {pill!r}")
         journal.check("the address carries it, and the choice pushes nothing",
                       f"tracker={CHOSEN}" in after["search"] and after["length"] == before,
                       f"{after['search']!r} · history.length {before} -> {after['length']}")

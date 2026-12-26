@@ -357,3 +357,56 @@ class TestExtractGoldenFixture:
         assert not (rel / "golden_single.rar").exists()
         assert report.success_count == 1
         assert report.error_count == 0
+
+
+class TestExtractNeverOverwrites:
+    """An extraction never writes over a file of the release folder (row 690).
+
+    The archive was extracted straight into the release folder: a member named like a file already
+    there replaced it, with no journal line.
+    """
+
+    def test_a_same_named_file_of_another_content_is_kept_and_the_archive_stays(self, tmp_path: Path) -> None:
+        """A loose file named like a member, holding something else, is kept; the extraction is refused."""
+        rel = tmp_path / "Movie (2020)"
+        rel.mkdir(parents=True)
+        shutil.copy(_GOLDEN_RAR, rel / "golden_single.rar")
+        (rel / "movie.2020.mkv").write_bytes(b"the only copy of another cut")
+
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
+
+        assert (rel / "movie.2020.mkv").read_bytes() == b"the only copy of another cut"
+        assert (rel / "golden_single.rar").exists()
+        assert report.success_count == 0
+        assert report.error_count == 1
+        assert sorted(entry.name for entry in rel.iterdir()) == ["golden_single.rar", "movie.2020.mkv"]
+
+    def test_a_file_equal_to_its_member_lets_the_archive_go(self, tmp_path: Path) -> None:
+        """A loose file holding the member's own bytes is what the extraction would write: the set is consumed."""
+        first = tmp_path / "first" / "Movie (2020)"
+        first.mkdir(parents=True)
+        shutil.copy(_GOLDEN_RAR, first / "golden_single.rar")
+        extract_release_archives(tmp_path / "first", dry_run=False, journal=RecordingJournal())
+        rel = tmp_path / "second" / "Movie (2020)"
+        rel.mkdir(parents=True)
+        shutil.copy(_GOLDEN_RAR, rel / "golden_single.rar")
+        shutil.copy(first / "movie.2020.mkv", rel / "movie.2020.mkv")
+
+        report = extract_release_archives(tmp_path / "second", dry_run=False, journal=RecordingJournal())
+
+        assert sorted(entry.name for entry in rel.iterdir()) == ["movie.2020.mkv"]
+        assert report.success_count == 1
+
+    def test_the_landing_an_interrupted_extraction_left_is_cleared(self, tmp_path: Path) -> None:
+        """A half-written member left in the landing by a stopped run does not block the next one."""
+        rel = tmp_path / "Movie (2020)"
+        rel.mkdir(parents=True)
+        shutil.copy(_GOLDEN_RAR, rel / "golden_single.rar")
+        (rel / ".extracting-golden_single").mkdir()
+        (rel / ".extracting-golden_single" / "movie.2020.mkv").write_bytes(b"half")
+
+        report = extract_release_archives(tmp_path, dry_run=False, journal=RecordingJournal())
+
+        assert sorted(entry.name for entry in rel.iterdir()) == ["movie.2020.mkv"]
+        assert (rel / "movie.2020.mkv").read_bytes() != b"half"
+        assert report.success_count == 1

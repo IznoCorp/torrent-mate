@@ -609,3 +609,71 @@ class _Registry:
     def transports(self) -> dict[str, object]:
         """No transport: the search pass never grabs."""
         return {}
+
+
+class TestAddedWordsNeverRefuseTheShow:
+    """Words a release adds to the followed show's title never refuse it (row 798).
+
+    A French programme's releases carry the season's place, its subtitle, its number or the country
+    beside the show's title; no spelling rule tells those words from a spin-off's name, so none refuses.
+    """
+
+    @pytest.mark.parametrize(
+        ("release", "season", "episode", "titles"),
+        [
+            ("Koh.Lanta.Cambodge.S18E03.FRENCH.1080p.WEB.H264-GRP", 18, 3, ["Koh-Lanta", "Koh-Lanta"]),
+            ("Koh.Lanta.Fidji.S18E03.FRENCH.1080p.WEB.H264-GRP", 18, 3, ["Koh-Lanta", "Koh-Lanta"]),
+            ("Koh.Lanta.Le.Totem.Maudit.S23E03.FRENCH.1080p.WEB.H264-GRP", 23, 3, ["Koh-Lanta", "Koh-Lanta"]),
+            (
+                "Pekin.Express.Duos.De.Choc.S14E03.FRENCH.1080p.WEB.H264-GRP",
+                14,
+                3,
+                ["Pekin Express", "Pekin Express"],
+            ),
+            (
+                "Pekin.Express.La.Route.Des.Tribus.S19E03.FRENCH.1080p.WEB.H264-GRP",
+                19,
+                3,
+                ["Pekin Express", "Pekin Express"],
+            ),
+            ("Top.Chef.Saison.15.S15E03.FRENCH.1080p.WEB.H264-GRP", 15, 3, ["Top Chef", "Top Chef"]),
+            ("Top.Chef.FRA.S15E03.FRENCH.1080p.WEB.H264-GRP", 15, 3, ["Top Chef", "Top Chef"]),
+            ("Top.Chef.France.S15E01.FRENCH.1080p.WEB.H264-GRP", 15, 1, ["Top Chef", "Top Chef"]),
+            (
+                "Star.Academy.Saison.12.S12E03.FRENCH.1080p.WEB.H264-GRP",
+                12,
+                3,
+                ["Star Academy", "Star Academy"],
+            ),
+            ("Mask.Singer.France.S01E03.FRENCH.1080p.WEB.H264-GRP", 1, 3, ["Mask Singer", "Mask Singer"]),
+            ("Lego.Masters.France.S01E03.FRENCH.1080p.WEB.H264-GRP", 1, 3, ["Lego Masters", "LEGO Masters"]),
+        ],
+    )
+    def test_a_release_naming_its_season_or_country_is_kept(
+        self, release: str, season: int, episode: int, titles: list[str]
+    ) -> None:
+        """The episode and the season pack of the followed show are kept, both titles known."""
+        pack = release.replace(f"S{season:02d}E{episode:02d}", f"S{season:02d}")
+
+        assert _titles(filter_to_episode([_result(release)], season, episode, titles=titles)) == [release]
+        assert _titles(filter_to_season([_result(pack)], season, titles=titles)) == [pack]
+
+    @pytest.mark.parametrize(
+        ("release", "titles"),
+        [
+            ("NCIS.S01E03.MULTi.1080p.WEB.H264", ["NCIS", "NCIS"]),
+            ("The.Office.US.S01E03.MULTi.1080p.WEB.H264", ["The Office", "The Office"]),
+            ("Doctor.Who.2005.S01E03.MULTi.1080p.WEB.H264", ["Doctor Who", "Doctor Who"]),
+            ("Marvels.Daredevil.S01E03.MULTi.1080p.WEB.H264", ["Daredevil", "Daredevil"]),
+            (
+                "The.Rookie.Le.Flic.De.Los.Angeles.S01E03.VFF.1080p.WEB.H264",
+                ["The Rookie : le flic de Los Angeles", "The Rookie"],
+            ),
+            ("Suits.LA.S01E03.VFF.1080p.WEB.H264", ["Suits", None]),
+        ],
+    )
+    def test_a_country_a_year_a_prefix_or_the_own_subtitle_is_kept(
+        self, release: str, titles: list[str | None]
+    ) -> None:
+        """A country, a year, a studio's prefix or the follow's own subtitle name the same show."""
+        assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]

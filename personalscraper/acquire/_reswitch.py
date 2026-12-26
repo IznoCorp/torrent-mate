@@ -107,7 +107,7 @@ from personalscraper.acquire.delete_authority import FilesReading, obligation_st
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.file_footprint import FileFootprints
-from personalscraper.api.torrent._base import list_whole, lookup_scoped
+from personalscraper.api.torrent._base import list_whole, lookup_scoped, triage_skip_reason
 from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.source_absent import every_content_missing
 from personalscraper.core.sqlite import is_mounted
@@ -603,6 +603,10 @@ def _pass_withheld(
     return withheld
 
 
+#: The triage's answers that say a torrent is marked kept for seeding.
+_KEPT_MARKS = frozenset({"seed_pure", "seed_only"})
+
+
 def _read_grabs(
     store: AcquireStore,
     grabbed: Collection[WantedItem],
@@ -831,7 +835,12 @@ def reswitch_stalled(
 
     try:
         own, _foreign = lookup_scoped(torrent_client, hashes, scope)
-        by_hash = {t.hash.lower(): t for t in own}
+        # Row 855: a torrent MARKED kept for seeding (the triage's ``seed_pure`` unscoped, ``seed_only``
+        # under a scope) is no download to replace. Read dead, it was deleted with its files and its row
+        # requeued like any other, against the mark. It is left as an absent one is: the pass reads nothing
+        # of it. A torrent of the scope's category that lacks the instance tags is still read: the stored
+        # hash says it is this instance's grab.
+        by_hash = {t.hash.lower(): t for t in own if triage_skip_reason(t, scope) not in _KEPT_MARKS}
     except Exception as exc:  # noqa: BLE001 — fail-soft: an unreachable client is not our error
         # Nothing was read, and the time no pass read is no stall time (R1): every mark is dated now, none
         # deleted. The pass says why it switched nothing.

@@ -279,9 +279,29 @@ export interface paths {
         post?: never;
         /**
          * Delete media from the library, by provider identity
-         * @description Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows or folders, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), `params.provider` and `params.providerId` naming it; 409 `library.locked` while the pipeline holds its lock. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
+         * @description Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), or by one row in several media folders whose count the request does not name (`media[].folders`, as `previewLibraryDeletion` listed them), `params.provider` and `params.providerId` naming it; 409 `library.locked` while the pipeline holds its lock. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
          */
         delete: operations["deleteLibraryItems"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say what deleting media would do now, deleting nothing
+         * @description The delete dialog's read: the exact verdict of `deleteLibraryItems` for each medium, before anything is offered. Every medium is answered, also one whose request would be refused. 400 `request.invalid` naming `provider` or `providerId` for a malformed identity. 503 `library.unavailable` when the library index cannot be read.
+         */
+        get: operations["previewLibraryDeletion"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2264,6 +2284,8 @@ export interface components {
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];
+            /** @description what the latest search that KEPT a release refused beside it, for a row whose release is offered or taken and not yet filed: the panel says the size ceiling or a freeleech-only tracker refused the others. Never served with a refusal of the same row: `searchRefusals` is of a search that kept none. Left out when that search refused no release */
+            searchSetAside?: components["schemas"]["SearchRefusals"];
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */
@@ -2860,10 +2882,10 @@ export interface components {
          */
         RunOutcome: "success" | "error" | "killed" | "incomplete" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim.
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
          * @enum {string}
          */
-        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies";
+        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies" | "search_inconclusive" | "follow_not_active" | "release_gone" | "release_not_taken";
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
@@ -3224,6 +3246,8 @@ export interface components {
             crossSeed: components["schemas"]["TorrentCrossSeed"] | null;
             /** @description when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954); null unless the download is still downloading, its grab still exists and the last pass held it back */
             replacementWithheld: components["schemas"]["ReplacementWithheld"] | null;
+            /** @description what the tracker stated of the release when the grab that took it searched again, just before adding the torrent: true freeleech, false not stated freeleech (counted, in whole or in part: a half-counted release is false); null when the tracker did not say, no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand), or the grab kept no reading of its own (the search pass's earlier reading is never served in its place). A fact of the grab: a freeleech window that closed since is not read back */
+            freeleech?: boolean | null;
         };
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
         ReplacementWithheld: {
@@ -3283,6 +3307,8 @@ export interface components {
             trend: "up" | "stable" | "down" | null;
             /** @description the ratio under which the tracker is in alert — its own setting, distinct from the floor and the target — or null when none is set */
             alertThreshold: number | null;
+            /** @description the ratio that frees a torrent written on this tracker today: its floor plus the margin the engine judges with (the figure an obligation serves as `requiredRatio`), so the tracker's panel says the figure and not « a margin »; null when no ratio frees a torrent there — seed time alone does, or the tracker's rules are not written */
+            releaseRatio: number | null;
             /** @description the obligations the engine broke on this tracker, their torrent gone */
             brokenObligations: components["schemas"]["BrokenObligation"][];
             /** @description whether the tracker is switched on — read from the SAME setting the roster's switch and Réglages write, `tracker.providers.<name>.enabled`, so the two agree (a demand: nothing in the backend answers a tracker) */
@@ -3855,10 +3881,10 @@ export interface components {
             current: boolean;
         };
         /**
-         * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log.
+         * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log. EVERY `system.*` PUSH IS KEPT as a notice of each account it was sent to (the right `system.view` held, the type's switch on), under the push's own code with the push's parameters as text, whatever became of the sends: what a phone rang for (a full disk, a service down, a failed step or scheduled job) stays readable once its cause is gone. The interface words such a notice from the `push` namespace, as the device does. A warning repeated while its cause lasts is one unread notice, not one per pass.
          * @enum {string}
          */
-        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused";
+        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down";
         /** @description ONE IN-APP NOTICE OF THE SIGNED-IN ACCOUNT. */
         Notice: {
             /** @description its key */
@@ -3874,15 +3900,15 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "follow.not_restorable" | "follow.ambiguous" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -3934,6 +3960,31 @@ export interface components {
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason */
             tracker: string | null;
+            /** @description how many of its media folders this deletion removed from the disks. 0 on `deleted` when no folder was left to remove (the disks no longer listed them: only its library row went, and a folder renamed outside the application is listed again by the next scan); above 0 on `kept` when a later folder's removal failed after an earlier one went. A medium in several folders is otherwise deleted whole or not at all: one folder a tracker is owed, on a disk that is not mounted or that does not resolve keeps every folder of it */
+            foldersDeleted: number;
+        };
+        /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
+        LibraryDeletionPreview: {
+            /** @description the medium, as the request named it */
+            ref: components["schemas"]["MediaRef"];
+            /**
+             * @description `deletes`: every folder of it, its library row and its Plex entry would go; `keeps`: it would be kept, `reason` saying why; `refused`: the request naming it would be refused whole, `reason` carrying the refusal's code
+             * @enum {string}
+             */
+            verdict: "deletes" | "keeps" | "refused";
+            /**
+             * @description null on `deletes`. On `keeps`, the `LibraryDeletion` reason the deletion would answer. On `refused`, the code the deletion would be refused with: `media.not_found` (no library row holds the id), `media.ambiguous` (two or more library rows hold it), `library.obligations_unreadable` (the seed obligations cannot be read)
+             * @enum {string|null}
+             */
+            reason: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | "media.not_found" | "media.ambiguous" | "library.obligations_unreadable" | null;
+            /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds, null when the authority does not know it; null for any other reason */
+            owedUntil: number | null;
+            /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written; null for any other reason */
+            tracker: string | null;
+            /** @description its media folders on the disks, each `<category>/<media folder>`: what would go on `deletes`, what would stay on `keeps`; empty on `refused`. A medium listed in several folders is deleted only by a request that names their count (`deleteLibraryItems`, `media[].folders`) */
+            folders: string[];
+            /** @description its media folders the library index holds and the disks no longer list. On `deletes` with no folder, only its library row would be removed */
+            foldersGone: number;
         };
         /**
          * @description whether a service or a dependency answers. `unknown` is its own answer: with the engine down, what it watched is not « joignable » (K8-G1)
@@ -4609,7 +4660,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    media: components["schemas"]["MediaRef"][];
+                    media: {
+                        /** @enum {string} */
+                        provider: "tvdb" | "tmdb" | "imdb";
+                        providerId: string;
+                        /** @description how many media folders `previewLibraryDeletion` listed for this medium, when more than one. A medium whose deletion would remove several folders is deleted whole only when this is their count, the folders `previewLibraryDeletion` lists (a folder the disks no longer list is not counted); absent or different, the request is refused `media.ambiguous` */
+                        folders?: number | null;
+                    }[];
                 };
             };
         };
@@ -4630,6 +4687,37 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    previewLibraryDeletion: {
+        parameters: {
+            query: {
+                /** @description the media, each `<provider>:<providerId>`, one at least */
+                media: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description each medium's verdict, in request order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        media: components["schemas"]["LibraryDeletionPreview"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
@@ -5297,7 +5385,15 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            409: components["responses"]["Problem"];
+            /** @description refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.ambiguous` when two rows hold the key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

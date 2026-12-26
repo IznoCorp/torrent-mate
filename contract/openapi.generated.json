@@ -1533,7 +1533,7 @@
         "properties": {
           "media": {
             "items": {
-              "$ref": "#/components/schemas/MediaRefModel"
+              "$ref": "#/components/schemas/DoomedMedium"
             },
             "minItems": 1,
             "title": "Media",
@@ -1785,6 +1785,37 @@
         "title": "DiskState",
         "type": "string"
       },
+      "DoomedMedium": {
+        "additionalProperties": false,
+        "description": "One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.\n\nAttributes:\n    folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:\n        a medium in several folders goes whole only for a request that names their count.",
+        "properties": {
+          "folders": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folders"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "providerId": {
+            "title": "Providerid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "providerId"
+        ],
+        "title": "DoomedMedium",
+        "type": "object"
+      },
       "DownloadDeferralModel": {
         "additionalProperties": false,
         "description": "The contract's ``DownloadDeferral``: why a finished torrent is not taken in.\n\nAttributes:\n    reason: The cause.\n    tracker: For the ratio, the tracker whose floor it is under; ``None`` otherwise.\n    minimum_ratio: For the ratio, that tracker's own floor; ``None`` otherwise.",
@@ -1831,7 +1862,7 @@
       },
       "DownloadModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.",
+        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.\n    freeleech: What its tracker stated of the release when the grab that took it searched again;\n        ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.",
         "properties": {
           "addedAt": {
             "anyOf": [
@@ -1953,6 +1984,17 @@
               }
             ],
             "title": "Folder"
+          },
+          "freeleech": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeleech"
           },
           "ids": {
             "oneOf": [
@@ -2463,7 +2505,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search or one was never searched (the next pass takes it).\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search or one was never searched (the next pass takes it).\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -2655,6 +2697,16 @@
             "title": "Searchinconclusive"
           },
           "searchRefusals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRefusalsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "searchSetAside": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SearchRefusalsModel"
@@ -3422,8 +3474,12 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.",
         "properties": {
+          "foldersDeleted": {
+            "title": "Foldersdeleted",
+            "type": "integer"
+          },
           "outcome": {
             "enum": [
               "deleted",
@@ -3478,9 +3534,109 @@
           "outcome",
           "reason",
           "owedUntil",
-          "tracker"
+          "tracker",
+          "foldersDeleted"
         ],
         "title": "LibraryDeletion",
+        "type": "object"
+      },
+      "LibraryDeletionPreview": {
+        "additionalProperties": false,
+        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.",
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "foldersGone": {
+            "title": "Foldersgone",
+            "type": "integer"
+          },
+          "owedUntil": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oweduntil"
+          },
+          "reason": {
+            "enum": [
+              "seed_rules_unwritten",
+              "seed_owed",
+              "seed_state_unrecorded",
+              "disk_unreachable",
+              "failed",
+              "outside_sandbox",
+              "media.not_found",
+              "media.ambiguous",
+              "library.obligations_unreadable",
+              null
+            ],
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          },
+          "verdict": {
+            "enum": [
+              "deletes",
+              "keeps",
+              "refused"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "verdict",
+          "reason",
+          "owedUntil",
+          "tracker",
+          "folders",
+          "foldersGone"
+        ],
+        "title": "LibraryDeletionPreview",
+        "type": "object"
+      },
+      "LibraryDeletionPreviewResult": {
+        "additionalProperties": false,
+        "description": "``previewLibraryDeletion``'s answer: each medium's verdict.\n\nAttributes:\n    media: One preview per medium asked, in request order.",
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryDeletionPreview"
+            },
+            "title": "Media",
+            "type": "array"
+          }
+        },
+        "required": [
+          "media"
+        ],
+        "title": "LibraryDeletionPreviewResult",
         "type": "object"
       },
       "LibraryItem": {
@@ -4468,13 +4624,24 @@
       },
       "NoticeModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Notice``: one in-app notice of the signed-in account.\n\nAttributes:\n    id: Its key.\n    code: What it tells, as a code the interface words (``NoticeCode``).\n    params: The code's parameters \u2014 facts, never words.\n    created_at: When it was raised (epoch seconds).\n    read_at: When the account marked it read (epoch seconds); absent while unread.",
+        "description": "The contract's ``Notice``: one in-app notice of the signed-in account.\n\nAttributes:\n    id: Its key.\n    code: What it tells, as a code the interface words (``NoticeCode``): an account's own notice, or a\n        ``system.*`` push kept under its push code.\n    params: The code's parameters \u2014 facts, never words.\n    created_at: When it was raised (epoch seconds).\n    read_at: When the account marked it read (epoch seconds); absent while unread.",
         "properties": {
           "code": {
             "enum": [
               "account.sign_in.device",
               "account.sign_in.unknown_device",
-              "system.supervisor.boot_refused"
+              "system.supervisor.boot_refused",
+              "system.run_failed",
+              "system.run_failed.job",
+              "system.disk_full",
+              "system.disk_full.followed",
+              "system.disk_full.unreadable",
+              "system.service_down",
+              "system.service_down.log_errors",
+              "system.service_down.log_unreadable",
+              "system.service_down.disk_unmounted",
+              "system.service_down.disks_unmounted",
+              "system.supervisor_down"
             ],
             "title": "Code",
             "type": "string"
@@ -6650,6 +6817,7 @@
           "password.reset_own",
           "plex.unreachable",
           "plex.server_unreachable",
+          "plex.not_configured",
           "plex.token_refused",
           "plex.pin_unknown",
           "plex.pin_expired",
@@ -6666,8 +6834,10 @@
           "acquisition.follow_shared",
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
+          "acquisition.nothing_sought",
           "follow.not_restorable",
           "follow.ambiguous",
+          "follow.paused",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",
@@ -7474,7 +7644,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -7495,7 +7665,11 @@
           "job_failed",
           "config_invalid",
           "engine_error",
-          "health_anomalies"
+          "health_anomalies",
+          "search_inconclusive",
+          "follow_not_active",
+          "release_gone",
+          "release_not_taken"
         ],
         "title": "RunErrorCode",
         "type": "string"
@@ -9838,7 +10012,7 @@
       },
       "TrackerModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).\n    ratio_unknown_reason: Why its ratio is unknown, as a code the interface words; ``None`` when it is known.",
+        "description": "The contract's ``Tracker``: one configured tracker as its own subject.\n\nAttributes:\n    name: Its configured name.\n    figures: The account's latest figures; ``None`` when unknown.\n    trend: Where the ratio heads; ``None`` with too little history.\n    alert_threshold: The ratio under which it is in alert; ``None`` when the alert is off.\n    release_ratio: The ratio that frees a torrent written on it today; ``None`` when none does.\n    broken_obligations: Its broken obligations whose torrent left the client.\n    enabled: The tracker's ``enabled`` setting.\n    disabled: ``None`` while on; who switched it off and why otherwise.\n    cross_seed: Its cross-seed at rest.\n    reachable: Whether it answers.\n    unreachable_since: Since when it does not (epoch seconds).\n    ratio_unknown_reason: Why its ratio is unknown, as a code the interface words; ``None`` when it is known.",
         "properties": {
           "alertThreshold": {
             "anyOf": [
@@ -9906,6 +10080,17 @@
             "title": "Reachable",
             "type": "boolean"
           },
+          "releaseRatio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Releaseratio"
+          },
           "trend": {
             "enum": [
               "up",
@@ -9932,6 +10117,7 @@
           "figures",
           "trend",
           "alertThreshold",
+          "releaseRatio",
           "brokenObligations",
           "enabled",
           "disabled",
@@ -17147,6 +17333,102 @@
         "summary": "Read Library Categories"
       }
     },
+    "/library/deletion-preview": {
+      "get": {
+        "description": "Say what deleting these media would do now, and delete nothing.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    media: The media, each ``<provider>:<providerId>``.\n\nReturns:\n    Each medium's verdict: it would go, it would be kept and why, or its request would be refused.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "previewLibraryDeletion",
+        "parameters": [
+          {
+            "description": "the media, each `<provider>:<providerId>`, one at least",
+            "in": "query",
+            "name": "media",
+            "required": true,
+            "schema": {
+              "description": "the media, each `<provider>:<providerId>`, one at least",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Media",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDeletionPreviewResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Preview Library Deletion"
+      }
+    },
     "/library/incomplete": {
       "get": {
         "description": "The shows missing aired episodes.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The incomplete shows, most missing first, each with its episodes owned and aired:\n    the client derives how many are missing.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
@@ -17232,7 +17514,7 @@
     },
     "/library/items": {
       "delete": {
-        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, or kept and why (operator ruling R2).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held twice, ``library.locked`` while\n        the pipeline holds its lock; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
+        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, or kept and why (operator ruling R2).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name, ``library.locked`` while the pipeline\n        holds its lock; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
         "operationId": "deleteLibraryItems",
         "parameters": [
           {

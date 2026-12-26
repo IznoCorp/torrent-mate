@@ -134,6 +134,8 @@ export const AWAITING_ANSWER_TONE = RUNG_TONE.waiting;
 const SEARCHED_RUNG = "searched";
 // The reason a rung waits for the operator's answer rather than for his hand — the contract's token (K4b-G8).
 const TO_CONFIRM = "plex_match";
+// The triage's reasons a complete download is left alone by (the contract's `BlockReason`).
+const TRIAGE_REASONS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own"]);
 // The engine's token for a ratio deferral.
 const RATIO_DEFERRAL = "ratio_below_threshold";
 // Where a door lands: the Trackers page, its « Trackers » tab, the tracker named
@@ -300,12 +302,16 @@ export function onSchedule<Card extends MediumCard>(card: Card, nextSearch: stri
  * The current rung's chip, in words: its name — or, on a Plex check waiting on his answer, that it
  * waits for him, or that Plex found nothing there is no match to confirm.
  *
+ * A DOWNLOAD THE TRIAGE LEAVES ALONE says the triage's reason, in the words its panel uses: « copie dans la
+ * zone de tri » named a step under way on a card whose sentence says it will not be filed.
+ *
  * @param name The rung's name.
  * @param reason The rung's reason, if any.
  * @param nothingFound Whether Plex shows no item for the folder.
  * @returns The chip's words.
  */
 function chipLabel(name: string, reason: string | undefined, nothingFound: boolean): string {
+  if (reason !== undefined && TRIAGE_REASONS.has(reason)) return i18next.t(`surfaces.ladder.causeShort.${reason}`);
   if (reason !== TO_CONFIRM) return name;
   return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
 }

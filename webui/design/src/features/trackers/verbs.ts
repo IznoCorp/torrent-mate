@@ -4,13 +4,14 @@
 // `app/panel-contributions.ts`, like its neighbours.
 import { registerVerb } from "../../lib/verbs";
 import { fillLandingDoor, panel, recordAddress, redraw, replaceAddress } from "../../lib/shell-doors";
-import { quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
+import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
 import { heldCatalogue, trackersKey, type Tracker } from "./queries";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { activationSetting, switchEdit } from "./activation";
 import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
+import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 import { closeThenApply } from "../../ui/pill-select";
 // « Retirer de qBittorrent » declares its own verb, and a torrent's panel its producer.
 import "./remove-verb";
@@ -132,14 +133,19 @@ registerVerb("trackers-choose", (tracker) => closeThenApply(() => filterTo(track
 
 /* « VU » ON A BROKEN OBLIGATION, in its tracker's panel: the write marks it
    seen, then the summary is asked again — the row stays, saying it was seen, and
-   leaves the alert's count in the render that follows. Seen is not gone. */
+   leaves the alert's count in the render that follows. Seen is not gone.
+   A REFUSAL IS SAID (row 666): the row stayed unseen with no word. */
 registerVerb("obligation-seen", (value) => {
   const [tracker, infoHash] = value.split(":");
   if (!tracker || !infoHash) return;
   void send(
     "POST",
     `/api/v1/trackers/${encodeURIComponent(tracker)}/broken-obligations/${encodeURIComponent(infoHash)}/seen`,
-  ).then(() => sharedQueryClient?.invalidateQueries({ queryKey: trackersKey }))
+  ).then(async (answer) => {
+    // KEPT BY THE OUTBOX (row 850): the obligation is not seen yet, and the row stays as it is.
+    if (answer === HELD) return sayWriteHeld();
+    await sharedQueryClient?.invalidateQueries({ queryKey: trackersKey });
     // THE PANEL IT WAS TAPPED IN is drawn again from the answer: the row says « vue ».
-    .then(() => panel.redraw());
+    panel.redraw();
+  }).catch(sayWriteFailure);
 });

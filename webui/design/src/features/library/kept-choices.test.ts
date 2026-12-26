@@ -9,9 +9,10 @@ import "../../lib/unit-words";
 const verbs = new Map<string, (value: string, element: { dataset: Record<string, string> }) => void>();
 const state: Record<string, unknown> = { libCat: "movies", sortKey: "recent", sortReversed: false };
 let addressWrites = 0;
+const toasts: { message: string; passing?: boolean }[] = [];
 
 vi.mock("../../lib/shell-doors", () => ({
-  toast: { show: () => undefined },
+  toast: { show: (said: { message: string; passing?: boolean }) => void toasts.push(said) },
   panel: { close: () => undefined, produce: () => undefined },
   replaceAddress: () => {
     addressWrites += 1;
@@ -75,5 +76,24 @@ describe("a sort chosen", () => {
     expect(rememberedSort()).toEqual({ sortKey: "recent", sortReversed: false });
     localStorage.setItem("library-sort", "by-colour");
     expect(rememberedSort()).toEqual({ sortKey: "recent", sortReversed: false });
+  });
+});
+
+describe("the sentence a sort chosen is confirmed with", () => {
+  // french-ok: the sentences as rendered, written out so the test cannot agree with the catalogue
+  const SAID = { az: "Trié par A → Z.", reversed: "Trié par Z → A.", missing: "Trié par les plus incomplets." };
+
+  it("writes the way as its pill does, and lower-cases only a way that is a phrase", () => {
+    toasts.length = 0;
+    verbs.get("setsort")?.("az", { dataset: {} });
+    verbs.get("setsort")?.("az", { dataset: { reversed: "1" } });
+    verbs.get("setsort")?.("missing", { dataset: {} });
+    expect(toasts.map((said) => said.message)).toEqual([SAID.az, SAID.reversed, SAID.missing]);
+  });
+
+  it("is about the list it was said on: it leaves when a sheet opens over it", () => {
+    toasts.length = 0;
+    verbs.get("setsort")?.("az", { dataset: {} });
+    expect(toasts[0].passing).toBe(true);
   });
 });

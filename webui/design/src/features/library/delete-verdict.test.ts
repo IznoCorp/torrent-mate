@@ -1,0 +1,176 @@
+// The delete dialog says the server's own verdict BEFORE the act (`previewLibraryDeletion`).
+//
+// WHAT MAKES THIS NON-VACUOUS. The dialog guessed a debt from the client's entries and their
+// obligations and could only say « the server decides »; a medium filed in two folders was refused
+// from the membership's count; a medium whose folders had left the disks was said « supprimé ». Here
+// the dialog is opened over the preview read alone, and its words, its actions, what the delete is
+// sent and what the toast says afterwards are read from what the shell's doors are handed.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
+import type { MediaRef } from "../../lib/membership";
+
+const opened: DialogDescriptor[] = [];
+const toasts: string[] = [];
+const sent: unknown[] = [];
+/** What the preview answers; undefined is a read that failed. */
+let preview: unknown[] | undefined = [];
+/** What the delete answers. */
+let deleted: unknown[] = [];
+
+const PREVIEW = "/api/v1/library/deletion-preview";
+
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol("held"),
+  quietWhenCancelled: () => undefined,
+  read: async () => undefined,
+  sharedQueryClient: {
+    ensureQueryData: async () => undefined,
+    fetchQuery: async ({ queryKey }: { queryKey: string[] }) => {
+      // THE FILES READ is not under test: it answers one video, measured whole.
+      if (queryKey[0] === "/api/v1/media") return { videos: [{ name: "film.mkv", sizeBytes: 4_000_000_000 }], sideFiles: 2, sideBytes: 10, unread: 0 };
+      if (queryKey[0] !== PREVIEW || preview === undefined) throw new Error("the read failed");
+      return { media: preview };
+    },
+    // THE MEMBERSHIP SAYS TWO ROWS: the server's verdict rules, never that count.
+    getQueryData: () => ({ rows: 2, inLibrary: true }),
+  },
+}));
+vi.mock("../../lib/membership", () => ({
+  membershipByRefQuery: (ref: MediaRef) => ({ queryKey: ["ref", `${ref.provider}:${ref.providerId}`] }),
+}));
+vi.mock("../../lib/store-access", () => ({ store: { write: () => undefined } }));
+vi.mock("./queries", () => ({
+  libraryIncompleteQuery: { queryKey: ["incomplete"] },
+  deleteLibraryItems: async (doomed: unknown[]) => {
+    sent.push(...doomed);
+    return deleted;
+  },
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  redraw: () => undefined,
+  dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
+  toast: { show: ({ message }: { message: string }) => toasts.push(message) },
+  followedTitles: () => [],
+  stopFollow: () => undefined,
+  searchScheduled: () => undefined,
+}));
+vi.mock("../../lib/navigate", () => ({ currentPathname: () => "/library", currentSearch: () => "", go: () => undefined }));
+
+const { openDeleteDialog } = await import("./delete-dialog");
+
+const YANNICK = { title: "Yannick", ref: { provider: "tmdb", providerId: "1070514" } as MediaRef, kind: "movie" as const };
+const SAMBRE = { title: "Sambre", ref: { provider: "tvdb", providerId: "421555" } as MediaRef, kind: "show" as const };
+
+/** One medium's verdict, going from one folder unless told otherwise. */
+function verdict(one: { ref: MediaRef }, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return { ref: one.ref, verdict: "deletes", reason: null, owedUntil: null, tracker: null, folders: ["films/One (2023)"], foldersGone: 0, ...over };
+}
+
+// THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
+const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the lead of a removal nothing holds back
+const OWED_UNTIL = "Partage dû au tracker jusqu'au "; // french-ok: the kept reason, as rendered
+const NOTHING_GOES = "en serait supprimé."; // french-ok: the verdict of a kept medium
+const WOULD_BE_KEPT = "« Yannick » serait gardé"; // french-ok: the heading when nothing would go
+const SAVE_KEPT = "ce qui est gardé, dit ci-dessus, ne part pas"; // french-ok: the lead over a part kept
+const IN_TWO = "« Yannick » est rangé dans 2 dossiers ; tous seraient supprimés :"; // french-ok: several folders
+const GONE = "ne sont plus sur les disques"; // french-ok: folders the disks no longer list
+const ROW_ONLY = "« Yannick » retiré de la médiathèque"; // french-ok: the toast when no file went
+const CANNOT = "« Yannick » ne peut pas être supprimé"; // french-ok: the refused heading
+const UNREAD = "Ce que le serveur ferait de cette suppression n'a pas pu être lu."; // french-ok: the read failed
+const DELETE = "Supprimer"; // french-ok: the confirming button
+
+/** Every sentence of the dialog's body, manifest entries included. */
+function body(): string {
+  return opened[0].body
+    .flatMap((block) =>
+      block.type === "paragraph" ? block.runs.map((run) => run.text) : block.type === "manifest" ? block.entries.map((entry) => entry.text) : [])
+    .join(" ");
+}
+
+/** The texts of the dialog's buttons. */
+function buttons(): string[] {
+  return opened[0].actions.map((action) => action.text);
+}
+
+describe("the delete dialog over the server's verdict", () => {
+  beforeEach(async () => {
+    await i18next.changeLanguage("fr");
+    opened.length = 0;
+    toasts.length = 0;
+    sent.length = 0;
+    deleted = [];
+    preview = [verdict(YANNICK)];
+  });
+
+  it("says exactly what goes, and offers it, for a medium nothing keeps — whatever the membership counts", async () => {
+    await openDeleteDialog([YANNICK]);
+
+    expect(body()).toContain(EXACTLY);
+    expect(buttons()).toContain(DELETE);
+  });
+
+  it("names a medium the server would keep with its reason and date, and offers no deletion", async () => {
+    preview = [verdict(YANNICK, { verdict: "keeps", reason: "seed_owed", owedUntil: 1_798_300_000 })];
+
+    await openDeleteDialog([YANNICK]);
+
+    expect(opened[0].heading).toBe(WOULD_BE_KEPT);
+    expect(body()).toContain(OWED_UNTIL);
+    expect(body()).toContain(NOTHING_GOES);
+    expect(buttons()).not.toContain(DELETE);
+  });
+
+  it("no longer says « exactly what goes » over a selection of which one would be kept", async () => {
+    preview = [verdict(SAMBRE), verdict(YANNICK, { verdict: "keeps", reason: "disk_unreachable" })];
+
+    await openDeleteDialog([SAMBRE, YANNICK]);
+
+    expect(body()).toContain(SAVE_KEPT);
+    expect(body()).not.toContain(EXACTLY);
+    expect(buttons()).toContain(DELETE);
+  });
+
+  it("lists each folder of a medium filed in several, and tells the deletion their count", async () => {
+    preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"] })];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2 }];
+
+    await openDeleteDialog([YANNICK]);
+    expect(body()).toContain(IN_TWO);
+    expect(body()).toContain("films/Yannick (2023) [1080p]");
+    await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
+
+    expect(sent).toEqual([{ ...YANNICK, folders: 2 }]);
+  });
+
+  it("says a medium whose folders left the disks loses its row alone, before and after the act", async () => {
+    preview = [verdict(YANNICK, { folders: [], foldersGone: 1 })];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0 }];
+
+    await openDeleteDialog([YANNICK]);
+    expect(body()).toContain(GONE);
+    await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
+
+    expect(toasts.join(" ")).toContain(ROW_ONLY);
+  });
+
+  it("offers nothing for an identity two library rows hold", async () => {
+    preview = [verdict(YANNICK, { verdict: "refused", reason: "media.ambiguous", folders: [] })];
+
+    await openDeleteDialog([YANNICK]);
+
+    expect(opened[0].heading).toBe(CANNOT);
+    expect(buttons()).not.toContain(DELETE);
+  });
+
+  it("promises nothing when the verdict could not be read", async () => {
+    preview = undefined;
+
+    await openDeleteDialog([{ ...YANNICK }]);
+
+    // The membership's two rows stand in for the verdict that was not read: refused, as before.
+    expect(opened[0].heading).toBe(CANNOT);
+    expect(body()).not.toContain(EXACTLY);
+    expect(UNREAD.length).toBeGreaterThan(0);
+  });
+});

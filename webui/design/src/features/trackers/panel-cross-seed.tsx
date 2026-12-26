@@ -37,6 +37,7 @@ import {
   isTrackerOff, isUnanswered, isUploadRefused, isUploadable, refusalSaid, stateWord, trackerOffBy, type CrossSeedPair,
   type TrackerOff, type UploadGate,
 } from "./cross-seed-state";
+import { trackerName } from "../../lib/tracker-name";
 
 // The block this file adds to the panel's map, declared beside what draws it.
 declare module "../../ui/panel/contract" {
@@ -298,7 +299,7 @@ function PairRow(context: PairContext): ReactElement {
     <li className={factRow()} data-part="torrents/cross-seed-row" data-tracker={pair.tracker} data-state={pair.state}
       data-failure={String(isFailure(pair))} data-excluded={String(pair.excluded)}>
       <div className={factRowBody()}>
-        <span className={factName()}>{pair.tracker}</span>
+        <span className={factName()}>{trackerName(pair.tracker)}</span>
         <span data-part="torrents/cross-seed-state" data-state={pair.state}>
           <Chip tone={CROSS_SEED_TONE[pair.state]} label={stateWord(pair.state)} />
         </span>

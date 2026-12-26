@@ -8,6 +8,7 @@ never strands a row whose hash was not recorded.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import logging
 import sqlite3
@@ -39,6 +40,7 @@ from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_PURE
 from personalscraper.scheduler import next_fire
 from tests._follows import follow_of
 from tests.acquire._scoped_qbit import SANDBOX_CATEGORY, SANDBOX_SCOPE, raw_torrent, sandbox_client
@@ -186,6 +188,21 @@ def test_dead_swarm_reswitches_records_deletes_and_emits(store: ConcreteAcquireS
     assert row.tried_hashes == ("deadbeef",)
     assert client.deleted == ["deadbeef"]
     assert len(seen) == 1 and seen[0].old_hash == "deadbeef" and seen[0].reason == "dead_swarm"
+
+
+def test_a_dead_download_marked_kept_for_seeding_is_not_replaced(store: ConcreteAcquireStore) -> None:
+    """Row 855: the mark the triage obeys is obeyed here too — nothing deleted, the row still grabbed."""
+    rowid = _grab_row(store, "deadbeef")
+    marked = dataclasses.replace(_torrent("deadbeef", swarm_seeds=0), tags=[SEED_PURE])
+    client = _FakeClient([marked])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None)
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert seen == []
 
 
 def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore, tmp_path: Path) -> None:

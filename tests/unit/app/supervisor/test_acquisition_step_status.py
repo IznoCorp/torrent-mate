@@ -89,3 +89,23 @@ def test_a_search_that_concluded_records_its_step_done() -> None:
 
     assert code == 0
     assert steps == [("search", "success")]
+
+
+def test_a_search_that_concluded_nothing_names_its_cause() -> None:
+    """Journeys of 2026-12-25: a prime whose search concluded nothing was worded « code de sortie 1 ».
+
+    The job says why it exits 1, as the code its row is closed under.
+    """
+    from personalscraper.core.run_history_port import RunErrorCode
+
+    causes: list[RunErrorCode] = []
+    engine = AcquisitionEngine(search=_Search(_Searched(unverified=2)))  # type: ignore[arg-type]
+
+    code = run_acquisition_job(
+        AcquisitionJob(JobKind.SEARCH, followed_id=1),
+        engine,
+        run_uid="uid",
+        on_failure=causes.append,  # type: ignore[arg-type]
+    )
+
+    assert (code, causes) == (1, [RunErrorCode.SEARCH_INCONCLUSIVE])

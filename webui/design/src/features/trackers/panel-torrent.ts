@@ -30,6 +30,7 @@ import { ruleShownInWords } from "./rule-words";
 import "./panel-cross-seed";
 // The obligation's outcome, the message that leads the panel.
 import "./panel-obligation-outcome";
+import { trackerName } from "../../lib/tracker-name";
 
 /**
  * A sentence of the panel, in the interface's language.
@@ -44,6 +45,7 @@ function say(key: string, values: Record<string, string> = {}): string {
 
 // Seconds in an hour: the seed time is served in seconds and said in hours.
 const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_MINUTE = 60;
 
 // With no obligation row bound, what the « Obligation » line says from the served deadline state, word for
 // word with the card (row 913): never « aucune » beside a deadline saying seeding is owed (row 880), nor
@@ -115,6 +117,21 @@ export function hoursSharedOf(seconds: number): string {
 }
 
 /**
+ * The time a torrent has shared, as the « Relevé » says it: whole hours completed, and under an hour its whole
+ * minutes — « 0 h partagées » read as a torrent that never shared, of one that has for forty minutes. A torrent
+ * that has not shared at all says so: « under a minute » would read as one that has.
+ *
+ * @param seconds The seed time the torrent has accumulated, in seconds.
+ * @returns The sentence.
+ */
+export function sharedTimeOf(seconds: number): string {
+  if (seconds <= 0) return say("observedSeedNone");
+  if (seconds >= SECONDS_PER_HOUR) return say("observedSeedTime", { hours: hoursSharedOf(seconds) });
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
+  return minutes > 0 ? say("observedSeedMinutes", { minutes: written(minutes, 0) }) : say("observedSeedUnderMinute");
+}
+
+/**
  * A ratio floor or margin in as few decimals as it holds, one at least: 1,0, 0,1, 0,75.
  *
  * @param value The figure.
@@ -163,7 +180,7 @@ function owedLines(obligation: Obligation, ratioSaid: string): FactLine[] {
     // ONE FIGURE, SAID ONCE: the sweep's ratio is drawn only where it differs from the one the line above says.
     read === null || read === ratioSaid ? null : say("observedRatio", { ratio: read }),
     obligation.accumulatedSeedTimeSeconds === null ? null
-      : say("observedSeedTime", { hours: hoursSharedOf(obligation.accumulatedSeedTimeSeconds) }),
+      : sharedTimeOf(obligation.accumulatedSeedTimeSeconds),
   ].filter((part): part is string => part !== null);
   // WHICH RULE THE FLOORS ARE (row 960), said only where the written rule and today's differ.
   const shown = ruleShownInWords(obligation);
@@ -189,13 +206,17 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
   const lines: FactLine[] = [
     { c: say("name"), v: entry.name, dotted: true },
     { c: say("medium"), v: medium },
-    ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: entry.tracker }]),
+    ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: trackerName(entry.tracker) }]),
     { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].line ?? ORIGIN_MARK[entry.provenance].word}`) },
     {
       c: say("state"),
       v: [i18next.t(`screens.torrents.states.${entry.state}`), errorOf(entry)].filter(Boolean).join(" — "),
     },
     { c: say("size"), v: sizeOf(entry.sizeBytes) },
+    // WHAT THE TRACKER STATED WHEN THE RELEASE WAS TAKEN, and no line where it said nothing.
+    ...(entry.freeleech === true || entry.freeleech === false
+      ? [{ c: say("freeleech"), v: say(entry.freeleech ? "freeleechYes" : "freeleechNo") }]
+      : []),
   ];
   if (entry.state === "downloading") {
     lines.push({ c: say("progress"), v: i18next.t("screens.torrents.progress", { percent: written(entry.progress * 100, 0) }) });
@@ -235,7 +256,7 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
       {
         type: "faits",
         lignes: [
-          { c: say("tracker"), v: obligation.sourceTracker },
+          { c: say("tracker"), v: trackerName(obligation.sourceTracker) },
           { c: say("added"), v: dayOf(obligation.addedAt) },
           { c: say("obligation"), v: obligationOf(obligation) },
         ],
@@ -289,7 +310,7 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   return {
     address: `torrent:${subject}`,
     title: entry.title,
-    meta: entry.tracker ?? undefined,
+    meta: entry.tracker === null ? undefined : trackerName(entry.tracker),
     blocs: [
       // THE OUTCOME LEADS: it is what the push sent the reader here to read.
       message === null ? null : { type: "obligationOutcome", message },

@@ -86,6 +86,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readMediaFiles": holds(Right.LIBRARY_READ),
         "readMediaPoster": holds(Right.LIBRARY_READ),
         "deleteLibraryItems": holds(Right.LIBRARY_DELETE),
+        "previewLibraryDeletion": holds(Right.LIBRARY_DELETE),
         "rescrapeMedia": holds(Right.LIBRARY_RESCRAPE),
         # The acquisition reads are scopes, never doors: the service filters by right.
         "readFollows": SignedIn(),

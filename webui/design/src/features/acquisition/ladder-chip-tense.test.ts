@@ -87,6 +87,16 @@ describe("the ladder chip's tense", () => {
     }
   });
 
+  // A DOWNLOAD THE TRIAGE LEAVES ALONE IS NOT BEING COPIED (preprod reading of 2026-12-26, the « Avatar 5 » card):
+  // the chip read « copie dans la zone de tri » under the sentence saying it will not be filed, while the card's own
+  // panel read « torrent gardé pour le partage seul ».
+  it.each(["kept_for_seeding", "not_own"])("says the triage's reason %s, as the card's panel does", (reason) => {
+    const card = cardAt(4, "waiting");
+    card.ladder![4] = { ...card.ladder![4], reason } as NonNullable<MediumCard["ladder"]>[number];
+    expect(chipOf(card)).toBe(i18next.t(`surfaces.ladder.causeShort.${reason}`));
+    expect(chipOf(card)).not.toBe(i18next.t("surfaces.ladder.rungsInProgress.arrived"));
+  });
+
   it("names a finished rung in the past", () => {
     expect(chipOf(cardAt(8, "done"))).toBe(i18next.t("surfaces.ladder.rungs.verified"));
   });

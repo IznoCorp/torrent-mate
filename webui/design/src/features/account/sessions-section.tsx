@@ -27,6 +27,7 @@ import { momentOf } from "../../lib/clock";
 import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
+import { noticeInWords } from "./notice-words";
 import { forgetEndings, SESSIONS_KEY, useEndings, WORDS } from "./session-end";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
 import type { components } from "../../contract/types";
@@ -178,8 +179,8 @@ export function NoticesList(): ReactElement {
   return (
     <div className={`${noticesSection({ state })} ${section()}`} data-part="profile/notices" data-state={state} data-unread={unread.length}>
       <h3 className={sectionHeading()} data-part="heading">{t(`${WORDS}.notices.heading`)}</h3>
-      {/* WHAT THE LIST HOLDS, said: the pushes sent to the devices are not kept in it, and a reader who received
-          « disque plein » looked for it here. */}
+      {/* WHAT THE LIST HOLDS, said: the machine's alerts pushed to the devices are kept in it (a reader who
+          received « disque plein » looked for it here), the acquisition and tracker pushes are not. */}
       <p className={qualityHint()} data-part="profile/notices-holds">{t(`${WORDS}.notices.holds`)}</p>
       {state === "loading" ? (
         <p className={qualityHint()} role="status" data-part="profile/notices-loading">{t(`${WORDS}.notices.loading`)}</p>
@@ -199,7 +200,7 @@ export function NoticesList(): ReactElement {
             <div key={notice.id} className={`${keyValueRow()} ${noticeRow({ unread: notice.readAt === undefined })}`}
               data-part="profile/notice" data-notice-code={notice.code} data-unread={notice.readAt === undefined || undefined}>
               <div className="min-w-0">
-                <div>{t(`notices.${notice.code}`, notice.params)}</div>
+                <div>{noticeInWords(notice)}</div>
                 <div className={qualityHint()}>{momentOf(notice.createdAt)}</div>
               </div>
               {notice.readAt === undefined ? <Chip tone="info" label={t(`${WORDS}.notices.new`)} /> : null}

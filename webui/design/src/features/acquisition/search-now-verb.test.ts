@@ -98,6 +98,19 @@ describe("« chercher maintenant »", () => {
     expect(said).toEqual([i18next.t("verbs.acquisition.refused")]);
   });
 
+  // A SEARCH NO PASS WOULD ACT ON IS REFUSED BY ITS OWN CODE (journeys of 2026-12-25): the server queued it for a
+  // paused follow, or one holding no open ask, and the idle pass told nobody.
+  it.each([
+    // french-ok: the rendered words
+    ["follow.paused", "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher."],
+    // french-ok: the rendered words
+    ["acquisition.nothing_sought", "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée."],
+  ])("says why the server refused the search: %s", async (code, words) => {
+    refusal = { status: 409, title: "no", code };
+    await search();
+    expect(said).toEqual([words]);
+  });
+
   it("words a network error as failed, not refused", async () => {
     refusal = new TypeError("network down");
     await search();

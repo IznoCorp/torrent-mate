@@ -104,7 +104,7 @@ async def main():
                       card["subtitle"] == filled(OUTAGE["waiting_other"], count=WAITING), card["subtitle"])
         journal.check("its reason line says the cause and the lift",
                       opening(OUTAGE["causeSince"]) in card["reason"]
-                      and filled(OUTAGE["lift"], tracker=TRACKER) in card["reason"], card["reason"])
+                      and filled(OUTAGE["lift"], tracker=NAME) in card["reason"], card["reason"])
         journal.check(f"its foot « {DOOR} » leads to {TRACKER} on the Trackers page",
                       card["door"] == [{"label": DOOR, "go": "trackers", "dial": f"trackers:{TRACKER}"}],
                       str(card["door"]))
@@ -123,7 +123,7 @@ async def main():
         await go(page, journal, "acq-tracker-outage-now")
         await page.wait_for_timeout(ACTED)
         now = {one["key"]: one["reason"] for one in await page.evaluate(MEDIA)}
-        expected = filled(SEARCH_REASON, tracker=TRACKER)
+        expected = filled(SEARCH_REASON, tracker=NAME)
         journal.check(f"« En cours » draws the three media, each saying « {expected} »",
                       all(expected in now.get(key, "") for key in HELD), str({key: now.get(key) for key in HELD}))
         journal.check("« En cours » draws no outage card", not await page.evaluate(OUTAGES), "")

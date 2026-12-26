@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
-from personalscraper.acquire.obligations import Verdict, judge
+from personalscraper.acquire.obligations import Verdict, deadline_of, judge
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
@@ -166,6 +166,9 @@ class Download:
         replacement_withheld: Why the reswitch holds back the replacement of this download judged dead, and since
             when (row 954); ``None`` unless the download is incomplete and not beyond the progress it was held back
             at, its grab still exists, and the last pass held it back.
+        freeleech: What its tracker stated of the release when the grab that took it searched again, just
+            before adding it: ``True`` free, ``False`` not stated free; ``None`` when the tracker did not
+            say, no grab of this instance took this entry, or the grab kept no reading of its own.
     """
 
     info_hash: str
@@ -198,6 +201,7 @@ class Download:
     folder: str | None
     cross_seed: TorrentCrossSeed | None = None
     replacement_withheld: ReplacementWithheld | None = None
+    freeleech: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -460,7 +464,38 @@ class DownloadsRead:
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
             replacement_withheld=withheld if withheld is not None and withheld.stands_at(item.progress) else None,
+            freeleech=None if copy else self._freeleech(store, info_hash, wanted),
         )
+
+    @staticmethod
+    def _freeleech(store: AcquireStore, info_hash: str, wanted: WantedItem | None) -> bool | None:
+        """Read what the tracker stated of the release an acquisition took, as the GRAB's own search read it.
+
+        The grab searches again before it adds the torrent and keeps that reading on the candidate it took,
+        dated of the grab (:meth:`~personalscraper.acquire._candidate_store.CandidateStore.record_taken`).
+        A candidate still dated before the grab's claim (``last_search_at``, stamped when the grab takes
+        the row) carries the SEARCH pass's reading: a freeleech window may have closed or opened since, so
+        it is no fact of the grab and nothing is said of it.
+
+        Args:
+            store: The open store.
+            info_hash: The entry's hash, lower-case.
+            wanted: The acquisition that grabbed the entry, if any.
+
+        Returns:
+            ``True`` free, ``False`` not stated free (counted, in whole or in part); ``None`` when no
+            acquisition grabbed this hash, the stored set holds no candidate of this hash, the grab did not
+            keep its own reading of it, or the tracker did not say.
+        """
+        if wanted is None or wanted.id is None or (wanted.grabbed_hash or "").lower() != info_hash:
+            return None
+        claimed_at = wanted.last_search_at
+        if claimed_at is None:
+            return None
+        for candidate in store.candidates.list_for(wanted.id):
+            if (candidate.info_hash or "").lower() == info_hash:
+                return candidate.freeleech if candidate.searched_at >= claimed_at else None
+        return None
 
     @staticmethod
     def _provenance(store: AcquireStore, info_hash: str, *, origin: bool, copy: bool, grabbed: bool) -> Provenance:
@@ -532,13 +567,12 @@ class DownloadsRead:
     ) -> int | None:
         """Say when the entry's obligation is met by seed time.
 
-        The date is the row's own stored reading: the instant the sweep last read the torrent seeding, plus
-        the seed time it then still owed. It was ``now`` plus what the client's live counter left owed, and
-        qBittorrent answers an idle torrent's counter from a cache: the date slid later minute for minute at
-        each read, then jumped back (preprod reading, 2026-12-26). A stored reading moves only when a sweep
-        writes another. A row no sweep read seeding (never read, or read while still downloading, or whose
-        torrent left the client since) has nothing stored to date it: there the live estimate stands, and it
-        is exact for a download in progress, whose seeding starts when it ends.
+        The date is the row's one deadline (``acquire.obligations.deadline_of``): the instant its seeding is
+        counted from, written once by the first sweep that read the torrent seeding, plus the seed time
+        owed. It was computed again from each sweep's reading of the client's seed counter, which an idle
+        torrent does not run with the wall clock: a date said known, to the minute, moved at each hourly
+        sweep (preprod reading, 2026-12-26). A row no sweep read seeding has nothing stored to date it:
+        there the live estimate stands, exact for a download in progress, whose seeding starts when it ends.
 
         Args:
             item: The client's entry.
@@ -739,18 +773,18 @@ def _met_by_time_at(row: SeedObligation, owed_s: int, seeded: int, now: int) -> 
         now: The read's instant.
 
     Returns:
-        The stored reading's instant plus what it left owed, when a sweep read the torrent seeding and it is
-        still in the client; else ``now`` plus what the live figure leaves owed. A stored date already past
-        while the live figure still leaves seed time owed is never served: the stored reading supposes the
-        torrent seeded without a break since the sweep, and one paused since, with no sweep to read it again,
-        would say a date gone by for an obligation still unmet. There the live estimate stands too.
+        The row's one deadline (``acquire.obligations.deadline_of``) when a sweep read the torrent seeding:
+        ``seeding_since``, stored once, plus the seed time owed — the date the deletion's dialog and its
+        refusal say too. A row no sweep read seeding yet (a download in progress, or one finished since the
+        last sweep) has nothing stored: ``now`` plus what the live figure leaves owed stands until the next
+        sweep. A stored date already past while the live figure still leaves seed time owed is not served
+        either (the torrent did not seed without a break; the next sweep writes the date again).
     """
     live = now + max(0, owed_s - seeded)
-    read_seeding = row.observed_at is not None and row.absent_since is None and (row.observed_seed_time_s or 0) > 0
-    if read_seeding and row.observed_at is not None and row.observed_seed_time_s is not None:
-        stored = row.observed_at + max(0, owed_s - row.observed_seed_time_s)
-        return live if stored < now < live else stored
-    return live
+    if row.seeding_since is None or row.absent_since is not None:
+        return live
+    stored = deadline_of(row, owed_s)
+    return live if stored is None or stored < now < live else stored
 
 
 def _verdicts(obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]) -> list[Verdict]:

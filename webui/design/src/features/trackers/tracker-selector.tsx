@@ -12,6 +12,7 @@
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useUiState } from "../../lib/store-access";
+import { trackerName } from "../../lib/tracker-name";
 import { useDownloads } from "./queries";
 import { filterZone, pillBar, pillScroll } from "../../ui/variants";
 import { PillSelect } from "../../ui/pill-select";
@@ -32,7 +33,7 @@ export function TrackerSelector(): ReactElement {
       <div className={pillBar()}>
         <div className={pillScroll()} data-part="pill/list">
           <PillSelect
-            label={tracker === "" ? t("screens.torrents.selectorAll") : tracker}
+            label={tracker === "" ? t("screens.torrents.selectorAll") : trackerName(tracker)}
             count={count}
             pressed={tracker !== ""}
             attributes={{ "data-trackers-selector": "" }}

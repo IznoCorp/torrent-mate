@@ -429,7 +429,10 @@ def judge(
       judged again on *figures*, or the sweep's last fresh reading of them, under the binding rule, and owed
       when they miss it or are stale (``met_earlier``).
     * An unstamped row is met when *figures* (the sweep's live reading) meet the binding rule, or, with no
-      figures and *now* given, when the binding seed-time floor has elapsed since it was written (K5 O-13).
+      figures, *now* given and no fresh reading of the sweep on the row (never read, or its torrent left the
+      client), when the binding seed-time floor has elapsed since it was written (K5 O-13). A row the sweep
+      reads is never met by the wall clock: its torrent may have seeded less than the time elapsed since its
+      writing (its download took a part of it), and the permit would free files the panel says owed.
 
     Args:
         obligation: The row.
@@ -450,14 +453,60 @@ def judge(
     rejudged = rule.today is not None
     if stamped and (not rejudged or _stamp_holds(obligation, rule)):
         return Verdict(True, obligation.satisfied_by, True, met_earlier=False, unwritten=False, rule=rule)
-    seen = figures if figures is not None else (_observed(obligation) if stamped else None)
+    read = _observed(obligation)
+    seen = figures if figures is not None else (read if stamped else None)
     arm = None if seen is None else _arm(rule.binding, seen, margins)
     if stamped:
         return Verdict(arm is not None, arm, False, met_earlier=arm is None, unwritten=False, rule=rule)
-    if arm is None and figures is None and now is not None:
+    if arm is None and figures is None and now is not None and read is None:
         elapsed = now - obligation.added_at >= rule.binding.min_seed_time_s
         return Verdict(elapsed, None, False, met_earlier=False, unwritten=False, rule=rule)
     return Verdict(arm is not None, arm, False, met_earlier=False, unwritten=False, rule=rule)
+
+
+def deadline_of(obligation: SeedObligation, owed_s: int) -> int | None:
+    """Date an unmet row: THE one deadline the card, the deletion dialog and the refusal serve.
+
+    A row no sweep reads (never read, or its torrent left the client, whatever an earlier sweep wrote) is
+    judged by the wall clock on its writing (:func:`judge`), so that instant dates it: dated from
+    ``seeding_since``, the refusal named an instant later than the one the permit frees the files at. A
+    row a sweep reads seeding is dated from ``seeding_since``, written once (migration 050): the date does
+    not move with the client's seed counter, which an idle torrent does not run with the wall clock. A row
+    read while its torrent had not seeded yet has no date: its seeding starts when its download ends.
+
+    Args:
+        obligation: The row.
+        owed_s: The binding seed time it owes.
+
+    Returns:
+        Unix epoch seconds, or ``None`` when no instant can be named.
+    """
+    if _observed(obligation) is None:
+        return obligation.added_at + owed_s
+    if obligation.seeding_since is not None:
+        return obligation.seeding_since + owed_s
+    return None
+
+
+def seeding_since_to_write(obligation: SeedObligation, owed_s: int, seeded: int | None, now: int) -> int | None:
+    """Say the ``seeding_since`` a sweep writes on a row it has just read unmet, if any.
+
+    Args:
+        obligation: The row, unmet after this pass's judgement.
+        owed_s: The binding seed time it owes.
+        seeded: The torrent's seed time as this pass read it; ``None`` when the client reports none.
+        now: The pass's instant.
+
+    Returns:
+        ``now - seeded`` for a row with none yet whose torrent seeds, and for one whose deadline has passed
+        while it is still unmet (its torrent did not seed without a break: the date is said again, once);
+        ``None`` when the stored instant stands or nothing can be written.
+    """
+    if seeded is None or seeded <= 0:
+        return None
+    if obligation.seeding_since is None or obligation.seeding_since + owed_s <= now:
+        return now - seeded
+    return None
 
 
 @dataclass(frozen=True)
@@ -536,7 +585,9 @@ def owed_now(
     if leaving is None:
         if not _seen_seeding(obligation):
             return False
-        verdict = judge(obligation, economies, now=now)
+        # Nobody read the torrent as it left: the wall clock stands for its seed time, never the sweep's
+        # last reading, which is up to one sweep old and would stamp broken a row met since.
+        verdict = judge(replace(obligation, observed_at=None), economies, now=now)
         return not verdict.unwritten and not verdict.met
     if not leaving.completed:
         return False
@@ -545,7 +596,7 @@ def owed_now(
         return False
     if leaving.figures.seeding_time_s is None:
         # No seed time reported: the wall clock stands for it, as for a row the sweep has not judged.
-        return not judge(obligation, economies, now=now).met
+        return not judge(replace(obligation, observed_at=None), economies, now=now).met
     return True
 
 
@@ -757,16 +808,21 @@ def sweep_obligations(
                 store.seed.record_observed(obligation.id, item.ratio, item.seeding_time_s, now)
             # An unmet row is judged under the rule and floors it holds once adoption had its say, and under
             # today's rule where it is stricter (row 960); a stamped row is never stamped again.
-            by = (
-                judge(
-                    _adopt_written_rules(store, obligation, economies),
-                    economies,
-                    figures=Figures(item.ratio, item.seeding_time_s),
-                    margins=rule,
-                ).by
-                if obligation.satisfied_at is None
-                else None
+            verdict = judge(
+                _adopt_written_rules(store, obligation, economies),
+                economies,
+                figures=Figures(item.ratio, item.seeding_time_s),
+                margins=rule,
             )
+            by = verdict.by if obligation.satisfied_at is None else None
+            if not verdict.met and not verdict.unwritten:
+                # The one deadline's origin (migration 050): written once, and again only when the date it
+                # gives has passed with the row still owed (a row stamped under a looser rule included).
+                since = seeding_since_to_write(
+                    obligation, verdict.rule.binding.min_seed_time_s, item.seeding_time_s, now
+                )
+                if since is not None:
+                    store.seed.set_seeding_since(obligation.id, since)
             if by is not None and store.seed.mark_satisfied(obligation.id, now, by):
                 satisfied += 1
                 event_bus.emit(

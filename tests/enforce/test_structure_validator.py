@@ -1,5 +1,7 @@
 """Tests for structure_validator module."""
 
+from pathlib import Path
+
 import pytest
 
 from personalscraper.core.event_bus import EventBus
@@ -135,3 +137,26 @@ def test_idempotent_second_run(tmp_path, settings, config):
     results2 = validate_structure(settings, config, dry_run=False, bus=EventBus())
     repaired = [r for r in results2 if r.action == "repaired"]
     assert len(repaired) == 0
+
+
+def test_an_orphan_episode_of_a_year_numbered_season_goes_to_its_season_folder(tmp_path: Path) -> None:
+    """``S2024E05`` at a show's root is moved into ``Saison 2024`` like any other episode (row 649).
+
+    The season was read on two digits at most: a year-numbered season matched nothing and its episode
+    stayed at the root, where no later step files it.
+    """
+    from personalscraper.enforce.structure_validator import (  # noqa: PLC0415
+        StructureResult,
+        _move_orphan_episodes_to_seasons,
+    )
+
+    show = tmp_path / "Top Chef (2010)"
+    show.mkdir()
+    (show / "Top Chef - S2024E05 - Cinq.mkv").write_bytes(b"e5")
+    (show / "Top Chef - S02E100 - Cent.mkv").write_bytes(b"e100")
+    result = StructureResult(path=show, media_type="tvshow", action="validated")
+
+    _move_orphan_episodes_to_seasons(show, result, dry_run=False)
+
+    assert (show / "Saison 2024" / "Top Chef - S2024E05 - Cinq.mkv").read_bytes() == b"e5"
+    assert (show / "Saison 02" / "Top Chef - S02E100 - Cent.mkv").read_bytes() == b"e100"

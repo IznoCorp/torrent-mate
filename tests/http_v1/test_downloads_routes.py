@@ -345,6 +345,7 @@ class TestReadDownloads:
                     "titleExcluded": False,
                 },
                 "replacementWithheld": None,
+                "freeleech": None,
             }
         ]
 
@@ -808,6 +809,7 @@ class TestServedWhole:
             replacement_withheld=ReplacementWithheld(
                 info_hash=HASH_A, reason="all_stalled", since=NOW - 600, read_at=NOW, progress=0.2
             ),
+            freeleech=True,
         )
         held = Downloads(
             client_available=True,
@@ -851,6 +853,7 @@ class TestServedWhole:
             "folder": "Show (2008)",
             "crossSeed": None,
             "replacementWithheld": {"reason": "all_stalled", "since": NOW - 600, "readAt": NOW},
+            "freeleech": True,
         }
         assert response.json()["crossSeedQuota"] == {"used": 1, "perDay": 2, "delaySeconds": 3}
 

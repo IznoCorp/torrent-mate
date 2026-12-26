@@ -63,10 +63,17 @@ function watchCatalogue(): void {
  * @param catalogue The catalogue, when it is held.
  * @param rows How many policy settings the configuration holds.
  * @param timeOnly Whether seed time alone meets this tracker's obligations.
+ * @param releaseRatio The ratio that frees a torrent on this tracker, when the server names one.
  * @returns The note.
  */
-export function policyNote(catalogue: unknown, rows: number, timeOnly: boolean): string {
-  if (catalogue !== undefined) return rows === 0 ? say("policyUnset") : say(timeOnly ? "timeOnlyGuidance" : "floorGuidance");
+export function policyNote(catalogue: unknown, rows: number, timeOnly: boolean, releaseRatio: number | null = null): string {
+  if (catalogue !== undefined) {
+    if (rows === 0) return say("policyUnset");
+    if (timeOnly) return say("timeOnlyGuidance");
+    // THE FIGURE, NOT « A MARGIN »: the ratio the engine frees a torrent at is the floor plus its margin, and
+    // the tracker says it (`releaseRatio`), as each obligation does (`requiredRatio`).
+    return releaseRatio === null ? say("floorGuidance") : say("floorGuidanceFigure", { ratio: written(releaseRatio, 2) });
+  }
   if (sharedQueryClient?.getQueryState(CATALOGUE_KEY)?.status === "error") {
     return i18next.t("surfaces.error.lead", { subject: say("policyErrorSubject") });
   }
@@ -197,7 +204,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
       reason === null ? null : { type: "note", text: reason },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.
       { type: "crossSeedSwitch", tracker: tracker.name, summary: tracker.crossSeed, switched: switchedThisVisit.get(tracker.name) ?? null },
-      { type: "note", text: policyNote(catalogue, policy.length, seedTimeOnly(tracker.name, settings)) },
+      { type: "note", text: policyNote(catalogue, policy.length, seedTimeOnly(tracker.name, settings), tracker.releaseRatio) },
       policy.length === 0 ? null : { type: "actions", actions: policy },
       broken.length === 0 ? null : { type: "note", text: say("panel.brokenLead") },
       broken.length === 0 ? null : {

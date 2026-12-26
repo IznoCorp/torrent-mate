@@ -6,6 +6,7 @@
 // committed resource's, read through the translator the page uses.
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
+import { momentOf } from "../../lib/clock";
 import { runLabel, whatItDid, whenItRan } from "./run-list";
 
 const STARTED = "2026-08-14T05:08:22+00:00";
@@ -70,6 +71,14 @@ describe("one medium's tunnel passage", () => {
 // One run, two instants: the header said « 02 h 18 » (its filing) where the run list said
 // « 02 h 17 » (its start), each bare. An hour now says what it is.
 describe("the hour a passage shows", () => {
+  // Preprod reading of 2026-12-26: « début 26/12 05 h 55 » in the history beside « le 25 décembre à 06 h 30 » on the
+  // schedulers of the same page.
+  it("is said in the page's one date style, never as digits and a slash", () => {
+    const said = whenItRan(run({ startedAt: "2026-07-14T10:01:00+00:00" }));
+    expect(said).toBe(`début ${momentOf(Date.parse("2026-07-14T10:01:00+00:00") / 1000)}`); // french-ok: the rendered word
+    expect(said).not.toMatch(/\d\d\/\d\d/);
+  });
+
   it("says it is the start when the passage is dated by its start", () => {
     expect(whenItRan(run({}))).toMatch(/^début /); // french-ok: the rendered word
   });

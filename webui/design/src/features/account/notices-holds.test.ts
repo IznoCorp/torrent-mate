@@ -1,9 +1,9 @@
-// « Avis » says what the list holds: sign-ins and the engine's refused start, never the pushes.
+// « Avis » says what the list holds: sign-ins and the machine's alerts, never the other pushes.
 //
 // THE LIST WAS READ AS THE NOTIFICATIONS' HISTORY. The server writes a notice for a sign-in
-// (`app/accounts/sign_in_notice.py`) and for a refused boot (`app/accounts/system_notice.py`), and for nothing
-// else: a push about a full disk or a pipeline is sent and never listed. The section says so, whatever the
-// list's state, in both languages.
+// (`app/accounts/sign_in_notice.py`), for a refused boot (`app/accounts/system_notice.py`) and for every
+// `system.*` push it sends (`app/notifications/push_events.py`): a push about an acquisition or a tracker is sent
+// and never listed. The section says so, whatever the list's state, in both languages.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,7 +38,9 @@ describe("the notices section", () => {
     expect(html).toContain(FR.screens.accountPage.sessions.notices.holds);
   });
 
-  it("names the sign-ins it keeps and the pushes it does not, in both languages", () => {
+  it("names the sign-ins and the machine's alerts it keeps, and the pushes it does not, in both languages", () => {
+    expect(FR.screens.accountPage.sessions.notices.holds).toContain("alertes de la machine"); // french-ok: the catalogue's words
+    expect(EN.screens.accountPage.sessions.notices.holds).toContain("machine's alerts");
     expect(FR.screens.accountPage.sessions.notices.holds).toContain("connexions"); // french-ok: the catalogue's word
     expect(FR.screens.accountPage.sessions.notices.holds).toContain("n'y sont pas listées"); // french-ok: the catalogue's words
     expect(EN.screens.accountPage.sessions.notices.holds).toContain("not listed");

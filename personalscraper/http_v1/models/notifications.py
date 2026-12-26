@@ -20,14 +20,30 @@ class NoticeModel(ContractModel):
 
     Attributes:
         id: Its key.
-        code: What it tells, as a code the interface words (``NoticeCode``).
+        code: What it tells, as a code the interface words (``NoticeCode``): an account's own notice, or a
+            ``system.*`` push kept under its push code.
         params: The code's parameters — facts, never words.
         created_at: When it was raised (epoch seconds).
         read_at: When the account marked it read (epoch seconds); absent while unread.
     """
 
     id: int
-    code: Literal["account.sign_in.device", "account.sign_in.unknown_device", "system.supervisor.boot_refused"]
+    code: Literal[
+        "account.sign_in.device",
+        "account.sign_in.unknown_device",
+        "system.supervisor.boot_refused",
+        "system.run_failed",
+        "system.run_failed.job",
+        "system.disk_full",
+        "system.disk_full.followed",
+        "system.disk_full.unreadable",
+        "system.service_down",
+        "system.service_down.log_errors",
+        "system.service_down.log_unreadable",
+        "system.service_down.disk_unmounted",
+        "system.service_down.disks_unmounted",
+        "system.supervisor_down",
+    ]
     params: dict[str, str]
     created_at: float
     read_at: float | None = None

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import personalscraper.app.store as app_store_package
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import WantedCandidate, WantedItem
 from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
@@ -246,6 +246,73 @@ def test_the_medium_is_the_wanted_rows(config: Config, stores: Stores, tunnels: 
     assert (row.title, row.kind, row.season, row.episode) == ("President Curtis", "episode", 1, 10)
     assert row.ids == MediaRef(tvdb_id=466198, tmdb_id=296756)
     assert row.poster == "p.webp"
+
+
+def _candidate(info_hash: str, rank: int, freeleech: bool | None) -> WantedCandidate:
+    """A release a search ranked, with what its tracker said of freeleech.
+
+    Args:
+        info_hash: Its hash.
+        rank: Its rank in the set.
+        freeleech: ``True`` free, ``False`` counted, ``None`` not stated.
+
+    Returns:
+        The candidate.
+    """
+    return WantedCandidate(
+        rank=rank,
+        provider="c411",
+        title="President.Curtis.S01E10.MULTi.1080p.WEB-NOGRP",
+        info_hash=info_hash,
+        size_bytes=1_000,
+        seeders=5,
+        resolution="1080p",
+        source="WEB",
+        language="MULTi",
+        score=10,
+        season=1,
+        episode=10,
+        searched_at=NOW,
+        freeleech=freeleech,
+    )
+
+
+@pytest.mark.parametrize("stated", [True, False, None])
+def test_the_release_taken_says_what_its_tracker_stated_of_freeleech(
+    config: Config, stores: Stores, tunnels: TunnelRepository, stated: bool | None
+) -> None:
+    """The freeleech of the release taken is the one its search stored, read by the hash that was grabbed.
+
+    The film journey of 2026-12-26: every release offered was stated freeleech, the one taken too, and neither
+    the torrent's card nor its panel said so. Another candidate of the same search says nothing of this entry.
+    """
+    followed = stores.follow("President Curtis", ref=MediaRef(tvdb_id=466198))
+    wanted_id = stores.grabbed(HASH_A.upper(), followed, ref=MediaRef(tvdb_id=466198))
+    stores.seeding.candidates.replace(
+        wanted_id, [_candidate(HASH_B, 1, not stated if stated is not None else True), _candidate(HASH_A, 2, stated)]
+    )
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_C)])).downloads
+
+    assert [row.freeleech for row in rows] == [stated, None], "an entry no search of this instance took says nothing"
+
+
+def test_a_reading_older_than_the_grab_says_nothing_of_freeleech(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A candidate the grab did not read again says nothing: the search's reading is no fact of the grab.
+
+    The freeleech is said on the torrent as a fact of its grab (« this download was not counted »). A
+    candidate still dated before the grab's claim carries the SEARCH pass's reading (a grab recovered after
+    a crash, a row taken before the grab kept its own): a window that closed in between would make it false.
+    """
+    followed = stores.follow("President Curtis", ref=MediaRef(tvdb_id=466198))
+    wanted_id = stores.grabbed(HASH_A, followed, ref=MediaRef(tvdb_id=466198), claimed_at=NOW + 60)
+    stores.seeding.candidates.replace(wanted_id, [_candidate(HASH_A, 1, True)])
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A, tags=["c411"])])).downloads
+
+    assert [row.freeleech for row in rows] == [None]
 
 
 def test_else_the_tunnels_with_its_staging_folder(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
@@ -544,6 +611,7 @@ def test_the_deadline_is_the_stored_reading_and_does_not_slide_with_the_clock(
     """
     row = stores.obligation(HASH_A)
     stores.seeding.seed.record_observed(row, 0.2, 5_000, NOW - 600)
+    stores.seeding.seed.set_seeding_since(row, NOW - 600 - 5_000)
     client = FakeClient([entry(HASH_A, seeding_time_s=5_000)])
     stored = NOW - 600 + FLOOR_S - 5_000
 
@@ -574,6 +642,7 @@ def test_a_stored_date_already_past_is_never_served_for_seeding_still_owed(
     swept = NOW - 2 * 86_400
     row = stores.obligation(HASH_A)
     stores.seeding.seed.record_observed(row, 0.2, FLOOR_S - 3_600, swept)
+    stores.seeding.seed.set_seeding_since(row, swept - (FLOOR_S - 3_600))
     client = FakeClient([entry(HASH_A, seeding_time_s=FLOOR_S - 3_600)])
 
     [read] = _read(config, stores, tunnels, client).downloads
@@ -1010,6 +1079,7 @@ def test_a_row_met_under_a_looser_written_rule_is_owed_again_on_its_card(
     looser = stores.obligation(HASH_A, RULED, seed_rule="time_or_ratio", min_ratio=0.0)
     stores.seeding.seed.record_observed(looser, 0.36, 1_000, NOW - 30)
     stores.seeding.seed.mark_satisfied(looser, NOW - 30, "ratio")
+    stores.seeding.seed.set_seeding_since(looser, NOW - 30 - 1_000)
     client = FakeClient([entry(HASH_A, tags=[RULED], seeding_time_s=1_000, ratio=0.36)])
 
     [row] = _read(_ruled_config(config), stores, tunnels, client).downloads

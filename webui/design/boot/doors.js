@@ -64,6 +64,21 @@
     });
   }
 
+  // A 503 SAYS ITS OWN CODE when it carries one the page words (a Plex server that is not configured is not
+  // one that « does not answer »), else that Plex does not answer; the password door opens in every case.
+  // plex.tv down (`plex.unreachable`) IS the « does not answer » line, and keeps it.
+  function unavailable(answer) {
+    stop();
+    return answer.json().catch(function () { return {}; }).then(function (problem) {
+      var code = problem && problem.code;
+      if (code === 'plex.unreachable' || !Object.prototype.hasOwnProperty.call(REFUSALS, code)) return down();
+      var line = part('plex-refusal');
+      line.textContent = REFUSALS[code];
+      line.hidden = false;
+      openPassword(true);
+    });
+  }
+
   function land() {
     stop();
     // The application boots from scratch after this page: the mark is how its first boot knows a
@@ -93,7 +108,8 @@
         return;
       }
       if (answer && answer.ok) return land();
-      if (!answer || answer.status === UNREACHABLE) return down();
+      if (!answer) return down();
+      if (answer.status === UNREACHABLE) return unavailable(answer);
       return refused(answer);
     });
   }
@@ -109,7 +125,8 @@
       .catch(function () { return null; })
       .then(function (answer) {
         if (mine !== generation) return;
-        if (!answer || answer.status === UNREACHABLE) return down();
+        if (!answer) return down();
+        if (answer.status === UNREACHABLE) return unavailable(answer);
         if (!answer.ok) return refused(answer);
         return answer.json().then(function (started) {
           if (mine !== generation) return;

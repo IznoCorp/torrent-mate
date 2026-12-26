@@ -249,14 +249,16 @@ function FollowProfile({ subject }: { subject: string }) {
 
   return (
     // A KEY NO STANDING FOLLOW CARRIES names no medium and is not the default profile: the bar says so, once the
-    // follows were read, and nothing before.
-    <ProfileFrame id={subject} label={title ? baseTitle(title) : unfollowed ? t("screens.profile.unknownMedium") : ""}>
+    // follows were read, and nothing before. A TITLE NOTHING FOLLOWS is headed the same way: the page of one
+    // unfollowed medium read « Média non suivi » by key and its name by title.
+    <ProfileFrame id={subject} label={unfollowed ? t("screens.profile.unknownMedium") : title ? baseTitle(title) : ""}>
       <p className={qualityHint()}>
         {t("screens.profile.leadBefore")}{" "}
         <b>{t("screens.profile.leadEmphasis")}</b>{" "}
         {t("screens.profile.leadAfter")}
       </p>
-      <p className={qualityHint()}>{t("screens.profile.followNote")}</p>
+      {/* A FOLLOW'S NOTE NEEDS A FOLLOW: « Ce suivi règle… » stood above « Ce média n'est pas suivi ». */}
+      {unfollowed ? null : <p className={qualityHint()}>{t("screens.profile.followNote")}</p>}
 
       {follow ? (
         <p className={qualityHint()} data-part="quality/in-force">

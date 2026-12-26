@@ -12,6 +12,8 @@
 - ``CrossSeedRejected`` of a publication or a draft with an upload's failure → ``crossseed.failed``, once for
   each publication across the processes that share a :class:`~.push_memory.PushMemory`;
 - ``StepErrored`` → ``system.run_failed``;
+- a scheduled job that failed has no event: the worker hands it to :meth:`PushRelay.push_job_failed`, as
+  ``system.run_failed.job``, pushed once until the job succeeds again;
 - ``DiskFullWarning`` → ``system.disk_full`` (``.followed`` when it names a followed download, ``.unreadable`` when
   the free space could not be read), the disk's crossing remembered once a device took a push that read it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
@@ -33,10 +35,16 @@ on FCM; ``close`` drains them. Nothing here raises into the emitter: a fault is 
 logged too: ``push_relay.no_recipient`` (nobody holds the right with the switch on) and, for an arrival,
 ``push_relay.arrival_held`` with its reason (``nothing_new``, ``already_pushed``); a send is the channel's
 ``push.dispatched``.
+
+A ``system.*`` push is also KEPT: each of its recipients gets an in-app notice of the push's code and
+parameters (:class:`PushNotices`), written before the sends and whatever becomes of them, so what a phone
+rang for can be read again in « Avis » once the warning's cause is gone. The other types have a screen of
+their own that holds what they said (an obligation, an arrival, a tracker).
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final, Protocol
@@ -52,6 +60,7 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
+from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
 from personalscraper.app.library.identity import ref_key
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
 from personalscraper.app.notifications.titles import path_title
@@ -71,9 +80,19 @@ if TYPE_CHECKING:
     from personalscraper.app.notifications.push_memory import PushMemory
     from personalscraper.app.store.store import AppStore
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
+    from personalscraper.i18n import Language
     from personalscraper.push.dispatch import PushChannel
 
-__all__ = ["AppStoreAccounts", "AppStoreSwitches", "PushAccounts", "PushRelay", "PushSwitches"]
+__all__ = [
+    "AppStoreAccounts",
+    "AppStoreNotices",
+    "AppStoreSwitches",
+    "PushAccounts",
+    "PushNotices",
+    "PushRelay",
+    "PushSwitches",
+    "job_failed_entry",
+]
 
 log = get_logger("app.notifications.push_events")
 
@@ -85,12 +104,16 @@ _RATIO_LOW: Final = "tracker.ratio_low"
 _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
+_JOB_FAILED: Final = "system.run_failed.job"
 _DISK_FULL: Final = "system.disk_full"
 _DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
 _DISK_UNREADABLE: Final = "system.disk_full.unreadable"
 _SERVICE_DOWN: Final = "system.service_down"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 _ARRIVED: Final = "acquisition.arrived"
+
+#: The types whose pushes are kept as in-app notices, by prefix: what the machine says of itself.
+_KEPT_PREFIX: Final = "system."
 
 #: The reasons of a rejection that are a publication's own failure; a search's candidate never bears one.
 _UPLOAD_FAILURES: Final = ("creation_failed", "publish_failed")
@@ -129,6 +152,10 @@ _ARRIVAL_KEPT_S: Final = 2 * 24 * 3600
 
 #: How long a service pushed as down is not pushed again, whatever the process.
 _REPEAT_AFTER_S: Final = 6 * 3600
+
+#: How long a notice the account READ holds back the same warning, in seconds: a cause that lasts is said
+#: again once a day, not at each pass that meets it.
+NOTICE_REPEAT_AFTER_S: Final = 24 * 3600.0
 
 #: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once. Weak on both
 #: sides: a relay nobody closed goes with its bus.
@@ -205,6 +232,65 @@ class AppStoreSwitches:
         return self._store.preferences.enabled(account_id, notification_type)
 
 
+class PushNotices(Protocol):
+    """Where a push is kept readable: the accounts' in-app notices."""
+
+    def keep(self, account_id: str, code: str, params: Mapping[str, str]) -> None:
+        """Keep one push for one account."""
+        ...
+
+
+class AppStoreNotices:
+    """:class:`PushNotices` over the environment's ``app.db``, opened at the first write."""
+
+    def __init__(self, store: AppStore, *, clock: Callable[[], float] = time.time) -> None:
+        """Hold the store without opening it.
+
+        Args:
+            store: The environment's ``app.db``.
+            clock: The epoch clock.
+        """
+        self._store = store
+        self._clock = clock
+
+    def keep(self, account_id: str, code: str, params: Mapping[str, str]) -> None:
+        """Write the notice, unless the account already holds the same one unread, or read it lately.
+
+        A warning repeated while its cause lasts (a disk still full at each health check, a job failing at
+        each cadence whose push no device took) is one thing to read, not one line per pass. Read, it comes
+        back :data:`NOTICE_REPEAT_AFTER_S` after it was written, not at the next pass: where no device takes
+        the push nothing remembers it, and a line per pass pushed the account's other notices out of its
+        newest :data:`NOTICE_CAP_PER_ACCOUNT`.
+
+        Args:
+            account_id: The account.
+            code: The push's code.
+            params: Its parameters, as text.
+        """
+        now = self._clock()
+        held = self._store.notices.notices_of(account_id, limit=NOTICE_CAP_PER_ACCOUNT)
+        if any(
+            row.code == code
+            and dict(row.params) == dict(params)
+            and (row.read_at is None or now - row.created_at < NOTICE_REPEAT_AFTER_S)
+            for row in held
+        ):
+            return
+        self._store.notices.insert_notice(account_id, code, params, now=now)
+
+
+def job_failed_entry(job: str) -> str:
+    """The memory entry of a job pushed as failed and not seen to succeed since.
+
+    Args:
+        job: The job's id.
+
+    Returns:
+        The entry's key.
+    """
+    return f"job_failed:{job}"
+
+
 def _no_disk_name(uuid: str) -> None:
     """Name nothing, for a relay given no disk lookup.
 
@@ -237,6 +323,7 @@ class PushRelay:
         defer: Callable[[Callable[[], None]], None] | None = None,
         memory: PushMemory | None = None,
         disk_name_of: Callable[[str], str | None] = _no_disk_name,
+        notices: PushNotices | None = None,
     ) -> None:
         """Build the relay; nothing is read until the first event.
 
@@ -252,7 +339,9 @@ class PushRelay:
                 relay only.
             disk_name_of: Names the disk a disk's breaker knows by its uuid, ``None`` when nothing names
                 it; it never raises.
+            notices: Where a ``system.*`` push is kept readable; ``None`` keeps none.
         """
+        self._notices = notices
         self._accounts = accounts
         self._preferences = preferences
         self._channel = channel
@@ -490,6 +579,30 @@ class PushRelay:
         """
         self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK, object_key=event.step)
 
+    def push_job_failed(self, job: str) -> None:
+        """Push ``system.run_failed.job``: a scheduled job failed, with no step's event to say so.
+
+        Once per failure streak: a job that fails at every cadence is pushed again only after a pass of it
+        succeeded (:func:`job_failed_entry` forgotten), or when no device took the push.
+
+        Args:
+            job: The job's id, as the schedulers name it (``search``, ``health-check``).
+        """
+        memory, key = self._memory, job_failed_entry(job)
+        if memory is not None and memory.recall(key):
+            return
+
+        def settled(taken: bool) -> None:
+            """Remember the push once a device took it.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if taken and memory is not None:
+                memory.remember(key, True, UNTIL_REARMED_S)
+
+        self._relay(_RUN_FAILED, _JOB_FAILED, lambda: {"job": job}, _SYSTEM_LINK, object_key=job, settled=settled)
+
     def on_disk_full(self, event: DiskFullWarning) -> None:
         """Push ``system.disk_full``, or its variant when the warning names a followed download.
 
@@ -726,6 +839,8 @@ class PushRelay:
                 log.info("push_relay.no_recipient", code=code)
                 return
             params = params_of()
+            if notification_type.startswith(_KEPT_PREFIX):
+                self._keep(code, params, recipients)
 
             def send_all() -> None:
                 """Push each account in turn, each failure logged on its own."""
@@ -762,6 +877,31 @@ class PushRelay:
             log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
             if settled is not None:
                 settled(False)
+
+    def _keep(
+        self,
+        code: str,
+        params: Mapping[str, str | float | None],
+        recipients: Sequence[tuple[str, Language]],
+    ) -> None:
+        """Keep a push as an in-app notice of each recipient; never raises.
+
+        Args:
+            code: The push's code.
+            params: Its parameters; a ``None`` one is worded per recipient, as the push words it.
+            recipients: Each recipient's account and language.
+        """
+        if self._notices is None:
+            return
+        for account_id, language in recipients:
+            try:
+                kept = {
+                    name: t(_UNNAMED[name], language=language) if value is None else str(value)
+                    for name, value in params.items()
+                }
+                self._notices.keep(account_id, code, kept)
+            except Exception as exc:  # noqa: BLE001 — a notice not written must not cost the push
+                log.warning("push_relay.notice_failed", code=code, account_id=account_id, error=type(exc).__name__)
 
     def _submit(self, send: Callable[[], None]) -> None:
         """Run a send on the relay's worker, whose thread starts on first use.

@@ -80,7 +80,7 @@ def test_a_stale_tunnel_lock_is_reclaimed(tmp_path: Path) -> None:
     second = acquire_tunnel_lock(staging_path, lambda: False, tunnel_dir)
 
     assert second == first
-    assert second.read_text().strip() == str(os.getpid())
+    assert second.read_text().splitlines()[0] == str(os.getpid())
 
 
 def test_two_items_lock_side_by_side_and_one_item_once(tmp_path: Path) -> None:

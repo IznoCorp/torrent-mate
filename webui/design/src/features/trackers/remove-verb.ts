@@ -16,6 +16,7 @@ import { neverHeldWords } from "../../lib/unsent-words";
 import { sizeOf } from "../../lib/byte-size";
 import { standsOpen, stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
+import { trackerName } from "../../lib/tracker-name";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
 const REFRESHED = [downloadsKey, obligationsKey];
@@ -162,7 +163,7 @@ function openConfirm(
       // AN ENTRY ON NO CONFIGURED TRACKER is named alone.
       runs: [
         { text: entry.title, strong: true },
-        ...(tracker === null ? [{ text: say("body") }] : [{ text: say("bodyOn") }, { text: tracker, strong: true }]),
+        ...(tracker === null ? [{ text: say("body") }] : [{ text: say("bodyOn") }, { text: trackerName(tracker), strong: true }]),
         { text: say("bodyFiles") },
       ],
     },

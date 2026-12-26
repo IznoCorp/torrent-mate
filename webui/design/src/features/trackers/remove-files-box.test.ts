@@ -38,7 +38,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 }));
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
-const SIZE = "8,2 Go"; // french-ok: the entry's size, as the interface writes it
+const SIZE = "7,6 Gio"; // french-ok: the entry's size, as the interface writes it
 const KEPT_RULE = "le serveur garde les fichiers rangés dans la médiathèque"; // french-ok: what the server keeps
 
 /** Opens the confirmation over the entry and hands it back. */

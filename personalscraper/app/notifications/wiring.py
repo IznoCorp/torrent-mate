@@ -15,7 +15,13 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.push_events import (
+    AppStoreAccounts,
+    AppStoreNotices,
+    AppStoreSwitches,
+    PushRelay,
+    job_failed_entry,
+)
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
 from personalscraper.app.notifications.titles import disk_name, medium_title
 from personalscraper.app.store.store import build_app_store
@@ -37,7 +43,9 @@ __all__ = [
     "build_push_relay",
     "push_channel_of",
     "push_health_finding",
+    "push_job_failed",
     "rearm_health_finding",
+    "rearm_job_failed",
 ]
 
 log = get_logger("app.notifications.wiring")
@@ -109,6 +117,7 @@ def build_push_relay(
         title_of=partial(medium_title, lambda: build_acquire_store(config.acquire), torrent_client=torrent_client),
         memory=push_memory_of(config),
         disk_name_of=partial(disk_name, config),
+        notices=AppStoreNotices(store),
     )
 
 
@@ -189,6 +198,44 @@ def push_health_finding(config: Config, settings: Settings, code: str, params: M
             store.close()
     except Exception:  # the check's own outcome stands: alerting never crashes it
         log.warning("push_health_finding_failed", code=code, exc_info=True)
+
+
+def push_job_failed(config: Config, settings: Settings, job: str) -> None:
+    """Push that a scheduled job failed, and wait for the sends; a job that dies has no event to emit.
+
+    Fail-soft: a push that cannot be made is logged, and never changes the job's outcome.
+
+    Args:
+        config: The typed configuration.
+        settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
+        job: The job's id, as the schedulers name it.
+    """
+    try:
+        store = build_app_store(config)
+        try:
+            channel = push_channel_of(store, settings.fcm_service_account_file)
+            relay = build_push_relay(config, store, channel)
+            relay.push_job_failed(job)
+            relay.close()
+        finally:
+            store.close()
+    except Exception:  # the job's own outcome stands: alerting never crashes its worker
+        log.warning("push_job_failed_failed", job=job, exc_info=True)
+
+
+def rearm_job_failed(config: Config, job: str) -> None:
+    """Let a job's next failure be pushed; a pass of it that succeeded calls it.
+
+    Fail-soft, as the push itself.
+
+    Args:
+        config: The typed configuration.
+        job: The job's id.
+    """
+    try:
+        push_memory_of(config).forget(job_failed_entry(job))
+    except Exception:
+        log.warning("rearm_job_failed_failed", job=job, exc_info=True)
 
 
 def rearm_health_finding(config: Config) -> None:

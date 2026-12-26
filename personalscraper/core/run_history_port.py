@@ -48,6 +48,12 @@ class RunErrorCode(StrEnum):
     any other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something
     (``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The
     exception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.
+
+    An acquisition pass that ends its job without an exception names why (none carries a fact):
+    ``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage
+    is no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,
+    ``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it
+    was not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.
     """
 
     QUEUE_TIMEOUT = "queue_timeout"
@@ -70,6 +76,10 @@ class RunErrorCode(StrEnum):
     CONFIG_INVALID = "config_invalid"
     ENGINE_ERROR = "engine_error"
     HEALTH_ANOMALIES = "health_anomalies"
+    SEARCH_INCONCLUSIVE = "search_inconclusive"
+    FOLLOW_NOT_ACTIVE = "follow_not_active"
+    RELEASE_GONE = "release_gone"
+    RELEASE_NOT_TAKEN = "release_not_taken"
 
 
 #: The exit code by which a command says it ended without failing and without doing all it was asked:
