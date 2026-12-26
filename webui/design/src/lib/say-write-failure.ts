@@ -11,6 +11,16 @@ import { toast } from "./shell-doors";
 /** What is said of a write no server answered: nothing was done. */
 const UNANSWERED = "verbs.acquisition.failed";
 
+/** What is said of a write the outbox keeps: it has not left yet. */
+const KEPT = "verbs.acquisition.held";
+
+/**
+ * Says, in a toast, that a write is kept for the network's return (row 850): a held act is not a done one.
+ */
+export function sayWriteHeld(): void {
+  toast?.show({ message: i18next.t(KEPT) });
+}
+
 /**
  * Says, in a toast, why a write did not happen.
  *

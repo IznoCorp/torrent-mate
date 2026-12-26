@@ -13,7 +13,7 @@ import { registerVerb } from "../../lib/verbs";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import i18next from "i18next";
 import { dialog, panel } from "../../lib/shell-doors";
-import { sayWriteFailure } from "../../lib/say-write-failure";
+import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 
 /** The reads a lever moves, so what is on screen follows what was asked. */
 const PIPELINE = ["/api/v1/pipeline/status"];
@@ -36,7 +36,9 @@ const WATCHER = "/api/v1/pipeline/watcher";
  * @param body What to send, when the operation takes one.
  */
 async function ask(address: string, body?: unknown): Promise<void> {
-  await send("POST", address, body).catch(sayWriteFailure);
+  const answer = await send("POST", address, body).catch(sayWriteFailure);
+  // KEPT BY THE OUTBOX (row 850): the lever has not moved, and the section must not read as though it had.
+  if (answer === HELD) return sayWriteHeld();
   // BOTH READS, because both project the fact that moved (§13): the pipeline's
   // own state and the lock its run holds are one question with two readers, and
   // refreshing one of them is how a screen comes to disagree with itself.

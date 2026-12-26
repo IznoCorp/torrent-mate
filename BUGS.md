@@ -51,13 +51,8 @@ Nothing known.
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
 | Library | The delete dialog says before the act only the seeding debts the client's entries show: a folder owed by a torrent that left the client, or one whose seeding state is not recorded, is still said kept only after the press | the exact verdict needs a dry-run deletion operation the contract does not hold; `features/library/delete-dialog.ts` (`readOwed`), `app/library/deletion.py:234` |
-| Système | Its figures against Réglages and the library (counts, jobs active or not) [760] | to read on the application |
-| Notifications | A scheduled job that fails pushes nothing: « Pipeline en échec » is sent on a step error of the batch pipeline only, so a search, a detection or a health check that dies is said by no push [preprod reading] | code: `app/notifications/push_events.py:485`, sole emitter `pipeline.py:856` |
-| Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
-| Notifications | A push the health check sent is kept nowhere readable: « Avis » lists no push, and a full-disk warning leaves no trace once the disk is back over its floor (journeys of 2026-12-25) | needs a new read: `app/jobs/health_check.py:225-300` persists nothing a screen serves |
+| Sign-in | Plex sign-in on the preprod, never played end to end [741] | to play on the preprod with a Plex account: the door's refusals are tested, an unconfigured server now says so, but no session was opened through plex.tv by an agent (2026-12-26: it holds no Plex account to claim a PIN with) |
 | Follow | The server queues a search for a follow that is paused or holds no open ask, and the idle pass tells nobody; the interface no longer offers that search (journeys of 2026-12-25) | code: `app/acquisition/triggers.py:147`; a refusal needs its own problem code |
-| Système | A prime whose search concluded nothing is worded « code de sortie 1 »: its step now reads failed, but no code names the cause (journeys of 2026-12-25) | code: `app/supervisor/worker.py:620`; needs a `RunErrorCode` |
-| Maintenance | A command's French output keeps the token « DRY-RUN » (journeys of 2026-12-25) | `personalscraper/i18n/fr/cli_library.json:28`, `:60`, and the same token across the CLI catalogues |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
@@ -94,24 +89,21 @@ by the process number alone (`lock.py:83-117`, `:167-173`; a window two system c
 
 Screens and words: [895] « À jour » beside a pending
 ask · [811, 813] two titles for one medium, no date
-on an announced film · [886] no refusal cause per request · [762] held English synopses · [987] the rescrape
-toast when the guard skips · [551, 554] « En file » kept in the
-browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outbox follow-ups · [716] a
-stale comment · [preprod reading] a finished download's rung reads « téléchargé fait » with no date
+on an announced film · [886] no refusal cause per request · [987] the rescrape
+toast when the guard skips · [551] « En file » on a season is kept in the
+browser only (`features/media/queued-seasons.ts`): the server serves no queued state of a season's ask,
+so the mark is lost on a reload; needs a contract field, not built on 2026-12-26 · [554] a read no
+stream event names stays as first read until a reload: no refetch on focus (`lib/query-client.ts:56-68`);
+a reconnection replays the missed events by cursor (`lib/relay.ts`), and no false screen was
+established from it on 2026-12-26 · [765] the journey panel may keep an empty answer under the infinite
+stale time (the old `panel-journey.ts:230`; the file has moved since and the case was not reproduced on
+2026-12-26) · [850] a write the outbox holds is announced as done by the verbs that do not read the held
+answer; the system levers and « Vu » now say it, the other call sites of `send` were not read again ·
+[preprod reading] a finished download's rung reads « téléchargé fait » with no date
 before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod reading] two posters for
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
-default, `conf/models/scraper.py:38`), the torrent card the follow's French poster · [preprod reading]
-Système's « Erreurs de code » counts every failed passage, a refused configuration and a health
-check's findings included: its latest failure now says its own cause, but the block is either renamed
-(the harness rule `machine.py` finds the list by that heading) or made to count crashes alone — a
-decision · [666] four acts say nothing, or the wrong thing: « Service redémarré » is said of a restart
-only held while the network is down (`features/settings/panel-setting.ts:343`); pause, resume and the
-automatic-processing switch say nothing on a refusal (`features/system/lever-verbs.ts:34`); nor does
-« Vu » on a broken obligation (`features/trackers/verbs.ts:139`); and the sign-in answers
-« Identifiants invalides » to a proxy's 502 with no coded body, as while the service restarts
-(`app/gate.ts:521`; a request never answered is now said as such) · [film journey] a torrent's reading
-says « 0 h partagées » after 50 minutes of seeding: the hours are rounded down
-(`features/trackers/panel-torrent.ts:114`) · [film journey] at phone width a setting's panel says
+default, `conf/models/scraper.py:38`), the torrent card the follow's French poster · [666] « Service redémarré » is said of a restart
+only held while the network is down (`features/settings/panel-setting.ts:343`) · [film journey] at phone width a setting's panel says
 « Fermez ce panneau » and shows no close control that can be tapped, only its handle; a tap outside
 closes it · [film journey] the « ajouté à votre liste » toast covers the add screen's search field
 and the top of its type tabs until dismissed.

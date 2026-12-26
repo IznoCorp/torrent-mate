@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
 const held = vi.hoisted(() => ({
+  answer: undefined as unknown,
   refusal: undefined as unknown,
   sent: [] as string[],
   verbs: new Map<string, (value: string) => void>(),
@@ -16,6 +17,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   send: async (_method: string, address: string) => {
     held.sent.push(address);
     if (held.refusal !== undefined) throw held.refusal;
+    return held.answer;
   },
 }));
 
@@ -35,10 +37,21 @@ fillToastDoor({ show: (toast: { message: string }) => void said.push(toast.messa
 beforeEach(() => {
   held.sent.length = 0;
   held.refusal = undefined;
+  held.answer = undefined;
   said.length = 0;
 });
 
 describe("« Vu » on a broken obligation", () => {
+  it("says the write is held when the outbox keeps it, never that it is seen (row 850)", async () => {
+    const { HELD } = await import("../../lib/query-client");
+    held.answer = HELD;
+
+    held.verbs.get("obligation-seen")!("c411:abcdef");
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]); // french-ok: the rendered toast
+  });
+
   it("says the refusal by its code when the server refuses the write", async () => {
     held.refusal = { status: 403, title: "refused", detail: "refused", code: "instance.read_only" };
 

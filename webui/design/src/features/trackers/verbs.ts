@@ -4,14 +4,14 @@
 // `app/panel-contributions.ts`, like its neighbours.
 import { registerVerb } from "../../lib/verbs";
 import { fillLandingDoor, panel, recordAddress, redraw, replaceAddress } from "../../lib/shell-doors";
-import { quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
+import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
 import { heldCatalogue, trackersKey, type Tracker } from "./queries";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { activationSetting, switchEdit } from "./activation";
 import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
-import { sayWriteFailure } from "../../lib/say-write-failure";
+import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 import { closeThenApply } from "../../ui/pill-select";
 // « Retirer de qBittorrent » declares its own verb, and a torrent's panel its producer.
 import "./remove-verb";
@@ -141,8 +141,11 @@ registerVerb("obligation-seen", (value) => {
   void send(
     "POST",
     `/api/v1/trackers/${encodeURIComponent(tracker)}/broken-obligations/${encodeURIComponent(infoHash)}/seen`,
-  ).then(() => sharedQueryClient?.invalidateQueries({ queryKey: trackersKey }))
+  ).then(async (answer) => {
+    // KEPT BY THE OUTBOX (row 850): the obligation is not seen yet, and the row stays as it is.
+    if (answer === HELD) return sayWriteHeld();
+    await sharedQueryClient?.invalidateQueries({ queryKey: trackersKey });
     // THE PANEL IT WAS TAPPED IN is drawn again from the answer: the row says « vue ».
-    .then(() => panel.redraw())
-    .catch(sayWriteFailure);
+    panel.redraw();
+  }).catch(sayWriteFailure);
 });
