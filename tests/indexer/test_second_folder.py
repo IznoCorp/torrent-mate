@@ -284,7 +284,7 @@ def test_a_rebuild_gives_the_medium_back_its_own_folder(library: _Library) -> No
     """The dispatch's rebuild drops the rows and stages them again: the recorded folder is the one that comes back.
 
     Design: docs/reference/indexer.md#two-folders-holding-one-id
-    Contract: The dispatch's rebuild drops the rows and stages them again: the recorded folder is the one that comes back.
+    Contract: A rebuild drops the rows and stages them again: the recorded folder is the one that comes back.
     """
     _show(library.series, "Aurora (2025)", (1,))
     library.index()
