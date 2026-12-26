@@ -420,7 +420,9 @@ class TestGetTvdbId:
             client.get_tvdb_id(1399)
 
 
-@pytest.mark.parametrize(("body", "text"), [({"overview": " Un film. "}, "Un film."), ({"overview": ""}, None)])
+@pytest.mark.parametrize(
+    ("body", "text"), [({"overview": " Localized film. "}, "Localized film."), ({"overview": ""}, None)]
+)
 def test_get_synopsis_asks_the_clients_language_alone(
     client: TMDBClient, transport: MagicMock, body: dict[str, str], text: str | None
 ) -> None:

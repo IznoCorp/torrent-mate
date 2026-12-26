@@ -736,8 +736,8 @@ def test_get_synopsis_reads_the_translation_alone(
     client: TVDBClient, transport: MagicMock, media_type: MediaType, path: str
 ) -> None:
     """One call; an empty translation is none, and a failed call is raised, never taken for « no translation »."""
-    transport.get.return_value = {"data": {"overview": " Une s\u00e9rie. "}}
-    assert client.get_synopsis("2", media_type) == "Une s\u00e9rie."
+    transport.get.return_value = {"data": {"overview": " Localized show. "}}
+    assert client.get_synopsis("2", media_type) == "Localized show."
     assert [call.args[0] for call in transport.get.call_args_list] == [path + client._tvdb_lang]
     transport.get.return_value = {"data": {"overview": ""}}
     assert client.get_synopsis("2", media_type) is None

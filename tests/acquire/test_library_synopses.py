@@ -68,7 +68,7 @@ def test_each_medium_is_asked_once_by_the_provider_its_sheet_prefers(
     store: ConcreteAcquireStore, tmp_path: Path
 ) -> None:
     """A show at TVDB, a film at TMDB; both texts are read back by any id, and the next run asks nobody."""
-    tvdb, tmdb = _Client({"1": "Une série."}), _Client({"2": "Un film."})
+    tvdb, tmdb = _Client({"1": "Localized show."}), _Client({"2": "Localized film."})
     titles: list[HeldTitle] = [(MediaRef(tvdb_id=1, tmdb_id=11), "show"), (MediaRef(tvdb_id=22, tmdb_id=2), "movie")]
 
     assert _fill(store, titles, {"tvdb": tvdb, "tmdb": tmdb}) == (2, 0)
@@ -77,14 +77,14 @@ def test_each_medium_is_asked_once_by_the_provider_its_sheet_prefers(
     assert (tvdb.calls, tmdb.calls) == ([("1", MediaType.TV)], [("2", MediaType.MOVIE)])
     media = [("show", {"tvdb": 1, "tmdb": 11}), ("movie", {"tmdb": 2}), ("movie", {"tvdb": 1})]
     held = read_synopses(tmp_path / "acquire.db", _LANGUAGE, media)
-    assert [synopsis_for(held, *one) for one in media] == ["Une série.", "Un film.", None]
+    assert [synopsis_for(held, *one) for one in media] == ["Localized show.", "Localized film.", None]
     assert read_synopses(tmp_path / "acquire.db", "en-US", media) == {}
 
 
 def test_the_other_provider_is_asked_where_the_first_holds_no_text(store: ConcreteAcquireStore) -> None:
     """« No translation » (a 404) and an empty text are answers: the second provider's text is kept."""
     unknown = ApiError(provider="tvdb", http_status=404, message="not found")
-    tvdb, tmdb = _Client(raises={"1": unknown}), _Client({"11": "Une série."})
+    tvdb, tmdb = _Client(raises={"1": unknown}), _Client({"11": "Localized show."})
 
     assert _fill(store, [(MediaRef(tvdb_id=1, tmdb_id=11), "show")], {"tvdb": tvdb, "tmdb": tmdb}) == (1, 0)
 
@@ -97,13 +97,13 @@ def test_a_medium_without_a_text_is_asked_again_after_a_month(store: ConcreteAcq
     assert _fill(store, titles, {"tmdb": client}, now=_NOW + EMPTY_ASKED_AGAIN_S) == (0, 0)
     assert len(client.calls) == 1
 
-    client.texts["2"] = "Un film."
+    client.texts["2"] = "Localized film."
     assert _fill(store, titles, {"tmdb": client}, now=_NOW + EMPTY_ASKED_AGAIN_S + 1) == (1, 0)
 
 
 def test_the_bound_leaves_the_rest_to_the_next_run(store: ConcreteAcquireStore) -> None:
     """Two calls over three films: the two most recently added are filled, the third by the next run."""
-    client = _Client({"1": "Un.", "2": "Deux.", "3": "Trois."})
+    client = _Client({"1": "One.", "2": "Two.", "3": "Three."})
     titles: list[HeldTitle] = [(MediaRef(tmdb_id=n), "movie") for n in (1, 2, 3)]
 
     assert _fill(store, titles, {"tmdb": client}, calls=2) == (2, 1)
@@ -124,7 +124,7 @@ def test_a_provider_that_does_not_answer_leaves_the_medium_waiting(
     store: ConcreteAcquireStore, raised: Exception, answer: tuple[int, int], asked: list[str]
 ) -> None:
     """An outage records nothing for the medium; a 429 and an open circuit stop the calls of the run."""
-    client = _Client({"1": "Un.", "2": "Deux."}, raises={"1": raised})
+    client = _Client({"1": "One.", "2": "Two."}, raises={"1": raised})
     titles: list[HeldTitle] = [(MediaRef(tmdb_id=1), "movie"), (MediaRef(tmdb_id=2), "movie")]
 
     assert _fill(store, titles, {"tmdb": client}) == answer

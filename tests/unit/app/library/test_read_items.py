@@ -340,15 +340,15 @@ def test_the_lists_give_the_synopsis_of_the_metadata_language(world: World, test
     film = world.index.item("Heat", tmdb="1", overview="A film in English.")
     world.index.movie_file(film)
     store = build_acquire_store(config.acquire)
-    store.synopses.record("show", "tvdb", "1", config.scraper.language, "Un synopsis.", 1)
+    store.synopses.record("show", "tvdb", "1", config.scraper.language, "Localized synopsis.", 1)
     store.synopses.record("movie", "tmdb", "1", "xx-XX", "Another language.", 1)
     store.close()
     services = build_app_services(config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
-    library, said = services.library, {"Harbour": "Un synopsis.", "Heat": "A film in English."}
+    library, said = services.library, {"Harbour": "Localized synopsis.", "Heat": "A film in English."}
 
     for sort in LibrarySort:
         page = library.read_items(world.actor, category=None, sort=sort, reversed_=False, query=None, page=0)
         assert {entry.title: entry.overview for entry in page.items} == said, sort
     assert {entry.title: entry.overview for entry in library.read_recent(world.actor)} == said
-    assert [one.entry.overview for one in library.read_incomplete(world.actor)] == ["Un synopsis."]
+    assert [one.entry.overview for one in library.read_incomplete(world.actor)] == ["Localized synopsis."]
     services.close()
