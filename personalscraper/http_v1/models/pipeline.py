@@ -131,10 +131,10 @@ class WatcherAnswer(ContractModel):
     watcher_enabled: bool
 
 
-#: The tally keys the contract names on a history step: detection's, search's and grab's figures (DOIT-6).
-_NAMED_COUNTS: Final = ("detected", "available", "grabbed")
+#: The tally keys the contract names on a history step: what a detection found, and what became of it (DOIT-6).
+_NAMED_COUNTS: Final = ("detected", "available", "grabbed", "unsearched")
 
-#: A history step's own tally: any key it counted, the three above declared.
+#: A history step's own tally: any key it counted, those above declared.
 StepTally = Annotated[
     dict[str, int],
     WithJsonSchema(

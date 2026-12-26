@@ -224,7 +224,85 @@ A deploy that fails a check says `Deployed (prod): <sha> — but ...` and exits 
    (`HEALTHCHECK_URL`, `notify.healthchecks.enabled`) and the push channel are the alert routes; a missing alert is a defect
    to fix, not to live with.
 
-## The switchover's index step
+## The switchover
+
+Production moves from the previous version (v0) to v1 in one day, on the operator's word. v1's production is already laid out
+beside v0's, in its own folders ([The three environments](#the-three-environments)), and no step writes in v0's folders:
+going back is stopping v1 and starting v0.
+
+| | v0, until the day | v1 |
+| --- | --- | --- |
+| Clone, venv | `~/deploy/torrentmate`, `~/deploy/torrentmate-venv` | `~/deploy/torrentmate-app`, `~/deploy/torrentmate-app-venv` |
+| Overlay, secrets | `~/.torrentmate/config`, `~/.torrentmate/.env` | `~/.torrentmate/config-prod`, `~/.torrentmate/.env-prod` |
+| Data (`<v0 data>` below) | `paths.data_dir` of its overlay | `~/.torrentmate/data` |
+| PM2 | `torrentmate-web`, `personalscraper-watch`, eight crons `personalscraper-*`, `torrentmate-autodeploy` | `torrentmate-app`, `torrentmate-supervisor`, `torrentmate-autodeploy` |
+
+### Before the day
+
+Each line is done, and read, before a date is set. None of them stops v0.
+
+1. The operator has validated the preprod, and the data take-over was rehearsed on his real data.
+2. **The promotion is possible**: `scripts/promote.sh prod --dry-run` says what it would push. While it says « not a
+   fast-forward », a hotfix merged into `prod` was not merged back: its merge PR into `develop` records `prod` as merged and
+   is merged by a MERGE commit, never squashed (the precedents: torrent-mate#1437, torrent-mate#1464).
+3. **v1's clone is built on the rehearsed commit**, the one `staging` serves. Nothing runs from it yet:
+
+   ```bash
+   cd ~/deploy/torrentmate-app
+   git fetch origin && git checkout --detach origin/staging
+   scripts/build-app.sh ~/deploy/torrentmate-app-venv "$(git rev-parse HEAD)"
+   ```
+
+4. **The backups run from the versioned scripts**, installed by hand, and the secrets archive exists
+   ([The backups](#the-backups)). The unversioned snapshot script they replace fails on a store whose last process closed it,
+   which is the state of every store at step D3.
+5. **The settings were read**: `scripts/switchover_settings.py`, key by key, and the operator said what he takes of the keys
+   marked `asked`.
+6. **The preflight is green**, `--live` included.
+7. The day is neither a Sunday nor a Monday: the long index jobs run then, and the machine restarts on Monday at 05:00.
+
+### The day
+
+Every command runs in `~/deploy/torrentmate-app`. `<python>` is `~/deploy/torrentmate-app-venv/bin/python` and
+`personalscraper` is that venv's, production named first:
+
+```bash
+export PERSONALSCRAPER_ENV=prod PERSONALSCRAPER_CONFIG=~/.torrentmate/config-prod PERSONALSCRAPER_ENV_FILE=~/.torrentmate/.env-prod
+```
+
+A step whose check does not hold stops the day: its cause is mended, or its way back taken, before the next one. Durations in
+italics are estimates; the others were measured by the rehearsal of 2026-12-16.
+
+| Step | What | Its check | Duration | Way back |
+| --- | --- | --- | --- | --- |
+| D1 | `<python> scripts/release_preflight.py --live` | every line green | seconds | nothing done |
+| D2 | v0 stops, **the poller first**: left running, it would deploy `prod` within a minute of D4. `install -m 600 ~/.pm2/dump.pm2 ~/.pm2/dump.pm2.before-switchover` (that list holds tokens: never a copy under `~/.torrentmate/backups/`, [The secrets](#the-secrets)); `pm2 delete torrentmate-autodeploy`; `pm2 delete` of the eight crons, of `personalscraper-watch` and of `torrentmate-web`; `pm2 save` | `pm2 list` shows none of the eleven; the preflight says « no v0 run in progress »; nothing listens on 8710 | *2 min* | [v0 starts again](#starting-the-previous-version-again) |
+| D3 | `~/.local/bin/tm-data-snapshot.sh --label before-switchover --secrets`, then `python3 ~/.local/bin/tm_snapshot_check.py <the labeled archive> --covers ~/.torrentmate/data`; the dry run of `personalscraper torrents adopt`, which lists the client's torrents, is kept beside them | the check is green for v0's and v1's stores; `secrets/` holds an archive of the day | *2 min* | nothing done |
+| D3b | The settings: `<python> scripts/switchover_settings.py`, read once more; the same with `--apply --day <today>` and the operator's `--take` and `--leave`; then D1 again | a second reading says « 0 keys to carry »; the preflight is still green | *3 min* | the files kept in `config-prod/.backups/switchover-<stamp>/`, and `.env-prod.bak-<stamp>`, go back |
+| D4 | `scripts/promote.sh prod`, which tags; then `git fetch origin && git checkout -B prod origin/prod` | the tag exists; the commit is the one `staging` serves | *2 min* | none for the branch, which only moves forward; v0's clone has not moved |
+| D5 | v1's web, with **no supervisor**: `scripts/deploy.sh --first-run`. The stores migrate at this boot | the script ends green: `GET /api/v1/health` answers the commit; the public address shows v1's sign-in page | *3 min* | `pm2 delete torrentmate-app`, then v0 starts again |
+| D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin | *2 min* | as D5 |
+| D7 | The index: `personalscraper library-index --mode full --no-budget`; `personalscraper library-relink --dry-run`, **whose list the operator reads**; `personalscraper library-relink --apply`, twice; `personalscraper library-index --mode enrich --no-budget` for the new files | both disks read; 99 % of the files linked; the second relink says `rebound=0`; the titles are v0's within the day's changes | 318 s, 9 s, then the enrichment of the new files | as D5 |
+| D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --from <v0 data> --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
+| D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; the client shows the torrents, categories and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
+| D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
+| D11 | `personalscraper follow detect --dry-run`: what v1 would ask for | nothing that v0's last detection did not ask | 37 s | as D8. **The last step after which going back loses nothing** |
+| D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`, then `pm2 save` | it holds its lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
+| D13 | Cross-seed on, if the operator wants it and D3b did not carry it: Réglages, the tracker's page | the page shows it on after a reload | *2 min* | the switch off |
+| D14 | The operator's phone: the application opened, sign-in, notifications allowed, a test one received | on his phone | *5 min* | — |
+| D15 | v1's poller: `pm2 start ecosystem.config.js --only torrentmate-autodeploy`, then `pm2 save` | its next pass logs both clones « up to date » | *2 min* | `pm2 delete torrentmate-autodeploy`: a deploy is then made by hand |
+
+Without an interface: D2 to D5, *about 10 minutes*. Without automatic downloads: D2 to D12, *about 1 h 15*. The torrent client
+never stops: torrents go on downloading and seeding. Between D2 and D15 no push to `staging` reaches the preprod.
+
+### Starting the previous version again
+
+Before D12 once v1's web is stopped (`pm2 delete torrentmate-app`), and after D12 as the last gesture of
+[The way back](#the-way-back). In **v0's** clone, `~/deploy/torrentmate`: `pm2 start ecosystem.config.js --only <app>` for
+`torrentmate-web`, `personalscraper-watch` and each of the eight crons, then `pm2 save`. **Never `torrentmate-autodeploy`**, nor
+`pm2 resurrect` from the list kept at D2, which holds it: once `prod` is v1, that poller would deploy v1 over v0's clone.
+
+### The switchover's index step
 
 `library-relink`'s third pass rebinds the files of year-numbered seasons (« Saison 1934/S1934E06 », Looney Tunes, Tom et Jerry,
 the Disney animated shorts) held on the show's item-level release to their episodes. `--dry-run` lists, per show, the files it
@@ -232,7 +310,51 @@ would rebind and the episodes it would create (`<title>: files=<n>, episodes_cre
 a second `--apply` reports `rebound=0`.
 
 It is needed once, on production, after v1 runs there: the previous version's index linked those shows at the show level, and a
-scan keeps a file's link. The order of the day is the switchover's day table, step D7.
+scan keeps a file's link. Its place in the day is step D7 ([The day](#the-day)).
+
+## The data take-over
+
+`personalscraper reprise` carries what the previous version holds of the operator's intent and debts: the follows with
+their profiles (all requested by the server's owner), the open and abandoned requests with the releases tried, the seed
+obligations, the ratio states (nothing written: each configured tracker is polled again), the cross-seed history, the
+destructive journal; and with them the ingest tracker, the media not filed yet and the date each title entered the library.
+
+**Before it.** The previous version is stopped and its apps are deleted from PM2, not only stopped (a cron restarts a stopped
+one); v1's web has run once (its `app.db` exists); the owner has signed in with Plex; the index is scanned
+(`library-index --mode full --no-budget`) and linked (`library-relink`); v1's supervisor is stopped. The command refuses to
+start, and says why, when one of these is missing.
+
+**The commands**, in v1's environment, `V0` being the previous version's data folder:
+
+1. `personalscraper reprise --from "$V0"` — the dry run: the same code on private copies. Read its report.
+2. `personalscraper reprise --from "$V0" --apply` — it first copies v1's stores into `reprise-before-<date>/` in v1's data
+   folder, and prints that folder; keep the first one.
+3. `personalscraper reprise --from "$V0" --apply` again — it carries nothing.
+4. `personalscraper reprise --from "$V0" --verify` — the last act: v0's rows and v1's compared one by one, without reading the
+   plan or its report. It writes nothing, names rules and counts, and exits 1 when a rule is broken. Do not start the
+   supervisor on a broken rule. It is for this moment only: once v1 works, its own changes differ from v0.
+
+**Times**, read on a rehearsal with copies of production's stores (2026-12-26): about 9 seconds for each of the first three,
+2 seconds for the check, 1 second for the undo. The full scan before it took 5 to 7 minutes on production's disks (v1's scans
+of 2026-12-21 and 2026-12-23, and the previous version's weekly ones).
+
+**When it goes wrong.** Each line is committed on its own: a run cut at any point is run again and ends in the same stores
+(rehearsed by killing it at seven moments). To take everything back before v1's supervisor starts:
+`personalscraper reprise --from "$V0" --undo <reprise-before folder>` puts the three stores and the ingest tracker back as that
+run found them. Take the folder of the FIRST run: a later one holds what the runs before it carried. Never delete v1's
+`acquire.db` instead: the catalogue of aired episodes in it takes days to fill again.
+
+**What is not carried**, by the operator's ruling (Q3): past runs, settled decisions and filed journeys. An obligation takes
+from its filed journey the folder it holds, so that v1 refuses to delete or replace it while its seeding is owed. A torrent
+the previous version filed with no obligation row loses the link to its folder; the seed sweep writes an obligation for one
+the client still holds.
+
+Left behind too, and counted in the report: a closed request for a medium the library owns, and a closed request that no
+follow asks for. Where a closed row stood at the same episode as a carried one, the carried one keeps the releases it tried.
+
+**A store of an earlier schema.** `--apply` brings v1's `acquire.db` to the schema of the code that runs it, a store an
+earlier run already carried included, and changes none of its carried rows. `--verify` writes nothing, so it does not: after
+an update of v1's code it says the rule on the stores is broken, and no other, until `--apply` is run again.
 
 ## The way back
 
@@ -254,8 +376,74 @@ the application, while it is kept.
   removes no torrent. The longer v1 has run, the more there is to lose, and after a few days repairing v1 is the better
   answer.
 - When the way back is given up, on the operator's word, the previous version's clone, environment, configuration and data
-  are archived then removed, the `seed-pure` mark leaves the torrents, and the reprise, `--back` and the one-off code are
-  deleted from the repository.
+  are archived then removed, `~/.pm2/dump.pm2.before-switchover` is deleted, the `seed-pure` mark leaves the torrents, and
+  the reprise, `--back` and the one-off code are deleted from the repository.
+
+## The backups
+
+| What | When | Where, under `~/.torrentmate/backups/` | Kept |
+| --- | --- | --- | --- |
+| The data: v0's and v1's stores and state files, one checked archive | every day at 02:30, a LaunchAgent running a copy of `scripts/tm-data-snapshot.sh` | `daily/` | 14 days |
+| The first good snapshot of each ISO week | with it | `weekly/` | 8 weeks |
+| A snapshot with a name (`--label before-switchover`) | by hand | `labeled/` | for good |
+| The secrets, encrypted | with each new weekly, and with `--secrets` | `secrets/` | 8 archives |
+| A copy of that whole folder on another disk | every week, by the machine's own media backup, outside this repository | the backup disk | as the folder |
+
+**What a snapshot covers.** Each store is copied through SQLite's backup API, its source opened read-only, then checked
+(`integrity_check`, `user_version`, the rows of each table). v1's three stores are required: a store that is missing, or a
+copy that fails, is an alert (a file on the desktop, a notification, a message) and never replaces a good snapshot. `TM_V1_DATA`
+names production's data folder if `paths.data_dir` of `config-prod` ever moves. Once the previous version's data is removed,
+the LaunchAgent sets `TM_V0_DATA=none` (`EnvironmentVariables`), else its absence alerts every night. The stores in the
+snapshots are **not** encrypted.
+
+**Proving that it restores.** `python3 scripts/tm_snapshot_check.py --covers ~/.torrentmate/data --max-age-hours 36` extracts the
+newest daily into a temporary folder, compares each file with the manifest (size, sha256, integrity, version, rows of each
+table), says whether every store of production's data folder is in it, and deletes what it extracted. Given a path, it checks
+that archive: the weekly copy's too.
+
+**Restoring data.** Stop the environment's supervisor, then its web. Check the archive, extract it (`tar -xzf`), set the
+current store aside **with its `-wal` and `-shm`**, put the archive's `v1/<store>` in its place, start the web, then the
+supervisor. A store of an older version migrates at that boot.
+
+### The secrets
+
+`scripts/tm_secrets_backup.py` archives what no repository holds and the snapshots leave out: the environments' secrets
+files, the push channel's service account, the four overlays with their history, the keys beside the stores, and PM2's
+declarations. `tm_secrets_backup.py list` prints the exact list, by name. The operator's own credential store is not the
+project's and is not in it. The archive is made in memory and encrypted (AES-256, openssl's CMS) to the operator's **public**
+certificate, `~/.torrentmate/backups/backup-recipient.pem`: nothing plain reaches a disk, and this machine cannot read what it
+writes. Without the certificate nothing is archived, and the nightly log says so. No plain copy of any of these files goes
+under `~/.torrentmate/backups/`, PM2's list included: that folder is copied as it is to another disk every week.
+
+**The key pair is made once, by the operator, on another computer.** The command (`tm_secrets_backup.py key-command` prints it)
+asks for a passphrase twice, then once more:
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc -out torrentmate-backup.key && openssl req -x509 -new -sha256 -days 7300 -subj "/CN=TorrentMate backup" -key torrentmate-backup.key -out torrentmate-backup.pem
+```
+
+`torrentmate-backup.key` and its passphrase go in his password manager **and** in one other place that is not this machine
+(a USB key kept elsewhere): once lost, no archive can be read. Only `torrentmate-backup.pem`, which is public, comes here.
+
+**Restoring**, on a computer that holds the private key:
+
+```bash
+python3 tm_secrets_backup.py restore tm-secrets-<stamp>.tar.gz.cms --key torrentmate-backup.key
+python3 tm_secrets_backup.py restore tm-secrets-<stamp>.tar.gz.cms --key torrentmate-backup.key --into restored
+```
+
+The first line checks every file against the archive's manifest and writes nothing; the second writes them under `restored/`,
+at their paths under the home folder, readable by their owner alone. From there each is put in place by hand.
+
+### Installing the scripts, or updating them
+
+The LaunchAgent runs a copy, as the machine guard does: re-copy after every merged change. The two Python scripts stand beside
+the first.
+
+```bash
+install -m 755 scripts/tm-data-snapshot.sh scripts/tm_secrets_backup.py scripts/tm_snapshot_check.py ~/.local/bin/
+~/.local/bin/tm-data-snapshot.sh && python3 ~/.local/bin/tm_snapshot_check.py --covers ~/.torrentmate/data
+```
 
 ## Monitoring and logs
 

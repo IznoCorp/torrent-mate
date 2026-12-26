@@ -93,8 +93,8 @@ export function forgetChosenLanguages(): void {
  */
 export type PlexClaim = "claimed" | "pending" | "no-access" | "expired";
 
-/** One requester's own settings on one acquisition (round 10 Q6). */
-export type Preference = { quality?: string | null; paused?: boolean };
+/** One requester's own settings on one acquisition (round 10 Q6), and the VOSTFR exception it asked for it. */
+export type Preference = { quality?: string | null; paused?: boolean; subtitles?: boolean };
 
 // Keyed by the state object, so a reset of the layer forgets every dial.
 const dialled = new WeakMap<object, Dialled>();

@@ -11,6 +11,12 @@ import { cva } from "../../ui/cva";
 /** A small form: its labels stacked, one field under each. */
 export const accountForm = cva("flex flex-col gap-5 mt-6 [&_label]:flex [&_label]:flex-col [&_label]:gap-2 [&_label]:text-3 [&_label]:text-muted-foreground");
 
+/**
+ * The place kept under a form's button for what became of it: four lines of the panel's text, which hold the
+ * longest sentence at a phone's width, so nothing above it moves when the sentence changes.
+ */
+export const accountSaid = cva("account-said min-h-[92px]");
+
 /** One field of the form. */
 export const accountField = cva(
   "w-full min-w-0 rounded-3 border border-border bg-background text-foreground text-6 py-4 px-5 "
@@ -28,6 +34,9 @@ export const accountBody = cva("account-body", {
   variants: { cut: { true: "[&_.fn]:text-muted-foreground [&_.fr]:opacity-70", false: "" } },
   defaultVariants: { cut: false },
 });
+
+/** The line that says an account's access: as tall for its words as for the chip of a cut one, so no row moves. */
+export const accessLine = cva("access-line flex items-center min-h-[26px]");
 
 /**
  * A row of the account page whose control is a button: a session's « Mettre fin », « Installer

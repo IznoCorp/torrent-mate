@@ -427,6 +427,7 @@ client.
 | `service.py` | `AcquisitionService`, `GrabCore`, `RunSummary` |
 | `detect.py`, `airing.py`, `cadence.py`, `catalogue.py` | what is wanted: aired-episode detection, the catalogue, the re-search cadence |
 | `reconcile.py`, `obligations.py`, `standing.py` | wanted ↔ library ↔ client; the obligation sweep; the ratio standing |
+| `ratio_cost.py`, `_ratio_store.py` | what a release costs in ratio and what a held torrent gives back: the arithmetic and its tables |
 | `cross_seed*.py` | the cross-seed engine, its quota and its publication |
 
 **Failure taxonomy.** `CircuitOpenError` is a sibling of `ApiError`, not a subclass, so it has its own `except`.
@@ -469,6 +470,19 @@ again at its cadence. A release a person names that a limit refuses is not added
 (`chosen_release_over_size`, `chosen_release_not_freeleech`), never `chosen_release_gone`: the row is held
 (`chosen_release_failed`). The stored
 candidate keeps the fact (`wanted_candidate.freeleech`, migration 049), served on the contract's `Release`.
+
+**Ratio cost and yield.** Measured and shown, read by no filter, no ranking and no obligation. A release's cost is its
+size times the share its tracker counts (`TrackerResult.download_factor`: Torznab's and V3X's `downloadvolumefactor`,
+digitalcore's freeleech flag as 0 or 1), `None` when the tracker states none: unknown, never 0. It is stored on the
+candidate and, at the take, on `grab_cost` (migration 054), which no later search replaces; a grab recovered after a
+crash is recorded with an unknown cost, and a torrent the client already held before the add
+(`GrabOutcome.already_held`) with none: nothing was downloaded. `readRatioCosts` totals this environment's own grabs by tracker and by period of
+Paris days, never earlier than `watch_state.grab_cost_since`; it is never the account's volume, which three environments
+and the torrents added by hand share. Every pass of the seed sweep keeps the client's upload counter of each complete
+torrent in its scope (`torrent_upload`, and one figure per Paris day in `torrent_upload_day`, kept 90 days): a counter
+started again by a new add is added up, one that dips without a new add adds nothing. `readTorrentYields` serves the
+upload per GiB kept since the first add and over about seven days, with the days the figure really rests on. A torrent
+that left the client is kept two years.
 
 **Dedup.** The key is the lower-cased `info_hash` when present, else `(title_core, year, resolution tier, release group)`
 with a token-set normalisation and the size within about 2 %; the `VF`, `VOSTFR` and `VO` markers stay distinguishing

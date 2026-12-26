@@ -18,10 +18,11 @@ import { useTranslation } from "react-i18next";
 import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { detectionWords, type DetectionCounts } from "./detection-words";
 import { blockedStep, endedAfterRun, lateFailure, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
-import { commandName } from "./compose";
+import { commandName } from "../../lib/command-name";
 import { momentOf } from "../../lib/clock";
 import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
@@ -225,7 +226,7 @@ export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" 
  */
 export function RunList(): ReactElement {
   const { t } = useTranslation();
-  const { data: history } = usePipelineHistory();
+  const { data: history, isError, error, refetch } = usePipelineHistory();
   // A RUN UNDER WAY SAYS ITS TIME ANEW at each answer of the status, which its steps bring: the history
   // does not move until it ends, and the page does not draw for another's read. Read, so it is followed.
   void usePipelineState().dataUpdatedAt;
@@ -258,7 +259,11 @@ export function RunList(): ReactElement {
         </div>
       ) : null}
 
-      <ol className={factList()} data-part="flux">
+      {history === undefined ? (
+        isError
+          ? <SurfaceError subject={t("screens.system.runsSubject")} failure={error} onRetry={() => void refetch()} />
+          : <Reading />
+      ) : <ol className={factList()} data-part="flux">
         <FactRows
           rows={runs.map((run) => {
             const ended = passageOutcome(run);
@@ -273,7 +278,7 @@ export function RunList(): ReactElement {
             };
           })}
         />
-      </ol>
+      </ol>}
 
       <button className={crossReference()} data-part="cross-reference" data-go="acq" data-dial="todo">
         {t("screens.system.toAcquisition")}

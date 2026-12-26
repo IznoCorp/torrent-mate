@@ -38,7 +38,7 @@ from personalscraper.app.composition import build_engine_ports
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from personalscraper.conf.models.config import Config
     from personalscraper.core.run_history_port import RunHistoryPort
@@ -66,11 +66,12 @@ class CliRunRecorder:
         self._started_at = time.time()
         self._finalized = False
 
-    def record_counts(self, counts: dict[str, int]) -> None:
+    def record_counts(self, counts: dict[str, int], *, wanted_ids: Sequence[int] = ()) -> None:
         """Persist the run's structured numeric result (§5 « résultat chiffré »).
 
         Args:
             counts: Count mapping (e.g. ``{"detectes": 3, "recuperes": 1}``).
+            wanted_ids: The wanted rows a detection opened.
         """
         if self._writer is None:
             return
@@ -82,6 +83,7 @@ class CliRunRecorder:
                 time.time(),
                 "success",
                 counts=counts,
+                wanted_ids=wanted_ids,
             )
         except Exception as exc:  # noqa: BLE001 — observability must never crash the CLI
             log.warning("acquire_run_counts_failed", run_uid=self.run_uid, error=str(exc))

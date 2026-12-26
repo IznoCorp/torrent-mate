@@ -42,7 +42,8 @@
     "v1Unreachable": {
       "title": "Serveur injoignable",
       "heading": "Impossible de vérifier votre session",
-      "body": "La connexion passe par le serveur de TorrentMate, qui n'a pas répondu. Réessayez dans un instant."
+      "body": "La connexion passe par le serveur de TorrentMate, qui n'a pas répondu. Réessayez dans un instant.",
+      "retry": "Réessayer"
     },
     "manifest": {
       "description": "Prototype de référence de l'interface TorrentMate.",
@@ -667,6 +668,18 @@
       "failureSince": "{{reason}} depuis le {{date}}",
       "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
       "policyLoading": "La politique de ce tracker est en cours de lecture.",
+      "counted": {
+        "lead": "Téléchargements comptés de cet environnement seulement, calculés à la prise : taille de chaque release × part comptée par le tracker. Ce n'est pas le volume du compte.",
+        "days_one": "Aujourd'hui",
+        "days_other": "{{count}} derniers jours",
+        "since": "Depuis le {{date}}",
+        "none": "aucune prise",
+        "known_one": "{{size}} ({{count}} prise)",
+        "known_other": "{{size}} ({{count}} prises)",
+        "unknown_one": "{{count}} prise au coût inconnu",
+        "unknown_other": "{{count}} prises au coût inconnu",
+        "unrecorded": "Téléchargements comptés de cet environnement : inconnus, rien n'est encore enregistré."
+      },
       "ledger": {
         "title": "Le compte, jour par jour",
         "shared": "Volumes du compte entier : la prod, la préprod, le dev et les torrents ajoutés à la main.",
@@ -881,7 +894,19 @@
       "crossSeedActive_one": "cross-seed actif sur {{count}} tracker",
       "crossSeedActive_other": "cross-seed actif sur {{count}} trackers",
       "crossSeedNone": "aucun cross-seed actif",
-      "swipeSearch": "Chercher"
+      "swipeSearch": "Chercher",
+      "yield": {
+        "title": "Rendement",
+        "sinceAdded": "Rendement depuis l'ajout",
+        "recent": "Rendement récent",
+        "recentDays_one": "Rendement sur {{count}} jour",
+        "recentDays_other": "Rendement sur {{count}} jours",
+        "value": "{{ratio}} Gio par Gio gardé",
+        "tooFew": "pas assez de relevés",
+        "notRead": "pas encore relevé",
+        "basis": "Rendement : ce que ce torrent a envoyé, divisé par la place qu'il prend. Relevé dans qBittorrent le {{date}}.",
+        "basisShared": "Rendement : ce que ce torrent a envoyé, divisé par la taille de ses fichiers, qu'il partage avec l'original. Relevé dans qBittorrent le {{date}}."
+      }
     },
     "releases": {
       "back": "Retour",
@@ -1083,9 +1108,16 @@
       "inForce": "En vigueur : {{floor}} — la plus haute qualité demandée par ceux qui peuvent la choisir.",
       "inForceDefault": "le profil par défaut",
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
-      "followNote": "Ce suivi règle une chose : votre résolution minimale. Les pistes audio acceptées se règlent pour tous les suivis, dans le profil par défaut (Réglages).",
+      "followNote": "Ce suivi règle deux choses : votre résolution minimale, et une exception à la règle du français. Les pistes audio de tous les autres suivis se règlent dans le profil par défaut (Réglages).",
       "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
       "savedFollow": "Enregistré. En vigueur : {{floor}}.",
+      "exceptionHeading": "Exception VOSTFR",
+      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que celui-ci accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
+      "acceptSubtitles": "Accepter la VOSTFR",
+      "acceptSubtitlesHint": "Pour ce suivi seulement",
+      "exceptionInForce": "VOSTFR acceptée pour ce suivi.",
+      "savedException": "Enregistré. VOSTFR acceptée pour ce suivi : ses demandes en attente vont être recherchées de nouveau.",
+      "savedNoException": "Enregistré. Ce suivi n'accepte plus que le français.",
       "savedDefault": "Enregistré : la prochaine recherche automatique l'appliquera.",
       "restartOwed": "Le reste du service l'appliquera après un redémarrage, proposé dans Réglages.",
       "held": "Pas encore enregistré : l'écriture partira au retour du réseau.",
@@ -1263,7 +1295,8 @@
         "disks": "La place des disques n'a pas pu être lue.",
         "index": "La santé de l'index n'a pas pu être lue.",
         "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
-        "errors": "Les erreurs n'ont pas pu être lues."
+        "errors": "Les erreurs n'ont pas pu être lues.",
+        "schedulers": "Les planificateurs n'ont pas pu être lus."
       },
       "codeErrors": "Passages en échec",
       "errorsRaised": "Des exécutions ont",
@@ -1327,7 +1360,21 @@
       "detectedCount_one": "{{count}} nouveau film ou épisode à chercher",
       "detectedCount_other": "{{count}} nouveaux films ou épisodes à chercher",
       "watchRunning": "En cours…",
-      "watchFigures": "{{detected}} nouveaux épisodes détectés, {{available}} disponibles, {{grabbed}} récupérés.",
+      "watchDetected_one": "{{count}} nouveau film ou épisode détecté",
+      "watchDetected_other": "{{count}} nouveaux films ou épisodes détectés",
+      "watchAvailable_one": "{{count}} disponible",
+      "watchAvailable_other": "{{count}} disponibles",
+      "watchGrabbed_one": "{{count}} récupéré",
+      "watchGrabbed_other": "{{count}} récupérés",
+      "watchUnsearched_one": "{{count}} pas encore cherché",
+      "watchUnsearched_other": "{{count}} pas encore cherchés",
+      "watchUnsearchedAll_one": "pas encore cherché",
+      "watchUnsearchedAll_other": "pas encore cherchés",
+      "watchNextSearch": "Prochaine recherche automatique : {{when}}.",
+      "watchShowsUnread_one": "{{count}} série n'a pas pu être vérifiée : son catalogue n'a répondu qu'en partie, elle le sera à la prochaine vérification.",
+      "watchShowsUnread_other": "{{count}} séries n'ont pas pu être vérifiées : leur catalogue n'a répondu qu'en partie, elles le seront à la prochaine vérification.",
+      "watchOwnershipUnknown_one": "{{count}} film ou épisode laissé de côté : la médiathèque n'a pas pu dire si vous l'avez déjà.",
+      "watchOwnershipUnknown_other": "{{count}} films ou épisodes laissés de côté : la médiathèque n'a pas pu dire si vous les avez déjà.",
       "watchNothing": "Rien de nouveau.",
       "watchNothingOwned_one": "Rien de nouveau, {{count}} déjà possédé.",
       "watchNothingOwned_other": "Rien de nouveau, {{count}} déjà possédés.",
@@ -1530,7 +1577,8 @@
         ".tmp_replace_old_": "ancienne version mise de côté par un remplacement interrompu",
         ".ingest_tmp_": "reste d'une arrivée interrompue",
         "_tmp_dispatch_": "reste d'un rangement interrompu"
-      }
+      },
+      "runsSubject": "les exécutions du pipeline"
     },
     "run": {
       "back": "Retour",
@@ -1656,20 +1704,20 @@
       "errors": {
         "queue_timeout": "Délai d'attente dépassé : le verrou du pipeline est resté tenu pendant {{seconds}} s. Action abandonnée, relancez-la.",
         "requeue_timeout": "Délai d'attente dépassé : le verrou est resté occupé pendant {{seconds}} s de tentatives. Action abandonnée.",
-        "step_timeout": "Étape {{step}} interrompue après {{seconds}} s.",
+        "step_timeout": "« {{step}} » interrompue après {{seconds}} s.",
         "nfo_no_id": "Le fichier NFO de « {{folder}} » ne nomme aucun identifiant : impossible de le comparer à la reconnaissance de Plex.",
         "no_filed_folder": "Aucun dossier rangé n'est enregistré pour ce passage : impossible de le vérifier dans Plex.",
         "no_torrent_client": "Aucun client torrent n'est configuré : impossible de récupérer ce téléchargement.",
-        "torrent_not_completed": "Le torrent {{hash}} n'est pas terminé dans le client torrent : impossible de le récupérer.",
-        "ingest_refused": "Arrivée du téléchargement refusée ({{kind}}) : {{reason}}",
-        "sort_refused": "Tri par catégorie refusé ({{status}}) : {{detail}}",
-        "clean_failed": "Nettoyage des noms échoué : {{problems}}",
-        "scrape_failed": "Identification échouée : {{error}}",
+        "torrent_not_completed": "Le téléchargement n'est pas terminé dans le client torrent : impossible de le récupérer.",
+        "ingest_refused": "Arrivée du téléchargement refusée.",
+        "sort_refused": "Tri par catégorie refusé.",
+        "clean_failed": "Nettoyage des noms échoué.",
+        "scrape_failed": "Identification échouée.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
-        "enforce_failed": "Mise aux normes échouée : {{problems}}",
-        "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",
-        "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement ({{status}}) : {{checks}}",
-        "dispatch_refused": "Rangement sur les disques refusé ({{action}}) : {{reason}}",
+        "enforce_failed": "Mise aux normes échouée.",
+        "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
+        "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement. Points non remplis : {{checks}}.",
+        "dispatch_refused": "Rangement sur les disques refusé.",
         "no_medium": "Ce passage n'a pas encore de média dans la zone de tri : impossible d'aller plus loin.",
         "job_failed": "La tâche s'est arrêtée sur une erreur (code de sortie {{code}}).",
         "config_invalid": "La configuration des fournisseurs de métadonnées est invalide : la tâche n'a pas pu démarrer. Corrigez-la, puis relancez.",
@@ -1699,7 +1747,8 @@
       "leftBehind": "Ce que ce passage a laissé",
       "leftBehindLink": "Voir « À traiter »",
       "leftBehindCardLink": "Voir sa carte dans « À traiter »",
-      "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
+      "reasonsLost": "Le détail n'a pas été conservé pour ce passage.",
+      "checkUnknown": "un contrôle du dossier"
     },
     "library": {
       "lensMedia": "Médias",
@@ -1919,6 +1968,18 @@
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
+      "grabFailed": {
+        "fetch_failed": "Une release a été trouvée, mais son fichier torrent n'a pas pu être téléchargé. Nouvel essai à la prochaine passe.",
+        "client_refused": "Une release a été trouvée, mais le client torrent ne l'a pas prise. Nouvel essai à la prochaine passe.",
+        "key_refused": "Une release a été trouvée, mais le tracker a refusé l'identifiant : à corriger dans les réglages.",
+        "already_in_client": "La release trouvée est déjà dans le client torrent pour un autre usage : elle n'a pas été reprise.",
+        "unverifiable": "Le fichier torrent de la release trouvée n'a pas pu être vérifié : elle n'a pas été prise.",
+        "no_seeders": "Une release a été trouvée, mais plus personne ne la partage.",
+        "trackers_silent": "Une release a été trouvée, mais les trackers ne répondaient plus au moment de la prendre. Nouvel essai à la prochaine passe.",
+        "gone_from_client": "Le téléchargement a disparu avant d'être rangé : une release est cherchée à nouveau.",
+        "switched": "Le téléchargement ne recevait plus rien : il a été retiré et une autre release est cherchée.",
+        "failed": "Une release a été trouvée, mais elle n'a pas pu être prise."
+      },
       "pickHeld": {
         "over_size": "La release que vous avez choisie dépasse la taille maximale des réglages : elle n'a pas été prise. Choisissez-en une autre, ou relevez la limite.",
         "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
@@ -2625,7 +2686,8 @@
         "cutHeading": "Couper l'accès de {{name}} ?",
         "cutBody": "Ses sessions seront fermées à l'instant et ce compte ne pourra plus se connecter. Le même interrupteur rétablit l'accès.",
         "cutConfirm": "Couper l'accès",
-        "cutCancel": "Annuler"
+        "cutCancel": "Annuler",
+        "allowed": "connexion autorisée"
       },
       "back": "Comptes",
       "required": "obligatoire",
@@ -2662,7 +2724,16 @@
       "roleHolds_other": "Ce rôle détient {{count}} droits : {{rights}}.",
       "roleHoldsNothing": "Ce rôle ne détient aucun droit.",
       "rightHeld": "détenu",
-      "rightNotHeld": "non détenu"
+      "rightNotHeld": "non détenu",
+      "makeAdmin": {
+        "heading": "Donner le rôle Admin à {{name}} ?",
+        "body": "Le rôle Admin contourne tous les droits, présents et à venir : comptes et mots de passe, configuration, pipeline, trackers, suppression de médias.",
+        "warning": "Ce compte pourra tout faire.",
+        "warningRest": "Un autre rôle peut lui être redonné ensuite.",
+        "confirm": "Donner le rôle Admin",
+        "cancel": "Annuler"
+      },
+      "errorSubject": "les comptes"
     },
     "crossSeed": {
       "states": {
@@ -2854,6 +2925,7 @@
       "correct": "Corriger"
     },
     "card": {
+      "subtitlesAccepted": "VOSTFR acceptée",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -2921,7 +2993,7 @@
         "grabbed": "release choisie",
         "downloading": "téléchargé",
         "arrived": "copié dans la zone de tri",
-        "identified": "identifié",
+        "identified": "identifié et renommé",
         "shelved": "rangé dans la médiathèque",
         "verified": "vérifié dans Plex"
       },
@@ -3057,7 +3129,8 @@
       "offCatalogue": "hors catalogue ({{count}})",
       "undated": "sans date de diffusion ({{count}})",
       "uncounted": "non comptés ({{count}})"
-    }
+    },
+    "reading": "Lecture en cours…"
   },
   "states": {
     "active": "actif",
@@ -3212,7 +3285,7 @@
       "runForReal": "Lancer pour de vrai",
       "outcome": {
         "asked": "Demande envoyée : la commande n'est pas encore lue dans l'historique.",
-        "queued": "En attente dans la file : une autre commande tient le pipeline.",
+        "queued": "En attente dans la file : elle démarrera à son tour.",
         "running": "En cours…",
         "success": "Terminée.",
         "successDry": "Terminée à blanc : rien n'a été modifié.",
@@ -3223,7 +3296,8 @@
         "wroteNothing": "La commande n'a rien écrit.",
         "seeRun": "Voir le passage",
         "neverRan": "La commande n'a pas pu démarrer : elle n'a laissé aucun passage dans l'historique.",
-        "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant."
+        "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant.",
+        "none": "Ce que la commande aura fait s'affichera ici."
       },
       "runForRealMention": "après l'essai",
       "real": {
@@ -3239,6 +3313,29 @@
         "confirmText": "L'essai de {{from}} a nommé ce que la commande touche.",
         "confirmWarning": "Ce qui est supprimé ou réécrit ne revient pas.",
         "confirmWarningRest": " La commande agit sur la médiathèque telle qu'elle est maintenant.",
+        "cancel": "Annuler"
+      },
+      "waiting": {
+        "turn": "En attente dans la file : elle démarrera à son tour.",
+        "place": "En attente dans la file : elle démarre dès qu'une place se libère, sans attendre le pipeline.",
+        "paused": "En attente : le pipeline est en pause. Elle démarrera à sa reprise.",
+        "behind": "En attente : {{holder}} écrit en ce moment. Elle démarrera ensuite.",
+        "behindCommand": "En attente : la commande « {{command}} » écrit en ce moment. Elle démarrera ensuite.",
+        "holder": {
+          "pipeline": "un passage du pipeline",
+          "rescrape": "une nouvelle identification",
+          "maintenance": "une autre commande de maintenance",
+          "decision": "une reprise d'identification",
+          "unknown": "une autre opération"
+        }
+      },
+      "underWay": "en cours",
+      "underWayHint": "Cette commande a déjà un passage en attente ou en cours : son résultat s'affiche plus bas.",
+      "write": {
+        "heading": "Lancer « {{title}} » pour de vrai ?",
+        "writes": "Cette commande écrit.",
+        "deletes": "Cette commande supprime.",
+        "rest": "Ce n'est pas un essai : ce qu'elle change reste changé.",
         "cancel": "Annuler"
       }
     },
@@ -3320,7 +3417,8 @@
       "absorbedCovered": "{{episode}} — couvert par la saison",
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
-      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
+      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "releaseCost": "Coût ratio de cette release : {{cost}}, fixé à la prise."
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
@@ -3399,6 +3497,7 @@
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
+      "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
       "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
     },
     "reassign": {
@@ -3406,6 +3505,12 @@
       "title": "Réaffecter « {{title}} »",
       "note": "Demandé par {{name}} : la demande passe au compte choisi. Seuls les comptes qui voient cette acquisition sont proposés.",
       "empty": "Aucun autre compte ne voit cette acquisition."
+    },
+    "failedRuns": {
+      "title": "Passages en échec",
+      "meta": "Sur les 7 derniers jours. Touchez un passage pour lire ce qui a échoué.",
+      "more_one": "{{count}} autre passage en échec n'est plus dans la liste des passages.",
+      "more_other": "{{count}} autres passages en échec ne sont plus dans la liste des passages."
     }
   },
   "verbs": {
@@ -4731,5 +4836,12 @@
     "poster_present": "affiche présente",
     "artwork_landscape": "visuel horizontal présent",
     "season_posters": "affiches des saisons"
+  },
+  "ratioCost": {
+    "title": "Coût ratio",
+    "named": "Coût ratio : {{cost}}",
+    "unknown": "inconnu",
+    "nil": "nul",
+    "partial": "{{size}} ({{percent}} % de la taille)"
   }
 }

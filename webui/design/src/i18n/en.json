@@ -42,7 +42,8 @@
     "v1Unreachable": {
       "title": "Server unreachable",
       "heading": "Your session cannot be checked",
-      "body": "Signing in goes through the TorrentMate server, which did not answer. Try again in a moment."
+      "body": "Signing in goes through the TorrentMate server, which did not answer. Try again in a moment.",
+      "retry": "Try again"
     },
     "manifest": {
       "description": "Reference prototype of the TorrentMate interface.",
@@ -667,6 +668,18 @@
       "failureSince": "{{reason}} since {{date}}",
       "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
       "policyLoading": "This tracker's policy is being read.",
+      "counted": {
+        "lead": "Counted downloads of this environment only, computed when taken: each release's size × the share the tracker counts. This is not the account's volume.",
+        "days_one": "Today",
+        "days_other": "Last {{count}} days",
+        "since": "Since {{date}}",
+        "none": "nothing taken",
+        "known_one": "{{size}} ({{count}} release)",
+        "known_other": "{{size}} ({{count}} releases)",
+        "unknown_one": "{{count}} release of unknown cost",
+        "unknown_other": "{{count}} releases of unknown cost",
+        "unrecorded": "Counted downloads of this environment: unknown, nothing is recorded yet."
+      },
       "ledger": {
         "title": "The account, day by day",
         "shared": "Volumes of the whole account: production, preprod, dev and the torrents added by hand.",
@@ -881,7 +894,19 @@
       "crossSeedActive_one": "cross-seed active on {{count}} tracker",
       "crossSeedActive_other": "cross-seed active on {{count}} trackers",
       "crossSeedNone": "no active cross-seed",
-      "swipeSearch": "Search"
+      "swipeSearch": "Search",
+      "yield": {
+        "title": "Yield",
+        "sinceAdded": "Yield since added",
+        "recent": "Recent yield",
+        "recentDays_one": "Yield over {{count}} day",
+        "recentDays_other": "Yield over {{count}} days",
+        "value": "{{ratio}} GiB per GiB kept",
+        "tooFew": "not enough readings",
+        "notRead": "not read yet",
+        "basis": "Yield: what this torrent sent, divided by the room it takes. Read in qBittorrent on {{date}}.",
+        "basisShared": "Yield: what this torrent sent, divided by the size of its files, which it shares with the original. Read in qBittorrent on {{date}}."
+      }
     },
     "releases": {
       "back": "Back",
@@ -1083,9 +1108,16 @@
       "inForce": "In force: {{floor}} — the highest quality requested by those who can choose it.",
       "inForceDefault": "the default profile",
       "audioHint": "A release must carry at least one of the checked tracks. At least one track stays checked.",
-      "followNote": "This follow sets one thing: your minimum resolution. The accepted audio tracks are set for every follow, in the default profile (Settings).",
+      "followNote": "This follow sets two things: your minimum resolution, and an exception to the French-audio rule. The audio every other follow accepts is set in the default profile (Settings).",
       "defaultNote": "The default profile sets the audio tracks a release must carry, for every follow. The minimum resolution is set follow by follow.",
       "savedFollow": "Saved. In force: {{floor}}.",
+      "exceptionHeading": "VOSTFR exception",
+      "exceptionHint": "French audio stays the rule of every follow. Tick this for this one to also accept the original version with French subtitles; a French version always comes first.",
+      "acceptSubtitles": "Accept VOSTFR",
+      "acceptSubtitlesHint": "For this follow only",
+      "exceptionInForce": "VOSTFR accepted for this follow.",
+      "savedException": "Saved. VOSTFR accepted for this follow: its waiting requests will be searched again.",
+      "savedNoException": "Saved. This follow only accepts French audio again.",
       "savedDefault": "Saved: the next automatic search will apply it.",
       "restartOwed": "The rest of the service will apply it after a restart, offered in Settings.",
       "held": "Not saved yet: the write will go out when the network is back.",
@@ -1263,7 +1295,8 @@
         "disks": "The room on the disks could not be read.",
         "index": "The health of the index could not be read.",
         "dependencies": "Redis and the providers could not be queried.",
-        "errors": "The errors could not be read."
+        "errors": "The errors could not be read.",
+        "schedulers": "The schedulers could not be read."
       },
       "codeErrors": "Failed runs",
       "errorsRaised": "Runs have",
@@ -1327,7 +1360,21 @@
       "detectedCount_one": "{{count}} new film or episode to search for",
       "detectedCount_other": "{{count}} new films or episodes to search for",
       "watchRunning": "In progress…",
-      "watchFigures": "{{detected}} new episodes detected, {{available}} available, {{grabbed}} grabbed.",
+      "watchDetected_one": "{{count}} new film or episode detected",
+      "watchDetected_other": "{{count}} new films or episodes detected",
+      "watchAvailable_one": "{{count}} available",
+      "watchAvailable_other": "{{count}} available",
+      "watchGrabbed_one": "{{count}} grabbed",
+      "watchGrabbed_other": "{{count}} grabbed",
+      "watchUnsearched_one": "{{count}} not searched yet",
+      "watchUnsearched_other": "{{count}} not searched yet",
+      "watchUnsearchedAll_one": "not searched yet",
+      "watchUnsearchedAll_other": "not searched yet",
+      "watchNextSearch": "Next automatic search: {{when}}.",
+      "watchShowsUnread_one": "{{count}} show could not be checked: its catalogue answered only in part, it will be at the next check.",
+      "watchShowsUnread_other": "{{count}} shows could not be checked: their catalogue answered only in part, they will be at the next check.",
+      "watchOwnershipUnknown_one": "{{count}} film or episode left aside: the library could not say whether you already have it.",
+      "watchOwnershipUnknown_other": "{{count}} films or episodes left aside: the library could not say whether you already have them.",
       "watchNothing": "Nothing new.",
       "watchNothingOwned_one": "Nothing new, {{count}} already owned.",
       "watchNothingOwned_other": "Nothing new, {{count}} already owned.",
@@ -1530,7 +1577,8 @@
         ".tmp_replace_old_": "old version set aside by an interrupted replacement",
         ".ingest_tmp_": "left by an interrupted arrival",
         "_tmp_dispatch_": "left by an interrupted filing"
-      }
+      },
+      "runsSubject": "the pipeline runs"
     },
     "run": {
       "back": "Back",
@@ -1656,20 +1704,20 @@
       "errors": {
         "queue_timeout": "Timed out: the pipeline lock stayed held for {{seconds}} s. Action abandoned, run it again.",
         "requeue_timeout": "Timed out: the lock stayed busy through {{seconds}} s of retries. Action abandoned.",
-        "step_timeout": "Step {{step}} interrupted after {{seconds}} s.",
+        "step_timeout": "“{{step}}” interrupted after {{seconds}} s.",
         "nfo_no_id": "The NFO of “{{folder}}” names no id: it cannot be compared with Plex's match.",
         "no_filed_folder": "No filed folder is recorded for this run: it cannot be checked in Plex.",
         "no_torrent_client": "No torrent client is configured: this download cannot be picked up.",
-        "torrent_not_completed": "Torrent {{hash}} is not completed in the torrent client: it cannot be picked up.",
-        "ingest_refused": "Download arrival refused ({{kind}}): {{reason}}",
-        "sort_refused": "Sort by category refused ({{status}}): {{detail}}",
-        "clean_failed": "Name cleaning failed: {{problems}}",
-        "scrape_failed": "Identification failed: {{error}}",
+        "torrent_not_completed": "The download is not completed in the torrent client: it cannot be picked up.",
+        "ingest_refused": "Download arrival refused.",
+        "sort_refused": "Sort by category refused.",
+        "clean_failed": "Name cleaning failed.",
+        "scrape_failed": "Identification failed.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
-        "enforce_failed": "Standards enforcement failed: {{problems}}",
-        "verify_blocked": "Verification blocked ({{status}}): {{checks}}",
-        "verify_blocked_at_dispatch": "Verification blocked just before filing ({{status}}): {{checks}}",
-        "dispatch_refused": "Filing on the disks refused ({{action}}): {{reason}}",
+        "enforce_failed": "Standards enforcement failed.",
+        "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
+        "verify_blocked_at_dispatch": "Verification blocked just before filing. Points not met: {{checks}}.",
+        "dispatch_refused": "Filing on the disks refused.",
         "no_medium": "This run has no medium in the staging yet: it cannot go further.",
         "job_failed": "The job stopped on an error (exit code {{code}}).",
         "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
@@ -1699,7 +1747,8 @@
       "leftBehind": "What this pass left behind",
       "leftBehindLink": "See “To handle”",
       "leftBehindCardLink": "See its card in “To handle”",
-      "reasonsLost": "The detail was not kept for this pass."
+      "reasonsLost": "The detail was not kept for this pass.",
+      "checkUnknown": "a check of the folder"
     },
     "library": {
       "lensMedia": "Titles",
@@ -1919,6 +1968,18 @@
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
+      "grabFailed": {
+        "fetch_failed": "A release was found, but its torrent file could not be downloaded. Tried again at the next pass.",
+        "client_refused": "A release was found, but the torrent client did not take it. Tried again at the next pass.",
+        "key_refused": "A release was found, but the tracker refused the identifier: to be fixed in the settings.",
+        "already_in_client": "The release found is already in the torrent client for another use: it was not taken again.",
+        "unverifiable": "The torrent file of the release found could not be verified: it was not taken.",
+        "no_seeders": "A release was found, but nobody shares it any more.",
+        "trackers_silent": "A release was found, but the trackers no longer answered when it was to be taken. Tried again at the next pass.",
+        "gone_from_client": "The download was gone before it was filed: a release is sought again.",
+        "switched": "The download received nothing any more: it was removed and another release is sought.",
+        "failed": "A release was found, but it could not be taken."
+      },
       "pickHeld": {
         "over_size": "The release you picked is above the maximum size of the settings: it was not taken. Pick another, or raise the limit.",
         "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
@@ -2625,7 +2686,8 @@
         "cutHeading": "Cut {{name}}'s access?",
         "cutBody": "Its sessions will be closed at once and this account will no longer be able to sign in. The same switch gives the access back.",
         "cutConfirm": "Cut the access",
-        "cutCancel": "Cancel"
+        "cutCancel": "Cancel",
+        "allowed": "sign-in allowed"
       },
       "back": "Accounts",
       "required": "required",
@@ -2662,7 +2724,16 @@
       "roleHolds_other": "This role holds {{count}} rights: {{rights}}.",
       "roleHoldsNothing": "This role holds no right.",
       "rightHeld": "held",
-      "rightNotHeld": "not held"
+      "rightNotHeld": "not held",
+      "makeAdmin": {
+        "heading": "Give {{name}} the Admin role?",
+        "body": "The Admin role bypasses every right, present and to come: accounts and passwords, configuration, pipeline, trackers, deleting media.",
+        "warning": "This account will be able to do everything.",
+        "warningRest": "Another role can be given back to it afterwards.",
+        "confirm": "Give the Admin role",
+        "cancel": "Cancel"
+      },
+      "errorSubject": "the accounts"
     },
     "crossSeed": {
       "states": {
@@ -2854,6 +2925,7 @@
       "correct": "Correct"
     },
     "card": {
+      "subtitlesAccepted": "VOSTFR accepted",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -2921,7 +2993,7 @@
         "grabbed": "release chosen",
         "downloading": "downloaded",
         "arrived": "copied to the sorting area",
-        "identified": "identified",
+        "identified": "identified and renamed",
         "shelved": "filed in the library",
         "verified": "verified in Plex"
       },
@@ -3057,7 +3129,8 @@
       "offCatalogue": "off-catalogue ({{count}})",
       "undated": "no air date ({{count}})",
       "uncounted": "not counted ({{count}})"
-    }
+    },
+    "reading": "Reading…"
   },
   "states": {
     "active": "active",
@@ -3212,7 +3285,7 @@
       "runForReal": "Run for real",
       "outcome": {
         "asked": "Asked: the command is not read in the history yet.",
-        "queued": "Waiting in the queue: another command holds the pipeline.",
+        "queued": "Waiting in the queue: it will start in its turn.",
         "running": "Running…",
         "success": "Done.",
         "successDry": "Done as a blank run: nothing was modified.",
@@ -3223,7 +3296,8 @@
         "wroteNothing": "The command wrote nothing.",
         "seeRun": "See the run",
         "neverRan": "The command could not start: it left no run in the history.",
-        "unreadable": "The command's run could not be read: try again in a moment."
+        "unreadable": "The command's run could not be read: try again in a moment.",
+        "none": "What the command did will show here."
       },
       "runForRealMention": "after the dry run",
       "real": {
@@ -3239,6 +3313,29 @@
         "confirmText": "The {{from}} dry run named what the command touches.",
         "confirmWarning": "What is deleted or rewritten does not come back.",
         "confirmWarningRest": " The command acts on the library as it is now.",
+        "cancel": "Cancel"
+      },
+      "waiting": {
+        "turn": "Waiting in the queue: it will start in its turn.",
+        "place": "Waiting in the queue: it starts as soon as a place is free, without waiting for the pipeline.",
+        "paused": "Waiting: the pipeline is paused. It will start when it resumes.",
+        "behind": "Waiting: {{holder}} is writing right now. It will start afterwards.",
+        "behindCommand": "Waiting: the command “{{command}}” is writing right now. It will start afterwards.",
+        "holder": {
+          "pipeline": "a pipeline run",
+          "rescrape": "a new identification",
+          "maintenance": "another maintenance command",
+          "decision": "a resumed identification",
+          "unknown": "another operation"
+        }
+      },
+      "underWay": "under way",
+      "underWayHint": "This command already has a run waiting or under way: its result shows below.",
+      "write": {
+        "heading": "Run “{{title}}” for real?",
+        "writes": "This command writes.",
+        "deletes": "This command deletes.",
+        "rest": "This is not a trial: what it changes stays changed.",
         "cancel": "Cancel"
       }
     },
@@ -3320,7 +3417,8 @@
       "absorbedCovered": "{{episode}} — covered by the season",
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
-      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed."
+      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed.",
+      "releaseCost": "Ratio cost of this release: {{cost}}, fixed when it was taken."
     },
     "notMedia": {
       "title": "This is not a title",
@@ -3399,6 +3497,7 @@
       "pausedForAll": "Paused: every requester who can pause it has asked for it.",
       "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it.",
       "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open.",
+      "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
       "replacing": "Replacement asked: the version in place stays in your library until the new one is filed."
     },
     "reassign": {
@@ -3406,6 +3505,12 @@
       "title": "Reassign “{{title}}”",
       "note": "Requested by {{name}}: the request moves to the account chosen. Only the accounts that see this acquisition are offered.",
       "empty": "No other account sees this acquisition."
+    },
+    "failedRuns": {
+      "title": "Failed runs",
+      "meta": "Over the last 7 days. Tap a run to read what failed.",
+      "more_one": "{{count}} other failed run is no longer in the list of runs.",
+      "more_other": "{{count}} other failed runs are no longer in the list of runs."
     }
   },
   "verbs": {
@@ -4731,5 +4836,12 @@
     "poster_present": "poster present",
     "artwork_landscape": "landscape artwork present",
     "season_posters": "season posters"
+  },
+  "ratioCost": {
+    "title": "Ratio cost",
+    "named": "Ratio cost: {{cost}}",
+    "unknown": "unknown",
+    "nil": "nil",
+    "partial": "{{size}} ({{percent}}% of the size)"
   }
 }

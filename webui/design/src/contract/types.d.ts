@@ -1683,6 +1683,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trackers/ratio-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this environment's own grabs cost in ratio, by tracker and by period
+         * @description The counted download of the grabs this environment made, each fixed at the instant of the take. Never the account's volume. Nothing is decided on it.
+         */
+        get: operations["readRatioCosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trackers/yields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each torrent of this environment gave back for the room it takes
+         * @description From the download client's own counters, read at the seed sweep at most once a day per torrent and kept after the torrent's removal. Nothing is decided on it.
+         */
+        get: operations["readTorrentYields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trackers/{tracker}/ledger": {
         parameters: {
             query?: never;
@@ -1884,6 +1924,23 @@ export interface paths {
         get?: never;
         /** Set the caller's quality profile on one acquisition */
         put: operations["setAcquisitionQuality"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/followed/{followedId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Accept, or stop accepting, a release subtitled in French for one acquisition */
+        put: operations["setAcquisitionAudio"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2142,7 +2199,7 @@ export interface paths {
         get?: never;
         /**
          * Allow or cut an account's sign-in
-         * @description An Admin in « Comptes » cuts an account's access with its switch, or gives it back (the operator, 2026-10-04: « couper l'accès à des utilisateurs, même si c'est des utilisateurs Plex qui se connecte par SSO. Via un toggle qui par défaut est actif »). CUTTING ENDS EVERY SESSION OF THE ACCOUNT AT ONCE (Q4 = A): its next request answers 401 `auth.required` and lands on the sign-in gate, and every later sign-in — by password or by Plex — is refused 403 `auth.access_disabled`, answered only AFTER the credentials or the Plex identity are proven: an unknown e-mail, a wrong password, a Plex-linked account's password and a Plex identity without access to the server are still the one 401 `auth.refused`, so the refusal tells nothing to someone who does not hold the account. Giving it back opens no session: the account signs in again. ANY ACCOUNT BUT TWO (Q5 = A): the Plex server's owner — the fallback door, refused `account.owner_access` — and the caller's own account, refused `account.own_access`. ADMIN ONLY, as `resetAccountPassword`: a caller whose role is not Admin is refused `account.access_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404), so it tells a manager nothing about which accounts exist. Setting the value an account already holds changes nothing and answers 200.
+         * @description An Admin in « Comptes » cuts an account's access with its switch, or gives it back (the operator, 2026-10-04: « couper l'accès à des utilisateurs, même si c'est des utilisateurs Plex qui se connecte par SSO. Via un toggle qui par défaut est actif »). CUTTING ENDS EVERY SESSION OF THE ACCOUNT AT ONCE (Q4 = A): its next request answers 401 `auth.access_disabled` and lands on the sign-in gate, which says the access was cut (a session that merely ended is `auth.required`), and every later sign-in — by password or by Plex — is refused 403 `auth.access_disabled`, answered only AFTER the credentials or the Plex identity are proven: an unknown e-mail, a wrong password, a Plex-linked account's password and a Plex identity without access to the server are still the one 401 `auth.refused`, so the refusal tells nothing to someone who does not hold the account. Giving it back opens no session: the account signs in again. ANY ACCOUNT BUT TWO (Q5 = A): the Plex server's owner — the fallback door, refused `account.owner_access` — and the caller's own account, refused `account.own_access`. ADMIN ONLY, as `resetAccountPassword`: a caller whose role is not Admin is refused `account.access_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404), so it tells a manager nothing about which accounts exist. Setting the value an account already holds changes nothing and answers 200.
          */
         put: operations["setAccountAccess"];
         post?: never;
@@ -2207,6 +2264,8 @@ export interface components {
             trigger?: "manual" | "automatic" | null;
             /** @description the release this acquisition follows — the name its torrent carries, a season's pack for a whole season's recovery, an episode's own for an episode; null until one is taken, and then no release is named. The engine holds it on the wanted row's grab and does not serve it on the card yet: demand SR4 (a journey per acquisition, with the release it followed). */
             release?: string | null;
+            /** @description what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it */
+            releaseCost?: components["schemas"]["RatioCost"];
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
             /** @description the acquisition's last search concluded and nothing is being grabbed — no release is there yet, or releases exist and the quality profile rejects every one (`allFiltered`): the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02; row 616). */
@@ -2217,6 +2276,10 @@ export interface components {
             nextSearchAt?: number;
             /** @description this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise. */
             replacing?: boolean;
+            /** @description why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since. */
+            grabFailed?: components["schemas"]["GrabFailure"];
+            /** @description a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule. */
+            subtitlesAccepted?: boolean;
             /** @description why the release a person picked for this acquisition was not taken, while its row is held for that pick and waits to be taken again: the card says the limit or the loss in words. Left out for a row no pick holds. */
             pickHeld?: components["schemas"]["HeldPick"];
             /** @description what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886). */
@@ -2371,6 +2434,10 @@ export interface components {
             paused?: boolean;
             /** @description a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise. */
             replacing?: boolean;
+            /** @description why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since. */
+            grabFailed?: components["schemas"]["GrabFailure"];
+            /** @description a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule. */
+            subtitlesAccepted?: boolean;
             /**
              * Format: date
              * @description a film's release date, while it is still ahead and nothing was found nor taken for the film: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
@@ -2534,6 +2601,8 @@ export interface components {
             tracker: string;
             /** @description what the tracker said of the release when it was searched: true, taking it spends no ratio; false, it is counted; null, the tracker did not say — which is never read as free */
             freeleech: boolean | null;
+            /** @description what taking it would add to the account's counted download, as its search read it */
+            ratioCost: components["schemas"]["RatioCost"];
             /** @description the season the release is of, 1-based; null for a film (demand SR6) */
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
@@ -2925,6 +2994,11 @@ export interface components {
          */
         HeldPick: "gone" | "failed" | "over_size" | "not_freeleech";
         /**
+         * @description WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download, torrent or files, was gone before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end).
+         * @enum {string}
+         */
+        GrabFailure: "fetch_failed" | "client_refused" | "key_refused" | "already_in_client" | "unverifiable" | "no_seeders" | "trackers_silent" | "gone_from_client" | "switched" | "failed";
+        /**
          * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`).
          * @enum {string}
          */
@@ -2992,11 +3066,12 @@ export interface components {
             skipCount?: number | null;
             errorCount?: number | null;
             unmatchedCount?: number | null;
-            /** @description a step's own tally, keyed by what it counted. The veille's run carries the three figures DOIT-6 requires under these names; the backend's detection step counts `detected`, `enqueued` and the skips instead, and no `available` or `grabbed` — a demand */
+            /** @description a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three */
             counts?: ({
                 detected?: number;
                 available?: number;
                 grabbed?: number;
+                unsearched?: number;
             } & {
                 [key: string]: number;
             }) | null;
@@ -3015,11 +3090,12 @@ export interface components {
             skipCount?: number | null;
             errorCount?: number | null;
             unmatchedCount?: number | null;
-            /** @description a step's own tally, keyed by what it counted. The veille's run carries the three figures DOIT-6 requires under these names; the backend's detection step counts `detected`, `enqueued` and the skips instead, and no `available` or `grabbed` — a demand */
+            /** @description a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three */
             counts?: ({
                 detected?: number;
                 available?: number;
                 grabbed?: number;
+                unsearched?: number;
             } & {
                 [key: string]: number;
             }) | null;
@@ -3341,6 +3417,8 @@ export interface components {
             replacementWithheld: components["schemas"]["ReplacementWithheld"] | null;
             /** @description what the tracker stated of the release when the grab that took it searched again, just before adding the torrent: true freeleech, false not stated freeleech (counted, in whole or in part: a half-counted release is false); null when the tracker did not say, no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand), or the grab kept no reading of its own (the search pass's earlier reading is never served in its place). A fact of the grab: a freeleech window that closed since is not read back */
             freeleech?: boolean | null;
+            /** @description what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand) */
+            ratioCost?: components["schemas"]["RatioCost"] | null;
         };
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
         ReplacementWithheld: {
@@ -3431,6 +3509,72 @@ export interface components {
             uploadedBytes: number;
             /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
             observedAt: number;
+        };
+        /** @description WHAT TAKING ONE RELEASE ADDS TO THE ACCOUNT'S COUNTED DOWNLOAD, computed from what its tracker stated: its size times the share of it the tracker counts. Shown and recorded only: nothing prefers, refuses or stops a download by it */
+        RatioCost: {
+            /** @description the release's size */
+            sizeBytes: number;
+            /** @description the share of the size the tracker counts: 0 freeleech, 0.5 silverleech, 1 whole; null when the tracker did not say, which is never read as free */
+            downloadFactor: number | null;
+            /** @description the bytes counted; null, unknown, when the factor or the size is — never 0 for an unknown */
+            costBytes: number | null;
+        };
+        /** @description WHAT THIS ENVIRONMENT TOOK FROM ONE TRACKER over a period, from its own recorded grabs: never the account's volume, which other environments and torrents added by hand share */
+        CountedDownload: {
+            /** @description the tracker's configured name */
+            tracker: string;
+            /** @description the releases taken */
+            grabs: number;
+            /** @description their sizes added up */
+            takenBytes: number;
+            /** @description the bytes counted, of the grabs whose cost is known */
+            countedBytes: number;
+            /** @description the grabs whose cost is unknown: `countedBytes` holds nothing of them */
+            unknownGrabs: number;
+        };
+        /** @description one period's counted download, tracker by tracker */
+        CountedPeriod: {
+            /** @description how many days it holds, Paris days, today included; null for everything recorded */
+            days: number | null;
+            /** @description where the figures really start, Unix-epoch seconds: the period's first midnight, or the start of the recording when it is later */
+            startsAt: number;
+            /** @description one per tracker something was taken from; a tracker absent gave nothing over the period */
+            trackers: components["schemas"]["CountedDownload"][];
+        };
+        /** @description WHAT THIS ENVIRONMENT'S OWN GRABS COST IN RATIO, by tracker and by period */
+        RatioCosts: {
+            /** @description when the grabs started to be recorded, Unix-epoch seconds: before it nothing is known, which is never nothing taken; null when nothing dates it */
+            since: number | null;
+            /** @description the periods, the shortest first, the last everything recorded; none when `since` is null */
+            periods: components["schemas"]["CountedPeriod"][];
+        };
+        /** @description a torrent's yield over its last days */
+        RecentYield: {
+            /** @description how many days the figure really rests on: about seven, fewer for a younger torrent or history, more over a gap in the readings */
+            days: number;
+            /** @description what was sent in them */
+            uploadedBytes: number;
+            /** @description the volume sent in them, per volume kept on the disks */
+            ratio: number;
+        };
+        /** @description WHAT ONE TORRENT OF THIS ENVIRONMENT GAVE BACK for the room it takes, from the download client's own counters read at the seed sweep; kept after its removal */
+        TorrentYield: {
+            /** @description the torrent's hash */
+            infoHash: string;
+            /** @description the configured tracker it runs on; null when none */
+            tracker: string | null;
+            /** @description the room it takes, a cross-seed's shared with its origin */
+            sizeBytes: number;
+            /** @description what it sent since the client first added it, a removal and a new add included */
+            uploadedBytes: number;
+            /** @description the volume sent since then, per volume kept on the disks */
+            ratio: number;
+            /** @description when the client first added it, Unix-epoch seconds; null when it did not say */
+            addedAt: number | null;
+            /** @description when its counter was last read, Unix-epoch seconds */
+            sampledAt: number;
+            /** @description the same over its last days; null when the readings are too few to say — never 0 */
+            recent: components["schemas"]["RecentYield"] | null;
         };
         /** @description a tracker ACCOUNT day by day (the ratio module, form B part 1), shared by every environment and the torrents added by hand */
         TrackerLedger: {
@@ -7822,6 +7966,58 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    readRatioCosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the totals and since when they are recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioCosts"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readTorrentYields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description one per torrent a sweep has read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TorrentYield"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     readTrackerLedger: {
         parameters: {
             query?: never;
@@ -8226,6 +8422,54 @@ export interface operations {
         };
         responses: {
             /** @description the follow, its profile in force recomputed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Follow"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description no follow answers to that key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setAcquisitionAudio: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
+                followedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description whether this acquisition also takes a release in the original version subtitled in French (VOSTFR). French audio stays the rule of every other acquisition (the operator, 2026-12-23) and still comes first in this one; asked, its waiting rows are searched again at once */
+                    subtitlesAccepted: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description the follow as it now stands, `subtitlesAccepted` true while the exception holds */
             200: {
                 headers: {
                     [name: string]: unknown;

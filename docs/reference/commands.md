@@ -189,7 +189,7 @@ commands are the manual door.
 | `supervise` | Starts the supervisor, the one process that starts runs, tunnels, acquisitions and jobs, and runs it until SIGTERM or SIGINT; a clean stop releases the lease. |
 | `health-check` | Daemon liveness, the recent log errors and a stuck lock; pushes to the accounts that receive it on an anomaly (`--lookback-minutes` 90, `--max-run-minutes` 60, `--no-alert`). Exit 0 healthy, 1 on an anomaly. Closes the journal rows of runs whose process is gone. |
 | `info providers` | A snapshot of the circuit state of every provider of the registry. |
-| `reprise` | Carries the data folder of the previous version into this one: says what it would carry, writes the stores with `--apply`, or goes `--back` (adds to the old ingest tracker what this version ingested since `--since`). Options `--from PATH`, `--apply`, `--back`, `--since`. |
+| `reprise` | Carries the data folder of the previous version into this one: says what it would carry, writes the stores with `--apply` (set aside first), compares both versions' stores row by row with `--verify` (writes nothing, exit 1 on a broken rule), puts the stores back with `--undo FOLDER`, or goes `--back` (adds to the old ingest tracker what this version ingested since `--since`). Options `--from PATH`, `--apply`, `--verify`, `--undo FOLDER`, `--back`, `--since`. The day's order: `operations.md`, « The data take-over ». |
 | `accounts create-owner EMAIL` | Seeds the Plex server's owner as an Admin account with a fallback password (typed twice, hidden); refused under prod. `--name`, `--plex-id`, `--plex-uuid`, `--plex-username`. |
 | `accounts set-password EMAIL` | Sets an account's password at a hidden prompt. |
 | `accounts open-session --owner` | Opens an owner session without a password and prints its token; the session lives 15 minutes and the owner's device list names it « TorrentMate CLI »; `dev` only, every other environment is refused. |
@@ -219,6 +219,16 @@ of each is in `app/schedulers/jobs.py` and overridable in `schedules.json5`.
 | `seed-sweep`, `seed-purge` | `seed sweep`, `seed purge` (the purge in the sandboxes only) |
 | `library-catalogue-refresh` | `library-catalogue-refresh` |
 | `cross-seed-sweep` | the supervisor's cross-seed lane asked a bounded share of `cross-seed --sweep` |
+
+## Coherence checks
+
+Two scripts, read-only, compare what the stores say with each other and with the disks. They read the
+environment `PERSONALSCRAPER_CONFIG` names, take `--json`, and exit with the number of anomalies.
+
+| Script | What it checks |
+| --- | --- |
+| `python scripts/check-acquisition-coherence.py` | The follows and their requests (`acquire.db`). |
+| `python scripts/check-library-coherence.py` | The staging area, the journeys and the library: a file gone from its disk, a sheet with no file or no identity, an identity held twice, a journey or a question whose folder left, a staged folder no journey carries. |
 
 ## Make targets
 

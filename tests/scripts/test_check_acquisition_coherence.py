@@ -298,6 +298,20 @@ def test_standard_seed_fires_exactly_grabbed_owned_duplicate_and_abandoned(tmp_p
     assert all(a.title == "House Test" for a in anomalies)
 
 
+@pytest.mark.parametrize("closed", ["done", "absorbed"])
+def test_a_request_asked_again_after_it_closed_is_no_duplicate(tmp_path: Path, closed: str) -> None:
+    """Rule 5 counts what still asks: an episode put back in the queue after its season failed keeps its history."""
+    acquire = _acquire_db(tmp_path)
+    indexer = _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_aired(acquire, 1, 1, 3)
+    _insert_wanted(acquire, 10, followed_id=1, season=1, episode=3, status=closed, absorbed_by=11)
+    _insert_wanted(acquire, 11, followed_id=1, season=1, episode=3, status="pending")
+    acquire.commit()
+
+    assert "DUPLICATE_WANTED" not in [a.rule for a in collect_anomalies(acquire, indexer, client_hashes=None)]
+
+
 def test_grabbed_hash_missing_fires_with_client_and_skips_without(tmp_path: Path) -> None:
     """Rule 2 fires only when the client hash set is available.
 

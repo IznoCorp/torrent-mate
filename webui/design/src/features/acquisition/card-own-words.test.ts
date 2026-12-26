@@ -35,6 +35,23 @@ describe("a card says its own request", () => {
     expect(said).toContain(i18next.t(`screens.acquisition.pickHeld.${pickHeld}`));
   });
 
+  it.each([
+    "fetch_failed", "client_refused", "key_refused", "already_in_client", "unverifiable", "no_seeders",
+    "trackers_silent", "gone_from_client", "switched", "failed",
+  ] as const)("says why it still waits after a grab: %s", (grabFailed) => {
+    const sentence = i18next.t(`screens.acquisition.grabFailed.${grabFailed}`);
+
+    expect(sentence).not.toContain("grabFailed");
+    expect(words(mediumCardMarkup(card({ grabFailed })))).toContain(sentence);
+  });
+
+  it("says the VOSTFR exception asked for it alone, and nothing on a card of the common rule", () => {
+    const label = i18next.t("surfaces.card.subtitlesAccepted");
+
+    expect(words(mediumCardMarkup(card({ subtitlesAccepted: true })))).toContain(label);
+    expect(words(mediumCardMarkup(card({})))).not.toContain(label);
+  });
+
   it("never says a release a cost limit refused is gone", () => {
     const said = words(mediumCardMarkup(card({ pickHeld: "over_size" })));
 

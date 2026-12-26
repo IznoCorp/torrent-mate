@@ -18,6 +18,7 @@ from datetime import date
 from enum import IntEnum
 from typing import Final, Literal
 
+from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.core.identity import MediaRef
 
@@ -179,6 +180,47 @@ def held_pick_of(grab_reason: str | None) -> str | None:
         reason is no hold.
     """
     return None if grab_reason is None else _HELD_PICK.get(grab_reason)
+
+
+#: The reason the reconciliation leaves on a row whose torrent left the client before the library held it.
+TORRENT_GONE = "torrent_gone"
+#: The reason the reswitch leaves on a row whose stalled download it removed to take another release.
+DOWNLOAD_SWITCHED = "download_switched"
+
+#: What each reason of a grab that took nothing, or of a download that ended before its time, says on screen
+#: (the contract's ``GrabFailure``). A person's held pick has its own words (:data:`_HELD_PICK`).
+_GRAB_FAILURE: dict[str, str] = {
+    "fetch_failed": "fetch_failed",
+    "add_failed": "client_refused",
+    "no_torrent_client": "client_refused",
+    "tracker_auth": "key_refused",
+    "shared_hash": "already_in_client",
+    "sandbox_hash": "already_in_client",
+    "hash_underivable": "unverifiable",
+    "scope_unverifiable": "unverifiable",
+    "no_seeders": "no_seeders",
+    "circuit_open": "trackers_silent",
+    "search_api_error": "trackers_silent",
+    "trackers_unavailable": "trackers_silent",
+    "trackers_degraded": "trackers_silent",
+    TORRENT_GONE: "gone_from_client",
+    DOWNLOAD_SWITCHED: "switched",
+}
+
+
+def grab_failure_of(grab_reason: str | None) -> str | None:
+    """Say why a request still waits after a grab, from the reason left on its row.
+
+    Args:
+        grab_reason: The row's last grab reason, when nothing searched it since.
+
+    Returns:
+        The word the reads serve; ``failed`` for a reason no word is written for (said, never silent);
+        ``None`` when the grab left none, or when it is the hold of a person's pick.
+    """
+    if grab_reason is None or grab_reason in HOLD_REASONS:
+        return None
+    return _GRAB_FAILURE.get(grab_reason, "failed")
 
 
 def unhashable_token(provider: str, tracker_id: str) -> str:
@@ -830,6 +872,9 @@ class WantedCandidate:
         freeleech: What its tracker said of it when searched: ``True`` free, ``False`` counted,
             ``None`` when the tracker did not say — and for a candidate stored before the
             fact was kept (migration 049). Unknown is never free.
+        download_factor: The share of the size the tracker counts (0 freeleech, 0.5 silverleech, 1
+            whole), ``None`` when it did not say, and for a counted candidate stored before the factor
+            was kept (migration 054).
     """
 
     rank: int
@@ -846,6 +891,16 @@ class WantedCandidate:
     episode: int | None
     searched_at: int
     freeleech: bool | None = None
+    download_factor: float | None = None
+
+    @property
+    def ratio_cost(self) -> RatioCost:
+        """What taking it would add to the account's counted download.
+
+        Returns:
+            Its size and the factor its search read.
+        """
+        return RatioCost(self.size_bytes, self.download_factor)
 
 
 @dataclass(frozen=True)

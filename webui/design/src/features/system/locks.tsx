@@ -16,7 +16,7 @@
 // is not the block that ACTS.
 import { useTranslation } from "react-i18next";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
-import { Skeletons } from "../../ui/state-surfaces";
+import { Reading } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList, section } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
 import { ageInWords, diskName, lockHolderLine, orphanKind } from "./compose";
@@ -38,7 +38,7 @@ export function LocksBlock(): ReactElement {
   if (locks === undefined) {
     return (
       <div className={section()} data-part="locks" data-region="system/locks">
-        <Skeletons count={4} shape="card" />
+        <Reading count={4} />
       </div>
     );
   }
@@ -84,7 +84,7 @@ export function LocksBlock(): ReactElement {
           // ONLY THIS BLOCK WAITS. Three facts have already answered above, and
           // a skeleton over the section would hide them to say one thing is
           // still being counted.
-          <Skeletons count={1} shape="card" />
+          <Reading />
         ) : (
           <ol className={factList()} data-part="flux">
             <FactRows

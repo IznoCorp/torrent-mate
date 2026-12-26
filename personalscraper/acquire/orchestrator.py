@@ -449,6 +449,10 @@ def rank_candidates(
         media_kind=media_kind,
         language_of=lambda result: _unmarked_language(result, original_language),
     )
+    if "VOSTFR" in profile.required_audio:
+        # AN EXCEPTION IS A SECOND CHOICE: this acquisition takes a subtitled release because no French one is
+        # offered, so a French one is tried first whatever the two score (a stable sort keeps the ranking).
+        ranked = sorted(ranked, key=lambda one: audio_tier_of(one[0], original_language) is not AudioTier.FRENCH)
     return representatives, ranked
 
 
@@ -535,6 +539,9 @@ class GrabOutcome:
             on the ``not_found`` paths (the grab's own re-search concluded with
             nothing). ``None`` everywhere else (retryable/terminal — the search
             did not conclude).
+        already_held: On the success path, whether the client held the torrent before the add, which then
+            downloaded nothing (a duplicate add is an idempotent success); ``None`` when the client could
+            not say, and off the success path. Read by the ratio cost's record alone.
     """
 
     disposition: Literal["success", "retryable", "not_found", "terminal"]
@@ -544,6 +551,32 @@ class GrabOutcome:
     category: str | None = None
     tags: tuple[str, ...] = ()
     found: int | None = None
+    already_held: bool | None = None
+
+
+def _already_held(client: TorrentAdder, source: TorrentSource) -> bool | None:
+    """Say whether the client holds a torrent before it is added.
+
+    A duplicate add answers the hash like a real one, so only a reading made before it tells the two apart.
+    The answer decides nothing about the add: a client that cannot be read never fails a grab here.
+
+    Args:
+        client: The torrent client.
+        source: The resolved torrent.
+
+    Returns:
+        ``True`` held, ``False`` not held, ``None`` when the client could not say.
+    """
+    try:
+        info_hash = source.info_hash.lower()
+        # Past what the client's own listings hide, like the guard above the add (:func:`_sandbox_refusal`).
+        if isinstance(client, HeldCategoryReader):
+            return client.held_category(info_hash) is not None
+        if isinstance(client, TorrentLister):
+            return any(item.hash.lower() == info_hash for item in client.get_by_hashes({info_hash}))
+    except Exception as exc:  # noqa: BLE001 — a measure's reading: the add that follows meets the error itself
+        log.warning("acquire.grab.held_unread", error=type(exc).__name__)
+    return None
 
 
 def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentScope) -> str | None:
@@ -1899,6 +1932,9 @@ class GrabOrchestrator:
                     "acquire.grab.limits_unsupported",
                     client_type=type(self._torrent_client).__name__,
                 )
+            # A sandbox's add is refused on a hash already present: the guard above proved this one free.
+            scoped = isinstance(self._scope, TorrentScope)
+            already_held = False if scoped else _already_held(self._torrent_client, source)
             added = _add_in_scope(
                 self._torrent_client,
                 source,
@@ -1953,6 +1989,7 @@ class GrabOrchestrator:
             category=added_category,
             tags=tuple(added_tags),
             found=len(result.ranked),
+            already_held=already_held,
         )
 
     def _retryable(

@@ -88,7 +88,9 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
   // Q6): the follow stops being looked for, as the generic pause stops it.
   return withRequesters(follows).map((follow) => {
     const settings = settingsOf(follow.title);
-    return { ...follow, ...settings, status: settings.paused ? PAUSED : follow.status };
+    const excepted = Object.values(preferencesOf(follow.title)).some((one) => one.subtitles === true);
+    return { ...follow, ...settings, status: settings.paused ? PAUSED : follow.status,
+      ...(excepted ? { subtitlesAccepted: true } : {}) };
   });
 }
 
@@ -104,6 +106,8 @@ function setOwn(followedId: string, change: Preference): unknown {
   if (follow === undefined) return refused(MISSING, NO_SUCH);
   if (!requestersOf(follow.title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_THEIRS);
   const preferences = preferencesOf(follow.title);
+  // THE EXCEPTION IS THE ACQUISITION'S, whoever asked it: withdrawn by one requester, it is withdrawn.
+  if (change.subtitles !== undefined) for (const one of Object.values(preferences)) one.subtitles = change.subtitles;
   preferences[signedInId()] = { ...preferences[signedInId()], ...change };
   return withAcquisitionFacts([follow])[0];
 }
@@ -129,6 +133,8 @@ export function requesterRoutes(): MockRoute[] {
       const profile = field(request.body, "profile");
       return setOwn(request.parameters.followedId, { quality: typeof profile === "string" ? profile : null });
     }),
+    route("setAcquisitionAudio", PUT, "/acquisition/followed/{followedId}/audio", (request) =>
+      setOwn(request.parameters.followedId, { subtitles: field(request.body, "subtitlesAccepted") === true })),
     route("setAcquisitionPause", PUT, "/acquisition/followed/{followedId}/pause", (request) =>
       setOwn(request.parameters.followedId, { paused: field(request.body, "paused") === true })),
   ];

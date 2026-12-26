@@ -270,6 +270,8 @@ body.offline h1 { font-size: 17px; margin: 0 0 8px; }
 body.offline p { color: #9b9ba4; font-size: 14px; line-height: 1.5; max-width: 30ch; }
 body.failure { font: 16px system-ui; max-width: 44em; margin: 12vh auto; padding: 0 1.5em; }
 body.failure pre { white-space: pre-wrap; background: #f6f6f6; padding: 12px; border-radius: 8px; }
+body.failure a.retry { display: inline-block; margin-top: 8px; padding: 13px 20px; border-radius: 10px;
+  background: #1c1c21; color: #ededf0; text-decoration: none; }
 """
 
 

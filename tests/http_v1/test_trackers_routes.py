@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from personalscraper.acquire.domain import SeedObligation, TrackerObservation
 from personalscraper.acquire.events import BrokenObligationSeen
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost, UploadReading
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -577,3 +578,52 @@ class TestReadTrackerLedger:
     def test_it_needs_the_trackers_right(self, v1_client: Callable[..., TestClient]) -> None:
         """The right every read of the Trackers page asks."""
         assert v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/trackers/c411/ledger").status_code == 403
+
+
+class TestRatioMeasures:
+    """``readRatioCosts`` and ``readTorrentYields``: this environment's own measures, unknown said unknown."""
+
+    def test_the_counted_downloads_are_served_by_period(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
+    ) -> None:
+        """A grab of unknown cost is counted apart, and an empty period lists no tracker."""
+        now = int(time.time())
+        store.grab_costs.record(GrabCost(HASH_A, now, "c411", RatioCost(4_000, 0.5)))
+        store.grab_costs.record(GrabCost(HASH_B, now, "c411", RatioCost(1_000, None)))
+
+        response = v1_client(rights=VIEW).get("/trackers/ratio-costs")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [period["days"] for period in body["periods"]] == [7, 30, None]
+        assert body["periods"][0]["startsAt"] == body["since"], "nothing is said of what was not recorded"
+        assert body["periods"][2]["trackers"] == [
+            {"tracker": "c411", "grabs": 2, "takenBytes": 5_000, "countedBytes": 2_000, "unknownGrabs": 1}
+        ]
+
+    def test_the_yields_are_served(self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore) -> None:
+        """GiB sent per GiB kept, with its days; a torrent too young has no recent figure."""
+        now = int(time.time())
+        old = UploadReading(HASH_A, "Invented", "c411", 1_000, now - 4 * 86_400, 500)
+        store.torrent_uploads.sample([old, UploadReading(HASH_B, "Young", None, 1_000, now - 60, 0)], now)
+
+        response = v1_client(rights=VIEW).get("/trackers/yields")
+
+        assert response.status_code == 200, response.text
+        first, young = response.json()
+        assert first == {
+            "infoHash": HASH_A,
+            "tracker": "c411",
+            "sizeBytes": 1_000,
+            "uploadedBytes": 500,
+            "ratio": 0.5,
+            "addedAt": now - 4 * 86_400,
+            "sampledAt": now,
+            "recent": {"days": 4.0, "uploadedBytes": 500, "ratio": 0.5},
+        }
+        assert (young["tracker"], young["ratio"], young["recent"]) == (None, 0, None)
+
+    @pytest.mark.parametrize("path", ["/trackers/ratio-costs", "/trackers/yields"])
+    def test_they_ask_the_trackers_right(self, v1_client: Callable[..., TestClient], path: str) -> None:
+        """The right every read of Trackers asks."""
+        assert v1_client(rights=frozenset({Right.LIBRARY_READ})).get(path).status_code == 403

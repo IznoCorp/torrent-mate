@@ -6988,6 +6988,93 @@
         ]
       }
     },
+    "/trackers/ratio-costs": {
+      "get": {
+        "operationId": "readRatioCosts",
+        "x-rights": "trackers.view",
+        "summary": "What this environment's own grabs cost in ratio, by tracker and by period",
+        "description": "The counted download of the grabs this environment made, each fixed at the instant of the take. Never the account's volume. Nothing is decided on it.",
+        "tags": [
+          "trackers"
+        ],
+        "responses": {
+          "200": {
+            "description": "the totals and since when they are recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioCosts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented figures: no real account's may be written in a public repository."
+      }
+    },
+    "/trackers/yields": {
+      "get": {
+        "operationId": "readTorrentYields",
+        "x-rights": "trackers.view",
+        "summary": "What each torrent of this environment gave back for the room it takes",
+        "description": "From the download client's own counters, read at the seed sweep at most once a day per torrent and kept after the torrent's removal. Nothing is decided on it.",
+        "tags": [
+          "trackers"
+        ],
+        "responses": {
+          "200": {
+            "description": "one per torrent a sweep has read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TorrentYield"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "derived from the layer's own downloads, with invented figures."
+      }
+    },
     "/trackers/{tracker}/ledger": {
       "get": {
         "operationId": "readTrackerLedger",
@@ -7810,6 +7897,91 @@
           }
         },
         "x-unseeded": "invented: the engine has no per-acquisition profile (demand K)"
+      }
+    },
+    "/acquisition/followed/{followedId}/audio": {
+      "put": {
+        "operationId": "setAcquisitionAudio",
+        "x-rights": "acquisition.quality.own",
+        "summary": "Accept, or stop accepting, a release subtitled in French for one acquisition",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the follow as it now stands, `subtitlesAccepted` true while the exception holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "no follow answers to that key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "subtitlesAccepted": {
+                    "type": "boolean",
+                    "description": "whether this acquisition also takes a release in the original version subtitled in French (VOSTFR). French audio stays the rule of every other acquisition (the operator, 2026-12-23) and still comes first in this one; asked, its waiting rows are searched again at once"
+                  }
+                },
+                "required": [
+                  "subtitlesAccepted"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "invented: no seeded follow carries the exception"
       }
     },
     "/acquisition/followed/{followedId}/pause": {
@@ -9153,7 +9325,7 @@
         "operationId": "setAccountAccess",
         "x-rights": "accounts.manage",
         "summary": "Allow or cut an account's sign-in",
-        "description": "An Admin in « Comptes » cuts an account's access with its switch, or gives it back (the operator, 2026-10-04: « couper l'accès à des utilisateurs, même si c'est des utilisateurs Plex qui se connecte par SSO. Via un toggle qui par défaut est actif »). CUTTING ENDS EVERY SESSION OF THE ACCOUNT AT ONCE (Q4 = A): its next request answers 401 `auth.required` and lands on the sign-in gate, and every later sign-in — by password or by Plex — is refused 403 `auth.access_disabled`, answered only AFTER the credentials or the Plex identity are proven: an unknown e-mail, a wrong password, a Plex-linked account's password and a Plex identity without access to the server are still the one 401 `auth.refused`, so the refusal tells nothing to someone who does not hold the account. Giving it back opens no session: the account signs in again. ANY ACCOUNT BUT TWO (Q5 = A): the Plex server's owner — the fallback door, refused `account.owner_access` — and the caller's own account, refused `account.own_access`. ADMIN ONLY, as `resetAccountPassword`: a caller whose role is not Admin is refused `account.access_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404), so it tells a manager nothing about which accounts exist. Setting the value an account already holds changes nothing and answers 200.",
+        "description": "An Admin in « Comptes » cuts an account's access with its switch, or gives it back (the operator, 2026-10-04: « couper l'accès à des utilisateurs, même si c'est des utilisateurs Plex qui se connecte par SSO. Via un toggle qui par défaut est actif »). CUTTING ENDS EVERY SESSION OF THE ACCOUNT AT ONCE (Q4 = A): its next request answers 401 `auth.access_disabled` and lands on the sign-in gate, which says the access was cut (a session that merely ended is `auth.required`), and every later sign-in — by password or by Plex — is refused 403 `auth.access_disabled`, answered only AFTER the credentials or the Plex identity are proven: an unknown e-mail, a wrong password, a Plex-linked account's password and a Plex identity without access to the server are still the one 401 `auth.refused`, so the refusal tells nothing to someone who does not hold the account. Giving it back opens no session: the account signs in again. ANY ACCOUNT BUT TWO (Q5 = A): the Plex server's owner — the fallback door, refused `account.owner_access` — and the caller's own account, refused `account.own_access`. ADMIN ONLY, as `resetAccountPassword`: a caller whose role is not Admin is refused `account.access_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404), so it tells a manager nothing about which accounts exist. Setting the value an account already holds changes nothing and answers 200.",
         "tags": [
           "authentication"
         ],
@@ -9379,6 +9551,10 @@
             ],
             "description": "the release this acquisition follows — the name its torrent carries, a season's pack for a whole season's recovery, an episode's own for an episode; null until one is taken, and then no release is named. The engine holds it on the wanted row's grab and does not serve it on the card yet: demand SR4 (a journey per acquisition, with the release it followed)."
           },
+          "releaseCost": {
+            "$ref": "#/components/schemas/RatioCost",
+            "description": "what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it"
+          },
           "closure": {
             "oneOf": [
               {
@@ -9405,6 +9581,14 @@
           "replacing": {
             "type": "boolean",
             "description": "this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise."
+          },
+          "grabFailed": {
+            "$ref": "#/components/schemas/GrabFailure",
+            "description": "why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since."
+          },
+          "subtitlesAccepted": {
+            "type": "boolean",
+            "description": "a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule."
           },
           "pickHeld": {
             "$ref": "#/components/schemas/HeldPick",
@@ -9837,6 +10021,14 @@
           "replacing": {
             "type": "boolean",
             "description": "a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise."
+          },
+          "grabFailed": {
+            "$ref": "#/components/schemas/GrabFailure",
+            "description": "why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since."
+          },
+          "subtitlesAccepted": {
+            "type": "boolean",
+            "description": "a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule."
           },
           "releaseDate": {
             "type": "string",
@@ -10331,6 +10523,10 @@
             ],
             "description": "what the tracker said of the release when it was searched: true, taking it spends no ratio; false, it is counted; null, the tracker did not say — which is never read as free"
           },
+          "ratioCost": {
+            "$ref": "#/components/schemas/RatioCost",
+            "description": "what taking it would add to the account's counted download, as its search read it"
+          },
           "season": {
             "type": [
               "integer",
@@ -10352,6 +10548,7 @@
           "id",
           "language",
           "name",
+          "ratioCost",
           "resolution",
           "score",
           "season",
@@ -11594,6 +11791,22 @@
         ],
         "description": "WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client)."
       },
+      "GrabFailure": {
+        "type": "string",
+        "enum": [
+          "fetch_failed",
+          "client_refused",
+          "key_refused",
+          "already_in_client",
+          "unverifiable",
+          "no_seeders",
+          "trackers_silent",
+          "gone_from_client",
+          "switched",
+          "failed"
+        ],
+        "description": "WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download, torrent or files, was gone before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end)."
+      },
       "BlockReason": {
         "type": "string",
         "enum": [
@@ -11844,9 +12057,12 @@
               },
               "grabbed": {
                 "type": "integer"
+              },
+              "unsearched": {
+                "type": "integer"
               }
             },
-            "description": "a step's own tally, keyed by what it counted. The veille's run carries the three figures DOIT-6 requires under these names; the backend's detection step counts `detected`, `enqueued` and the skips instead, and no `available` or `grabbed` — a demand"
+            "description": "a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three"
           }
         },
         "required": [
@@ -11928,9 +12144,12 @@
               },
               "grabbed": {
                 "type": "integer"
+              },
+              "unsearched": {
+                "type": "integer"
               }
             },
-            "description": "a step's own tally, keyed by what it counted. The veille's run carries the three figures DOIT-6 requires under these names; the backend's detection step counts `detected`, `enqueued` and the skips instead, and no `available` or `grabbed` — a demand"
+            "description": "a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three"
           },
           "reasons": {
             "type": [
@@ -13006,6 +13225,17 @@
               "null"
             ],
             "description": "what the tracker stated of the release when the grab that took it searched again, just before adding the torrent: true freeleech, false not stated freeleech (counted, in whole or in part: a half-counted release is false); null when the tracker did not say, no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand), or the grab kept no reading of its own (the search pass's earlier reading is never served in its place). A fact of the grab: a freeleech window that closed since is not read back"
+          },
+          "ratioCost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand)"
           }
         },
         "required": [
@@ -13323,6 +13553,205 @@
           "observedAt",
           "ratio",
           "ratioInfinite",
+          "uploadedBytes"
+        ]
+      },
+      "RatioCost": {
+        "type": "object",
+        "description": "WHAT TAKING ONE RELEASE ADDS TO THE ACCOUNT'S COUNTED DOWNLOAD, computed from what its tracker stated: its size times the share of it the tracker counts. Shown and recorded only: nothing prefers, refuses or stops a download by it",
+        "properties": {
+          "sizeBytes": {
+            "type": "integer",
+            "description": "the release's size"
+          },
+          "downloadFactor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the share of the size the tracker counts: 0 freeleech, 0.5 silverleech, 1 whole; null when the tracker did not say, which is never read as free"
+          },
+          "costBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the bytes counted; null, unknown, when the factor or the size is — never 0 for an unknown"
+          }
+        },
+        "required": [
+          "costBytes",
+          "downloadFactor",
+          "sizeBytes"
+        ]
+      },
+      "CountedDownload": {
+        "type": "object",
+        "description": "WHAT THIS ENVIRONMENT TOOK FROM ONE TRACKER over a period, from its own recorded grabs: never the account's volume, which other environments and torrents added by hand share",
+        "properties": {
+          "tracker": {
+            "type": "string",
+            "description": "the tracker's configured name"
+          },
+          "grabs": {
+            "type": "integer",
+            "description": "the releases taken"
+          },
+          "takenBytes": {
+            "type": "integer",
+            "description": "their sizes added up"
+          },
+          "countedBytes": {
+            "type": "integer",
+            "description": "the bytes counted, of the grabs whose cost is known"
+          },
+          "unknownGrabs": {
+            "type": "integer",
+            "description": "the grabs whose cost is unknown: `countedBytes` holds nothing of them"
+          }
+        },
+        "required": [
+          "countedBytes",
+          "grabs",
+          "takenBytes",
+          "tracker",
+          "unknownGrabs"
+        ]
+      },
+      "CountedPeriod": {
+        "type": "object",
+        "description": "one period's counted download, tracker by tracker",
+        "properties": {
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many days it holds, Paris days, today included; null for everything recorded"
+          },
+          "startsAt": {
+            "type": "number",
+            "description": "where the figures really start, Unix-epoch seconds: the period's first midnight, or the start of the recording when it is later"
+          },
+          "trackers": {
+            "type": "array",
+            "description": "one per tracker something was taken from; a tracker absent gave nothing over the period",
+            "items": {
+              "$ref": "#/components/schemas/CountedDownload"
+            }
+          }
+        },
+        "required": [
+          "days",
+          "startsAt",
+          "trackers"
+        ]
+      },
+      "RatioCosts": {
+        "type": "object",
+        "description": "WHAT THIS ENVIRONMENT'S OWN GRABS COST IN RATIO, by tracker and by period",
+        "properties": {
+          "since": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the grabs started to be recorded, Unix-epoch seconds: before it nothing is known, which is never nothing taken; null when nothing dates it"
+          },
+          "periods": {
+            "type": "array",
+            "description": "the periods, the shortest first, the last everything recorded; none when `since` is null",
+            "items": {
+              "$ref": "#/components/schemas/CountedPeriod"
+            }
+          }
+        },
+        "required": [
+          "periods",
+          "since"
+        ]
+      },
+      "RecentYield": {
+        "type": "object",
+        "description": "a torrent's yield over its last days",
+        "properties": {
+          "days": {
+            "type": "number",
+            "description": "how many days the figure really rests on: about seven, fewer for a younger torrent or history, more over a gap in the readings"
+          },
+          "uploadedBytes": {
+            "type": "integer",
+            "description": "what was sent in them"
+          },
+          "ratio": {
+            "type": "number",
+            "description": "the volume sent in them, per volume kept on the disks"
+          }
+        },
+        "required": [
+          "days",
+          "ratio",
+          "uploadedBytes"
+        ]
+      },
+      "TorrentYield": {
+        "type": "object",
+        "description": "WHAT ONE TORRENT OF THIS ENVIRONMENT GAVE BACK for the room it takes, from the download client's own counters read at the seed sweep; kept after its removal",
+        "properties": {
+          "infoHash": {
+            "type": "string",
+            "description": "the torrent's hash"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the configured tracker it runs on; null when none"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "the room it takes, a cross-seed's shared with its origin"
+          },
+          "uploadedBytes": {
+            "type": "integer",
+            "description": "what it sent since the client first added it, a removal and a new add included"
+          },
+          "ratio": {
+            "type": "number",
+            "description": "the volume sent since then, per volume kept on the disks"
+          },
+          "addedAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the client first added it, Unix-epoch seconds; null when it did not say"
+          },
+          "sampledAt": {
+            "type": "number",
+            "description": "when its counter was last read, Unix-epoch seconds"
+          },
+          "recent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentYield"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the same over its last days; null when the readings are too few to say — never 0"
+          }
+        },
+        "required": [
+          "addedAt",
+          "infoHash",
+          "ratio",
+          "recent",
+          "sampledAt",
+          "sizeBytes",
+          "tracker",
           "uploadedBytes"
         ]
       },

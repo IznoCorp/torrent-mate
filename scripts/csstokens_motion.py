@@ -17,6 +17,7 @@ declaration exists at all and the scale arm is structurally blind.
 `off_curve()` is called by the scale arm and `motion_classes_arm()` is an arm
 in its own right. Imported by `check-css-tokens.py` and by nothing else.
 """
+
 from __future__ import annotations
 
 import re
@@ -76,9 +77,6 @@ LITERAL_CURVE = re.compile(r"(?<![\w-])cubic-bezier\s*\([^)]*\)")
 DISCRETE_TIMING = re.compile(r"(?<![\w-])(steps\s*\([^)]*\)|step-start(?![\w-])|step-end(?![\w-]))")
 
 
-
-
-
 # THE FOUR TOUCH-RESPONSE STEPS, AS TAILWIND SPELLS THEM. `--duration-*` is
 # not a Tailwind namespace, and `duration-2` is ALREADY a utility meaning two
 # milliseconds — so the one family of L06's scale that does not lift is also
@@ -123,6 +121,7 @@ def declared_milliseconds() -> dict[str, str]:
         value = float(amount) * (1 if unit == "ms" else 1000)
         found[token] = str(int(value))
     return found
+
 
 # Where a class name may be written. The engine is excluded because it keeps
 # hand-written CSS until L13 and receives no utility (D-L07-5) — and it is
@@ -186,7 +185,6 @@ def off_curve(property_name: str, value: str) -> list[str]:
     return list(dict.fromkeys(findings))
 
 
-
 def motion_classes_arm() -> int:
     """Refuses a `duration-<n>` outside the four arbitrated steps.
 
@@ -198,19 +196,25 @@ def motion_classes_arm() -> int:
     # declares. An unreadable scale is a violation, never « nothing to check ».
     declared = declared_milliseconds()
     if not declared:
-        print(f"check-motion: {THEME.relative_to(ROOT)} declares no `--duration-*` step — the "
-              f"ramp this arm blesses cannot be held against anything", file=sys.stderr)
+        print(
+            f"check-motion: {THEME.relative_to(ROOT)} declares no `--duration-*` step — the "
+            f"ramp this arm blesses cannot be held against anything",
+            file=sys.stderr,
+        )
         return 1
-    drifted = {token: value for token, value in declared.items()
-               if MOTION_STEPS.get(value) != token}
+    drifted = {token: value for token, value in declared.items() if MOTION_STEPS.get(value) != token}
     missing = {token for token in MOTION_STEPS.values()} - set(declared)
     if drifted or missing:
         for token, value in sorted(drifted.items()):
-            print(f"check-motion: the scale declares `{token}` at {value}ms and this arm's table "
-                  f"does not — the two halves of the motion rule disagree", file=sys.stderr)
+            print(
+                f"check-motion: the scale declares `{token}` at {value}ms and this arm's table "
+                f"does not — the two halves of the motion rule disagree",
+                file=sys.stderr,
+            )
         for token in sorted(missing):
-            print(f"check-motion: this arm's table names `{token}` and the scale declares no such "
-                  f"step", file=sys.stderr)
+            print(
+                f"check-motion: this arm's table names `{token}` and the scale declares no such step", file=sys.stderr
+            )
         return 1
 
     files: list[Path] = []
@@ -249,4 +253,3 @@ def motion_classes_arm() -> int:
         return 1
     print(f"motion: {seen} duration utilitie(s) in {len(files)} source(s), every one a step.")
     return 0
-

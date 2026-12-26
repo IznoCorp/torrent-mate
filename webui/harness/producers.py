@@ -81,7 +81,9 @@ MOVED = ("account", "action", "journey", "more", "secret", "setting", "sort",
          "todo-filter", "todo-sort", "library-filter", "follows-filter", "follows-sort", "now-filter", "now-sort",
          # served-state P2's: a card's panel by the id it serves (`journey` above, `acquisition`), a staged
          # folder's (`dossier`), the journey sheet (`ladder`), and a medium named by its title alone (`media`).
-         "acquisition", "dossier", "ladder", "media")
+         "acquisition", "dossier", "ladder", "media",
+         # Système's list of the failed passages it counts.
+         "failed-runs")
 
 # What each kind is driven with, and what the panel must then say about it. The
 # expected title is read from the PROTOTYPE's own data at run time — the third

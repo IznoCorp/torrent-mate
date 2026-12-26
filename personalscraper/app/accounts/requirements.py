@@ -125,6 +125,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "dismissClosure": SignedIn(write=True),
         "rescrapeJourney": _PILOT,
         "setAcquisitionQuality": holds(Right.ACQUISITION_QUALITY_OWN),
+        "setAcquisitionAudio": holds(Right.ACQUISITION_QUALITY_OWN),
         "setAcquisitionPause": holds(Right.ACQUISITION_PAUSE_OWN),
         "reassignRequester": holds(Right.ACQUISITION_REASSIGN),
         "runDetection": holds(Right.PIPELINE_CONTROL),
@@ -161,6 +162,8 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readLocks": holds(Right.SYSTEM_VIEW),
         "readTrackers": holds(Right.TRACKERS_VIEW),
         "readTrackerLedger": holds(Right.TRACKERS_VIEW),
+        "readRatioCosts": holds(Right.TRACKERS_VIEW),
+        "readTorrentYields": holds(Right.TRACKERS_VIEW),
         "readDownloads": holds(Right.TRACKERS_VIEW),
         "readObligations": holds(Right.TRACKERS_VIEW),
         # The media sheet's block summarises the Trackers page: the same right.

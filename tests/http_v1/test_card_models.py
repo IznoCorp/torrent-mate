@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -356,3 +357,13 @@ def test_a_complete_download_the_triage_keeps_serves_its_reason_on_arrived(reaso
             "resumes": "hand",
         }
     ]
+
+
+def test_a_card_says_what_its_release_cost_and_nothing_when_no_grab_recorded_it() -> None:
+    """An unknown factor is an unknown cost; a card with no recorded grab has no cost at all."""
+    said = QueueCardModel.from_card(_card(release_cost=RatioCost(4_000, None))).model_dump(by_alias=True, mode="json")
+
+    assert said["releaseCost"] == {"sizeBytes": 4_000, "downloadFactor": None, "costBytes": None}
+    assert "releaseCost" not in QueueCardModel.from_card(_card()).model_dump(
+        by_alias=True, mode="json", exclude_unset=True
+    )

@@ -226,6 +226,7 @@ class TestTheRow:
             "closed_owned": 0,
             "ownership_unknown": 0,
             "skipped_partial": 0,
+            "skipped_set_aside": 0,
         }
         assert search == {
             "available": 1,

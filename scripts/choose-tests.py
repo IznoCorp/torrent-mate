@@ -149,6 +149,8 @@ DESTROYING = (
     "personalscraper/commands/seed.py",
     "personalscraper/http_v1/routes/downloads.py",
     "personalscraper/http_v1/routes/cross_seed.py",
+    # The undo of the reprise: it replaces or removes the stores that hold the seed obligations.
+    "personalscraper/app/reprise/aside.py",
     # The user's config, and the Plex library.
     "personalscraper/commands/init_config.py",
     "personalscraper/app/configuration/save.py",
