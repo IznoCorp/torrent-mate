@@ -444,7 +444,8 @@ registerVerb("cross-seed-search-all", (infoHash) => search(infoHash, null));
  */
 async function writeUploads(tracker: string, on: boolean, control?: Element | null): Promise<void> {
   // TAKEN AT THE TAP: a second tap while the write is out would write the same value again.
-  await whileTaken(`uploads-switch:${tracker}`, say("switchGoing", { tracker }), control, async () => {
+  // The switch says it by itself: flipped back at the read, held busy meanwhile; no standing words.
+  await whileTaken(`uploads-switch:${tracker}`, null, control, async () => {
     if (!await writeTrackerSetting(`tracker.providers.${tracker}.accepts_uploads`, on)) return;
     await refresh();
     toast?.show({ message: say(on ? "uploadsOnDone" : "uploadsOffDone", { tracker }) });

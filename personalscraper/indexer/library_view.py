@@ -900,7 +900,9 @@ class LibraryReader:
             " (SELECT MIN(created_at) FROM index_outbox WHERE status = 'pending') AS outbox_oldest_at"
         ).fetchone()
         # Every figure is a count, save the oldest pending write's moment, absent when none waits.
-        return IndexFigures(**{name: None if row[name] is None else int(row[name]) for name in row.keys()})
+        oldest = row["outbox_oldest_at"]
+        counts = {name: int(row[name]) for name in row.keys() if name != "outbox_oldest_at"}
+        return IndexFigures(**counts, outbox_oldest_at=None if oldest is None else int(oldest))
 
     def _holders_of_paths(self, paths: Iterable[str]) -> dict[str, ItemId]:
         """Name the one item whose media folder holds each path, on the disks the index says are mounted.

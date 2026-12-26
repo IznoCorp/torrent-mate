@@ -134,7 +134,7 @@ describe("the Trackers page's acts, from the tap to the answer", () => {
     expect(world.said.at(-1)).toEqual({ message: "lifted" });
   });
 
-  it("« accepte les uploads »: the switch busy and said in progress, one save for two taps", async () => {
+  it("« accepte les uploads »: the switch held busy, one save for two taps", async () => {
     const button = control();
     const flip = world.verbs.get("uploads-switch")!;
 
@@ -142,9 +142,8 @@ describe("the Trackers page's acts, from the tap to the answer", () => {
     flip("invented-tracker", button as never);
     await settle();
 
-    expect(world.said).toEqual([
-      { message: i18next.t("verbs.crossSeed.switchGoing", { tracker: "invented-tracker" }), standing: true },
-    ]);
+    // THE SWITCH SAYS IT BY ITSELF: held busy and disabled, with no standing words.
+    expect(world.said).toEqual([]);
     expect(button).toMatchObject({ disabled: true, busy: true });
     expect(world.sent).toHaveLength(1);
 

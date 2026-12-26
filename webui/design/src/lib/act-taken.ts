@@ -31,15 +31,16 @@ export function actIsTaken(key: string): boolean {
  * Takes an act: its control turns busy, and a standing message says it is in progress.
  *
  * @param key What names the act and its subject; a second take of the same key is refused.
- * @param words The sentence saying the act was taken and is in progress.
+ * @param words The sentence saying the act was taken and is in progress; null when the control alone says it.
  * @param control The control tapped, when the tap has one that is still on screen.
  * @returns What ends the act, to call once whatever it came to; null when the same act is already in progress.
  */
-export function takeAct(key: string, words: string, control?: Element | null): (() => void) | null {
+export function takeAct(key: string, words: string | null, control?: Element | null): (() => void) | null {
   if (taken.has(key)) return null;
   taken.add(key);
-  const said: Message = { message: words, standing: true };
-  toast?.show(said);
+  // NO WORDS FOR A SWITCH: its own flip, held busy, is what says the tap was taken.
+  const said: Message | null = words === null ? null : { message: words, standing: true };
+  if (said !== null) toast?.show(said);
   // A CONTROL THAT CAN BE DISABLED IS: a button, an input. A row or a cell carrying the verb is only marked busy.
   const button = typeof (control as { disabled?: unknown } | null | undefined)?.disabled === "boolean"
     ? (control as HTMLButtonElement) : null;
@@ -53,6 +54,7 @@ export function takeAct(key: string, words: string, control?: Element | null): (
     control?.removeAttribute?.("data-act-taken");
     if (button !== null) button.disabled = wasDisabled;
     // STILL OURS: the outcome's sentence replaced it otherwise, and that one keeps its own few seconds.
+    if (said === null) return;
     const shown = toast?.read?.();
     if (shown?.shown === true && shown.message === said) toast?.hide();
   };
@@ -62,13 +64,13 @@ export function takeAct(key: string, words: string, control?: Element | null): (
  * Runs an act as taken: said in progress from now, refused a second time meanwhile, ended whatever it came to.
  *
  * @param key What names the act and its subject.
- * @param words The sentence saying the act was taken and is in progress.
+ * @param words The sentence saying the act was taken and is in progress; null when the control alone says it.
  * @param control The control tapped, if any.
  * @param act The act itself.
  * @returns When the act has ended; at once when the same act was already in progress.
  */
 export async function whileTaken(
-  key: string, words: string, control: Element | null | undefined, act: () => Promise<unknown> | unknown,
+  key: string, words: string | null, control: Element | null | undefined, act: () => Promise<unknown> | unknown,
 ): Promise<void> {
   const end = takeAct(key, words, control);
   if (end === null) return;

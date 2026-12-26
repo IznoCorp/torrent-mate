@@ -269,7 +269,11 @@ def library_index_command(
                     foreign = indexer_cli._rows_outside_sandbox(disks, sandbox_roots(cfg))
                     for row in foreign:
                         typer.echo(
-                            t("cli_library.indexer_scan.disk_outside_sandbox", disk=row.label, path=row.mount_path),
+                            t(
+                                "cli_library.indexer_scan.disk_outside_sandbox",
+                                disk=row.label,
+                                path=str(row.mount_path),
+                            ),
                             err=True,
                         )
                     if foreign:
