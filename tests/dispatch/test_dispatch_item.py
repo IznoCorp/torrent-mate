@@ -71,6 +71,7 @@ from personalscraper.indexer.destructive_journal import (
     OP_METADATA_REFRESH,
     OP_OVERWRITE,
     AppDestructionJournal,
+    RewrittenKind,
     list_recent,
     read_page,
 )
@@ -219,14 +220,23 @@ class _FakeTransfer:
     assert whether — and with what — the template invoked the transfer.
     """
 
-    def __init__(self, *, success: bool, destroyed: bool, metadata_refreshed: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        success: bool,
+        destroyed: bool,
+        metadata_refreshed: bool = False,
+        rewritten: frozenset[RewrittenKind] = frozenset(),
+    ) -> None:
         """Store the canned outcome.
 
         Args:
             success: The ``success`` field of the returned outcome.
             destroyed: The ``destroyed`` field of the returned outcome.
             metadata_refreshed: The ``metadata_refreshed`` field of the outcome.
+            rewritten: The ``rewritten`` field of the outcome.
         """
+        self._rewritten = rewritten
         self._success = success
         self._destroyed = destroyed
         self._metadata_refreshed = metadata_refreshed
@@ -239,6 +249,7 @@ class _FakeTransfer:
             success=self._success,
             destroyed=self._destroyed,
             metadata_refreshed=self._metadata_refreshed,
+            rewritten=self._rewritten,
         )
 
 
@@ -441,7 +452,7 @@ def test_supersede_metadata_refresh_journals_non_destructive_row(
     existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
     source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
 
-    transfer = _FakeTransfer(success=True, destroyed=False, metadata_refreshed=True)
+    transfer = _FakeTransfer(success=True, destroyed=False, metadata_refreshed=True, rewritten=frozenset({"nfo"}))
     spec = _spec(existing_action="merged", transfer_fn=transfer)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
@@ -460,6 +471,8 @@ def test_supersede_metadata_refresh_journals_non_destructive_row(
     assert len(rows) == 1, f"exactly one metadata-refresh row expected; got {list_recent(char_config.app_db_path)}"
     assert rows[0]["actor"] == "dispatch"
     assert name in str(rows[0]["detail"])
+    _total, [entry] = read_page(char_config.app_db_path, limit=5, offset=0)
+    assert entry.rewritten == ("nfo",)
 
 
 # ---------------------------------------------------------------------------
@@ -1150,10 +1163,22 @@ def test_merge_impact_lists_exactly_the_files_the_merge_destroys(tmp_path: Path)
         {"Extras/Making of.mkv": b"x", "Saison 01/S04E06 - OLD.mkv": b"x", "Saison 01/S04E07.mkv": b"x"},
     )
 
-    destroyed, sidecar_rewritten = _merge_impact(source, dest)
+    destroyed, rewritten = _merge_impact(source, dest)
 
     assert sorted(destroyed) == sorted([dest / "Extras" / "Making of.mkv", dest / "Saison 01" / "S04E06 - OLD.mkv"])
-    assert sidecar_rewritten is False
+    assert rewritten == frozenset()
+
+
+def test_a_merge_reports_the_sidecars_it_wrote_over_and_no_other(tmp_path: Path) -> None:
+    """The journal names what was written: an artwork the library did not hold is an addition, not a rewrite."""
+    source = _make_media_dir(
+        tmp_path / "src",
+        "Show",
+        {"tvshow.nfo": b"y", "poster.jpg": b"y", "Trailers/Show-trailer.mp4": b"y", "Saison 01/S01E02.mkv": b"y"},
+    )
+    dest = _make_media_dir(tmp_path / "dst", "Show", {"tvshow.nfo": b"x", "Trailers/Show-trailer.mp4": b"x"})
+
+    assert _merge_impact(source, dest) == ([], frozenset({"nfo", "trailer"}))
 
 
 def test_merge_impact_missing_dest_is_not_destruction(tmp_path: Path) -> None:

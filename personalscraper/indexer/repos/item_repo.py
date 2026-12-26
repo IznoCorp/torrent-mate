@@ -556,6 +556,24 @@ _ATTR_DISPATCH_NORM_TITLE = "dispatch_normalized_title"
 _ATTR_DISPLAY_TITLE = "display_title"
 
 
+def shown_title_sql(item: str) -> str:
+    """Spell the title every screen says of an item: the one its NFO names, else the stored one.
+
+    A query whose title a person reads selects this, never ``media_item.title`` alone: one medium has one title,
+    whichever screen, report or journal names it.
+
+    Args:
+        item: The name ``media_item`` has in the query.
+
+    Returns:
+        The SQL expression.
+    """
+    return (
+        f"COALESCE((SELECT NULLIF(shown.value, '') FROM item_attribute shown"
+        f" WHERE shown.item_id = {item}.id AND shown.key = '{_ATTR_DISPLAY_TITLE}'), {item}.title)"
+    )
+
+
 #: Prefix of the attribute keys that record the OTHER folders of an item: the same provider id read from the
 #: NFO of a folder that is not the item's own (:data:`_ATTR_DISPATCH_PATH`). One key per folder, its value the path.
 _ATTR_SECOND_FOLDER_PREFIX = "second_folder:"

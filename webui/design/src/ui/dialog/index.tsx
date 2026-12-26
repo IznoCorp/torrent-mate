@@ -17,6 +17,7 @@ import { useState, type ReactElement } from "react";
 import {
   refuseDialogBlock,
   type DialogBlock,
+  type DialogEntry,
   type DialogDescriptor,
 } from "./contract";
 import {
@@ -30,6 +31,7 @@ import {
   dialogFactLabel,
   dialogFactValue,
   dialogFacts,
+  dialogFold,
   dialogHeading,
   dialogManifest,
   dialogManifestEntry,
@@ -73,6 +75,42 @@ function CheckBlock({ block }: { block: Extract<DialogBlock, { type: "check" }> 
   );
 }
 
+/**
+ * What would be touched, line by line — a long list folded, and all of it one tap away.
+ *
+ * THE FOLD BELONGS TO THIS BLOCK, like a box's value: the next confirmation opens folded.
+ *
+ * @param props.block The block.
+ * @returns The list.
+ */
+function ManifestBlock({ block }: { block: Extract<DialogBlock, { type: "manifest" }> }): ReactElement {
+  const [openOf, setOpenOf] = useState<DialogBlock | null>(null);
+  const unfolded = openOf === block;
+  const line = (entry: DialogEntry, at: number) => (
+    <li key={at} className={dialogManifestEntry()}>
+      {entry.text}
+      <b className={dialogManifestValue()}>{entry.value}</b>
+    </li>
+  );
+  const { folded } = block;
+  return (
+    <ul className={dialogManifest({ unfolded })} data-part="dialog/manifest">
+      {block.entries.map(line)}
+      {folded === undefined ? null : (
+        <>
+          {unfolded ? folded.entries.map((entry, at) => line(entry, block.entries.length + at)) : null}
+          <li>
+            <button type="button" className={dialogFold()} data-part="dialog/fold" aria-expanded={unfolded}
+              onClick={() => setOpenOf(unfolded ? null : block)}>
+              {unfolded ? folded.close : folded.open}
+            </button>
+          </li>
+        </>
+      )}
+    </ul>
+  );
+}
+
 function Block({ block }: { block: DialogBlock }): ReactElement {
   switch (block.type) {
     case "paragraph":
@@ -84,16 +122,7 @@ function Block({ block }: { block: DialogBlock }): ReactElement {
         </p>
       );
     case "manifest":
-      return (
-        <ul className={dialogManifest()} data-part="dialog/manifest">
-          {block.entries.map((entry, at) => (
-            <li key={at} className={dialogManifestEntry()}>
-              {entry.text}
-              <b className={dialogManifestValue()}>{entry.value}</b>
-            </li>
-          ))}
-        </ul>
-      );
+      return <ManifestBlock block={block} />;
     case "facts":
       return (
         <div className={dialogFacts()} data-part="dialog/facts">

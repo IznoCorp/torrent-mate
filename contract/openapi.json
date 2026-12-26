@@ -11096,6 +11096,23 @@
               "string",
               "null"
             ]
+          },
+          "rewritten": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "nfo",
+                "artwork",
+                "trailer",
+                "subtitles",
+                "other"
+              ]
+            },
+            "description": "what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation"
           }
         },
         "required": [

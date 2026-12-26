@@ -56,7 +56,7 @@ from personalscraper.dispatch.crash_recovery import (
     stage_medium_name,
 )
 from personalscraper.dispatch.disk_scanner import get_disk_status
-from personalscraper.indexer.destructive_journal import read_page
+from personalscraper.indexer.destructive_journal import RewrittenKind, read_page
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
 from personalscraper.lock import is_dispatch_disk_lock_held
 from personalscraper.logger import get_logger
@@ -407,6 +407,7 @@ class JournalRow:
         kind: ``movie`` or ``show`` when the index knows the medium, else ``None``.
         actor: What did it, as a code, without the account that asked.
         run_uid: The run it belongs to.
+        rewritten: What a refresh wrote over its previous copy; ``None`` when its row does not say.
     """
 
     at: float
@@ -416,6 +417,7 @@ class JournalRow:
     kind: str | None
     actor: str
     run_uid: str | None
+    rewritten: tuple[RewrittenKind, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -1146,6 +1148,7 @@ class SystemReads:
                 kind=kinds.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[1],
                 actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
+                rewritten=entry.rewritten,
             )
             for entry in entries
         )

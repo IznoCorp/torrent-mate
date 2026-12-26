@@ -303,6 +303,8 @@ class JournalRow(ContractModel):
             show's differently.
         actor: What did it, as a code.
         run_uid: The run it belongs to.
+        rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does
+            not say, and for another operation.
     """
 
     at: float
@@ -325,6 +327,7 @@ class JournalRow(ContractModel):
         "web",
     ]
     run_uid: str | None
+    rewritten: list[Literal["nfo", "artwork", "trailer", "subtitles", "other"]] | None = None
 
 
 class DeletionJournal(ContractModel):
@@ -360,6 +363,7 @@ class DeletionJournal(ContractModel):
                         "kind": row.kind,
                         "actor": row.actor,
                         "run_uid": row.run_uid,
+                        "rewritten": row.rewritten,
                     }
                 )
                 for row in page.rows

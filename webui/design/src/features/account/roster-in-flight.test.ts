@@ -10,6 +10,7 @@ import i18next from "i18next";
 import "../../i18n";
 
 const net = vi.hoisted(() => ({
+  waiting: undefined as unknown,
   sent: [] as { address: string; body: unknown }[],
   open: [] as { resolve: (answer: unknown) => void; reject: (failure: unknown) => void }[],
   verbs: new Map<string, (value: string) => void>(),

@@ -7,10 +7,16 @@
 /** One run of a paragraph. `strong` is the `<b>` the copy leans on. */
 export type DialogRun = { text: string; strong?: boolean };
 
+/** One line of a manifest: what it names, and its figure. */
+export type DialogEntry = { text: string; value: string };
+
+/** The lines a long manifest keeps folded: the words that offer them, the words that fold them back. */
+export type DialogFold = { open: string; close: string; entries: DialogEntry[] };
+
 export type DialogBlock =
   | { type: "paragraph"; runs: DialogRun[] }
   /* EXACTLY WHAT WOULD BE TOUCHED, line by line, with its figure. */
-  | { type: "manifest"; entries: { text: string; value: string }[] }
+  | { type: "manifest"; entries: DialogEntry[]; folded?: DialogFold }
   /* NAMED VALUES ONE UNDER THE OTHER, for values too long to sit beside their name. */
   | { type: "facts"; label: string; entries: { label: string; value: string }[] }
   /* A TEXT SHOWN AS IT IS WRITTEN, its line breaks kept: what would be sent, word for word.

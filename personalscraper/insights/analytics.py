@@ -24,6 +24,7 @@ from typing import Any
 
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
+from personalscraper.indexer.repos import item_repo
 from personalscraper.insights.models import (
     AnalysisResult,
     AudioTrack,
@@ -176,7 +177,7 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
         # ``_collect_files_for_item`` already uses for the same question; the
         # COALESCE picks whichever level owns the file, so each file is counted
         # exactly once.
-        "SELECT m.title AS title, SUM(mf.size_bytes) AS bytes "
+        f"SELECT {item_repo.shown_title_sql('m')} AS title, SUM(mf.size_bytes) AS bytes "  # noqa: S608
         "FROM media_file mf "
         "INNER JOIN media_release mr ON mr.id = mf.release_id "
         "LEFT JOIN episode e ON e.id = mr.episode_id "
@@ -185,7 +186,7 @@ def analyze(conn: sqlite3.Connection) -> AnalysisResult:
         "WHERE mf.deleted_at IS NULL "
         "GROUP BY m.id "
         "UNION ALL "
-        "SELECT m.title AS title, COALESCE(SUM(mf.size_bytes), 0) AS bytes "
+        f"SELECT {item_repo.shown_title_sql('m')} AS title, COALESCE(SUM(mf.size_bytes), 0) AS bytes "
         "FROM media_item m "
         "INNER JOIN item_attribute ia ON ia.item_id = m.id AND ia.key = 'dispatch_path' "
         "INNER JOIN item_attribute id_disk ON id_disk.item_id = m.id AND id_disk.key = 'dispatch_disk' "
@@ -317,8 +318,8 @@ def analyze_from_index(
     start = datetime.now(tz=UTC).isoformat()
     conn.row_factory = sqlite3.Row
 
-    item_query = """
-        SELECT mi.id, mi.kind, mi.title, mi.year, mi.category_id,
+    item_query = f"""
+        SELECT mi.id, mi.kind, {item_repo.shown_title_sql("mi")} AS title, mi.year, mi.category_id,
                ia_disk.value AS disk_label,
                ia_path.value AS dispatch_path
         FROM media_item mi
@@ -327,7 +328,7 @@ def analyze_from_index(
         LEFT JOIN item_attribute ia_path
                ON ia_path.item_id = mi.id AND ia_path.key = 'dispatch_path'
         ORDER BY mi.title_sort, mi.id
-    """
+    """  # noqa: S608 — a fixed expression, no input in it
     item_rows = conn.execute(item_query).fetchall()
 
     items: list[LibraryAnalysisItem] = []

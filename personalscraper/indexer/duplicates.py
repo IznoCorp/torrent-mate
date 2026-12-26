@@ -24,6 +24,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.repos import item_repo
 
 # The id a row is identified by, as ``(provider, series id text)``; NULL when the row
 # carries none. Mirrors ``item_repo._canonical_series_id``: a show is keyed by TVDB
@@ -69,7 +70,7 @@ class DuplicateRow:
 
     Attributes:
         item_id: ``media_item.id``.
-        title: The row's stored title.
+        title: The title every screen says of the row (:func:`~.repos.item_repo.shown_title_sql`).
         live_files: Number of non-deleted ``media_file`` rows of the item.
         folders: Distinct media folders holding the item's live files, sorted, each
             as ``"<disk label>:<category>/<media folder>"`` (NFC): the same folder on
@@ -259,7 +260,8 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
         a group's rows are ordered by ``item_id``. Empty when the index holds none.
     """
     items = conn.execute(
-        f"SELECT id, kind, title, {_PROVIDER_SQL}, {_PROVIDER_ID_SQL} FROM media_item ORDER BY id"
+        f"SELECT id, kind, {item_repo.shown_title_sql('media_item')}, {_PROVIDER_SQL}, {_PROVIDER_ID_SQL}"
+        " FROM media_item ORDER BY id"
     ).fetchall()
 
     folders: dict[int, set[str]] = {}

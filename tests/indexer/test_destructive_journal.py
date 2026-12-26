@@ -11,11 +11,13 @@ from personalscraper.indexer.destructive_journal import (
     INTENT_PREFIX,
     NOTHING_DESTROYED_PREFIX,
     OP_DELETE,
+    OP_METADATA_REFRESH,
     OP_OVERWRITE,
     journal_reachable,
     list_recent,
     read_page,
     record_destruction,
+    with_rewritten,
 )
 
 
@@ -205,3 +207,19 @@ def test_a_journal_another_writer_holds_this_instant_is_reachable(tmp_path: Path
     finally:
         holder.rollback()
         holder.close()
+
+
+def test_a_refresh_says_what_it_wrote_over_and_an_older_folder_row_says_nothing(tmp_path: Path) -> None:
+    """The row of a file is its own record; a folder's says the kinds, and one older than the record names none."""
+    db_path = _db(tmp_path)
+    for path, detail in (
+        ("/disk/Primer (2004)/Primer.nfo", "NFO regenerated"),
+        ("/disk/Silo (2023)", with_rewritten("merge", {"artwork", "nfo"})),
+        ("/disk/Silo (2023)", "merge"),
+    ):
+        record_destruction(db_path, op=OP_METADATA_REFRESH, path=path, actor="dispatch", detail=detail)
+    record_destruction(db_path, op=OP_DELETE, path="/disk/A.nfo", actor="web")
+
+    _total, entries = read_page(db_path, limit=9, offset=0)
+
+    assert [entry.rewritten for entry in entries] == [None, None, ("nfo", "artwork"), ("nfo",)]

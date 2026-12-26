@@ -29,11 +29,14 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath
+from typing import Final, Literal
 
 from personalscraper.core.app_store import connect_for_write, write_refused
 from personalscraper.core.carried import CarriedAnswer
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.logger import get_logger
@@ -69,6 +72,74 @@ PARTIAL_PREFIX = "partial: "
 #: Detail prefix of the row that closes an intent whose act succeeded without destroying anything (a
 #: merge that, once done, overwrote no episode).
 NOTHING_DESTROYED_PREFIX = "nothing destroyed: "
+
+#: What a :data:`OP_METADATA_REFRESH` wrote over its previous copy.
+RewrittenKind = Literal["nfo", "artwork", "trailer", "subtitles", "other"]
+
+#: The kinds in the order a sentence lists them.
+_REWRITTEN_KINDS: Final[tuple[RewrittenKind, ...]] = ("nfo", "artwork", "trailer", "subtitles", "other")
+
+#: What opens, at the end of a refresh's detail, the kinds it rewrote: the row of a whole folder says them
+#: itself, its path cannot.
+_REWROTE: Final = " [rewrote: "
+
+_ARTWORK_EXTENSIONS: Final = frozenset({"jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn", "tif", "tiff", "svg"})
+
+
+def rewritten_kind(path: PurePath) -> RewrittenKind:
+    """Say what a file beside a medium's videos is, by its name.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Its kind; a video beside the videos is a trailer.
+    """
+    extension = path.suffix.lstrip(".").lower()
+    if extension == "nfo":
+        return "nfo"
+    if extension in _ARTWORK_EXTENSIONS:
+        return "artwork"
+    if extension in SUBTITLE_EXTENSIONS:
+        return "subtitles"
+    return "trailer" if extension in VIDEO_EXTENSIONS else "other"
+
+
+def with_rewritten(detail: str, kinds: Iterable[RewrittenKind]) -> str:
+    """Add to the detail of a folder's refresh what it wrote over.
+
+    Args:
+        detail: The stored sentence.
+        kinds: What was written over its previous copy.
+
+    Returns:
+        The detail to record, unchanged when nothing is named.
+    """
+    named = set(kinds)
+    said = ",".join(kind for kind in _REWRITTEN_KINDS if kind in named)
+    return f"{detail}{_REWROTE}{said}]" if said else detail
+
+
+def rewritten_of(op: str, path: str, detail: str | None) -> tuple[RewrittenKind, ...] | None:
+    """Read what a refresh wrote over its previous copy, from its row.
+
+    Args:
+        op: The row's operation.
+        path: What it was done to.
+        detail: Its stored sentence.
+
+    Returns:
+        The kinds, in order; ``None`` for another operation, and for a folder whose row, older than the
+        record, names none: not known, never « everything ».
+    """
+    if op != OP_METADATA_REFRESH:
+        return None
+    _sentence, opened, said = (detail or "").rpartition(_REWROTE)
+    if opened:
+        named = said.removesuffix("]").split(",")
+        return tuple(kind for kind in _REWRITTEN_KINDS if kind in named) or None
+    # ONLY A FILE'S OWN ROW IS READ FROM ITS PATH: a folder's name may hold a dot.
+    return ("nfo",) if path.lower().endswith(".nfo") else None
 
 
 def record_destruction_strict(
@@ -231,6 +302,7 @@ class JournalEntry:
         path: What it was done to.
         actor: What did it, as stored (``web:<account>`` included).
         run_uid: The run it belongs to, when known.
+        rewritten: What a refresh wrote over its previous copy (:func:`rewritten_of`).
     """
 
     ts: float
@@ -238,6 +310,7 @@ class JournalEntry:
     path: str
     actor: str
     run_uid: str | None
+    rewritten: tuple[RewrittenKind, ...] | None = None
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
@@ -287,13 +360,16 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
         conn.execute("BEGIN")
         total = int(conn.execute(f"SELECT COUNT(*) FROM destructive_op d WHERE {_SERVED}", _SERVED_ARGS).fetchone()[0])
         rows = conn.execute(
-            f"SELECT ts, op, path, actor, run_uid FROM destructive_op d WHERE {_SERVED}"
+            f"SELECT ts, op, path, actor, run_uid, detail FROM destructive_op d WHERE {_SERVED}"
             " ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
             (*_SERVED_ARGS, limit, offset),
         ).fetchall()
     finally:
         conn.close()
-    return total, tuple(JournalEntry(float(ts), op, path, actor, run_uid) for ts, op, path, actor, run_uid in rows)
+    return total, tuple(
+        JournalEntry(float(ts), op, path, actor, run_uid, rewritten_of(op, path, detail))
+        for ts, op, path, actor, run_uid, detail in rows
+    )
 
 
 def journal_reachable(db_path: Path) -> bool:

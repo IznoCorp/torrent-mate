@@ -38,7 +38,8 @@ describe("a row of the deletion journal", () => {
         label: "Silo (2023)",
         labelWraps: true,
         value: dayStampOf(AT),
-        secondaryLine: "métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline", // french-ok: the rendered line
+        // french-ok: the rendered line
+        secondaryLine: "fichiers d'accompagnement réécrits, aucun épisode écrasé · par le pipeline",
       });
   });
 

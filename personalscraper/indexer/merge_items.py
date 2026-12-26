@@ -90,7 +90,7 @@ def find_duplicate_groups(conn: sqlite3.Connection) -> list[DuplicateGroup]:
         path; members ordered oldest first.
     """
     rows = conn.execute(
-        "SELECT a.value, m.id, m.title FROM item_attribute a "
+        f"SELECT a.value, m.id, {item_repo.shown_title_sql('m')} FROM item_attribute a "
         "JOIN media_item m ON m.id = a.item_id "
         "WHERE a.key = ? ORDER BY m.date_created, m.id",
         (item_repo._ATTR_DISPATCH_PATH,),

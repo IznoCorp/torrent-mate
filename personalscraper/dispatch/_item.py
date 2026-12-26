@@ -69,6 +69,9 @@ from personalscraper.indexer.destructive_journal import (
     NOTHING_DESTROYED_PREFIX,
     OP_DELETE,
     OP_METADATA_REFRESH,
+    RewrittenKind,
+    rewritten_kind,
+    with_rewritten,
 )
 from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
@@ -104,11 +107,13 @@ class TransferOutcome:
             metadata/artwork sidecars WITHOUT superseding any media content.
             Mutually exclusive with ``destroyed`` — a genuine destruction is
             reported as such and subsumes the sidecar rewrite that came with it.
+        rewritten: What the sidecars written over were, when ``metadata_refreshed``: the journal says them.
     """
 
     success: bool
     destroyed: bool
     metadata_refreshed: bool = False
+    rewritten: frozenset[RewrittenKind] = frozenset()
 
 
 def _refused_by_sandbox_guard(dispatcher: Dispatcher, result: DispatchResult, dest: Path) -> bool:
@@ -271,12 +276,13 @@ def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -
     """
     from personalscraper.dispatch._tv import merge  # noqa: PLC0415  (lazy: avoid import cycle after P2.3 rewiring)
 
-    impact = _classify_merge_impact(source, dest)
+    destroyed, rewritten = _merge_impact(source, dest)
     success = merge(source, dest, capability=capability)
     return TransferOutcome(
         success=success,
-        destroyed=success and impact == "overwrite",
-        metadata_refreshed=success and impact == "metadata-refresh",
+        destroyed=success and bool(destroyed),
+        metadata_refreshed=success and not destroyed and bool(rewritten),
+        rewritten=rewritten if success and not destroyed else frozenset(),
     )
 
 
@@ -391,14 +397,14 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
         The merge impact: ``"overwrite"``, ``"metadata-refresh"`` or
         ``"add-only"``.
     """
-    destroyed, sidecar_rewritten = _merge_impact(source, dest)
+    destroyed, rewritten = _merge_impact(source, dest)
     if destroyed:
         return "overwrite"
-    return "metadata-refresh" if sidecar_rewritten else "add-only"
+    return "metadata-refresh" if rewritten else "add-only"
 
 
-def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], bool]:
-    """Walk what merging ``source`` into ``dest`` touches: the library files it destroys, and any sidecar.
+def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], frozenset[RewrittenKind]]:
+    """Walk what merging ``source`` into ``dest`` touches: the library files it destroys, and the sidecars.
 
     Reuses the same ``_extract_season_episode`` key parser the purge step uses,
     so the two stay in lock-step, and :func:`_is_library_content` to decide what
@@ -410,18 +416,18 @@ def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], bool]:
 
     Returns:
         The on-disk library files the merge overwrites (same relative path) or purges (same
-        ``(season, episode)`` under another name), each once, and whether a pre-existing sidecar or
-        trailer is rewritten.
+        ``(season, episode)`` under another name), each once, and what kinds of pre-existing sidecar are
+        rewritten, a trailer included.
     """
     # Lazy-import mirrors purge_episode_conflicts (avoids a package-init cycle
     # between dispatcher and scraper).
     from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415
 
     if not dest.is_dir():
-        return [], False
+        return [], frozenset()
 
     destroyed: dict[Path, None] = {}
-    sidecar_rewritten = False
+    rewritten: set[RewrittenKind] = set()
     for src_file in source.rglob("*"):
         if not src_file.is_file():
             continue
@@ -434,7 +440,7 @@ def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], bool]:
             if source_is_content:
                 destroyed[dest / rel] = None
             else:
-                sidecar_rewritten = True
+                rewritten.add(rewritten_kind(rel))
         if not source_is_content:
             # Rule (2) is about episode identity — only episode videos carry it.
             # A renamed sidecar is swept along with the episode it belongs to.
@@ -453,7 +459,7 @@ def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], bool]:
             d_season, d_episode = _extract_season_episode(dest_file.name)
             if (d_season, d_episode) == (season, episode):
                 destroyed[dest_file] = None
-    return list(destroyed), sidecar_rewritten
+    return list(destroyed), frozenset(rewritten)
 
 
 #: What a filing held by a veto waits on, by what it would break: the log event, the words of the result's
@@ -1319,7 +1325,7 @@ def _dispatch_item_holding(
                     op=OP_METADATA_REFRESH,
                     path=dest,
                     actor="dispatch",
-                    detail=spec.metadata_journal_detail(src),
+                    detail=with_rewritten(spec.metadata_journal_detail(src), outcome.rewritten),
                 )
         # Close an intent no destruction closed: the act failed, or overwrote nothing once done.
         if journal is not None and supersedes and not outcome.destroyed:

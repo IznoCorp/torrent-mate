@@ -2748,6 +2748,8 @@ export interface components {
              */
             actor: "clean" | "cleanup" | "cli" | "crash-recovery" | "dispatch" | "disk-clean" | "maintenance" | "preprod-purge" | "reswitch" | "scrape" | "sort" | "web";
             runUid: string | null;
+            /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
+            rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
         };
         DeletionJournal: {
             total: number;

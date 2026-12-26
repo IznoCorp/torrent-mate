@@ -33,6 +33,14 @@ function costs(...periods: [number | null, number, Partial<RatioCosts["periods"]
   };
 }
 
+describe("since when the downloads are counted", () => {
+  it("says the hour: the recording started in the course of a day", () => {
+    const at = new Date(2026, 11, 26, 14, 5).getTime() / 1000;
+    const drawn = JSON.stringify(countedBlocks("c411", { since: at, periods: [{ days: null, startsAt: at, trackers: [] }] }));
+    expect(drawn).toContain("Depuis le 26 décembre à 14 h 05"); // french-ok: the rendered words
+  });
+});
+
 describe("the counted downloads of this environment on a tracker", () => {
   it("say an unknown cost apart from the total, and a period with no grab as such", () => {
     const blocks = countedBlocks("c411", costs(
@@ -42,7 +50,7 @@ describe("the counted downloads of this environment on a tracker", () => {
     expect(linesOf(blocks)).toEqual([
       "7 derniers jours: aucune prise", // french-ok: the rendered words
       "30 derniers jours: 3,0 Gio (2 prises)", // french-ok: the rendered words
-      "Depuis le 1 octobre: 3,0 Gio (2 prises) · 2 prises au coût inconnu", // french-ok: the rendered words
+      "Depuis le 1 octobre à 12 h 00: 3,0 Gio (2 prises) · 2 prises au coût inconnu", // french-ok: the rendered words
     ]);
     expect(blocks[0]).toMatchObject({ type: "note" });
     expect(JSON.stringify(blocks[0])).toContain("pas le volume du compte."); // french-ok: the rendered words
@@ -50,12 +58,12 @@ describe("the counted downloads of this environment on a tracker", () => {
 
   it("give no figure when every cost is unknown", () => {
     expect(linesOf(countedBlocks("c411", costs([null, SINCE, { countedBytes: 0, unknownGrabs: 1 }]))))
-      .toEqual(["Depuis le 1 octobre: 1 prise au coût inconnu"]); // french-ok: the rendered words
+      .toEqual(["Depuis le 1 octobre à 12 h 00: 1 prise au coût inconnu"]); // french-ok: the rendered words
   });
 
   it("never name a period the records do not cover whole", () => {
     const lines = linesOf(countedBlocks("c411", costs([7, SINCE, {}], [30, SINCE, {}], [null, SINCE, {}])));
-    expect(lines).toEqual(["Depuis le 1 octobre: 1,0 Gio (1 prise)"]); // french-ok: the rendered words
+    expect(lines).toEqual(["Depuis le 1 octobre à 12 h 00: 1,0 Gio (1 prise)"]); // french-ok: the rendered words
   });
 
   it("say nothing while their read has not answered, and unknown where nothing is recorded", () => {
