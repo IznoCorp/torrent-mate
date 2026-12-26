@@ -73,6 +73,7 @@ from personalscraper.acquire._filters import (
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
+    refusal_of,
     screen,
     season_year_window,
 )
@@ -80,7 +81,12 @@ from personalscraper.acquire._query import build_search_query, build_spaced_sear
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import held_copy_of
-from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
+from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_GONE,
+    CHOSEN_RELEASE_NOT_FREELEECH,
+    CHOSEN_RELEASE_OVER_SIZE,
+    release_handle,
+)
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held
@@ -1318,6 +1324,38 @@ class GrabOrchestrator:
             "not_freeleech_on": tuple(sorted(screened.not_freeleech_on)),
         }
 
+    def _cost_refusal_of_pick(
+        self, item: WantedItem, profile: QualityProfile, named: list[TrackerResult]
+    ) -> str | None:
+        """Name the cost limit that refuses the release a person picked, when it is still offered.
+
+        Args:
+            item: The wanted item the pick was made on.
+            profile: The effective quality profile.
+            named: The offered releases the pick names: the very release by its handle, or every
+                release of the name.
+
+        Returns:
+            ``chosen_release_over_size`` or ``chosen_release_not_freeleech`` when a cost limit is
+            what refuses every one of them (the size when both do); ``None`` when none is offered,
+            or when one of them is refused by another filter or by none (the pick was not taken for
+            another reason).
+        """
+        causes = {
+            refusal_of(
+                one,
+                profile,
+                item.media_ref,
+                original_language=self._original_language_of(item),
+                accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
+            )
+            for one in named
+        }
+        if not causes or not causes <= {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}:
+            return None
+        return CHOSEN_RELEASE_OVER_SIZE if RefusalCause.OVER_SIZE in causes else CHOSEN_RELEASE_NOT_FREELEECH
+
     def _above_held(
         self, item: WantedItem, ranked: list[tuple[TrackerResult, int]]
     ) -> tuple[list[tuple[TrackerResult, int]], int]:
@@ -1511,7 +1549,9 @@ class GrabOrchestrator:
             release: The name of a release a PERSON chose (K3 P9c, DESIGN O-14). The grab still
                 re-searches and keeps every filter and the ranking, but takes only a release of that
                 name: if the re-search offers releases but not that one, nothing is added and the
-                outcome is a retryable ``chosen_release_gone``, never a substitute. A re-search that
+                outcome is a retryable ``chosen_release_gone``, never a substitute. A release still
+                offered that a cost limit refuses is not said gone: the outcome names the limit
+                (``chosen_release_over_size``, ``chosen_release_not_freeleech``). A re-search that
                 concludes nothing is offered at all keeps its ``not_found`` mapping (the service
                 records the verdict, clears the candidates and holds the row).
                 ``None`` (default) is the engine's own choice: the best-ranked release
@@ -1571,9 +1611,9 @@ class GrabOrchestrator:
         else:
             if release_id is not None:
                 assert item.id is not None  # a handle names the claimed row
-                picked = [one for one in result.offered if _handle_on(item.id, one) == release_id]
+                named = [one for one in result.offered if _handle_on(item.id, one) == release_id]
                 _, ranked = rank_candidates(
-                    picked,
+                    named,
                     profile,
                     media_ref,
                     self._ranking,
@@ -1589,9 +1629,13 @@ class GrabOrchestrator:
             else:
                 # Only the release a person named, by its exact name: the dedup already keeps one ranked
                 # representative per release across trackers, and any other name is a substitute.
+                named = [one for one in result.offered if one.title == release]
                 ranked = [pair for pair in ranked if pair[0].title == release]
             if not ranked:
-                return self._retryable(media_ref, CHOSEN_RELEASE_GONE)
+                # Still offered and refused by a cost limit is not « no longer offered »: the reason names the limit.
+                return self._retryable(
+                    media_ref, self._cost_refusal_of_pick(item, profile, named) or CHOSEN_RELEASE_GONE
+                )
             top = ranked[0][0]
 
         # --- No torrent client → cannot add (search-only / dry-run). RETRYABLE. ---

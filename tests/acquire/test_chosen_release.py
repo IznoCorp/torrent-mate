@@ -20,6 +20,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution, quality_profile_to_json
 from personalscraper.acquire.domain import FollowedSeries, WantedCandidate, WantedItem, release_handle
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
@@ -256,6 +257,7 @@ def _grab(
     fetch_fails: frozenset[str] = frozenset(),
     auth_fails: frozenset[str] = frozenset(),
     followed_id: int | None = None,
+    cost_limits: CostLimits = NO_COST_LIMITS,
 ) -> tuple[RunSummary, MagicMock]:
     """Run the grab pass of the follow with trackers answering *offered*.
 
@@ -271,6 +273,7 @@ def _grab(
         auth_fails: The trackers that refuse the key when the torrent is fetched (a terminal grab).
         followed_id: The follow grabbed for, left as it stands; ``None`` adds the show's follow again,
             which also resumes it.
+        cost_limits: The size ceiling and the freeleech-only trackers; none by default.
 
     Returns:
         The pass's counts, and the registry (to read how often the trackers were searched).
@@ -288,6 +291,7 @@ def _grab(
         event_bus=EventBus(),
         ranking=ranking or RankingConfig(min_seeders=0),
         bandwidth=BandwidthConfig(),
+        cost_limits=cost_limits,
     )
     config = MagicMock()
     config.acquire = AcquireConfig()
@@ -330,6 +334,31 @@ def test_a_named_release_still_offered_is_taken_though_it_is_not_the_best(store:
     assert row is not None
     assert (row.status, row.grabbed_hash) == ("grabbed", "hash-bbb")
     assert _last_grab(store, wanted_id)[0] is None
+
+
+def test_a_named_release_a_cost_limit_refuses_is_not_said_gone(store: ConcreteAcquireStore) -> None:
+    """Still offered and above the size ceiling: nothing is added, the row is held, and it is not counted gone."""
+    wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
+    client = _Client()
+    best, second = _result(_BEST, seeders=90), _result(_SECOND, seeders=40)
+    ceiling = CostLimits(max_size_gb=(second.size.bytes + 10) / 1_000_000_000)
+
+    summary, _ = _grab(
+        store,
+        client,
+        [best, second],
+        release=_BEST,
+        wanted_id=wanted_id,
+        release_id=_handle_of(wanted_id, best),
+        cost_limits=ceiling,
+    )
+
+    assert client.added == []
+    assert (summary.grabbed, summary.release_gone) == (0, 0), "an offered release is not « no longer offered »"
+    assert _last_grab(store, wanted_id)[0] == "chosen_release_failed", "the person's pick is unmet: the row is held"
+    row = store.wanted.get(wanted_id)
+    assert row is not None
+    assert row.status == "available"
 
 
 def test_a_named_release_that_is_gone_adds_nothing_and_records_why(store: ConcreteAcquireStore) -> None:

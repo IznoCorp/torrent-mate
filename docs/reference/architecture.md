@@ -465,7 +465,9 @@ whose size the tracker does not state (zero). `acquire.freeleech_only_trackers` 
 the tracker does not state freeleech: a tracker client sets `TrackerResult.freeleech_stated` when its answer carried the
 field, and `TrackerResult.freeleech` reads `True`, `False`, or `None` when it did not say; `None` is refused (unknown is
 never free). A search they refuse whole is `all_filtered` with the cause counted: the row stays pending and is searched
-again at its cadence. A release a person names that a limit refuses is not added (`chosen_release_gone`). The stored
+again at its cadence. A release a person names that a limit refuses is not added, and the grab's reason names the limit
+(`chosen_release_over_size`, `chosen_release_not_freeleech`), never `chosen_release_gone`: the row is held
+(`chosen_release_failed`). The stored
 candidate keeps the fact (`wanted_candidate.freeleech`, migration 049), served on the contract's `Release`.
 
 **Dedup.** The key is the lower-cased `info_hash` when present, else `(title_core, year, resolution tier, release group)`

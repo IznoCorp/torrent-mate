@@ -202,8 +202,9 @@ class GrabPassMixin(PassGatesMixin):
                 and reason != CHOSEN_RELEASE_GONE
             ):
                 # A person's pick that ended any other way (an outage, a dead swarm, an add failure, a refused
-                # key) is still unmet: hold the row as for a gone release, the cause stays in the grab's own
-                # log and event. A terminal grab no longer abandons the row, so it must be held here too.
+                # key, a cost limit that refuses the release still offered) is still unmet: hold the row as
+                # for a gone release, the cause stays in the grab's own log and event. A terminal grab no longer
+                # abandons the row, so it must be held here too.
                 log.warning("acquire.service.chosen_release_failed", wanted_id=wanted_id, reason=reason)
                 reason = CHOSEN_RELEASE_FAILED
             self._store.wanted.record_grab_failure(wanted_id, reason, int(time.time()))

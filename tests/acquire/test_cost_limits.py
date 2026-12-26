@@ -20,9 +20,14 @@ from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._filters import refusal_of, screen
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits, cost_limits_of
 from personalscraper.acquire.desired import QualityProfile, SourceCriteria, source_criteria_to_json
-from personalscraper.acquire.domain import WantedItem, release_handle
+from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_NOT_FREELEECH,
+    CHOSEN_RELEASE_OVER_SIZE,
+    WantedItem,
+    release_handle,
+)
 from personalscraper.acquire.held_copy import HeldCopy
-from personalscraper.acquire.orchestrator import CHOSEN_RELEASE_GONE, GrabOrchestrator, rank_candidates
+from personalscraper.acquire.orchestrator import GrabOrchestrator, rank_candidates
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.api.torrent._base import TorrentLimits, TorrentSource
 from personalscraper.api.tracker._base import TrackerResult
@@ -181,6 +186,13 @@ def test_a_ceiling_that_is_not_positive_is_refused(ceiling: float) -> None:
         AcquireConfig(max_release_size_gb=ceiling)
 
 
+@pytest.mark.parametrize("ceiling", [float("nan"), float("inf")], ids=["nan", "infinity"])
+def test_a_ceiling_that_is_not_a_finite_number_is_refused(ceiling: float) -> None:
+    """JSON5 writes ``NaN`` and ``Infinity``: an infinite ceiling forbids nothing, and NaN compares to nothing."""
+    with pytest.raises(ValueError, match="max_release_size_gb"):
+        AcquireConfig(max_release_size_gb=ceiling)
+
+
 # ---------------------------------------------------------------------------
 # At search, at grab
 # ---------------------------------------------------------------------------
@@ -324,7 +336,10 @@ def test_the_grabs_own_choice_takes_the_release_under_the_ceiling() -> None:
 
 @pytest.mark.parametrize("by_handle", [True, False], ids=["by_handle", "by_name"])
 def test_a_release_a_person_picks_above_the_ceiling_is_not_added(by_handle: bool) -> None:
-    """A hand pick keeps the limits: the costly release named is refused, and nothing takes its place."""
+    """A hand pick keeps the limits: the costly release named is refused, and nothing takes its place.
+
+    The release is still offered: the outcome names the ceiling, never « no longer offered ».
+    """
     large = _release(_LARGE, size_gb=8.0, seeders=900)
     offered = [large, _release(_SMALL, size_gb=1.2, seeders=3)]
     client = _Client()
@@ -338,11 +353,14 @@ def test_a_release_a_person_picks_above_the_ceiling_is_not_added(by_handle: bool
         )
 
     assert client.added == []
-    assert (outcome.disposition, outcome.reason) == ("retryable", CHOSEN_RELEASE_GONE)
+    assert (outcome.disposition, outcome.reason) == ("retryable", CHOSEN_RELEASE_OVER_SIZE)
 
 
 def test_a_release_a_person_picks_on_a_freeleech_only_tracker_is_not_added_when_counted() -> None:
-    """The same for the freeleech limit: a counted release of a listed tracker is never added by hand."""
+    """The same for the freeleech limit: a counted release of a listed tracker is never added by hand.
+
+    The outcome names the freeleech limit: the release is offered, its tracker counts it.
+    """
     counted = _release(_LARGE, freeleech=False, seeders=900)
     offered = [counted, _release(_SMALL, provider="draupnirr", seeders=3)]
     client = _Client()
@@ -356,7 +374,7 @@ def test_a_release_a_person_picks_on_a_freeleech_only_tracker_is_not_added_when_
         )
 
     assert client.added == []
-    assert outcome.reason == CHOSEN_RELEASE_GONE
+    assert (outcome.disposition, outcome.reason) == ("retryable", CHOSEN_RELEASE_NOT_FREELEECH)
 
 
 # ---------------------------------------------------------------------------
