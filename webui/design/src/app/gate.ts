@@ -68,6 +68,8 @@ const refusalCodeOf = (body: unknown): string | undefined => {
   const code = (body as { code?: unknown } | undefined)?.code;
   return typeof code === "string" ? code : undefined;
 };
+// plex.tv not answering: the door's own « Plex does not answer » line says it, never the refusal line.
+const PLEX_DOWN = "plex.unreachable";
 // How often an unclaimed PIN is asked about: at most once a second (NE-DOIT-PAS-8).
 const POLL_EVERY = 1000;
 
@@ -440,13 +442,14 @@ function plexDown(): void {
  *
  * A SERVER THAT IS NOT CONFIGURED IS NOT ONE THAT « DOES NOT ANSWER » (row 741): every 503 read « Plex ne
  * répond pas », whatever the server said of it. The password door opens in every case: it is the way in.
+ * plex.tv down (`plex.unreachable`) IS that line, and keeps it.
  *
  * @param answer The 503.
  */
 async function plexUnavailable(answer: Response): Promise<void> {
   const body = await bodyOf(answer);
-  const code = (body as { code?: unknown } | undefined)?.code;
-  if (typeof code !== "string" || !i18next.exists(`refusals.${code}`)) return plexDown();
+  const code = refusalCodeOf(body);
+  if (code === undefined || code === PLEX_DOWN || !i18next.exists(`refusals.${code}`)) return plexDown();
   plexRefused(body);
   setPasswordOpen(true);
 }

@@ -234,7 +234,11 @@ def _tap_plex(status: int, code: str = "") -> dict[str, object]:
     node = shutil.which("node")
     if node is None:
         pytest.skip("no node on this machine — the doors' script cannot be driven here")
-    words = {"": "Invalid credentials", "plex.not_configured": "No Plex server is configured."}
+    words = {
+        "": "Invalid credentials",
+        "plex.not_configured": "No Plex server is configured.",
+        "plex.unreachable": "Plex does not answer.",
+    }
     run = subprocess.run(
         [node, "-e", PLEX_DRIVER, (DESIGN / "boot" / "doors.js").read_text(encoding="utf-8"), str(status), code]
         + [json.dumps(words)],
@@ -251,6 +255,14 @@ def test_a_plex_server_that_is_not_configured_is_said_so_on_the_served_page() ->
     said = _tap_plex(503, "plex.not_configured")
 
     assert said == {"refusal": "No Plex server is configured.", "unreachable": False, "password": True}
+
+
+def test_plex_tv_down_keeps_its_own_line_on_the_served_page() -> None:
+    """The page words ``plex.unreachable`` too: said as a refusal, the « Plex does not answer » line never showed.
+
+    ``tests/app_e2e/test_front_door.py::test_plex_not_answering_opens_the_password`` waits for that line.
+    """
+    assert _tap_plex(503, "plex.unreachable") == {"refusal": None, "unreachable": True, "password": True}
 
 
 def test_a_503_with_no_code_the_page_words_still_says_plex_does_not_answer() -> None:

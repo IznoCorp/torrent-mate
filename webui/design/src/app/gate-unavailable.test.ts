@@ -131,6 +131,14 @@ describe("a 503 of the Plex door", () => {
     expect(form.hidden).toBe(false);
   });
 
+  it("keeps plex.tv down on its own line: the code that says « Plex does not answer » is that line", async () => {
+    await tapPlex(503, { code: "plex.unreachable" });
+
+    expect(part("plex-unreachable").hidden).toBe(false);
+    expect(part("plex-refusal").hidden).toBe(true);
+    expect(form.hidden).toBe(false);
+  });
+
   it("says Plex does not answer when the 503 carries no code the interface words", async () => {
     await tapPlex(503);
 

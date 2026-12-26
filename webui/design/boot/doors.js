@@ -66,11 +66,12 @@
 
   // A 503 SAYS ITS OWN CODE when it carries one the page words (a Plex server that is not configured is not
   // one that « does not answer »), else that Plex does not answer; the password door opens in every case.
+  // plex.tv down (`plex.unreachable`) IS the « does not answer » line, and keeps it.
   function unavailable(answer) {
     stop();
     return answer.json().catch(function () { return {}; }).then(function (problem) {
       var code = problem && problem.code;
-      if (!Object.prototype.hasOwnProperty.call(REFUSALS, code)) return down();
+      if (code === 'plex.unreachable' || !Object.prototype.hasOwnProperty.call(REFUSALS, code)) return down();
       var line = part('plex-refusal');
       line.textContent = REFUSALS[code];
       line.hidden = false;
