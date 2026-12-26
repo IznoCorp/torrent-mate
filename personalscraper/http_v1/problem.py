@@ -19,8 +19,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from personalscraper.acquire.errors import AcquireCorruptError
-from personalscraper.app.errors import AppRefusal, RefusalCode
+from personalscraper.app.errors import AcquireStoreQuarantined, AppRefusal, RefusalCode
 from personalscraper.http_v1.contract import Problem
 from personalscraper.logger import get_logger
 
@@ -218,8 +217,8 @@ def install_problem_handlers(app: FastAPI) -> None:
             return _internal()
         return problem_response(exc.status, exc.code, exc.detail, exc.params)
 
-    @app.exception_handler(AcquireCorruptError)
-    async def _acquire_store_quarantined(request: Request, exc: AcquireCorruptError) -> JSONResponse:
+    @app.exception_handler(AcquireStoreQuarantined)
+    async def _acquire_store_quarantined(request: Request, exc: AcquireStoreQuarantined) -> JSONResponse:
         """Answer a request that met ``acquire.db`` set aside as damaged (rows 994-998).
 
         The store refuses to open while a quarantined copy lies beside it: every screen reading the
