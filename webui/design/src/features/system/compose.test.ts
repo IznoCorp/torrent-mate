@@ -521,6 +521,17 @@ describe("what the preprod reading asked of the system page's rows", () => {
       .toBe(i18next.t("states.to_clean"));
   });
 
+  // The preprod's reading: one write had waited since three days before, and the row said « 1 écriture à
+  // propager » as of a write published a second ago. The contract now serves when the oldest was published.
+  it("says since when the oldest pending write waits", () => {
+    const published = Date.UTC(2031, 0, 5, 10, 30) / 1000;
+    const row = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: published, mode: null });
+    expect(row.secondaryLine).toContain(i18next.t("screens.system.outboxOldest", { moment: momentOf(published) }));
+    // NO MOMENT SERVED, NONE SAID: the line keeps its two parts.
+    const unsaid = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: null, mode: null });
+    expect(unsaid.secondaryLine).not.toContain("depuis"); // french-ok: the rendered words
+  });
+
   // « 2,9 To » for 3 147 534 663 680 bytes: the division is binary (the floor's), the name was the decimal unit's.
   it("labels a disk's binary figures as binary, as Trackers does", () => {
     const row = diskRow({ id: "Disk2", state: "room", freeBytes: 335e9, totalBytes: 3147534663680, floorBytes: 400 * GIB });

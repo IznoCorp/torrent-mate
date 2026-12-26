@@ -540,6 +540,34 @@ def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store
     ]
 
 
+def test_the_outbox_says_since_when_its_oldest_write_waits(config: Config, store: AppStore, clock: _Clock) -> None:
+    """The outbox's figure carries the moment its oldest pending write was published (preprod reading).
+
+    A write published three days before read « 1 en attente » as one published a second ago: the contract
+    served no age. A write already applied, however old, is not the oldest waiting.
+    """
+    for created_at, status in ((100, "done"), (700, "pending"), (400, "pending"), (900, "pending")):
+        _sql(
+            config,
+            "INSERT INTO index_outbox (source, op, payload_json, created_at, status)"
+            " VALUES ('scanner', 'move', '{}', ?, ?)",
+            created_at,
+            status,
+        )
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert (facts["outbox"].count, facts["outbox"].at) == (3, 400)
+    assert facts["repair_queue"].at is None
+
+
+def test_an_empty_outbox_says_no_moment(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Nothing waiting: the outbox's figure carries no moment."""
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert (facts["outbox"].count, facts["outbox"].at) == (0, None)
+
+
 @pytest.mark.parametrize(
     ("status", "age", "state"),
     [("running", 60, None), ("running", 3601, "late"), ("failed", 60, "failed"), ("aborted", 60, "failed")],

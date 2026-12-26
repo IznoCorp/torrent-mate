@@ -303,7 +303,13 @@ export function indexRow(fact: IndexFact): FactRow {
       label: i18next.t("screens.system.indexFact.outbox"),
       value: i18next.t("screens.system.outboxWaiting"),
       tone: factTone(fact) ?? "info",
-      secondaryLine: `${indexLine(fact)} — ${i18next.t("screens.system.outboxPropagatedBy")}`,
+      // SINCE WHEN THE OLDEST WAITS (preprod reading): « 1 écriture à propager » read the same of a write
+      // published three days before as of one published a second ago.
+      secondaryLine: [
+        indexLine(fact),
+        ...(fact.at === null ? [] : [i18next.t("screens.system.outboxOldest", { moment: momentOf(fact.at) })]),
+        i18next.t("screens.system.outboxPropagatedBy"),
+      ].join(" — "),
     };
   }
   return {

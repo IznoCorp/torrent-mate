@@ -1398,6 +1398,7 @@
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
       "outboxWaiting": "en attente",
+      "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
       "watchNow": "Vérifier les nouveautés maintenant",
       "watchSeeRun": "Voir ce passage →",

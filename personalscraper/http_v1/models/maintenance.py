@@ -70,7 +70,8 @@ class IndexFact(ContractModel):
         state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a
             running scan.
         parts: What the figure is made of.
-        at: When the last scan started, epoch seconds.
+        at: When the last scan started, epoch seconds; for ``outbox``, when the oldest write still
+            waiting was published; ``None`` otherwise.
         mode: The last scan's mode.
     """
 

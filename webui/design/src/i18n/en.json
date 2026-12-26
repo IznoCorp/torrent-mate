@@ -1398,6 +1398,7 @@
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
       "outboxWaiting": "waiting",
+      "outboxOldest": "the oldest has waited since {{moment}}",
       "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",
       "watchNow": "Check for new releases now",
       "watchSeeRun": "See this pass →",

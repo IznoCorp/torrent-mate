@@ -2955,7 +2955,7 @@
       },
       "IndexFact": {
         "additionalProperties": false,
-        "description": "One figure of the index's health (the contract's ``IndexFact``).\n\nAttributes:\n    id: Which figure.\n    count: The figure; ``None`` for the last scan.\n    state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a\n        running scan.\n    parts: What the figure is made of.\n    at: When the last scan started, epoch seconds.\n    mode: The last scan's mode.",
+        "description": "One figure of the index's health (the contract's ``IndexFact``).\n\nAttributes:\n    id: Which figure.\n    count: The figure; ``None`` for the last scan.\n    state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a\n        running scan.\n    parts: What the figure is made of.\n    at: When the last scan started, epoch seconds; for ``outbox``, when the oldest write still\n        waiting was published; ``None`` otherwise.\n    mode: The last scan's mode.",
         "properties": {
           "at": {
             "anyOf": [
