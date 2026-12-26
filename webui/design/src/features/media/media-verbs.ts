@@ -167,7 +167,8 @@ export function installMediaVerbs(client: QueryClient): void {
     const provider = cell?.getAttribute?.("data-provider");
     const identifier = cell?.getAttribute?.("data-provider-id");
     const kind = asMediaKind(cell?.getAttribute?.("data-kind"));
-    void rescrapeMedia(client, title, provider && identifier
+    // HANDED BACK: « Re-scraper » is held until the server answered (`runVerb`).
+    return rescrapeMedia(client, title, provider && identifier
       ? { provider, id: identifier, ...(kind === null ? {} : { kind }) }
       : null);
   });

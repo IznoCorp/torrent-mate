@@ -40,11 +40,7 @@ Nothing known.
 
 | Journey | Defect | Where |
 | --- | --- | --- |
-| Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx` |
-| Acquisition | A download complete whose torrent the triage keeps (seeding only, or not this instance's) is said in « À traiter », but no act of the interface ends its request: only the mark lifted in qBittorrent does | code: `features/acquisition/request-drop.ts:64` refuses a grabbed request; no operation abandons a grabbed wanted row |
-| Acquisition | A download complete the arrival watch will not take for another cause than the triage (the ingest record already lists its hash, or its tunnel is done or closed « superseded ») and no open tunnel carries stays « En cours » at « arrivée » with no reason | code: `app/tunnels/arrivals.py:550` (`is_ingested`, `_free`), not seen on the application |
-| Acquisition | A film filed leaves the three tabs while its Plex check is still owed: about 50 s of « Rien en cours. » and « Aucun suivi. », with nothing saying the check is pending [film journey] | seen on dev: the engine removes the film's follow at the filing, before Plex agrees (log `tunnel.waiting` `rung=plex`, then `tunnel.plex_agrees`) |
-| Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
+| Acquisition | A show's episode whose complete download will never be filed (kept for seeding only, not this instance's, taken once already, superseded) has no act of its own: « Abandonner la demande » ends a film's or a one-off's request, and a followed show's episode ends only with its follow (« Ne plus suivre ») | choice of 2026-12-26: an episode closed alone is reopened by the next detection (`acquire/detect.py`, `_abandoned_to_reopen`, the 12-12 ruling « only pausing or removing a follow stops a request ») and would be grabbed again; an episode-level stop needs a ruling |
 | Sign-in | Plex sign-in on the preprod, never played end to end [741] | to play on the preprod with a Plex account: the door's refusals are tested, an unconfigured server now says so, but no session was opened through plex.tv by an agent (2026-12-26: it holds no Plex account to claim a PIN with) |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
@@ -59,11 +55,7 @@ lists the whole client once per torrent it decides on (`acquire/preprod_purge.py
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
 (`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
-the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id) · [preprod reading] the release picker and the size ceiling of a search still count in decimal
-« Go » (`http_v1/models/acquisition_reads.py` `size_gigabytes`, `screens.releases.goUnit`), as the
-setting `max_release_size_gb` they are compared with does; every other size is binary (« Gio ») · [film journey] the film sheet does not say the release taken was
-freeleech: `Download.freeleech` serves it and the torrent card and its panel say it, but the sheet
-reads no download.
+the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id).
 
 Files and index: [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
@@ -74,9 +66,13 @@ written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, �
 (2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
 a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
 
-Screens and words: [895] « À jour » beside a pending
-ask · [811, 813] two titles for one medium, no date
-on an announced film · [886] no refusal cause per request · [987] the rescrape
+Screens and words: [811] one medium read under two titles: the follow keeps the provider's title of the
+day it was asked, the library the title of its folder (read in the dev stores on 2026-12-26: « Pinky and
+the Brain » in Suivis and « Minus et Cortex » in the library, tvdb 72880; « Dexter - Résurrection » and
+« Dexter Resurrection », tvdb 452595); one title per medium is a choice across the follows and the index,
+not made · [813] a film not released yet says no date: no store holds a film's release date
+(`followed_series` keeps its year alone, `derive_movie_status` has no « announced »), so its card reads
+« cherché, rien trouvé »; needs the provider's date read at the follow and a column · [987] the rescrape
 toast when the guard skips (the toast is said when the ask is accepted, `features/media/media-verbs.ts:94`;
 the guard skips the item later, inside the run, and no event carries that outcome to the sheet) · [551] « En file » on a season is kept in the
 browser only (`features/media/queued-seasons.ts`): the server serves no queued state of a season's ask,

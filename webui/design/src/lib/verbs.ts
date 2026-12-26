@@ -25,7 +25,39 @@
 // because a verb answered twice acts twice.
 
 /** What answers a tap on one verb. */
-type VerbAction = (value: string, element: HTMLElement) => void;
+// AN ACT THAT IS STILL OUT WHEN IT RETURNS hands its promise back: the registry holds the control tapped until
+// it settles (`runVerb`). An act that answers at once (a panel opened, a filter applied) returns nothing.
+type VerbAction = (value: string, element: HTMLElement) => void | Promise<unknown>;
+
+/** The attribute a control wears while its act is out. */
+const BUSY = "aria-busy";
+
+/**
+ * Runs one verb's act on the control tapped, and holds the control while the act is out.
+ *
+ * AT THE TAP THE CONTROL CHANGES STATE (the operator: « Clic sur validé rien ne se passe on ne sait pas si ça
+ * valide »): busy and disabled until the act lands or fails, so the tap is seen taken; A SECOND TAP WHILE THE
+ * FIRST IS OUT SENDS NOTHING; and a failure gives the control back exactly as a success does — what happened
+ * is the act's own to say (its toast, its dialog, the list read again).
+ *
+ * @param act The verb's act.
+ * @param value The value its attribute carries.
+ * @param element The control tapped.
+ */
+export function runVerb(act: VerbAction, value: string, element: HTMLElement): void {
+  if (element.getAttribute(BUSY) === "true") return;
+  const outcome = act(value, element);
+  if (!(outcome instanceof Promise)) return;
+  const control = element as HTMLElement & { disabled?: boolean };
+  const wasDisabled = control.disabled;
+  element.setAttribute(BUSY, "true");
+  if (wasDisabled === false) control.disabled = true;
+  const release = () => {
+    element.removeAttribute(BUSY);
+    if (wasDisabled === false) control.disabled = false;
+  };
+  void outcome.then(release, release);
+}
 
 const actions = new Map<string, VerbAction>();
 
@@ -109,7 +141,7 @@ export function installVerbs(): void {
         // « page=acq drawer=False »). A `<button>` keeps its default, so focus
         // and the browser's own affordances are untouched.
         if (node.tagName === "A") event.preventDefault();
-        act(node.dataset[key] ?? "", node);
+        runVerb(act, node.dataset[key] ?? "", node);
         return;
       }
       node = node.parentElement;

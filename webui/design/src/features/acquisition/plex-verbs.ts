@@ -209,15 +209,14 @@ function openPlexAbandonConfirm(title: string, journeyId: string | null): void {
  */
 export function installPlexVerbs(client: QueryClient): void {
   heldClient = client;
-  registerVerb("plex-confirm", (title, element) => {
-    void answerMatch("confirm", title, undefined, idOn(element, "journeyId"));
-  });
+  // EACH ANSWER HANDS ITS PROMISE BACK: the foot tapped is held until the server answered (`runVerb`).
+  registerVerb("plex-confirm", (title, element) => answerMatch("confirm", title, undefined, idOn(element, "journeyId")));
   // « CORRIGER » MATCHES IT TO WHAT WE HOLD (RULINGS 24): the identity held is
   // the correction, so no candidates screen is asked for.
   registerVerb("plex-correct", (title, element) => {
     const journeyId = idOn(element, "journeyId");
     const card = journeyId === null ? undefined : queueNow().settled.find((one) => one.journeyId === journeyId);
-    void answerMatch("correct", title, { title, ids: card?.ids ?? {} } as Identity, journeyId);
+    return answerMatch("correct", title, { title, ids: card?.ids ?? {} } as Identity, journeyId);
   });
   registerVerb("plex-abandon", (title, element) => openPlexAbandonConfirm(title, idOn(element, "journeyId")));
 }

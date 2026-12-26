@@ -41,6 +41,7 @@ import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 import { cardPanelAddress } from "../acquisition/card-markup";
 import { useLiveCard } from "./film-acquisition";
+import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 
 /**
@@ -220,6 +221,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // A FILM NOT HELD WHOSE ACQUISITION IS LIVE says so and leads to its card: found by the
   // medium's key, as the season rows find theirs — a removed follow leaves the download running.
   const liveCard = useLiveCard(title, { [provider]: id, ...prov });
+  // WHAT THE RELEASE TAKEN COST: freeleech or counted, as the tracker stated it at the grab.
+  const releaseFreeleech = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
   // DOWNLOADED AND NEVER TAKEN (its torrent kept for seeding only, or not this instance's): the sheet says it
   // is not filed, never « en cours », and leads to the card that says why.
@@ -325,6 +328,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             isFilm={isFilm}
             owns={owns}
             acquiring={acquisition !== null}
+            releaseFreeleech={releaseFreeleech}
             acquisitionLeft={acquisitionLeft}
             followed={followed}
             standing={standing}

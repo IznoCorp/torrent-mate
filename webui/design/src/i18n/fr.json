@@ -864,7 +864,6 @@
       "seasonAiredUnknown": "Diffusion inconnue : le nombre d'épisodes diffusés de cette saison n'a pas encore été lu.",
       "acquisition": "Acquisition",
       "acquisitionInFlight": "en cours",
-      "acquisitionPlexCheck": "rangé, vérification Plex en cours",
       "releaseFreeleech": "Freeleech à la prise",
       "releaseFreeleechYes": "oui, annoncé par le tracker",
       "releaseFreeleechNo": "non",

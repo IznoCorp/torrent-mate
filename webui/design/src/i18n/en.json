@@ -864,7 +864,6 @@
       "seasonAiredUnknown": "Airing unknown: how many episodes of this season have aired has not been read yet.",
       "acquisition": "Download",
       "acquisitionInFlight": "in progress",
-      "acquisitionPlexCheck": "shelved, Plex check under way",
       "releaseFreeleech": "Freeleech at grab",
       "releaseFreeleechYes": "yes, stated by the tracker",
       "releaseFreeleechNo": "no",

@@ -15,7 +15,6 @@ from typing import Annotated, Literal
 
 from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
 
-from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE
 from personalscraper.app.acquisition.owned_copy import OwnedCopy
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.recommendation_sources import SourceFact, SourceState
@@ -27,6 +26,10 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
+
+#: Bytes in the binary gigabyte (2**30, the interface's « Gio ») a release's size is told in: the unit of the size
+#: ceiling it is compared with (``acquire/cost_limits.py``) and of every other size the interface tells.
+_BYTES_PER_GIGABYTE = 2**30
 
 #: The contract's nullable ``ProviderIds``: a map of ids, each an integer or a string, or ``null``.
 ProviderIdsOrNull = Annotated[
@@ -131,7 +134,7 @@ class ReleaseModel(ContractModel):
             source=candidate.source or "",
             language=candidate.language or "",
             seeders=candidate.seeders,
-            size_gigabytes=round(candidate.size_bytes / BYTES_PER_GIGABYTE, 2),
+            size_gigabytes=round(candidate.size_bytes / _BYTES_PER_GIGABYTE, 2),
             score=candidate.score,
             tracker=candidate.provider,
             freeleech=candidate.freeleech,

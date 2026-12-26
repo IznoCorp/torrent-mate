@@ -134,10 +134,7 @@ async function resumeJourney(
  * @param client The cache the surfaces read.
  */
 export function installJourneyVerbs(client: QueryClient): void {
-  registerVerb("journey-requeue", (subject, element) => {
-    void resumeJourney(client, "requeue", subject, idOn(element, "journeyId"));
-  });
-  registerVerb("journey-rescrape", (subject, element) => {
-    void resumeJourney(client, "rescrape", subject, idOn(element, "journeyId"));
-  });
+  // EACH HANDS ITS PROMISE BACK: the control tapped is held until the server answered (`runVerb`).
+  registerVerb("journey-requeue", (subject, element) => resumeJourney(client, "requeue", subject, idOn(element, "journeyId")));
+  registerVerb("journey-rescrape", (subject, element) => resumeJourney(client, "rescrape", subject, idOn(element, "journeyId")));
 }
