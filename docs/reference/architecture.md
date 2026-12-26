@@ -474,7 +474,7 @@ candidate keeps the fact (`wanted_candidate.freeleech`, migration 049), served o
 **Ratio cost and yield.** Measured and shown, read by no filter, no ranking and no obligation. A release's cost is its
 size times the share its tracker counts (`TrackerResult.download_factor`: Torznab's and V3X's `downloadvolumefactor`,
 digitalcore's freeleech flag as 0 or 1), `None` when the tracker states none: unknown, never 0. It is stored on the
-candidate and, at the take, on `grab_cost` (migration 053), which no later search replaces; a grab recovered after a
+candidate and, at the take, on `grab_cost` (migration 054), which no later search replaces; a grab recovered after a
 crash is recorded with an unknown cost, and a torrent the client already held before the add
 (`GrabOutcome.already_held`) with none: nothing was downloaded. `readRatioCosts` totals this environment's own grabs by tracker and by period of
 Paris days, never earlier than `watch_state.grab_cost_since`; it is never the account's volume, which three environments

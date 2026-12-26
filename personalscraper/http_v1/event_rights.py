@@ -186,7 +186,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "TrackerAuthFailed": ("readErrors",),
         "TrackerDisabled": ("readTrackers",),
         "TrackerReenabled": ("readTrackers",),
-        "RatioMeasured": ("readTrackers",),
+        "RatioMeasured": ("readTrackers", "readTrackerLedger"),
         "BrokenObligationSeen": ("readTrackers",),
         "SeedObligationRecorded": ("readObligations",),
         "SeedObligationSatisfied": ("readObligations",),

@@ -398,7 +398,7 @@ class GrabPassMixin(PassGatesMixin):
         # What the tracker stated of the release AT THE GRAB: the torrent's screen says its freeleech as a fact
         # of the grab, and the stored candidate held the search pass's reading, which a window closed or opened
         # since makes false. Best-effort like the records below: the torrent is added and the row committed.
-        # Its ratio cost is fixed at the same instant, on the torrent's hash (migration 053). A torrent the
+        # Its ratio cost is fixed at the same instant, on the torrent's hash (migration 054). A torrent the
         # client already held downloaded nothing: no cost is added, and what its tracker states of it today is
         # no fact of the take that paid for it. When the client could not say, the cost is unknown.
         if info_hash and outcome.chosen is not None and outcome.already_held is not True:

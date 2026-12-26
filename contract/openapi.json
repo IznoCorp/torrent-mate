@@ -7062,6 +7062,62 @@
         "x-unseeded": "derived from the layer's own downloads, with invented figures."
       }
     },
+    "/trackers/{tracker}/ledger": {
+      "get": {
+        "operationId": "readTrackerLedger",
+        "x-rights": "trackers.view",
+        "summary": "One tracker account day by day: volumes, rate, room before each threshold",
+        "description": "The ratio module, form B part 1 (IMPLEMENTATION.md § 5): MEASURE AND SHOW, nothing decides anything from it. Upload and Download by calendar day (Europe/Paris) over the last 14 days, from the account's own counters; the rate over the period it names; and, for each threshold set (the operator's alert, the account's floor, the target), what can still be downloaded before it is crossed and the date the present rate crosses it. THE ACCOUNT IS SHARED by the three environments and by the torrents added by hand: these are never this environment's volumes.",
+        "tags": [
+          "trackers"
+        ],
+        "parameters": [
+          {
+            "name": "tracker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the tracker's configured name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the ledger",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackerLedger"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "a ledger derived from the tracker's own seeded figures: invented days whose sum the layer composes at the read."
+      }
+    },
     "/trackers/{tracker}/broken-obligations/{infoHash}/seen": {
       "post": {
         "operationId": "markBrokenObligationSeen",
@@ -12609,7 +12665,12 @@
           },
           "ruleShown": {
             "type": "string",
-            "enum": ["same", "today", "written", "mixed"],
+            "enum": [
+              "same",
+              "today",
+              "written",
+              "mixed"
+            ],
             "description": "which rule the floors and `seedRule` above are (row 960): `same`, the rule written on the row judges as its tracker's today; `today`, today's is the stricter; `written`, the written one is; `mixed`, each is stricter on one floor and the binding rule takes the stricter of each. The panel says it beside the floors whenever it is not `same`"
           },
           "writtenRule": {
@@ -12748,7 +12809,11 @@
         "properties": {
           "seedRule": {
             "type": "string",
-            "enum": ["time_or_ratio", "time_only", "unknown"],
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
             "description": "what meets it, as `Obligation.seedRule` says it"
           },
           "minimumRatio": {
@@ -12760,7 +12825,11 @@
             "description": "its seed-time floor, in seconds"
           }
         },
-        "required": ["minimumRatio", "minimumSeedTimeSeconds", "seedRule"]
+        "required": [
+          "minimumRatio",
+          "minimumSeedTimeSeconds",
+          "seedRule"
+        ]
       },
       "Obligations": {
         "type": "object",
@@ -13548,6 +13617,204 @@
           "sizeBytes",
           "tracker",
           "uploadedBytes"
+        ]
+      },
+      "TrackerLedger": {
+        "type": "object",
+        "description": "a tracker ACCOUNT day by day (the ratio module, form B part 1), shared by every environment and the torrents added by hand",
+        "properties": {
+          "tracker": {
+            "type": "string",
+            "description": "the tracker's configured name"
+          },
+          "observedAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the last reading, Unix-epoch seconds; null when the account was never read"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackerLedgerDay"
+            },
+            "description": "the last 14 days, oldest first, today last, none left out"
+          },
+          "trend": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackerLedgerTrend"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the rate over the period; null with too few recent readings (under three days between the first and the last, or none for two days)"
+          },
+          "thresholds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackerLedgerThreshold"
+            },
+            "description": "the thresholds that are set, in the order alert, floor, target"
+          },
+          "roomUnknownReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "notRead",
+              "ratioNotPublished",
+              "ratioNotFromVolumes",
+              null
+            ],
+            "description": "why the thresholds carry no room, a code the interface words; null when they do. `notRead`: no reading of the account; `ratioNotPublished`: volumes only; `ratioNotFromVolumes`: the ratio the tracker publishes is not Upload over Download, so nothing here can say what a download costs it"
+          }
+        },
+        "required": [
+          "days",
+          "observedAt",
+          "roomUnknownReason",
+          "thresholds",
+          "tracker",
+          "trend"
+        ]
+      },
+      "TrackerLedgerDay": {
+        "type": "object",
+        "description": "what an account moved in one day, the difference between its own counters",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "the calendar day in Europe/Paris, YYYY-MM-DD"
+          },
+          "uploadedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "bytes uploaded; null when nothing measures it, never 0"
+          },
+          "downloadedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "bytes downloaded; null when nothing measures it, never 0"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "whole",
+              "running",
+              "partial",
+              "unmeasured",
+              "unread"
+            ],
+            "description": "how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: the figures are a minimum), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made"
+          }
+        },
+        "required": [
+          "day",
+          "downloadedBytes",
+          "state",
+          "uploadedBytes"
+        ]
+      },
+      "TrackerLedgerTrend": {
+        "type": "object",
+        "description": "the rate an account moves at, with the period it rests on",
+        "properties": {
+          "since": {
+            "type": "number",
+            "description": "the reading the period starts at, Unix-epoch seconds"
+          },
+          "until": {
+            "type": "number",
+            "description": "the reading it ends at, Unix-epoch seconds"
+          },
+          "uploadedPerDay": {
+            "type": "integer",
+            "description": "bytes uploaded per day over it"
+          },
+          "downloadedPerDay": {
+            "type": "integer",
+            "description": "bytes downloaded per day over it"
+          }
+        },
+        "required": [
+          "downloadedPerDay",
+          "since",
+          "until",
+          "uploadedPerDay"
+        ]
+      },
+      "TrackerLedgerThreshold": {
+        "type": "object",
+        "description": "one threshold of an account's ratio: the room before it, and when the present rate crosses it",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "alert",
+              "floor",
+              "target"
+            ],
+            "description": "the operator's alert, the account's floor, or the target"
+          },
+          "ratio": {
+            "type": "number",
+            "description": "the threshold"
+          },
+          "below": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "whether the account is under it; null when unknown"
+          },
+          "downloadRoomBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "what the account can still download, counted by the tracker, before its ratio goes under; null when it is under already, or unknown"
+          },
+          "uploadMissingBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "what it must upload to be back at it; null when it is not under, or unknown"
+          },
+          "outlook": {
+            "type": "string",
+            "enum": [
+              "dated",
+              "beyondYear",
+              "never",
+              "unknown"
+            ],
+            "description": "what the present rate says of the crossing — going under when above, coming back when below"
+          },
+          "crossesAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the crossing's date, Unix-epoch seconds; set with `dated` alone"
+          }
+        },
+        "required": [
+          "below",
+          "crossesAt",
+          "downloadRoomBytes",
+          "kind",
+          "outlook",
+          "ratio",
+          "uploadMissingBytes"
         ]
       },
       "RankingThreshold": {
@@ -15439,6 +15706,7 @@
           "decision.started",
           "decision.folder_taken",
           "decision.medium_gone",
+          "tracker.not_found",
           "tracker.broken_obligation_not_found",
           "download.not_found",
           "download.client_unavailable",

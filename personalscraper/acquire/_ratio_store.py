@@ -1,4 +1,4 @@
-"""``grab_cost`` and ``torrent_upload`` sub-stores (migration 053): the ratio module's own measures.
+"""``grab_cost`` and ``torrent_upload`` sub-stores (migration 054): the ratio module's own measures.
 
 A grab's cost is written once, at the take, and never changed. A torrent's upload is kept after the torrent
 left the client; its daily figures are pruned by age, so the tables stay bounded.
@@ -29,7 +29,7 @@ DAY_RETENTION_SECONDS: Final = 90 * 24 * 60 * 60
 #: How long a torrent no sweep reads any more is kept: its yield is what a later decision is sized on.
 GONE_RETENTION_SECONDS: Final = 730 * 24 * 60 * 60
 
-#: The ``watch_state`` key migration 053 dates the recording of the costs by.
+#: The ``watch_state`` key migration 054 dates the recording of the costs by.
 _SINCE_KEY: Final = "grab_cost_since"
 
 #: The hashes asked per statement, under SQLite's parameter bound.

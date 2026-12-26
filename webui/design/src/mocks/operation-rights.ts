@@ -171,6 +171,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readLocks: "system.view",
 
   readTrackers: "trackers.view",
+  readTrackerLedger: "trackers.view",
   readRatioCosts: "trackers.view",
   readTorrentYields: "trackers.view",
   readDownloads: "trackers.view",

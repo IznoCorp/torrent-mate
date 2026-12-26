@@ -7216,6 +7216,7 @@
           "decision.started",
           "decision.folder_taken",
           "decision.medium_gone",
+          "tracker.not_found",
           "tracker.broken_obligation_not_found",
           "download.not_found",
           "download.client_unavailable",
@@ -10502,6 +10503,235 @@
           "observedAt"
         ],
         "title": "TrackerFiguresModel",
+        "type": "object"
+      },
+      "TrackerLedgerDayModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerLedgerDay``: what an account moved in one day.\n\nAttributes:\n    day: The calendar day in Europe/Paris, ``YYYY-MM-DD``.\n    uploaded_bytes: Bytes uploaded; ``None`` when nothing measures it.\n    downloaded_bytes: Bytes downloaded; ``None`` when nothing measures it.\n    state: How much of the day the figures cover.",
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "downloadedBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloadedbytes"
+          },
+          "state": {
+            "enum": [
+              "whole",
+              "running",
+              "partial",
+              "unmeasured",
+              "unread"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "uploadedBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploadedbytes"
+          }
+        },
+        "required": [
+          "day",
+          "uploadedBytes",
+          "downloadedBytes",
+          "state"
+        ],
+        "title": "TrackerLedgerDayModel",
+        "type": "object"
+      },
+      "TrackerLedgerModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerLedger``: a tracker account day by day, its rate and its room.\n\nAttributes:\n    tracker: The tracker's configured name.\n    observed_at: The last reading (epoch seconds); ``None`` when the account was never read.\n    days: The period's days, oldest first, today last, none left out.\n    trend: The rate over the period; ``None`` with too few recent readings.\n    thresholds: The thresholds that are set.\n    room_unknown_reason: Why they carry no room, as a code the interface words; ``None`` when they do.",
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/TrackerLedgerDayModel"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "observedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observedat"
+          },
+          "roomUnknownReason": {
+            "enum": [
+              "notRead",
+              "ratioNotPublished",
+              "ratioNotFromVolumes",
+              null
+            ],
+            "title": "Roomunknownreason"
+          },
+          "thresholds": {
+            "items": {
+              "$ref": "#/components/schemas/TrackerLedgerThresholdModel"
+            },
+            "title": "Thresholds",
+            "type": "array"
+          },
+          "tracker": {
+            "title": "Tracker",
+            "type": "string"
+          },
+          "trend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackerLedgerTrendModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "tracker",
+          "observedAt",
+          "days",
+          "trend",
+          "thresholds",
+          "roomUnknownReason"
+        ],
+        "title": "TrackerLedgerModel",
+        "type": "object"
+      },
+      "TrackerLedgerThresholdModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerLedgerThreshold``: the room before one threshold, and when it is crossed.\n\nAttributes:\n    kind: The operator's alert, the account's floor or the target.\n    ratio: Its value.\n    below: Whether the account is under it; ``None`` when unknown.\n    download_room_bytes: What can still be downloaded before it is crossed; ``None`` when under, or unknown.\n    upload_missing_bytes: What must be uploaded to be back at it; ``None`` when not under, or unknown.\n    outlook: What the present rate says of the crossing.\n    crosses_at: The crossing's date (epoch seconds), with the outlook ``dated`` alone.",
+        "properties": {
+          "below": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Below"
+          },
+          "crossesAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crossesat"
+          },
+          "downloadRoomBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloadroombytes"
+          },
+          "kind": {
+            "enum": [
+              "alert",
+              "floor",
+              "target"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outlook": {
+            "enum": [
+              "dated",
+              "beyondYear",
+              "never",
+              "unknown"
+            ],
+            "title": "Outlook",
+            "type": "string"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          },
+          "uploadMissingBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploadmissingbytes"
+          }
+        },
+        "required": [
+          "kind",
+          "ratio",
+          "below",
+          "downloadRoomBytes",
+          "uploadMissingBytes",
+          "outlook",
+          "crossesAt"
+        ],
+        "title": "TrackerLedgerThresholdModel",
+        "type": "object"
+      },
+      "TrackerLedgerTrendModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TrackerLedgerTrend``: the rate an account moves at, and the period it rests on.\n\nAttributes:\n    since: The reading the period starts at (epoch seconds).\n    until: The reading it ends at (epoch seconds).\n    uploaded_per_day: Bytes uploaded per day.\n    downloaded_per_day: Bytes downloaded per day.",
+        "properties": {
+          "downloadedPerDay": {
+            "title": "Downloadedperday",
+            "type": "integer"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          },
+          "until": {
+            "title": "Until",
+            "type": "number"
+          },
+          "uploadedPerDay": {
+            "title": "Uploadedperday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "uploadedPerDay",
+          "downloadedPerDay"
+        ],
+        "title": "TrackerLedgerTrendModel",
         "type": "object"
       },
       "TrackerModel": {
@@ -24823,6 +25053,108 @@
           }
         },
         "summary": "Mark Broken Obligation Seen"
+      }
+    },
+    "/trackers/{tracker}/ledger": {
+      "get": {
+        "description": "One tracker account day by day: volumes, the rate, the room before each threshold and its date.\n\nArgs:\n    tracker: The tracker's configured name.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The ledger.\n\nRaises:\n    AppNotFound: ``tracker.not_found``.",
+        "operationId": "readTrackerLedger",
+        "parameters": [
+          {
+            "description": "the tracker's configured name",
+            "in": "path",
+            "name": "tracker",
+            "required": true,
+            "schema": {
+              "description": "the tracker's configured name",
+              "title": "Tracker",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackerLedgerModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Tracker Ledger"
       }
     },
     "/version": {

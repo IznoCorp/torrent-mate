@@ -1,4 +1,4 @@
-"""``wanted_candidate`` sub-store (migration 027; ``freeleech``, 049; ``download_factor``, 053).
+"""``wanted_candidate`` sub-store (migration 027; ``freeleech``, 049; ``download_factor``, 054).
 
 The ranked candidates a concluded search found for a wanted row, kept so a read of the
 releases needs no tracker call. A concluded search replaces the previous set wholesale.

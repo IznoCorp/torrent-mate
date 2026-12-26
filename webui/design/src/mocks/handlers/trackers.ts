@@ -6,6 +6,7 @@ import { mockState } from "../state";
 import { alertThresholdKey, enabledKey, trackersState } from "../trackers-state";
 import { crossSeedOfEntry, crossSeedOrigin, crossSeedState, trackerCrossSeed } from "../cross-seed-state";
 import { refused, type MockRoute } from "../router";
+import { ledgerOf } from "../tracker-ledger";
 import { previewOf } from "./ranking";
 import { ratioCostOfEntry, ratioCosts, torrentYields } from "../ratio-measures";
 import type { components } from "../../contract/types";
@@ -14,6 +15,9 @@ type Schemas = components["schemas"];
 
 // Why « Vu » is refused: the tracker holds no broken obligation on that torrent.
 const NO_BROKEN_OBLIGATION = "no broken obligation of that tracker is owed on that torrent";
+
+// Why a ledger is refused: the configuration names no such tracker.
+const NO_SUCH_TRACKER = "the configuration names no such tracker";
 
 // Why a removal is refused: the client holds no entry on that hash.
 const NO_SUCH_ENTRY = "the download client holds no entry with that hash";
@@ -122,6 +126,11 @@ export function trackerRoutes(): MockRoute[] {
         };
       }),
     ),
+    route("readTrackerLedger", GET, "/trackers/{tracker}/ledger", (request) => {
+      const tracker = trackersState().trackers.find((one) => one.name === request.parameters.tracker);
+      if (tracker === undefined) return refused(404, NO_SUCH_TRACKER, "tracker.not_found");
+      return ledgerOf(tracker, alertThresholdOf(tracker.name));
+    }),
     route("markBrokenObligationSeen", POST, "/trackers/{tracker}/broken-obligations/{infoHash}/seen", (request) => {
       // SEEN IS NOT GONE: the row stays on its tracker, and leaves the alert's count.
       const tracker = trackersState().trackers.find((one) => one.name === request.parameters.tracker);

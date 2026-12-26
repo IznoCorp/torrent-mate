@@ -675,6 +675,59 @@
         "unknown_one": "{{count}} prise au coût inconnu",
         "unknown_other": "{{count}} prises au coût inconnu",
         "unrecorded": "Téléchargements comptés de cet environnement : inconnus, rien n'est encore enregistré."
+      },
+      "ledger": {
+        "title": "Le compte, jour par jour",
+        "shared": "Volumes du compte entier : la prod, la préprod, le dev et les torrents ajoutés à la main.",
+        "errorSubject": "le relevé de ce compte",
+        "chartLabel": "Envoyé et téléchargé par jour",
+        "legend": {
+          "uploaded": "Envoyé",
+          "downloaded": "Téléchargé",
+          "unknown": "Volumes inconnus"
+        },
+        "peak": "jour le plus haut : {{volume}}",
+        "today": "aujourd'hui",
+        "day": {
+          "whole": "{{date}} : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
+          "running": "{{date}}, jusqu'ici : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
+          "partial": "{{date}}, relevés incomplets : au moins {{uploaded}} envoyés et {{downloaded}} téléchargés.",
+          "unmeasured": "{{date}} : pas assez de relevés, volumes inconnus.",
+          "unread": "{{date}} : pas de relevé, volumes inconnus."
+        },
+        "trend": "Rythme du compte",
+        "trendDetail": "{{uploaded}} envoyés et {{downloaded}} téléchargés par jour en moyenne, du {{since}} au {{until}}.",
+        "trendUnknown": "Pas assez de relevés récents : il en faut sur trois jours.",
+        "kinds": {
+          "alert": "Seuil d'alerte {{ratio}}",
+          "floor": "Plancher du compte {{ratio}}",
+          "target": "Cible {{ratio}}"
+        },
+        "unknown": "inconnu",
+        "room": "encore {{volume}}",
+        "missing": "il manque {{volume}}",
+        "counts": {
+          "above": "À télécharger, sans rien envoyer, avant de passer dessous.",
+          "below": "Déjà dessous : envoi à faire pour le retrouver."
+        },
+        "outlook": {
+          "unknown": "Date inconnue.",
+          "above": {
+            "dated": "Au rythme actuel, franchi le {{date}}.",
+            "beyondYear": "Au rythme actuel, pas franchi avant un an.",
+            "never": "Pas franchi au rythme actuel."
+          },
+          "below": {
+            "dated": "Au rythme actuel, retrouvé le {{date}}.",
+            "beyondYear": "Au rythme actuel, pas retrouvé avant un an.",
+            "never": "Pas retrouvé au rythme actuel."
+          }
+        },
+        "roomReasons": {
+          "notRead": "Le compte n'a pas encore été lu : la marge avant chaque seuil est inconnue.",
+          "ratioNotPublished": "Ce tracker ne publie pas le ratio du compte : la marge avant chaque seuil est inconnue.",
+          "ratioNotFromVolumes": "Le ratio publié par ce tracker n'est pas l'envoyé divisé par le téléchargé : la marge avant chaque seuil est inconnue."
+        }
       }
     },
     "torrents": {
@@ -4128,7 +4181,8 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
-      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours ({{reasonSaid}}), il n'est pas activé."
+      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours ({{reasonSaid}}), il n'est pas activé.",
+      "not_found": "Ce tracker n'est plus dans la configuration."
     },
     "configuration": {
       "file_unknown": "Rien n'a été enregistré : ce fichier de configuration n'existe pas ici.",

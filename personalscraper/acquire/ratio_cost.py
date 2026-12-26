@@ -79,7 +79,7 @@ class RatioCost:
 
 @dataclass(frozen=True)
 class GrabCost:
-    """One grab's cost, fixed at the instant of the take (``grab_cost``, migration 053).
+    """One grab's cost, fixed at the instant of the take (``grab_cost``, migration 054).
 
     Attributes:
         info_hash: The torrent taken, lower-case.
@@ -134,7 +134,7 @@ class UploadReading:
 
 @dataclass(frozen=True)
 class TorrentUpload:
-    """What is kept of one torrent, after its removal too (``torrent_upload``, migration 053).
+    """What is kept of one torrent, after its removal too (``torrent_upload``, migration 054).
 
     Attributes:
         reading: The client's last reading of it.

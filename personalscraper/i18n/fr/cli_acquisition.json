@@ -69,6 +69,55 @@
       "supervisor_running": "Un superviseur détient son bail : le balayage silencieux est refusé, rien n'a été balayé. Arrêtez d'abord le superviseur.",
       "lease_unreadable": "L'état du superviseur est illisible pour le moment : le balayage silencieux est refusé, rien n'a été balayé. Réessayez dans un instant."
     },
+    "ledger": {
+      "help": "Affiche ce que le compte de chaque tracker a envoyé et téléchargé jour par jour, son rythme, et la marge avant chaque seuil.\n\nLecture seule : aucun tracker n'est interrogé et rien n'est écrit. Les volumes sont ceux du compte, partagé par les trois environnements et les torrents ajoutés à la main.",
+      "tracker_help": "Nom du tracker dans la configuration ; tous les trackers activés sans lui.",
+      "days_help": "Nombre de jours lus, aujourd'hui compris ; le rythme porte sur les mêmes jours.",
+      "title": "Compte {{tracker}}, jour par jour",
+      "col_day": "Jour",
+      "col_uploaded": "Envoyé",
+      "col_downloaded": "Téléchargé",
+      "col_state": "Relevés",
+      "states": {
+        "running": "en cours",
+        "partial": "incomplets : au moins",
+        "unmeasured": "pas assez de relevés",
+        "unread": "pas de relevé"
+      },
+      "unknown": "inconnu",
+      "units": {
+        "b": "o",
+        "kib": "Kio",
+        "mib": "Mio",
+        "gib": "Gio",
+        "tib": "Tio"
+      },
+      "trend": "Rythme du {{since}} au {{until}} : {{uploaded}} envoyés et {{downloaded}} téléchargés par jour.",
+      "no_trend": "Rythme : pas assez de relevés récents.",
+      "threshold": "{{kind}} {{ratio}} : {{room}} ; {{when}}.",
+      "kinds": {
+        "alert": "Seuil d'alerte",
+        "floor": "Plancher du compte",
+        "target": "Cible"
+      },
+      "room": "encore {{volume}} téléchargeables avant de passer dessous",
+      "missing": "déjà dessous, il manque {{volume}} d'envoi",
+      "room_unknown": "marge inconnue",
+      "under_dated": "à ce rythme, franchi le {{day}}",
+      "under_never": "pas franchi à ce rythme",
+      "under_beyond_year": "à ce rythme, pas avant un an",
+      "back_dated": "à ce rythme, retrouvé le {{day}}",
+      "back_never": "pas retrouvé à ce rythme",
+      "back_beyond_year": "à ce rythme, pas retrouvé avant un an",
+      "outlook_unknown": "date inconnue",
+      "reasons": {
+        "ratioNotPublished": "Ce tracker ne publie pas le ratio du compte : la marge n'est pas calculée.",
+        "ratioNotFromVolumes": "Le ratio publié n'est pas l'envoyé divisé par le téléchargé : la marge n'est pas calculée."
+      },
+      "never_read": "{{tracker}} : le compte n'a jamais été lu.",
+      "not_found": "La configuration ne nomme aucun tracker « {{tracker}} ».",
+      "shared": "Volumes du compte entier : les trois environnements et les torrents ajoutés à la main."
+    },
     "purge": {
       "help": "Supprime les torrents d'un bac à sable dont l'obligation de seed est remplie, et garde tous les autres.\n\nTourne en préprod et en dev, jamais en prod. Affiche une ligne par décision\n(verdict, info hash, nom), puis un résumé.",
       "dry_run_help": "Décider et rapporter seulement : rien n'est supprimé, libéré ni journalisé.",

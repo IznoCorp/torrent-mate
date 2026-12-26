@@ -675,6 +675,59 @@
         "unknown_one": "{{count}} release of unknown cost",
         "unknown_other": "{{count}} releases of unknown cost",
         "unrecorded": "Counted downloads of this environment: unknown, nothing is recorded yet."
+      },
+      "ledger": {
+        "title": "The account, day by day",
+        "shared": "Volumes of the whole account: production, preprod, dev and the torrents added by hand.",
+        "errorSubject": "this account's readings",
+        "chartLabel": "Uploaded and downloaded per day",
+        "legend": {
+          "uploaded": "Uploaded",
+          "downloaded": "Downloaded",
+          "unknown": "Volumes unknown"
+        },
+        "peak": "highest day: {{volume}}",
+        "today": "today",
+        "day": {
+          "whole": "{{date}}: {{uploaded}} uploaded, {{downloaded}} downloaded.",
+          "running": "{{date}}, so far: {{uploaded}} uploaded, {{downloaded}} downloaded.",
+          "partial": "{{date}}, incomplete readings: at least {{uploaded}} uploaded and {{downloaded}} downloaded.",
+          "unmeasured": "{{date}}: not enough readings, volumes unknown.",
+          "unread": "{{date}}: no reading, volumes unknown."
+        },
+        "trend": "The account's rate",
+        "trendDetail": "{{uploaded}} uploaded and {{downloaded}} downloaded a day on average, from {{since}} to {{until}}.",
+        "trendUnknown": "Not enough recent readings: three days of them are needed.",
+        "kinds": {
+          "alert": "Alert threshold {{ratio}}",
+          "floor": "Account floor {{ratio}}",
+          "target": "Target {{ratio}}"
+        },
+        "unknown": "unknown",
+        "room": "{{volume}} left",
+        "missing": "{{volume}} missing",
+        "counts": {
+          "above": "To download, uploading nothing, before going under.",
+          "below": "Already under: upload needed to be back at it."
+        },
+        "outlook": {
+          "unknown": "Date unknown.",
+          "above": {
+            "dated": "At the present rate, crossed on {{date}}.",
+            "beyondYear": "At the present rate, not crossed within a year.",
+            "never": "Not crossed at the present rate."
+          },
+          "below": {
+            "dated": "At the present rate, back at it on {{date}}.",
+            "beyondYear": "At the present rate, not back at it within a year.",
+            "never": "Not back at it at the present rate."
+          }
+        },
+        "roomReasons": {
+          "notRead": "The account has not been read yet: the room before each threshold is unknown.",
+          "ratioNotPublished": "This tracker does not publish the account's ratio: the room before each threshold is unknown.",
+          "ratioNotFromVolumes": "The ratio this tracker publishes is not the uploaded over the downloaded: the room before each threshold is unknown."
+        }
       }
     },
     "torrents": {
@@ -4128,7 +4181,8 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
-      "still_failing": "Nothing was saved: {{tracker}} still fails ({{reasonSaid}}), it is not switched on."
+      "still_failing": "Nothing was saved: {{tracker}} still fails ({{reasonSaid}}), it is not switched on.",
+      "not_found": "This tracker is no longer in the configuration."
     },
     "configuration": {
       "file_unknown": "Nothing was saved: that configuration file does not exist here.",

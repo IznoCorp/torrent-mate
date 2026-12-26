@@ -27,6 +27,7 @@ import { switchedThisVisit } from "./cross-seed-verbs";
 // What this environment took from the tracker, a block that reads it itself.
 import "./panel-ratio-measures";
 import "./panel-cross-seed";
+import "./panel-ledger";
 
 // THE POLICY IS THE TRACKER'S ECONOMY BLOCK: the floor, the seed time and the
 // alert threshold, in that order.
@@ -204,6 +205,8 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
       // operator nothing to do (DOIT-2). A sentence has no place as a fact's value, which the table keeps short
       // and flush right.
       reason === null ? null : { type: "note", text: reason },
+      // THE ACCOUNT DAY BY DAY, only for one that was read: an unread account already says why above.
+      tracker.figures === null ? null : { type: "trackerLedger", tracker: tracker.name },
       // WHAT THIS ENVIRONMENT TOOK FROM IT, beside the account's own volumes and never confused with them.
       { type: "countedDownloads", tracker: tracker.name },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.

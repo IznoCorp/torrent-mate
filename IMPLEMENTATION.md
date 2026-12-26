@@ -100,9 +100,9 @@ travail ». Production moves to v1 once these are delivered, target mid-January 
    - a rehearsal of the data take-over (`personalscraper/app/reprise/`) on his real data, before the
      run of the day;
 4. the ratio module in its form B (§ 5, « The ratio module »). Its first brick is merged: the cost
-   limits (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540). The
-   per-tracker ledger and forecast, the stored cost of each release and the cost-aware ranking are
-   still to build.
+   limits (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540), its
+   second the ledger and forecast per tracker (migration 053), its third the stored cost of each release
+   and the yield of each torrent (migration 054). The cost-aware ranking is still to build.
 
 Everything else he asked and is not delivered is built afterwards, on v1 in production (§ 5).
 
@@ -227,19 +227,24 @@ Two hard limits bound what a grab may cost, unset by default: a size ceiling
 These cost limits (torrent-mate#1540) are the module's first brick. The ceiling was seen at work on a
 real search on dev on 2026-12-26; the freeleech-only filter and the limits' refusal card were not
 (`BUGS.md` § 3).
+The ledger per tracker is the second (`personalscraper/app/trackers/ledger.py`): `acquire.db` keeps
+one row per tracker and Paris day (`tracker_day`, migration 053), folded from the hourly readings before
+they are pruned at thirty days. The account's volumes are never presented as one environment's: the
+three environments and the torrents added by hand share it.
 The ratio cost of each release and the yield of each torrent are measured and shown (form B, points 2
 and 4 below); they decide nothing. Nothing downloads to seed. The module left the plans
 on 2026-12-15 (torrent-mate#1304); the issues torrent-mate#173, torrent-mate#175 and torrent-mate#176
 are still open.
 
 - **Form B, before the switchover** — pilot, and spend less:
-  1. a ledger per tracker: upload and download by day, the trend, the room before each threshold (his
-     alert, the account's floor, the target) and the date each is crossed at the present rate; served
-     on the tracker's panel and by one read command;
+  1. built: the ledger per tracker — upload and download by day, the trend with the period it rests on,
+     the room before each threshold (his alert, the account's floor, the target) and the date each is
+     crossed at the present rate; on the tracker's panel (`readTrackerLedger`) and by `seed ledger`.
+     Missing: its reading on the preprod against real accounts;
   2. the ratio cost of each release (its size times the tracker's download factor), stored on the
      candidate and on the grab, and shown; the counted download by environment (prod, preprod, dev).
      **Built**: the factor each tracker states (digitalcore states a flag only), unknown where it states
-     none; fixed on the grab at the take (`grab_cost`, migration 053); on the release picker, the
+     none; fixed on the grab at the take (`grab_cost`, migration 054); on the release picker, the
      journey, the torrent's card and panel; the counted download of the environment's own grabs over 7
      and 30 days on the tracker's panel, dated from the start of the recording;
   3. then, on about two weeks of recorded grabs: the ranking that counts the cost (freeleech first,
@@ -247,7 +252,7 @@ are still open.
      then on the preprod;
   4. the yield of each held torrent (upload gained per GiB kept), sampled by the seed sweep and kept
      after the torrent's removal. It sees production's torrents only once v1 runs there. **Built**: one
-     figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 053; the days kept 90
+     figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 054; the days kept 90
      days, a removed torrent two years), the yield since the add and over the last 7 days on the
      torrent's panel, « pas assez de relevés » under a day of history.
 - **Form C, after the switchover (group C), on his word only** — his original request: a « downloaded

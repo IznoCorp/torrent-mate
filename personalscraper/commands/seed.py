@@ -6,13 +6,14 @@ Sub-commands:
 - ``seed list``               — list all completed torrents tagged ``seed-pure``.
 - ``seed sweep``              — one obligation sweep: stamp ``satisfied_at`` / ``released_at``
   (``--silent``: telling nobody, with no supervisor running).
+- ``seed ledger [TRACKER]``    — what each tracker's account moves day by day, and its room (a read).
 - ``seed purge``              — a sandbox's nightly purge of its met torrents (preprod and dev, never prod).
 
 Registered as a Typer sub-group (``seed_app = typer.Typer(...)`` mounted via
 ``_root_app.add_typer``). Sub-commands use ``@seed_app.command("name")``
 (NOT ``@command_with_telemetry`` which is root-app-only).
 Uses ``@handle_cli_errors``, ``per_step_boundary``,
-``build_torrent_client=True`` (all four sub-commands touch the torrent client, and
+``build_torrent_client=True`` (every sub-command but ``ledger`` touches the torrent client, and
 ``sweep`` also guards the acquire store; the guard ``torrent_client is not None``
 is checked at command entry and exits 1 with a clear message otherwise).
 
@@ -24,6 +25,7 @@ Import direction: commands/ imports app/, core/, conf/, acquire/, api/, cli_app,
 from __future__ import annotations
 
 import json
+import time
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +35,7 @@ from rich.table import Table
 
 from personalscraper import cli_helpers
 from personalscraper.acquire.preprod_purge import PurgeDecision, purge_preprod_downloads
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._base import lookup_scoped, scoped, tags_to_take, triage_skip_reason
 from personalscraper.api.torrent._contracts import CategoryLister
 from personalscraper.api.tracker._factory import build_tracker_client
@@ -41,6 +44,17 @@ from personalscraper.app.jobs import seed_sweep as seed_sweep_job
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.trackers.activation import (
     TrackerActivation as TrackerActivation,  # re-exported: the tests patch its probe here
+)
+from personalscraper.app.trackers.ledger import (
+    LEDGER_DAYS,
+    DayState,
+    LedgerRead,
+    LedgerThreshold,
+    Outlook,
+    RoomUnknownReason,
+    ThresholdKind,
+    TrackerLedger,
+    calendar_day,
 )
 from personalscraper.app.trackers.stats_poll import (
     AccountStatsPoll as AccountStatsPoll,  # re-exported: the tests patch its run here
@@ -53,7 +67,7 @@ from personalscraper.conf.environment import store_path
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
-from personalscraper.i18n import t
+from personalscraper.i18n import format_decimal, t
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -439,7 +453,158 @@ def seed_purge(
             raise typer.Exit(code=result.code)
 
 
+#: The units a volume is written in, each 1024 of the one before, with the decimals it carries.
+_VOLUME_UNITS = (("b", 0), ("kib", 1), ("mib", 1), ("gib", 1), ("tib", 3))
+
+
+def _volume(size: int | None) -> str:
+    """Write an account volume in the largest unit that keeps it at one or more: only 0 reads 0.
+
+    Args:
+        size: Bytes, ``None`` when unknown.
+
+    Returns:
+        « 40.0 MiB », « 12.3 GiB », « 1.234 TiB », or the word for unknown.
+    """
+    words = {
+        "b": t("cli_acquisition.seed.ledger.units.b"),
+        "kib": t("cli_acquisition.seed.ledger.units.kib"),
+        "mib": t("cli_acquisition.seed.ledger.units.mib"),
+        "gib": t("cli_acquisition.seed.ledger.units.gib"),
+        "tib": t("cli_acquisition.seed.ledger.units.tib"),
+    }
+    if size is None:
+        return str(t("cli_acquisition.seed.ledger.unknown"))
+    value, rank = float(size), 0
+    # Rounded before the unit is chosen: a volume just under the next unit is never « 1024.0 » of its own.
+    while round(value, 1) >= 1024 and rank < len(_VOLUME_UNITS) - 1:
+        value, rank = value / 1024, rank + 1
+    unit, decimals = _VOLUME_UNITS[rank]
+    return f"{format_decimal(value, decimals)} {words[unit]}"
+
+
+def _threshold_line(threshold: LedgerThreshold) -> str:
+    """Say one threshold: the room before it, and when the present rate crosses it.
+
+    Args:
+        threshold: The threshold.
+
+    Returns:
+        The line.
+    """
+    kinds = {
+        ThresholdKind.ALERT: t("cli_acquisition.seed.ledger.kinds.alert"),
+        ThresholdKind.FLOOR: t("cli_acquisition.seed.ledger.kinds.floor"),
+        ThresholdKind.TARGET: t("cli_acquisition.seed.ledger.kinds.target"),
+    }
+    day = "" if threshold.crosses_at is None else calendar_day(threshold.crosses_at)
+    if threshold.below:
+        room = t("cli_acquisition.seed.ledger.missing", volume=_volume(threshold.upload_missing_bytes))
+        outlooks = {
+            Outlook.DATED: t("cli_acquisition.seed.ledger.back_dated", day=day),
+            Outlook.BEYOND_YEAR: t("cli_acquisition.seed.ledger.back_beyond_year"),
+            Outlook.NEVER: t("cli_acquisition.seed.ledger.back_never"),
+        }
+    else:
+        room = (
+            t("cli_acquisition.seed.ledger.room_unknown")
+            if threshold.below is None
+            else t("cli_acquisition.seed.ledger.room", volume=_volume(threshold.download_room_bytes))
+        )
+        outlooks = {
+            Outlook.DATED: t("cli_acquisition.seed.ledger.under_dated", day=day),
+            Outlook.BEYOND_YEAR: t("cli_acquisition.seed.ledger.under_beyond_year"),
+            Outlook.NEVER: t("cli_acquisition.seed.ledger.under_never"),
+        }
+    return str(
+        t(
+            "cli_acquisition.seed.ledger.threshold",
+            kind=kinds[threshold.kind],
+            ratio=format_decimal(threshold.ratio, 2),
+            room=room,
+            when=outlooks.get(threshold.outlook, t("cli_acquisition.seed.ledger.outlook_unknown")),
+        )
+    )
+
+
+def _say_ledger(ledger: TrackerLedger) -> None:
+    """Print one tracker's ledger: its days, its rate, its thresholds.
+
+    Args:
+        ledger: The ledger.
+    """
+    if ledger.observed_at is None:
+        console.print(t("cli_acquisition.seed.ledger.never_read", tracker=ledger.tracker))
+        return
+    states = {
+        DayState.WHOLE: "",
+        DayState.RUNNING: t("cli_acquisition.seed.ledger.states.running"),
+        DayState.PARTIAL: t("cli_acquisition.seed.ledger.states.partial"),
+        DayState.UNMEASURED: t("cli_acquisition.seed.ledger.states.unmeasured"),
+        DayState.UNREAD: t("cli_acquisition.seed.ledger.states.unread"),
+    }
+    table = Table(title=t("cli_acquisition.seed.ledger.title", tracker=ledger.tracker))
+    table.add_column(t("cli_acquisition.seed.ledger.col_day"), no_wrap=True)
+    table.add_column(t("cli_acquisition.seed.ledger.col_uploaded"), justify="right")
+    table.add_column(t("cli_acquisition.seed.ledger.col_downloaded"), justify="right")
+    table.add_column(t("cli_acquisition.seed.ledger.col_state"))
+    for day in ledger.days:
+        table.add_row(day.day, _volume(day.uploaded_bytes), _volume(day.downloaded_bytes), states[day.state])
+    console.print(table)
+    if ledger.trend is None:
+        console.print(t("cli_acquisition.seed.ledger.no_trend"))
+    else:
+        console.print(
+            t(
+                "cli_acquisition.seed.ledger.trend",
+                since=calendar_day(ledger.trend.since),
+                until=calendar_day(ledger.trend.until),
+                uploaded=_volume(ledger.trend.uploaded_per_day),
+                downloaded=_volume(ledger.trend.downloaded_per_day),
+            )
+        )
+    for threshold in ledger.thresholds:
+        console.print(_threshold_line(threshold))
+    # An account never read returned above: its reason is that line.
+    if ledger.room_unknown_reason is RoomUnknownReason.RATIO_NOT_PUBLISHED:
+        console.print(t("cli_acquisition.seed.ledger.reasons.ratioNotPublished"))
+    elif ledger.room_unknown_reason is RoomUnknownReason.RATIO_NOT_FROM_VOLUMES:
+        console.print(t("cli_acquisition.seed.ledger.reasons.ratioNotFromVolumes"))
+
+
+@seed_app.command("ledger", help=t("cli_acquisition.seed.ledger.help"))
+@handle_cli_errors
+def seed_ledger(
+    ctx: typer.Context,
+    tracker: str = typer.Argument(None, help=t("cli_acquisition.seed.ledger.tracker_help")),
+    days: int = typer.Option(LEDGER_DAYS, "--days", min=1, max=3660, help=t("cli_acquisition.seed.ledger.days_help")),
+) -> None:
+    """Print what each tracker's account moved day by day, its rate and its room before each threshold.
+
+    A read of ``acquire.db``: no tracker is called and nothing is written.
+
+    Args:
+        ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
+        tracker: One tracker's configured name; every tracker switched on when omitted.
+        days: How many days are read, today included; the rate rests on the same ones.
+
+    Raises:
+        typer.Exit: Exit code 1 when the configuration names no such tracker.
+    """
+    config = ctx.obj.config
+    read = LedgerRead(config, lambda: build_acquire_store(config.acquire))
+    providers = config.tracker.providers
+    names = [tracker] if tracker else [name for name, provider in providers.items() if provider.enabled]
+    for name in names:
+        ledger = read.read(name, time.time(), days)
+        if ledger is None:
+            _print_error(t("cli_acquisition.seed.ledger.not_found", tracker=name))
+            raise typer.Exit(code=1)
+        _say_ledger(ledger)
+    console.print(t("cli_acquisition.seed.ledger.shared"))
+
+
 # Register the seed sub-group on the root Typer app (import side-effect, called by cli.py).
 _root_app.add_typer(seed_app, name="seed")
 
-__all__ = ["seed_app", "seed_list", "seed_mark", "seed_purge", "seed_sweep", "seed_unmark"]
+__all__ = ["seed_app", "seed_ledger", "seed_list", "seed_mark", "seed_purge", "seed_sweep", "seed_unmark"]

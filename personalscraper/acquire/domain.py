@@ -833,7 +833,7 @@ class WantedCandidate:
             fact was kept (migration 049). Unknown is never free.
         download_factor: The share of the size the tracker counts (0 freeleech, 0.5 silverleech, 1
             whole), ``None`` when it did not say, and for a counted candidate stored before the factor
-            was kept (migration 053).
+            was kept (migration 054).
     """
 
     rank: int
@@ -949,6 +949,37 @@ class TrackerObservation:
     ratio_infinite: bool = False
     bonus: float | None = None
     hnr_count: int | None = None
+
+
+@dataclass(frozen=True)
+class TrackerDay:
+    """What one tracker account moved during one calendar day in Europe/Paris (the tracker day table, migration 053).
+
+    Folded from the readings (``app/trackers/ledger.py``) and kept once they are pruned.
+
+    Attributes:
+        tracker: The tracker's name.
+        day: The day, ``YYYY-MM-DD`` (with ``tracker``, the row's key).
+        first_at: Unix epoch seconds of the day's first reading.
+        last_at: Unix epoch seconds of its last one.
+        uploaded_bytes: The account's Upload counter at the last reading.
+        downloaded_bytes: The account's Download counter at the last reading.
+        uploaded_delta: Bytes uploaded during the day, ``None`` when no two readings measure any of it.
+        downloaded_delta: Bytes downloaded during the day, ``None`` like the above.
+        from_start: Whether the day is measured from its midnight on.
+        restarted: Whether a counter went down during the day: the deltas leave that step out.
+    """
+
+    tracker: str
+    day: str
+    first_at: int
+    last_at: int
+    uploaded_bytes: int
+    downloaded_bytes: int
+    uploaded_delta: int | None
+    downloaded_delta: int | None
+    from_start: bool
+    restarted: bool = False
 
 
 @dataclass(frozen=True)
@@ -1142,6 +1173,7 @@ __all__ = [
     "SuggestionRow",
     "TrackerDisabledReason",
     "TrackerHealthRow",
+    "TrackerDay",
     "TrackerObservation",
     "WantedCandidate",
     "WantedItem",

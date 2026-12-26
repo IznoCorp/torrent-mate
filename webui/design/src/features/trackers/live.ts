@@ -10,6 +10,8 @@ import type { LiveRule } from "../../lib/live-rule";
 
 const TRACKERS_KEY = ["/api/v1/trackers"];
 
+const LEDGER_KEY = ["/api/v1/trackers/ledger"];
+
 // Spelt here as every key of this table is: the relay's guard reads a key only where it is written out.
 const RATIO_COSTS_KEY = ["/api/v1/trackers/ratio-costs"];
 
@@ -37,10 +39,11 @@ export const trackersLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["RatioMeasured"],
-    keys: [TRACKERS_KEY],
+    keys: [TRACKERS_KEY, LEDGER_KEY],
     because:
       "a ratio measured anew is the tracker's summary moving: its ratio, its "
-      + "volumes, and whether it has crossed its own alert threshold",
+      + "volumes, and whether it has crossed its own alert threshold — and its "
+      + "ledger, whose last day and rate rest on that reading",
   },
   {
     types: ["SeedObligationRecorded", "SeedObligationSatisfied", "SeedObligationReleased"],

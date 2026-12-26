@@ -148,6 +148,7 @@
     "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
   },
   "tracker": {
+    "not_found": "La configuration ne nomme aucun tracker de ce nom.",
     "broken_obligation_not_found": "Ce tracker ne porte aucune obligation rompue sur ce torrent.",
     "still_failing": "{{tracker}} échoue toujours : il n'est pas activé."
   },

@@ -12,5 +12,6 @@
 // way, so it is gathered here too, and so are the ratio's measures (`countedDownloads`,
 // `torrentYield`).
 import "./panel-cross-seed";
+import "./panel-ledger";
 import "./panel-obligation-outcome";
 import "./panel-ratio-measures";
