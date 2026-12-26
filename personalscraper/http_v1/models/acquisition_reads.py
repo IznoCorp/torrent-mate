@@ -26,6 +26,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
 #: Bytes in the binary gigabyte (2**30, the interface's « Gio ») a release's size is told in: the unit of every
 #: other size the interface tells, the size ceiling of a search among them (``cost_limits.binary_gigabytes``).
@@ -99,6 +100,7 @@ class ReleaseModel(ContractModel):
         tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.
         freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``
             when the tracker did not say (unknown is never free).
+        ratio_cost: What taking it would add to the account's counted download, as its search read it.
         season: The season it numbers, ``None`` for a film.
         episode: The episode it numbers, ``None`` for a season and for a film.
     """
@@ -113,6 +115,7 @@ class ReleaseModel(ContractModel):
     score: int
     tracker: str
     freeleech: bool | None
+    ratio_cost: RatioCostModel
     season: int | None
     episode: int | None
 
@@ -138,6 +141,7 @@ class ReleaseModel(ContractModel):
             score=candidate.score,
             tracker=candidate.provider,
             freeleech=candidate.freeleech,
+            ratio_cost=RatioCostModel.from_cost(candidate.ratio_cost),
             season=candidate.season,
             episode=candidate.episode,
         )

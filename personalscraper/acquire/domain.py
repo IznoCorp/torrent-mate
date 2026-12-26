@@ -18,6 +18,7 @@ from datetime import date
 from enum import IntEnum
 from typing import Final, Literal
 
+from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.core.identity import MediaRef
 
@@ -830,6 +831,9 @@ class WantedCandidate:
         freeleech: What its tracker said of it when searched: ``True`` free, ``False`` counted,
             ``None`` when the tracker did not say — and for a candidate stored before the
             fact was kept (migration 049). Unknown is never free.
+        download_factor: The share of the size the tracker counts (0 freeleech, 0.5 silverleech, 1
+            whole), ``None`` when it did not say, and for a counted candidate stored before the factor
+            was kept (migration 054).
     """
 
     rank: int
@@ -846,6 +850,16 @@ class WantedCandidate:
     episode: int | None
     searched_at: int
     freeleech: bool | None = None
+    download_factor: float | None = None
+
+    @property
+    def ratio_cost(self) -> RatioCost:
+        """What taking it would add to the account's counted download.
+
+        Returns:
+            Its size and the factor its search read.
+        """
+        return RatioCost(self.size_bytes, self.download_factor)
 
 
 @dataclass(frozen=True)

@@ -223,6 +223,7 @@ def _row_to_candidate(row: sqlite3.Row) -> WantedCandidate:
         episode=row["episode"],
         searched_at=row["searched_at"],
         freeleech=None if freeleech is None else bool(freeleech),
+        download_factor=row["download_factor"],
     )
 
 

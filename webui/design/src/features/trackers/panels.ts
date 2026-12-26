@@ -9,7 +9,9 @@
 // R56 read it as never imported. A feature's own panel index is where a block
 // module belongs, the same mechanism the other features' index files use.
 // The obligation's outcome block (`obligationOutcome`) is reached the same
-// way, so it is gathered here too.
+// way, so it is gathered here too, and so are the ratio's measures (`countedDownloads`,
+// `torrentYield`).
 import "./panel-cross-seed";
 import "./panel-ledger";
 import "./panel-obligation-outcome";
+import "./panel-ratio-measures";

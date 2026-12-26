@@ -665,6 +665,18 @@
       "failureSince": "{{reason}} depuis le {{date}}",
       "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
       "policyLoading": "La politique de ce tracker est en cours de lecture.",
+      "counted": {
+        "lead": "Téléchargements comptés de cet environnement seulement, calculés à la prise : taille de chaque release × part comptée par le tracker. Ce n'est pas le volume du compte.",
+        "days_one": "Aujourd'hui",
+        "days_other": "{{count}} derniers jours",
+        "since": "Depuis le {{date}}",
+        "none": "aucune prise",
+        "known_one": "{{size}} ({{count}} prise)",
+        "known_other": "{{size}} ({{count}} prises)",
+        "unknown_one": "{{count}} prise au coût inconnu",
+        "unknown_other": "{{count}} prises au coût inconnu",
+        "unrecorded": "Téléchargements comptés de cet environnement : inconnus, rien n'est encore enregistré."
+      },
       "ledger": {
         "title": "Le compte, jour par jour",
         "shared": "Volumes du compte entier : la prod, la préprod, le dev et les torrents ajoutés à la main.",
@@ -877,7 +889,19 @@
       "crossSeedActive_one": "cross-seed actif sur {{count}} tracker",
       "crossSeedActive_other": "cross-seed actif sur {{count}} trackers",
       "crossSeedNone": "aucun cross-seed actif",
-      "swipeSearch": "Chercher"
+      "swipeSearch": "Chercher",
+      "yield": {
+        "title": "Rendement",
+        "sinceAdded": "Rendement depuis l'ajout",
+        "recent": "Rendement récent",
+        "recentDays_one": "Rendement sur {{count}} jour",
+        "recentDays_other": "Rendement sur {{count}} jours",
+        "value": "{{ratio}} Gio par Gio gardé",
+        "tooFew": "pas assez de relevés",
+        "notRead": "pas encore relevé",
+        "basis": "Rendement : ce que ce torrent a envoyé, divisé par la place qu'il prend. Relevé dans qBittorrent le {{date}}.",
+        "basisShared": "Rendement : ce que ce torrent a envoyé, divisé par la taille de ses fichiers, qu'il partage avec l'original. Relevé dans qBittorrent le {{date}}."
+      }
     },
     "releases": {
       "back": "Retour",
@@ -3343,7 +3367,8 @@
       "absorbedCovered": "{{episode}} — couvert par la saison",
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
-      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
+      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "releaseCost": "Coût ratio de cette release : {{cost}}, fixé à la prise."
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
@@ -4756,5 +4781,12 @@
     "poster_present": "affiche présente",
     "artwork_landscape": "visuel horizontal présent",
     "season_posters": "affiches des saisons"
+  },
+  "ratioCost": {
+    "title": "Coût ratio",
+    "named": "Coût ratio : {{cost}}",
+    "unknown": "inconnu",
+    "nil": "nul",
+    "partial": "{{size}} ({{percent}} % de la taille)"
   }
 }
