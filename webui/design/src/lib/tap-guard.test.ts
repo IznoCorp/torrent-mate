@@ -79,6 +79,39 @@ describe("a tap somewhere else", () => {
   });
 });
 
+describe("a tap where a layer has just brought a control", () => {
+  it("is taken once the layer is still, though the control came with the last frame of its slide", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.now += 2_000;
+    taps.layerMoves(450);
+    page.now += 440;
+    expect(taps.landed({ x: 60, y: 120 })).toBe(false);
+    taps.letGo();
+    taps.landed(AT);
+    page.now += 1_000;
+    taps.layerMoves(450);
+    page.control = SECOND;
+    page.now += 480;
+    taps.look();
+    page.now += 20;
+    expect(taps.landed(AT)).toBe(true);
+  });
+
+  it("is refused again while a burst goes on after the layer is still", () => {
+    const taps = guard();
+    taps.landed(AT);
+    taps.layerMoves(450);
+    page.control = SECOND;
+    const taken = [400, 400, 400].map((gap) => {
+      page.now += gap;
+      taps.look();
+      return taps.landed(AT);
+    });
+    expect(taken).toEqual([false, false, false]);
+  });
+});
+
 describe("a gesture that is no tap", () => {
   it("lets go of the last place: what a scroll brings under the finger is wanted there", () => {
     const taps = guard();
