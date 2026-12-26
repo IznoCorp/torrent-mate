@@ -268,6 +268,13 @@ from its filed journey the folder it holds, so that v1 refuses to delete or repl
 the previous version filed with no obligation row loses the link to its folder; the seed sweep writes an obligation for one
 the client still holds.
 
+Left behind too, and counted in the report: a closed request for a medium the library owns, and a closed request that no
+follow asks for. Where a closed row stood at the same episode as a carried one, the carried one keeps the releases it tried.
+
+**A store of an earlier schema.** `--apply` brings v1's `acquire.db` to the schema of the code that runs it, a store an
+earlier run already carried included, and changes none of its carried rows. `--verify` writes nothing, so it does not: after
+an update of v1's code it says the rule on the stores is broken, and no other, until `--apply` is run again.
+
 ## The way back
 
 Production's branch only moves forward: `prod` takes fast-forwards, so a bad release is mended by a hotfix PR into `prod`,

@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire import migrations as acquire_migrations
+from personalscraper.acquire import store as acquire_store
+from personalscraper.app.reprise.aside import undo_reprise
+from personalscraper.app.reprise.plan import End
 from personalscraper.app.reprise.verify import Rule, Verdict, verify_reprise
 from personalscraper.app.reprise.write import apply_reprise
 from personalscraper.cli import app as cli_app
@@ -139,6 +144,63 @@ def test_a_store_at_another_schema_answers_nothing_else(carried: World) -> None:
         conn.execute("PRAGMA user_version = 3")
 
     assert verify_reprise(carried.config, carried.v0.root) == (Verdict(Rule.STORES_SOUND, 3, 1),)
+
+
+def _tables(store: Path) -> dict[str, list[dict[str, object]]]:
+    """Every row of a store, by table and column name.
+
+    Args:
+        store: The store.
+
+    Returns:
+        Its rows, without the schema's own list of numbers.
+    """
+    with closing(sqlite3.connect(store)) as conn:
+        conn.row_factory = sqlite3.Row
+        names = [str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        return {
+            name: [dict(row) for row in conn.execute(f'SELECT * FROM "{name}"')]  # noqa: S608
+            for name in names
+            if name not in ("schema_version", "sqlite_sequence")
+        }
+
+
+def test_a_store_carried_before_the_ratio_measures_migrates_and_every_rule_still_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Carried at schema 53, taken to the code's own (054, the ratio measures) by a second run, and undone."""
+    until_053 = tmp_path / "until-053"
+    until_053.mkdir()
+    for script in Path(acquire_migrations.__file__).parent.glob("*.sql"):
+        if int(script.name.split("_", 1)[0]) <= 53:
+            shutil.copy(script, until_053)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(acquire_store, "_MIGRATIONS_DIR", until_053)
+        world: World = request.getfixturevalue("carried")
+    store = world.config.acquire.db_path
+    assert store is not None
+    with closing(sqlite3.connect(store)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 53
+    before = _tables(store)
+    # The check writes nothing: it says the store is not at the code's schema, and does not migrate it.
+    assert _broken(verify_reprise(world.config, world.v0.root)) == {Rule.STORES_SOUND}
+    assert _tables(store) == before
+
+    second = apply_reprise(world.config, world.v0.root)
+
+    assert not [line for line in second.lines if line.end is End.CARRIED]
+    verdicts = verify_reprise(world.config, world.v0.root)
+    assert [one.rule for one in verdicts] == list(Rule)
+    assert _broken(verdicts) == set()
+    after = _tables(store)
+    assert before["seed_obligation"] and before["wanted"] and before["followed_series"]
+    # The migration dates the start of its recording; every other row is as it was carried.
+    assert [row["key"] for row in after["watch_state"] if row not in before["watch_state"]] == ["grab_cost_since"]
+    assert all(after[name] == rows for name, rows in before.items() if name != "watch_state")
+
+    assert second.aside is not None
+    undo_reprise(world.config, second.aside)
+    assert _tables(store) == before
 
 
 def test_the_command_counts_exits_and_names_no_medium(carried: World) -> None:

@@ -198,10 +198,11 @@ of his replaced, is not here.
     the step `torrents adopt --apply` for the tags of his legacy torrents (his ruling A of 2026-12-08).
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
     seeding obligations and ratio states, cross-seed history, the destructive journal; the index
-    rebuilt by a full scan). Rehearsed on 2026-12-26 on copies of production's stores: every row of the
-    six families carried, a second run changes nothing, a killed run is run again, the undo and the way
-    back come back; `reprise --verify` checks it and `--undo` takes it back. Missing: the run of the day,
-    whose order is in `docs/reference/operations.md`, « The data take-over ».
+    rebuilt by a full scan). Rehearsed on 2026-12-26 on copies of production's stores: the six families
+    carried, save the closed requests for media the library owns or that no follow asks for, which stay
+    behind; a second run changes nothing, a killed run is run again, the undo and the way back come
+    back; `reprise --verify` checks it and `--undo` takes it back. Missing: the run of the day, whose
+    order is in `docs/reference/operations.md`, « The data take-over ».
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
     2026-12-21). The snapshots and the weekly copy run on the machine; missing: the secrets archive,
     which waits for his key pair (his public certificate); the scripts versioned; a paragraph in
