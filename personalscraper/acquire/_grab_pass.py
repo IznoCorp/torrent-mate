@@ -27,7 +27,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
-    from personalscraper.acquire.domain import WantedItem
+    from personalscraper.acquire.domain import WantedItem, WantedStatus
     from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome
     from personalscraper.acquire.service import _ItemOutcome
     from personalscraper.conf.models.config import Config
@@ -217,8 +217,7 @@ class GrabPassMixin(PassGatesMixin):
             # goes back to 'pending' to be searched again once the credential
             # is fixed (same write order as the search pass).
             self._store.wanted.record_search_outcome(wanted_id, outcome.reason or "terminal", None)
-            self._store.wanted.set_status(wanted_id, "pending")
-            return "retried"
+            return "retried" if self._hand_back(wanted_id, "pending") else "skipped"
         if outcome.disposition == "not_found":
             # The torrent vanished between the two passes: the grab's own
             # re-search concluded with nothing takeable. Revert honestly to
@@ -230,7 +229,8 @@ class GrabPassMixin(PassGatesMixin):
             # pass would have cleared them: the release picker must never offer a set the grab found
             # empty. After the verdict, before the status (the #320 order).
             self._store.candidates.replace(wanted_id, [])
-            self._store.wanted.set_status(wanted_id, "pending")
+            if not self._hand_back(wanted_id, "pending"):
+                return "skipped"
             if release is not None:
                 # Nothing is offered at all, so what a person named is gone: hold the row, its verdict stands.
                 self._store.wanted.record_grab_failure(wanted_id, CHOSEN_RELEASE_GONE, int(time.time()))
@@ -249,11 +249,28 @@ class GrabPassMixin(PassGatesMixin):
         # failed grab: the UI would announce a takeable item on the strength of
         # an outage, and the search pass — which only walks 'pending' — would
         # never re-verify it. Back to 'pending' is the honest place for it.
-        if current.last_search_outcome == "available":
-            self._store.wanted.set_status(wanted_id, "available")
-        else:
-            self._store.wanted.set_status(wanted_id, "pending")
+        if not self._hand_back(wanted_id, "available" if current.last_search_outcome == "available" else "pending"):
+            return "skipped"
         return "gone" if outcome.reason == CHOSEN_RELEASE_GONE else "retried"
+
+    def _hand_back(self, wanted_id: int, status: WantedStatus) -> bool:
+        """Put a claimed row back in the queue, only while it is still the claim's (row 986).
+
+        The grab ran tracker and client I/O since the claim: a season want may have absorbed the
+        row meanwhile, or a person abandoned it. An unguarded write would reopen a row another
+        writer closed, and the next pass would grab for it.
+
+        Args:
+            wanted_id: Rowid of the claimed ``wanted`` row.
+            status: The queue status the failed grab hands the row back in.
+
+        Returns:
+            Whether the row was written; ``False`` when it no longer reads ``searching``.
+        """
+        if self._store.wanted.set_status_from(wanted_id, status, expected="searching"):
+            return True
+        log.info("acquire.service.grab_hand_back_lost", wanted_id=wanted_id, status=status)
+        return False
 
     def _record_grab_intent(self, wanted_id: int, info_hash: str) -> None:
         """Reserve *info_hash* on the claimed row before the torrent is added (D2).
