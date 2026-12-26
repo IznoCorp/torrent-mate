@@ -61,6 +61,7 @@ from personalscraper.acquire.domain import (
     SearchClaim,
     SeedObligation,
     SeedRuleName,
+    SetAsideMark,
     SourceOutcomeRow,
     SuggestionRow,
     TrackerDisabledReason,
@@ -160,7 +161,11 @@ class FollowSubStore(Protocol):
         ...
 
     def card(self, followed_id: int) -> FollowCard | None:
-        """Return the card facts of one row (poster, show status), or ``None``."""
+        """Return the card facts of one row (poster, show status, a film's release), or ``None``."""
+        ...
+
+    def set_release(self, followed_id: int, *, release_date: str | None, unreleased: bool, read_at: int) -> None:
+        """Write what the provider just answered about a film's release."""
         ...
 
     def merge_metadata(
@@ -267,6 +272,12 @@ class WantedSubStore(Protocol):
 
     def abandon_grabbed(self, followed_id: int, hashes: Collection[str]) -> list[WantedItem]:
         """Close ``abandoned`` the grabbed rows of a follow holding one of *hashes*; the torrents are left."""
+        ...
+
+    def abandon_set_aside(
+        self, followed_id: int, season: int, episode: int | None, hashes: Collection[str]
+    ) -> list[WantedItem]:
+        """Close ``abandoned`` the rows of an episode (or a season) a person set aside; the rows closed."""
         ...
 
     def grab_reason(self, wanted_id: int) -> str | None:
@@ -935,6 +946,27 @@ class PublicationSubStore(Protocol):
 
 
 @runtime_checkable
+class SetAsideSubStore(Protocol):
+    """Writer + reader for the ``episode_set_aside`` table (migration 052)."""
+
+    def mark(self, followed_id: int, season: int, episode: int | None, *, at: int, account_id: str | None) -> bool:
+        """Set an episode (or a whole season) aside; ``True`` when this call wrote the mark."""
+        ...
+
+    def lift_season(self, followed_id: int, season: int) -> int:
+        """Delete every mark of one season; how many were deleted."""
+        ...
+
+    def holds(self, followed_id: int, season: int, episode: int | None) -> bool:
+        """Whether the episode is set aside (its own mark or its season's); ``None`` asks about any mark."""
+        ...
+
+    def list_for(self, followed_id: int) -> list[SetAsideMark]:
+        """The marks of one follow, by season then episode."""
+        ...
+
+
+@runtime_checkable
 class RequesterSubStore(Protocol):
     """Writer + reader for the ``acquisition_requester`` table (migration 027)."""
 
@@ -1178,6 +1210,11 @@ class AcquireStore(Protocol):
         ...
 
     @property
+    def set_aside(self) -> SetAsideSubStore:
+        """``episode_set_aside`` sub-store (opens on access)."""
+        ...
+
+    @property
     def candidates(self) -> CandidateSubStore:
         """``wanted_candidate`` sub-store (opens on access)."""
         ...
@@ -1403,6 +1440,7 @@ __all__ = [
     "PublicationSubStore",
     "RatioSubStore",
     "SeedSubStore",
+    "SetAsideSubStore",
     "StallWatchSubStore",
     "SuggestionSubStore",
     "TrackerHealthSubStore",

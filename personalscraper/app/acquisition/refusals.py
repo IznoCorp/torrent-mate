@@ -21,6 +21,7 @@ __all__ = [
     "refuse_ambiguous",
     "refuse_film_only",
     "refuse_not_found",
+    "refuse_show_only",
     "refuse_not_held",
     "refuse_nothing_sought",
     "refuse_paused",
@@ -108,6 +109,19 @@ def refuse_film_only() -> AppBadRequest:
     """
     return AppBadRequest(
         "Only a film is replaced.", code=RefusalCode.REPLACEMENT_FILM_ONLY, params={"fields": ["kind"]}
+    )
+
+
+def refuse_show_only() -> AppBadRequest:
+    """An episode set aside, or a season resumed, on a film's follow: a film's request ends by its own act.
+
+    Returns:
+        The ``400 request.invalid`` refusal, naming the field.
+    """
+    return AppBadRequest(
+        "Only a followed show has episodes to set aside.",
+        code=RefusalCode.REQUEST_INVALID,
+        params={"fields": ["kind"]},
     )
 
 

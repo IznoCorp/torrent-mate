@@ -40,7 +40,6 @@ Nothing known.
 
 | Journey | Defect | Where |
 | --- | --- | --- |
-| Acquisition | A show's episode whose complete download will never be filed (kept for seeding only, not this instance's, taken once already, superseded) has no act of its own: « Abandonner la demande » ends a film's or a one-off's request, and a followed show's episode ends only with its follow (« Ne plus suivre ») | choice of 2026-12-26: an episode closed alone is reopened by the next detection (`acquire/detect.py`, `_abandoned_to_reopen`, the 12-12 ruling « only pausing or removing a follow stops a request ») and would be grabbed again; an episode-level stop needs a ruling |
 | Sign-in | Plex sign-in on the preprod, never played end to end [741] | to play on the preprod with a Plex account: the door's refusals are tested, an unconfigured server now says so, but no session was opened through plex.tv by an agent (2026-12-26: it holds no Plex account to claim a PIN with) |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
@@ -60,19 +59,13 @@ the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and re
 Files and index: [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
 cleaned · [688] a second library folder after a staging rename (not established) · [650] trailer
-intermediates in the media folder · [728, 804, 815, 951, 752, 789] index edge cases on a
+intermediates in the media folder · [728, 815, 951, 752, 789] index edge cases on a
 new, small or copied disk · [preprod reading] a scanner move whose source path is
 written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
 (2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
 a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
 
-Screens and words: [811] one medium read under two titles: the follow keeps the provider's title of the
-day it was asked, the library the title of its folder (read in the dev stores on 2026-12-26: « Pinky and
-the Brain » in Suivis and « Minus et Cortex » in the library, tvdb 72880; « Dexter - Résurrection » and
-« Dexter Resurrection », tvdb 452595); one title per medium is a choice across the follows and the index,
-not made · [813] a film not released yet says no date: no store holds a film's release date
-(`followed_series` keeps its year alone, `derive_movie_status` has no « announced »), so its card reads
-« cherché, rien trouvé »; needs the provider's date read at the follow and a column · [987] the rescrape
+Screens and words: [987] the rescrape
 toast when the guard skips (the toast is said when the ask is accepted, `features/media/media-verbs.ts:94`;
 the guard skips the item later, inside the run, and no event carries that outcome to the sheet) · [551] « En file » on a season is kept in the
 browser only (`features/media/queued-seasons.ts`): the server serves no queued state of a season's ask,

@@ -31,6 +31,7 @@ Test scenarios:
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
@@ -267,6 +268,23 @@ class TestDiskSwapFreeze:
         exc = exc_info.value
         assert exc.disk_uuid == disk.uuid
         assert exc.delta > _FREEZE_THRESHOLD, f"Expected delta > {_FREEZE_THRESHOLD}, got {exc.delta}"
+
+        # WHY THE RUN FAILED IS KEPT ON IT (row 804): the command line said the freeze and no screen could.
+        kept = conn.execute(
+            "SELECT r.status, e.payload_json FROM scan_run r JOIN scan_event e ON e.scan_id = r.id"
+            " WHERE e.event = 'indexer.scan.bulk_change_freeze' ORDER BY r.id DESC LIMIT 1"
+        ).fetchone()
+        assert kept is not None, "the frozen run keeps no bulk-change event"
+        assert kept["status"] == "failed"
+        payload = json.loads(kept["payload_json"])
+        assert payload["disk_uuid"] == disk.uuid
+        assert payload["delta"] == exc.delta
+        assert (payload["gone"], payload["changed"], payload["unreadable"], payload["asked"]) == (
+            exc.gone,
+            exc.changed,
+            exc.unreadable,
+            exc.asked,
+        )
 
         # The freeze event must have been logged.
         delta_freeze_logged = any(

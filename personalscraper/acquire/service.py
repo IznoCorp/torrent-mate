@@ -73,6 +73,7 @@ import json
 import sqlite3
 import time
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._grab_pass import GrabPassMixin
@@ -551,7 +552,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             log.warning("acquire.service.release_unlocated", release=release, open_rows=len(queue))
         return owners
 
-    def run_search(self, *, limit: int | None = None, followed_id: int | None = None) -> SearchRunSummary:
+    def run_search(
+        self, *, limit: int | None = None, followed_id: int | None = None, before_release: bool = False
+    ) -> SearchRunSummary:
         """Run the SEARCH pass over the pending + stale-searching queue.
 
         States availability without downloading anything: for each item it
@@ -592,13 +595,21 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             followed_id: When set, restrict the pass to wanted items belonging
                 to that followed series. Applied BEFORE ``limit`` so the cap
                 counts only the targeted series' items.
+            before_release: Search a film whose release date is still ahead (row 813). Off for
+                every pass the schedule or a follow's amorce runs: no tracker holds a film that is
+                not out, and each such search is a request on the operator's accounts for nothing.
+                On only for the search a person asks of one acquisition by hand.
 
         Returns:
             A :class:`SearchRunSummary` of outcome counts.
         """
         now = int(time.time())
+        head = self._store.wanted.list_pending()
+        unreleased = 0
+        if not before_release:
+            head, unreleased = self._without_unreleased_films(head, date.fromtimestamp(now))
         pass_queue = self._build_queue(
-            self._store.wanted.list_pending(),
+            head,
             now=now,
             limit=limit,
             followed_id=followed_id,
@@ -606,9 +617,10 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         queue, follow_map = pass_queue.items, pass_queue.follow_map
         global_cadence = cadence_from_config(self._config.acquire.cadence)
 
-        # A paused follow's rows were dropped by the queue: they count as skipped, untouched.
+        # A paused follow's rows were dropped by the queue: they count as skipped, untouched. So do the
+        # films not released yet: their rows keep waiting, unsearched, until the date.
         available = waiting = unverified = abandoned = absorbed = 0
-        skipped = pass_queue.paused
+        skipped = pass_queue.paused + unreleased
         # One search-time TrackerAuthFailed per pass, however many rows it refuses.
         self._auth_signalled = False
 
@@ -678,6 +690,42 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             skipped=skipped,
             absorbed=absorbed,
         )
+
+    def _without_unreleased_films(self, head: list[WantedItem], today: date) -> tuple[list[WantedItem], int]:
+        """Drop from a search queue the films whose release date is still ahead (row 813).
+
+        The row is not written: it stays ``pending`` and is searched by the first pass on or after
+        the date. A film whose date is unknown, today or past is searched as before.
+
+        Args:
+            head: The pending rows.
+            today: The reference day.
+
+        Returns:
+            The rows kept, and how many films were dropped.
+        """
+        kept: list[WantedItem] = []
+        dropped = 0
+        awaited: dict[int, str | None] = {}
+        for item in head:
+            if item.kind != "movie":
+                kept.append(item)
+                continue
+            if item.followed_id not in awaited:
+                card = self._store.follow.card(item.followed_id)
+                awaited[item.followed_id] = card.awaited_release(today) if card is not None else None
+            release = awaited[item.followed_id]
+            if release is None:
+                kept.append(item)
+                continue
+            log.info(
+                "acquire.service.film_unreleased_skip",
+                wanted_id=item.id,
+                followed_id=item.followed_id,
+                release_date=release,
+            )
+            dropped += 1
+        return kept, dropped
 
     # ------------------------------------------------------------------
     # Shared queue / cadence plumbing (both passes)

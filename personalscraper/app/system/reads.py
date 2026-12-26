@@ -291,6 +291,9 @@ class IndexFact:
         parts: What the figure is made of.
         at: When the last scan started, epoch seconds.
         mode: The last scan's mode.
+        frozen_disk: The disk whose walk the bulk-change guard froze, for a last scan that failed on it
+            (row 804); ``None`` otherwise.
+        frozen_percent: The share of that disk's sampled files that changed at once, in percent.
     """
 
     id: str
@@ -298,6 +301,8 @@ class IndexFact:
     state: IndexState | None = None
     parts: dict[str, int] | None = None
     at: float | None = None
+    frozen_disk: str | None = None
+    frozen_percent: int | None = None
     mode: str | None = None
 
 
@@ -987,7 +992,18 @@ class SystemReads:
         ]
         if scan is not None:
             state = _scan_state(scan, self._clock())
-            facts.append(IndexFact("last_scan", state=state, at=scan.started_at, mode=scan.mode))
+            facts.append(
+                IndexFact(
+                    "last_scan",
+                    state=state,
+                    at=scan.started_at,
+                    mode=scan.mode,
+                    # WHY IT FAILED, when the bulk-change guard froze it (row 804): the screen says the
+                    # freeze and what lifts it, never a bare « échoué ».
+                    frozen_disk=scan.frozen_disk,
+                    frozen_percent=None if scan.frozen_delta is None else round(scan.frozen_delta * 100),
+                )
+            )
         facts += [
             _counted("repair_queue", figures.repair_pending),
             _counted("outbox", figures.outbox_pending),

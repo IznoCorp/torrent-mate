@@ -112,6 +112,8 @@ export function FollowsTab(): ReactElement {
     reason: [
       heldPickSentence(follow.pickHeld, t),
       askSentence(follow, nextSearchAt)
+      // A FILM AWAITED WHOSE ASKS THE SERVER DOES NOT COUNT still says it is not searched before its release.
+      ?? (follow.releaseDate != null ? nextSearchSentence(follow, nextSearchAt) : null)
       ?? (follow.status === "pending"
         ? [
             outcomeSentence(follow, t),

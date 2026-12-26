@@ -260,7 +260,13 @@ function indexLine(fact: IndexFact): string | undefined {
       fact.mode === null ? null : i18next.t(`screens.system.scanMode.${fact.mode}`, { defaultValue: fact.mode }),
       fact.at === null ? null : momentOf(fact.at),
     ].filter(Boolean).join(" · ");
-    return said || undefined;
+    // A WALK THE BULK-CHANGE GUARD FROZE (row 804) says so, and what lifts it: the command line said it and no
+    // screen did, so the row read « échoué » with no cause and no way out.
+    const frozen = fact.frozenDisk == null ? null
+      : fact.frozenPercent == null
+        ? i18next.t("screens.system.scanFrozenNoShare", { disk: diskName(fact.frozenDisk) })
+        : i18next.t("screens.system.scanFrozen", { disk: diskName(fact.frozenDisk), percent: fact.frozenPercent });
+    return [said, frozen].filter(Boolean).join(" — ") || undefined;
   }
   const parts = Object.entries(fact.parts ?? {})
     .map(([name, count]) => counted(`screens.system.indexPart.${name}`, count));

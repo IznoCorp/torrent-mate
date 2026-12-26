@@ -150,6 +150,20 @@ describe("the index's figures", () => {
     expect(row).toMatchObject({ value: "réussi", tone: "success" }); // french-ok: the rendered words
     expect(row.secondaryLine).toBe(`balayage complet · ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
+
+  it("says a walk the bulk-change guard froze, on which disk, and what lifts it (row 804)", () => {
+    const row = indexRow(fact({
+      id: "last_scan", state: "failed", at: SINCE, mode: "quick", frozenDisk: "disk_2", frozenPercent: 62,
+    }));
+    const line = flat(row.secondaryLine);
+    expect(line).toContain(`balayage rapide · ${momentOf(SINCE)} — gelé : 62 % des fichiers sondés de`); // french-ok: the rendered line
+    expect(line).toContain("--confirm-bulk-change");
+  });
+
+  it("says nothing of a freeze for a scan that failed otherwise", () => {
+    const row = indexRow(fact({ id: "last_scan", state: "failed", at: SINCE, mode: "quick" }));
+    expect(row.secondaryLine).toBe(`balayage rapide · ${momentOf(SINCE)}`); // french-ok: the rendered line
+  });
 });
 
 describe("a scheduled job", () => {

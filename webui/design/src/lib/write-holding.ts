@@ -169,6 +169,11 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     method: "DELETE", template: "/acquisition/followed/{followedId}", holding: "held",
     why: "Soft removal of a follow: the row and its history are kept, `restoreFollow` puts it back; no file, torrent or library entry goes.",
   },
+  // « REPRENDRE » deletes the marks of a season's set-aside episodes and nothing else.
+  resumeSeason: {
+    method: "DELETE", template: "/acquisition/followed/{followedId}/seasons/{season}/set-aside", holding: "held",
+    why: "Deletes the marks of the episodes set aside in one season: the follow asks for them again; nothing is destroyed.",
+  },
   // « ANNULER » on a rejected suggestion removes the account's own rejection mark and nothing else.
   undoSuggestionRejection: {
     method: "DELETE", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held",
@@ -208,6 +213,11 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/grab", holding: "held",
   },
   grabForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/grab", holding: "held" },
+  // « NE PLUS ATTENDRE CET ÉPISODE » writes a mark and closes requests that hold nothing to file; no file, no
+  // torrent goes, and `resumeSeason` takes the mark back: held like the unfollow it is the episode's twin of.
+  setEpisodeAside: {
+    method: "POST", template: "/acquisition/followed/{followedId}/seasons/{season}/set-aside", holding: "held",
+  },
   rejectSuggestion: { method: "POST", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held" },
   runDetection: { method: "POST", template: "/acquisition/detect", holding: "held" },
   requeueJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/requeue", holding: "held" },
