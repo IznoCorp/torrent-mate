@@ -10315,6 +10315,33 @@
           "maximum": {
             "type": "number",
             "description": "the largest number the setting takes, when its field declares one. Left out when there is none."
+          },
+          "exclusiveMinimum": {
+            "type": "number",
+            "description": "the number the setting must stay strictly above, when its field declares one on a decimal (a size ceiling above 0). A whole number's strict bound is served as `minimum`. Left out when there is none."
+          },
+          "exclusiveMaximum": {
+            "type": "number",
+            "description": "the number the setting must stay strictly under, likewise. Left out when there is none."
+          },
+          "integer": {
+            "type": "boolean",
+            "description": "whether the setting takes whole numbers only (a port): the interface refuses a decimal where it is typed, as the save would. Left out when it does not."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "whether the setting has no default and cannot be emptied: the interface refuses an emptied field where it is typed. Left out when it can be."
+          },
+          "absolute": {
+            "type": "boolean",
+            "description": "whether the setting is a path that must be typed absolute: `updateConfigurationFile` refuses a relative one (`path_relative`), and the interface refuses it where typed. Left out when it need not be."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the only values the items of this list may take, read from the files as they are now (the configured trackers' names for `acquire.freeleech_only_trackers`): the interface refuses another where it is typed, as the save would. Left out for a list that takes any value."
           }
         },
         "required": [
@@ -14636,6 +14663,7 @@
           "media.ambiguous",
           "media.outside_sandbox",
           "provider.unavailable",
+          "provider.key_refused",
           "library.locked",
           "library.obligations_unreadable",
           "library.unavailable",

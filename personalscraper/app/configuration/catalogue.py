@@ -128,6 +128,16 @@ class Setting:
         precision: How many decimals a whole number is written with, when it has any.
         minimum: The smallest number its field takes, when the model declares one.
         maximum: The largest number its field takes, when the model declares one.
+        exclusive_minimum: The number its value must stay strictly above, when the model declares one
+            on a decimal (a whole number's strict bound is served as ``minimum``).
+        exclusive_maximum: The number its value must stay strictly under, likewise.
+        whole: Whether its field takes whole numbers only.
+        required: Whether its field has no default and takes no ``None``: it cannot be emptied.
+        absolute: Whether its path must be absolute.
+        choices: The only values a list's items may take, when the model draws them from another
+            key; ``None`` where any value is taken.
+        choices_from: The dotted key of the object whose keys are those values (the field's
+            ``choices_from`` mark); never served.
         written: Whether that file holds the key. ``False`` where it holds none and ``raw`` is the default
             that applies: a reader must not call that value stored.
     """
@@ -139,6 +149,13 @@ class Setting:
     precision: int | None = None
     minimum: float | None = None
     maximum: float | None = None
+    exclusive_minimum: float | None = None
+    exclusive_maximum: float | None = None
+    whole: bool = False
+    required: bool = False
+    absolute: bool = False
+    choices: tuple[str, ...] | None = None
+    choices_from: str | None = None
     written: bool = True
 
 
@@ -228,32 +245,53 @@ def _type_of(annotation: Any, value: Any, marks: Mapping[str, Any]) -> SettingTy
     return SettingType.TEXT
 
 
-def _bounds(annotation: Any, constraints: Iterable[Any]) -> tuple[float | None, float | None]:
-    """Read the inclusive bounds a number's field declares.
+@dataclass(frozen=True)
+class _Bounds:
+    """The bounds a number's field declares.
 
-    A strict bound on a whole number is the next whole number; a strict bound on a decimal has no
-    inclusive form and is not served (the save still refuses it).
+    Attributes:
+        minimum: The smallest value taken.
+        maximum: The largest value taken.
+        exclusive_minimum: The value a decimal must stay strictly above.
+        exclusive_maximum: The value a decimal must stay strictly under.
+    """
+
+    minimum: float | None = None
+    maximum: float | None = None
+    exclusive_minimum: float | None = None
+    exclusive_maximum: float | None = None
+
+
+def _bounds(annotation: Any, constraints: Iterable[Any]) -> _Bounds:
+    """Read the bounds a number's field declares.
+
+    A strict bound on a whole number is the next whole number; on a decimal it has no inclusive
+    form and is served as an exclusive bound, so the interface refuses where typed what the save
+    refuses (a size ceiling of 0).
 
     Args:
         annotation: The field's type, unwrapped.
         constraints: The field's metadata (``annotated_types`` constraints among it).
 
     Returns:
-        The smallest and the largest value taken, ``None`` where none is declared.
+        The bounds, each ``None`` where none is declared.
     """
     whole = annotation is int
-    minimum: float | None = None
-    maximum: float | None = None
+    found: dict[str, float] = {}
     for constraint in constraints:
         if isinstance(constraint, Ge):
-            minimum = constraint.ge  # type: ignore[assignment]
+            found["minimum"] = constraint.ge  # type: ignore[assignment]
         elif isinstance(constraint, Le):
-            maximum = constraint.le  # type: ignore[assignment]
+            found["maximum"] = constraint.le  # type: ignore[assignment]
         elif isinstance(constraint, Gt) and whole:
-            minimum = constraint.gt + 1  # type: ignore[operator]
+            found["minimum"] = constraint.gt + 1  # type: ignore[operator]
         elif isinstance(constraint, Lt) and whole:
-            maximum = constraint.lt - 1  # type: ignore[operator]
-    return minimum, maximum
+            found["maximum"] = constraint.lt - 1  # type: ignore[operator]
+        elif isinstance(constraint, Gt):
+            found["exclusive_minimum"] = constraint.gt  # type: ignore[assignment]
+        elif isinstance(constraint, Lt):
+            found["exclusive_maximum"] = constraint.lt  # type: ignore[assignment]
+    return _Bounds(**found)
 
 
 def _walk(
@@ -263,6 +301,7 @@ def _walk(
     key: str,
     marks: Mapping[str, Any],
     constraints: Iterable[Any] = (),
+    required: bool = False,
 ) -> Iterator[Setting]:
     """List the settings under one key, with no file named yet.
 
@@ -273,6 +312,7 @@ def _walk(
         key: The dotted key.
         marks: The field's ``json_schema_extra``.
         constraints: The field's metadata, where its bounds are declared.
+        required: Whether the field has no default.
 
     Yields:
         One setting per leaf; none under an optional object that is not set.
@@ -301,15 +341,23 @@ def _walk(
     if not written:
         value = None if default is _MISSING else to_jsonable_python(default)
     kind = _type_of(base, value, marks)
-    minimum, maximum = _bounds(base, constraints) if kind is SettingType.NUMBER else (None, None)
+    bounds = _bounds(base, constraints) if kind is SettingType.NUMBER else _Bounds()
     yield Setting(
         file="",
         key=key,
         type=kind,
         raw=value,
         precision=1 if isinstance(value, float) and value.is_integer() else None,
-        minimum=minimum,
-        maximum=maximum,
+        minimum=bounds.minimum,
+        maximum=bounds.maximum,
+        exclusive_minimum=bounds.exclusive_minimum,
+        exclusive_maximum=bounds.exclusive_maximum,
+        whole=kind is SettingType.NUMBER and base is int,
+        # ``None`` is a value an optional field takes: only a field with neither default nor ``None`` is required.
+        required=required and base is annotation,
+        absolute=kind is SettingType.PATH and bool(marks.get("absolute")),
+        # The catalogue fills ``choices`` in: it holds the other key's value.
+        choices_from=marks.get("choices_from"),
         written=written,
     )
 
@@ -334,7 +382,15 @@ def _walk_model(
         if marks.get("unread"):
             # Accepted by the model, read by nothing: not a setting.
             continue
-        yield from _walk(field.annotation, held.get(name, _MISSING), fallback, f"{prefix}{name}", marks, field.metadata)
+        yield from _walk(
+            field.annotation,
+            held.get(name, _MISSING),
+            fallback,
+            f"{prefix}{name}",
+            marks,
+            field.metadata,
+            field.is_required(),
+        )
 
 
 class SettingsCatalogue:
@@ -422,7 +478,7 @@ class SettingsCatalogue:
                     # An undeclared file is not read, whatever lies on disk.
                     value = contents.get(owner, {}).get(key, _MISSING)
                     settings.extend(
-                        (topic, replace(setting, file=owner))
+                        (topic, replace(setting, file=owner, choices=self._choices(setting, contents, owners)))
                         for setting in _walk(field.annotation, value, fallback, key, {})
                     )
                 if home == MASTER_NAME:
@@ -431,6 +487,29 @@ class SettingsCatalogue:
                         (topic, Setting(file=MASTER_NAME, key=_OVERLAYS_KEY, type=SettingType.LIST, raw=overlays))
                     )
         return settings
+
+    @staticmethod
+    def _choices(
+        setting: Setting, contents: Mapping[str, Mapping[str, Any]], owners: Mapping[str, str]
+    ) -> tuple[str, ...] | None:
+        """Name the only values a list's items may take, read from the key its field points at.
+
+        Args:
+            setting: The setting.
+            contents: What each declared file holds, by name.
+            owners: The file that owns each top-level key.
+
+        Returns:
+            The keys of the object at ``choices_from``, as the files hold it now (none where no
+            file holds it); ``None`` for a setting that takes any value.
+        """
+        if setting.choices_from is None:
+            return None
+        head, *rest = setting.choices_from.split(".")
+        held: Any = contents.get(owners.get(head, ""), {}).get(head, {})
+        for part in rest:
+            held = held.get(part, {}) if isinstance(held, Mapping) else {}
+        return tuple(str(name) for name in held) if isinstance(held, Mapping) else ()
 
     def _schedules_default(self) -> SchedulesConfig:
         """What the ``schedules`` file means where it says nothing, in this environment.

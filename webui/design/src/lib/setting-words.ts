@@ -77,19 +77,73 @@ function cronPartInRange(part: string, low: number, high: number): boolean {
   return low <= first && first <= last && last <= high;
 }
 
+/** Why a text is no schedule the scheduler takes. */
+export type ScheduleFault =
+  /** Not five fields, or a field the scheduler's grammar does not read. */
+  | { kind: "shape" }
+  /** One field out of its range: which, what was typed there, and the range. */
+  | { kind: "field"; index: number; typed: string; low: number; high: number }
+  /** Five fields in range that name a date no month holds (31 February). */
+  | { kind: "never" };
+
+// The longest each month runs, January first; February as a leap year has it.
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 /**
- * Whether a text is a schedule the scheduler takes: five fields, each in its range.
+ * The values one cron field names, as the scheduler expands it.
  *
- * THE SERVER'S OWN BOUNDS, mirrored: « 61 25 * * * » has the right shape, was filed as a pending edit and worded
- * « chaque jour à 25 h 61 », and the save refused it.
+ * @param field The field, already checked in range.
+ * @param low The field's smallest value.
+ * @param high The field's largest value.
+ * @returns Every value the field names.
+ */
+function cronValues(field: string, low: number, high: number): Set<number> {
+  const values = new Set<number>();
+  for (const part of field.split(",")) {
+    const [body, step] = part.split("/");
+    const [first, last] = body === "*" ? [low, high]
+      : body.includes("-") ? body.split("-").map(Number)
+      : [Number(body), step === undefined ? Number(body) : high];
+    for (let value = first; value <= last; value += Number(step ?? 1)) values.add(value);
+  }
+  return values;
+}
+
+/**
+ * Why a text is not a schedule the scheduler takes, or null when it is one.
+ *
+ * THE SERVER'S OWN RULES, mirrored (`personalscraper/scheduler.py`): five fields, each in its range, and a date
+ * that comes some day. « 61 25 * * * » has the right shape and was refused for not having it; « 40 3 31 2 * » was
+ * filed as a pending edit, and the save refused it as a schedule that never matches.
+ *
+ * @param expression The cron expression.
+ * @returns The fault, or null.
+ */
+export function scheduleFault(expression: string): ScheduleFault | null {
+  const fields = expression.trim().split(/\s+/);
+  if (fields.length !== CRON_BOUNDS.length || !fields.every((field) => CRON_FIELD.test(field))) return { kind: "shape" };
+  for (const [index, field] of fields.entries()) {
+    const [low, high] = CRON_BOUNDS[index];
+    if (!field.split(",").every((part) => cronPartInRange(part, low, high))) return { kind: "field", index, typed: field, low, high };
+  }
+  // A DAY OF THE MONTH FIRES ALONE only when no day of the week is named: named together, either fires.
+  if (fields[2] !== "*" && fields[4] === "*") {
+    const days = cronValues(fields[2], ...CRON_BOUNDS[2]);
+    const months = cronValues(fields[3], ...CRON_BOUNDS[3]);
+    const comes = [...months].some((month) => [...days].some((day) => day <= MONTH_DAYS[month - 1]));
+    if (!comes) return { kind: "never" };
+  }
+  return null;
+}
+
+/**
+ * Whether a text is a schedule the scheduler takes: five fields, each in its range, on a date that comes.
  *
  * @param expression The cron expression.
  * @returns True when it is one.
  */
 export function validSchedule(expression: string): boolean {
-  const fields = expression.trim().split(/\s+/);
-  return fields.length === CRON_BOUNDS.length && fields.every((field, index) =>
-    CRON_FIELD.test(field) && field.split(",").every((part) => cronPartInRange(part, ...CRON_BOUNDS[index])));
+  return scheduleFault(expression) === null;
 }
 
 /**

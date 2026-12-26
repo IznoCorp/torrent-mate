@@ -339,3 +339,65 @@ def test_a_number_carries_the_bounds_its_field_declares(config_dir: Path, actor_
         "ranking.bonuses.freeleech": (None, None),
         "paths.staging_dir": (None, None),
     }
+
+
+def test_a_decimal_carries_its_strict_bound_and_a_whole_number_says_it_is_one(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """A strict bound on a decimal and whole-ness are served, so each is refused where typed as the save refuses it.
+
+    Preprod reading of 2026-12-26: a size ceiling of -5 or 0, a target ratio of -1 and a port 80.5 were each filed as
+    a pending edit; the catalogue served no strict bound, no bound at all for a ratio, and never said a port is whole.
+    """
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    ceiling = found["acquire.max_release_size_gb"][1]
+    assert (ceiling.minimum, ceiling.exclusive_minimum, ceiling.whole) == (None, 0, False)
+    economy = "tracker.providers.v3x.club.economy"
+    assert {key: found[f"{economy}.{key}"][1].minimum for key in ("target_ratio", "min_ratio", "alert_threshold")} == {
+        "target_ratio": 0,
+        "min_ratio": 0,
+        "alert_threshold": 0,
+    }
+    assert found["web.port"][1].whole is True
+    assert found["thresholds.min_free_space_disk_gb"][1].exclusive_minimum is None
+
+
+def test_v0_s_session_lifetime_is_no_setting(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """``web.session_ttl_hours`` is read by nothing on v1: served, it took 0 and -3 and changed no session."""
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert "web.session_ttl_hours" not in found
+    assert "web.session_idle_days" in found
+
+
+def test_a_path_says_it_is_required_and_absolute(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """The transit folder cannot be emptied nor typed relative: the catalogue says both, to refuse them where typed."""
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    said = {
+        key: (found[key][1].required, found[key][1].absolute)
+        for key in ("paths.staging_dir", "paths.torrent_complete_dir", "paths.data_dir", "web.host")
+    }
+    assert said == {
+        "paths.staging_dir": (True, True),
+        "paths.torrent_complete_dir": (True, True),
+        # A default stands for it: emptied, it goes back to that default.
+        "paths.data_dir": (False, True),
+        "web.host": (False, False),
+    }
+
+
+def test_the_freeleech_only_list_names_the_trackers_it_can_hold(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """The list takes a configured tracker's name and no other: the names are served, to refuse another where typed."""
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert found["acquire.freeleech_only_trackers"][1].choices == ("v3x.club",)
+    # A list that takes any value names none.
+    assert found["acquire.accepted_audio"][1].choices is None

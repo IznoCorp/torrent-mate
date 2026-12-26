@@ -286,7 +286,7 @@ def _use_root_for_tests(root: Path | None) -> None:
 
 def _reset_for_tests() -> None:
     """Forget the loaded catalogues, the warnings already given and the resolved language."""
-    _catalogue.load_namespace.cache_clear()
+    _catalogue.forget_loaded()
     _process_language.cache_clear()
     with _warned_lock:
         _warned.clear()

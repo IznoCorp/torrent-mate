@@ -3,9 +3,13 @@
 from contextvars import ContextVar
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, JsonValue, field_validator
 
 from personalscraper.conf.models._base import _StrictModel
+
+#: Marks a path a typed write must give absolute: the settings catalogue serves the mark and the save refuses a
+#: relative one. A file written by hand keeps its relative path, resolved below (the example files ship some).
+_ABSOLUTE: dict[str, JsonValue] = {"absolute": True}
 
 _PROJECT_ROOT: ContextVar[Path | None] = ContextVar("_PROJECT_ROOT", default=None)
 """Set by ``load_config_dir`` before validation via ``ContextVar.set()``.
@@ -27,10 +31,15 @@ class PathConfig(_StrictModel):
         data_dir: Pipeline state directory (index, locks, analysis).
     """
 
-    torrent_complete_dir: Path = Field(..., description="Where qBittorrent deposits completed torrents.")
-    staging_dir: Path = Field(..., description="Intermediate staging folder before dispatch.")
+    torrent_complete_dir: Path = Field(
+        ..., description="Where qBittorrent deposits completed torrents.", json_schema_extra=_ABSOLUTE
+    )
+    staging_dir: Path = Field(
+        ..., description="Intermediate staging folder before dispatch.", json_schema_extra=_ABSOLUTE
+    )
     data_dir: Path = Field(
         default=Path("./.data"),
+        json_schema_extra=_ABSOLUTE,
         description=(
             "Pipeline state directory (index, locks, analysis). "
             "Default: .data/ at the repo root. Must be ABSOLUTE after init-config."

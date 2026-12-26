@@ -5,7 +5,8 @@
 // search says, the edits not yet saved, and the two banners the screen raises
 // itself. The page and the panels READ it and the verbs WRITE it in place; the
 // store's version bump is what makes a component read it again.
-import { settingInWords, validDuration, validSchedule } from "../../lib/setting-words";
+import { scheduleFault, settingInWords, validDuration } from "../../lib/setting-words";
+import i18next from "i18next";
 import type { Setting, SettingsState } from "./types";
 
 /** The one settings working state. Mutated in place; never replaced. */
@@ -77,30 +78,71 @@ function boundSaid(bound: number): string {
 }
 
 /**
+ * Why a typed schedule is refused: the fault the scheduler would find, worded.
+ *
+ * @param text What the field holds.
+ * @returns The refusal, or null when the schedule is taken.
+ */
+function scheduleRefusal(text: string): TextRefusal | null {
+  const fault = scheduleFault(text);
+  if (fault === null) return null;
+  if (fault.kind === "shape") return { key: "settings.field.scheduleRefused" };
+  if (fault.kind === "never") return { key: "settings.field.scheduleNever" };
+  // THE FIELD OUT OF ITS RANGE IS NAMED: « 61 25 * * * » has its five fields, and was told it had not.
+  return {
+    key: "settings.field.scheduleFieldOut",
+    values: {
+      field: i18next.t(`settings.field.scheduleFields.${fault.index}`),
+      typed: fault.typed,
+      low: String(fault.low),
+      high: String(fault.high),
+    },
+  };
+}
+
+/**
+ * Why a typed number is refused: outside the bounds the catalogue serves, or a decimal where a whole number is held.
+ *
+ * @param setting The setting edited.
+ * @param number The number typed.
+ * @returns The refusal, or null when the number is taken.
+ */
+function numberRefusal(setting: Setting, number: number): TextRefusal | null {
+  if (setting.integer === true && !Number.isInteger(number)) return { key: "settings.field.numberWhole" };
+  if (setting.minimum !== undefined && number < setting.minimum)
+    return { key: "settings.field.numberBelow", values: { minimum: boundSaid(setting.minimum) } };
+  if (setting.exclusiveMinimum !== undefined && number <= setting.exclusiveMinimum)
+    return { key: "settings.field.numberNotAbove", values: { minimum: boundSaid(setting.exclusiveMinimum) } };
+  if (setting.maximum !== undefined && number > setting.maximum)
+    return { key: "settings.field.numberAbove", values: { maximum: boundSaid(setting.maximum) } };
+  if (setting.exclusiveMaximum !== undefined && number >= setting.exclusiveMaximum)
+    return { key: "settings.field.numberNotBelow", values: { maximum: boundSaid(setting.exclusiveMaximum) } };
+  return null;
+}
+
+/**
  * Why a typed text is not a value this setting can hold, with what the sentence names.
  *
- * REFUSED WHERE IT IS TYPED, WITH THE SERVER'S OWN BOUNDS. The server refuses a bad value when the file is saved,
+ * REFUSED WHERE IT IS TYPED, WITH THE SERVER'S OWN RULES. The server refuses a bad value when the file is saved,
  * which was the first moment the reader learned it: the text had been filed as pending and echoed as typed. A
- * schedule is five cron fields, each in its range; a number stays inside the bounds the catalogue serves for it
- * (none served, none checked); a duration is a whole number and one unit. An emptied field is not refused: it asks
- * the value removed.
+ * schedule is five cron fields, each in its range, on a date that comes; a number stays inside the bounds the
+ * catalogue serves for it, strict ones included (none served, none checked), and is whole where its field is; a
+ * duration is a whole number and one unit; a path the catalogue says absolute starts at the root. An emptied
+ * field asks the value removed, and is refused only where the catalogue says the setting has no default.
  *
  * @param setting The setting edited.
  * @param text What the field holds.
  * @returns The refusal, or null when the text is a value.
  */
 export function refusalOf(setting: Setting, text: string): TextRefusal | null {
-  if (text.trim() === "") return null;
-  if (setting.type === "schedule") return validSchedule(text) ? null : { key: "settings.field.scheduleRefused" };
+  if (text.trim() === "") return setting.required === true ? { key: "settings.field.required" } : null;
+  if (setting.type === "schedule") return scheduleRefusal(text);
   if (setting.type === "duration") return validDuration(text) ? null : { key: "settings.field.durationRefused" };
+  // THE SERVER READS « ~ » AS A FOLDER'S NAME, never as the home: it is a relative path too.
+  if (setting.type === "path") return setting.absolute === true && !text.trim().startsWith("/") ? { key: "settings.field.pathRelative" } : null;
   if (setting.type !== "number") return null;
   const number = Number(text);
-  if (Number.isNaN(number)) return null;
-  if (setting.minimum !== undefined && number < setting.minimum)
-    return { key: "settings.field.numberBelow", values: { minimum: boundSaid(setting.minimum) } };
-  if (setting.maximum !== undefined && number > setting.maximum)
-    return { key: "settings.field.numberAbove", values: { maximum: boundSaid(setting.maximum) } };
-  return null;
+  return Number.isNaN(number) ? null : numberRefusal(setting, number);
 }
 
 /**

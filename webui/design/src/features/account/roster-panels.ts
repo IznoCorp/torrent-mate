@@ -58,6 +58,18 @@ export function withinReach(rights: readonly Right[], account: Schemas["Account"
 }
 
 /**
+ * The rights a role holds once one of them is switched: what `updateRole` is sent, and judges whole.
+ *
+ * @param current The rights the role holds.
+ * @param right The right switched.
+ * @param on Whether it is given (true) or withdrawn.
+ * @returns The list the change leaves.
+ */
+export function rightsAfter(current: readonly Right[], right: Right, on: boolean): Right[] {
+  return on ? [...current.filter((one) => one !== right), right] : current.filter((one) => one !== right);
+}
+
+/**
  * How many rights a role carries, in words — Admin's holds no list, it
  * bypasses every right (ruling 22), and « 0 droit » would say the opposite.
  */
@@ -182,17 +194,32 @@ function rolePanel(id: string, cache: PanelCache): PanelDescriptor | null {
       nameOffered
         ? { type: "actions", actions: [{ text: translate("screens.accounts.rename"), target: { "role-rename": role.id } }] }
         : null,
+      // WHAT THE ROLE HOLDS, SAID: twenty « Retirer » and « Donner » buttons left it to be deduced from the verbs.
+      {
+        type: "note",
+        text: role.rights.length === 0
+          ? translate("screens.accounts.roleHoldsNothing")
+          : translate("screens.accounts.roleHolds", {
+              count: role.rights.length,
+              rights: RIGHTS.filter((right) => role.rights.includes(right)).map(say).join(", "),
+            }),
+      },
       {
         type: "actions",
-        actions: RIGHTS.map((right) => {
-          const held = role.rights.includes(right);
-          return {
-            text: translate(held ? "screens.accounts.withdraw" : "screens.accounts.grant", { right: say(right) }),
-            mention: translate(`access.holders.${right}`),
-            desactive: own || !withinReach([right], manager),
-            target: { "role-right": [role.id, right, String(!held)].join(PART) },
-          };
-        }),
+        // THE RIGHTS HELD FIRST, each saying whether THIS role holds it; who holds it by default is the hint.
+        actions: [...RIGHTS.filter((right) => role.rights.includes(right)), ...RIGHTS.filter((right) => !role.rights.includes(right))]
+          .map((right) => {
+            const held = role.rights.includes(right);
+            return {
+              text: translate(held ? "screens.accounts.withdraw" : "screens.accounts.grant", { right: say(right) }),
+              mention: translate(held ? "screens.accounts.rightHeld" : "screens.accounts.rightNotHeld"),
+              infobulle: translate(`access.holders.${right}`),
+              // JUDGED AS THE SERVER JUDGES IT, on the WHOLE list the change leaves (`check_may_give_rights`): a
+              // role holding a right beyond the manager's reach takes no other change than losing that right.
+              desactive: own || !withinReach(rightsAfter(role.rights, right, !held), manager),
+              target: { "role-right": [role.id, right, String(!held)].join(PART) },
+            };
+          }),
       },
       deletable(role, roster, manager)
         ? { type: "actions", actions: [{ text: translate("screens.accounts.roleDelete.act"), ton: "danger",
@@ -321,7 +348,7 @@ export function installRosterVerbs(client: QueryClient): void {
     const [id, right, on] = value.split(PART);
     const roster = client.getQueryData<Roster>(accountsQuery.queryKey);
     const current = roster?.roles.find((one) => one.id === id)?.rights ?? [];
-    const rights = on === "true" ? [...current, right as Right] : current.filter((one) => one !== right);
+    const rights = rightsAfter(current, right as Right, on === "true");
     void change(client, () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { rights }));
   });
   registerVerb("role-rename", (id) => {

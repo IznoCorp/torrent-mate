@@ -377,7 +377,21 @@ _TV_PROVIDERS = 2
 
 
 class TvProvidersFailed(Exception):
-    """Both television providers raised: nobody could answer, which is not « nothing found »."""
+    """Both television providers raised: nobody could answer, which is not « nothing found ».
+
+    Attributes:
+        failures: What each provider raised, for a caller that tells a refused key from an outage.
+    """
+
+    def __init__(self, query: str, failures: tuple[BaseException, ...] = ()) -> None:
+        """Keep the query and what each provider raised.
+
+        Args:
+            query: The query nobody answered.
+            failures: What each provider raised.
+        """
+        super().__init__(query)
+        self.failures = failures
 
 
 def gather_tv_candidates(
@@ -413,7 +427,7 @@ def gather_tv_candidates(
     """
     tvdb_rows: list[SearchResult] = []
     tmdb_rows: list[SearchResult] = []
-    failures = 0
+    failures: list[BaseException] = []
     try:
         tvdb_rows = list(tvdb_client.search_series(query, year))
         if not tvdb_rows:
@@ -424,13 +438,13 @@ def gather_tv_candidates(
             if restored is not None:
                 tvdb_rows = _exact_title_hits(list(tvdb_client.search_series(restored, year)), query)
     except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
-        failures += 1
+        failures.append(exc)
         log.warning("search_tv_provider_degraded", provider="tvdb", query=query, error=str(exc))
     try:
         tmdb_rows = list(tmdb_client.search_tv(query, year))
     except Exception as exc:  # noqa: BLE001 — same contract
-        failures += 1
+        failures.append(exc)
         log.warning("search_tv_provider_degraded", provider="tmdb", query=query, error=str(exc))
-    if raise_when_all_fail and failures == _TV_PROVIDERS:
-        raise TvProvidersFailed(query)
+    if raise_when_all_fail and len(failures) == _TV_PROVIDERS:
+        raise TvProvidersFailed(query, tuple(failures))
     return merge_tv_results(tvdb_rows, tmdb_rows)

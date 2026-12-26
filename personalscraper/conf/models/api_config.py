@@ -584,14 +584,16 @@ class TrackerEconomyConfig(_StrictModel):
             Finite and >= 0 when set.
     """
 
-    target_ratio: float
-    min_ratio: float = 1.0
-    account_min_ratio: float | None = None
+    # The floors are declared on the fields as well as checked below: Réglages reads a number's bounds from
+    # its field, and refuses a negative ratio where it is typed.
+    target_ratio: float = Field(ge=0)
+    min_ratio: float = Field(default=1.0, ge=0)
+    account_min_ratio: float | None = Field(default=None, ge=0)
     seed_time_only: bool = False
     # Marked ``duration``, the setting type Réglages reads: the file writes them with a unit.
     min_seed_time: int = Field(json_schema_extra={"duration": True})
     hit_and_run_grace: int = Field(default=0, json_schema_extra={"duration": True})
-    alert_threshold: float | None = DEFAULT_ALERT_THRESHOLD
+    alert_threshold: float | None = Field(default=DEFAULT_ALERT_THRESHOLD, ge=0)
 
     @field_validator("min_seed_time", "hit_and_run_grace", mode="before")
     @classmethod

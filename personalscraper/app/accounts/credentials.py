@@ -278,6 +278,10 @@ class CredentialService:
     def set_password(self, email: str, password: str) -> None:
         """Give an account a password — the server's door of last resort (the CLI's only).
 
+        Every session of the account ends with it, in the same transaction: this door is used
+        when a password is lost or leaked, and a session opened with the old one would keep
+        the account for whoever holds it.
+
         Args:
             email: The account's e-mail, whatever its case.
             password: The new password; only its scrypt hash is kept.
@@ -294,8 +298,13 @@ class CredentialService:
         account = store.accounts.account_by_email(email)
         if account is None:
             raise AppNotFound("No account has this e-mail.", code=RefusalCode.ACCOUNT_UNKNOWN)
-        store.accounts.set_password_hash(account.id, hash_password(password), now=self._clock())
-        log.info("account_password_set", account_id=account.id)
+        # scrypt runs before the writer lock is taken.
+        new_hash = hash_password(password)
+        with store.immediate():
+            now = self._clock()
+            store.accounts.set_password_hash(account.id, new_hash, now=now)
+            revoked = store.sessions.revoke_sessions_of(account.id, except_id=None, now=now)
+        log.info("account_password_set", account_id=account.id, sessions_revoked=revoked)
 
     def create_owner(self, *, email: str, name: str, password: str, plex: OwnerPlexIdentity) -> AccountId:
         """Seed the managed server's owner: an Admin account linked to its plex.tv identity as ``owner``.

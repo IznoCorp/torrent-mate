@@ -302,9 +302,11 @@ describe("a save is some keys over the version read (K8-G6)", () => {
 describe("the settings are served without words (K8-G7)", () => {
   it("drops every sentence from the schemas", () => {
     expect(Object.keys(SCHEMAS.SettingsTopic.properties)).toEqual(["id", "fileNames", "files", "settings"]);
-    // THE TWO BOUNDS ARE FIGURES, not words: what a number's field takes, so a text is refused where it is typed.
-    expect(Object.keys(SCHEMAS.Setting.properties).sort())
-      .toEqual(["file", "key", "maximum", "minimum", "precision", "raw", "type", "written"]);
+    // THE RULES ARE FIGURES, MARKS AND NAMES, not words: what a field takes, so a value is refused where it is typed.
+    expect(Object.keys(SCHEMAS.Setting.properties).sort()).toEqual([
+      "absolute", "choices", "exclusiveMaximum", "exclusiveMinimum", "file", "integer", "key", "maximum", "minimum",
+      "precision", "raw", "required", "type", "written",
+    ]);
     expect(Object.keys(SCHEMAS.Secret.properties).sort()).toEqual(["defined", "key"]);
   });
 

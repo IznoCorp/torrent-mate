@@ -1268,3 +1268,18 @@ def test_a_freeleech_only_tracker_that_is_not_configured_is_refused(rig: Rig, wr
 
     assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
     assert rig.snapshot() == before
+
+
+def test_a_relative_path_is_refused_where_the_path_must_be_absolute(rig: Rig, writer: Actor) -> None:
+    """A relative transit folder typed in the interface is refused: the loader would resolve it under the checkout.
+
+    Preprod reading of 2026-12-26: « relatif/dossier » was taken for ``paths.staging_dir``; saved, the media in
+    transit would have been staged inside the deployment's own directory.
+    """
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refusal:
+        rig.save.update(writer, "paths", {"paths.staging_dir": "relative/folder"}, rig.digest("paths"))
+
+    assert refusal.value.params == {"keys": ["paths.staging_dir"], "codes": ["path_relative"]}
+    assert rig.snapshot() == before

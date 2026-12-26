@@ -235,6 +235,9 @@ class AcquireConfig(_StrictModel):
     )
     max_release_size_gb: float | None = Field(
         default=None,
+        # Declared on the field, not only in the validator below: Réglages reads the bound from here and
+        # refuses a ceiling of zero where it is typed.
+        gt=0,
         description=(
             "The size above which no release is taken, in decimal gigabytes. None = no ceiling. "
             "Applies to the engine's own choice and to a release a person picks."
@@ -242,6 +245,8 @@ class AcquireConfig(_StrictModel):
     )
     freeleech_only_trackers: list[str] = Field(
         default_factory=list,
+        # Réglages serves the configured trackers' names with this list, and refuses another where typed.
+        json_schema_extra={"choices_from": "tracker.providers"},
         description=(
             "The trackers (their tracker.providers name) of which only a freeleech release is taken. "
             "A release the tracker does not state freeleech is refused: unknown is never free."

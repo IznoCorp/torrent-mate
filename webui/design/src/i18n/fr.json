@@ -351,7 +351,23 @@
       "moveDownAria": "Descendre {{value}}",
       "scheduleFormat": "minute heure jour mois jour-de-semaine",
       "scheduleRefused": "Ce passage n'est pas lisible : il s'écrit en cinq champs, minute, heure, jour du mois, mois et jour de la semaine (« 40 3 * * * » pour tous les jours à 3 h 40). Rien n'a été retenu.",
-      "emptyRow": "Saisissez une valeur avant de valider : une ligne vide n'ajoute rien."
+      "emptyRow": "Saisissez une valeur avant de valider : une ligne vide n'ajoute rien.",
+      "numberNotAbove": "Cette valeur doit être supérieure à {{minimum}}. Rien n'a été retenu.",
+      "numberNotBelow": "Cette valeur doit rester inférieure à {{maximum}}. Rien n'a été retenu.",
+      "numberWhole": "Cette valeur est un nombre entier : pas de décimale. Rien n'a été retenu.",
+      "required": "Ce réglage ne peut pas rester vide : il n'a pas de valeur par défaut. Rien n'a été retenu.",
+      "pathRelative": "Ce chemin doit être absolu : il commence par « / ». Rien n'a été retenu.",
+      "scheduleFieldOut": "Ce passage n'est pas pris : {{field}} (« {{typed}} ») va de {{low}} à {{high}}, avec un pas d'au moins 1. Rien n'a été retenu.",
+      "scheduleNever": "Ce passage ne se déclencherait jamais : aucun des mois nommés n'a ce jour. Rien n'a été retenu.",
+      "scheduleFields": {
+        "0": "la minute",
+        "1": "l'heure",
+        "2": "le jour du mois",
+        "3": "le mois",
+        "4": "le jour de la semaine"
+      },
+      "notAChoice": "« {{value}} » n'est pas un nom que cette liste accepte. Noms possibles : {{choices}}. Rien n'a été ajouté.",
+      "noChoice": "« {{value}} » n'a pas été ajouté : aucune valeur n'est possible pour cette liste tant que rien n'est configuré."
     },
     "topics": {
       "rangement": {
@@ -496,7 +512,51 @@
       "isolation": "Rien n'a été enregistré : une valeur désigne ce qui appartient à un autre environnement.",
       "overridden_locally": "Rien n'a été enregistré : sur cette machine, local.json5 remplace ce réglage, qui se modifie à la main.",
       "invalid_pattern": "Rien n'a été enregistré : le motif d'une règle de catégorie n'est pas une expression régulière valide.",
-      "whole": "Rien n'a été enregistré : la configuration, prise dans son ensemble, ne serait plus valide."
+      "whole": "Rien n'a été enregistré : la configuration, prise dans son ensemble, ne serait plus valide.",
+      "path_relative": "Rien n'a été enregistré : ce chemin doit être absolu, il commence par « / »."
+    },
+    "structure": {
+      "keys": {
+        "id": "Identifiant",
+        "path": "Chemin",
+        "categories": "Catégories",
+        "name": "Nom",
+        "role": "Rôle",
+        "file_type": "Type de fichier",
+        "max_age_hours": "Âge de la sortie, jusqu'à",
+        "interval_minutes": "Recherche toutes les",
+        "field": "Critère",
+        "prefer": "Préférence",
+        "thresholds": "Seuils",
+        "values": "Valeurs",
+        "weight": "Poids"
+      },
+      "values": {
+        "categories": {
+          "movies": "Films",
+          "movies_animation": "Films d'animation",
+          "movies_documentary": "Documentaires",
+          "tv_shows": "Séries",
+          "tv_shows_animation": "Séries d'animation",
+          "tv_shows_documentary": "Séries documentaires",
+          "anime": "Animés",
+          "tv_programs": "Émissions",
+          "standup": "Spectacles",
+          "theater": "Théâtre",
+          "audiobooks": "Livres audio"
+        },
+        "role": {
+          "ingest": "arrivée des téléchargements"
+        },
+        "file_type": {
+          "movie": "film",
+          "tvshow": "série",
+          "ebook": "livre numérique",
+          "audio": "audio",
+          "app": "application",
+          "other": "autre"
+        }
+      }
     }
   },
   "screens": {
@@ -2001,7 +2061,7 @@
       "transportSub": "le cookie n'est envoyé que sur une connexion sûre",
       "where": "Où elle vit",
       "whereValue": "sur le serveur",
-      "whereSub": "la session EST le cookie ; se déconnecter demande au serveur de le lâcher, et l'écran ne fait que refléter ce qui a déjà eu lieu",
+      "whereSub": "votre navigateur ne garde qu'un cookie qui la désigne ; vous déconnecter la ferme sur le serveur",
       "signOut": "Se déconnecter",
       "role": "Rôle",
       "roleSub": "un seul par compte ; ses droits sont les vôtres",
@@ -2356,7 +2416,8 @@
       "conflictFiles_other": " {{files}} ont changé sur le disque pendant que vous les éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
       "replayConflict": "Conflit de version : {{files}} a changé sur le disque avant le retour du réseau. Rien n'y a été écrit.",
       "defaultProfileTitle": "Profil de qualité par défaut",
-      "defaultProfileSubtitle": "Les pistes audio qu'une release doit porter, pour tous les suivis."
+      "defaultProfileSubtitle": "Les pistes audio qu'une release doit porter, pour tous les suivis.",
+      "restartHeld": "Hors connexion : le redémarrage n'a pas encore été demandé au service. Il partira au retour du réseau."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -2472,7 +2533,12 @@
       "adminOwnerOnly": "Seul le propriétaire du serveur Plex promeut un compte Admin.",
       "ownerOnly": "réservé au propriétaire",
       "ownerStaysAdmin": "Le compte du propriétaire du serveur Plex reste Admin : sinon, plus personne ne pourrait redonner le rôle Admin.",
-      "ownerStays": "le propriétaire reste Admin"
+      "ownerStays": "le propriétaire reste Admin",
+      "roleHolds_one": "Ce rôle détient {{count}} droit : {{rights}}.",
+      "roleHolds_other": "Ce rôle détient {{count}} droits : {{rights}}.",
+      "roleHoldsNothing": "Ce rôle ne détient aucun droit.",
+      "rightHeld": "détenu",
+      "rightNotHeld": "non détenu"
     },
     "crossSeed": {
       "states": {
@@ -3064,7 +3130,10 @@
       "savedToast": "Enregistré — {{files}}.",
       "commit": "Valider",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
-      "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente."
+      "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
+      "choices": "Cette liste ne prend que ces noms : {{names}}.",
+      "noChoices": "Cette liste ne peut rien recevoir pour l'instant : rien de ce qu'elle nomme n'est configuré.",
+      "close": "Fermer"
     },
     "sort": {
       "title": "Trier la médiathèque",
@@ -3819,7 +3888,8 @@
       "outside_sandbox": "Re-scrape refusé : ce média est hors des dossiers de cet environnement."
     },
     "provider": {
-      "unavailable": "Le fournisseur de métadonnées ne répond pas : réessayez dans un instant."
+      "unavailable": "Le fournisseur de métadonnées ne répond pas : réessayez dans un instant.",
+      "key_refused": "Le fournisseur de métadonnées refuse la clé qui lui est donnée : réessayer n'y changera rien, la clé est à corriger dans les réglages."
     },
     "library": {
       "locked": "Le pipeline est en cours : la médiathèque ne se modifie pas pendant qu'il tourne. Réessayez à la fin de l'exécution.",

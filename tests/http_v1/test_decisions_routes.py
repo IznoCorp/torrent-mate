@@ -242,6 +242,38 @@ class TestReadDecisions:
             },
         ]
 
+    def test_a_requester_reads_no_decision_on_a_medium_that_is_not_its_own(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Without ``acquisition.see.others`` the decisions are scoped as the staging cards are.
+
+        A requester account read every decision, with the folder's staging path and the candidates, whoever
+        the medium was for (BUGS.md, old row 653): here two folders nobody asked for, the owner's, one pending
+        and one settled.
+        """
+        client = v1_client(rights=frozenset({Right.ACQUISITION_REQUEST}))
+        folder, _ = _movie_folder(test_config)
+        _pending(test_config, folder)
+        other, _ = _movie_folder(test_config, "Arrival (2016)")
+        _resolved(test_config, other)
+
+        response = client.get("/decisions/")
+
+        assert response.status_code == 200
+        assert response.json() == {"pending": [], "settled": []}
+        assert str(folder) not in response.text
+
+    def test_a_reader_of_everyone_s_still_reads_them_all(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """``acquisition.see.others`` reads every decision, a settled one whose folder left the staging too."""
+        client = v1_client(rights=_READER)
+        folder, _ = _movie_folder(test_config)
+        _resolved(test_config, folder)
+        shutil.rmtree(folder)
+
+        assert [one["folder"] for one in client.get("/decisions/").json()["settled"]] == [str(folder)]
+
     def test_a_settled_decision_names_its_id_its_choice_and_who_settled_it(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:

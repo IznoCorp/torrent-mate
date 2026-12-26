@@ -101,6 +101,23 @@ class CategoryRule(_StrictModel):
 
     category: str = Field(..., description="Resulting category_id when this rule matches.")
 
+    @field_validator("path_contains", "path_regex", "title_regex", "tmdb_genre_contains", "tmdb_keyword", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        """Read an empty pattern as no pattern, once, for every reader of the rule.
+
+        The validator below counted an empty string as unset while the classifier tested ``is not None``:
+        a rule holding ``path_contains: ""`` beside its real pattern loaded, and matched every medium (the
+        empty string is in every path). Stored as ``None``, the two cannot disagree.
+
+        Args:
+            value: The pattern as written.
+
+        Returns:
+            ``None`` for an empty string or an empty list, the value unchanged otherwise.
+        """
+        return None if isinstance(value, (str, list)) and len(value) == 0 else value
+
     @field_validator("path_regex", "title_regex")
     @classmethod
     def _pattern_compiles(cls, value: str | None) -> str | None:

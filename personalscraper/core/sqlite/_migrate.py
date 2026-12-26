@@ -90,6 +90,153 @@ def _snapshot(conn: sqlite3.Connection, bak_path: Path) -> None:
     os.replace(partial, bak_path)
 
 
+def _schema_state(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Read what tells whether a script changed the store's schema: its version and its schema cookie.
+
+    Args:
+        conn: Open connection to the store.
+
+    Returns:
+        ``PRAGMA user_version`` and ``PRAGMA schema_version`` (SQLite raises the second at every
+        schema change).
+    """
+    return (
+        conn.execute("PRAGMA user_version").fetchone()[0],
+        conn.execute("PRAGMA schema_version").fetchone()[0],
+    )
+
+
+def _commits_seen(witness: sqlite3.Connection | None) -> int | None:
+    """Read, from a second connection, the counter SQLite raises at every commit made to the store.
+
+    ``PRAGMA data_version`` changes on a connection when ANOTHER connection commits, and only
+    then: a transaction that was rolled back, by the script, by the runner or by SQLite itself
+    (a full disk, an I/O error), leaves it as it was.
+
+    Args:
+        witness: A connection to the store other than the one the script runs on, or ``None``.
+
+    Returns:
+        The counter, or ``None`` when there is no witness or it could not read the store.
+    """
+    if witness is None:
+        return None
+    try:
+        version: int = witness.execute("PRAGMA data_version").fetchone()[0]
+    except sqlite3.Error:
+        return None
+    return version
+
+
+def _restore(conn: sqlite3.Connection, bak_path: Path) -> None:
+    """Copy a pre-migration backup back into the store *conn* is open on, through SQLite.
+
+    The backup API writes the store's pages in one write transaction of *conn*: in WAL mode the
+    restore goes through the WAL like any commit, so a process holding the store open reads the
+    restored store whole, and the file is never rewritten under it.
+
+    Args:
+        conn: Open connection to the store, outside any transaction.
+        bak_path: The backup taken before the failed script.
+    """
+    source = sqlite3.connect(bak_path)
+    try:
+        source.backup(conn)
+    finally:
+        source.close()
+
+
+def _undo_failed_script(
+    conn: sqlite3.Connection,
+    ver: int,
+    bak_path: Path | None,
+    schema_before: tuple[int, int],
+    witness: sqlite3.Connection | None,
+    commits_before: int | None,
+) -> None:
+    """Undo a script that failed, never by writing over the store file, then close *conn* and *witness*.
+
+    The store is shared by the processes of its environment, in WAL mode. Writing the backup's
+    bytes over the main file left their ``-wal`` untouched (a half-applied change stayed what every
+    reader saw, over a file that no longer matched it) and erased whatever another process had
+    committed since the snapshot. So:
+
+    - a script of which nothing was committed is undone by the rollback (its own transaction still
+      open, or one SQLite ended itself on a full disk or an I/O error), and the store is then as
+      it was before the script: nothing is restored, nothing overwritten;
+    - a script that committed part of itself is restored through SQLite's backup API onto *conn*:
+      one write transaction every open connection reads whole.
+
+    What tells the two apart is whether a commit reached the store: the schema state *conn* reads,
+    and the commit counter the witness reads. A witness that could not read counts as a commit
+    only when the script had left its transaction.
+
+    A restore that fails in its turn (a full disk fails it as it failed the script) is logged with
+    the backup's path and raises nothing: the script's failure is what the caller is told, and the
+    connections are closed whatever happened.
+
+    Args:
+        conn: The connection the script failed on.
+        ver: The script's number.
+        bak_path: The snapshot taken before the script, or ``None`` when none was.
+        schema_before: :func:`_schema_state` read before the script.
+        witness: The second connection opened before the script, or ``None``.
+        commits_before: :func:`_commits_seen` read on the witness before the script.
+    """
+    failed_in_transaction = conn.in_transaction
+    safe_rollback(conn)
+    try:
+        commits_after = _commits_seen(witness)
+        if commits_before is None or commits_after is None:
+            committed = not failed_in_transaction
+        else:
+            committed = commits_after != commits_before
+        if (committed or _schema_state(conn) != schema_before) and bak_path is not None and bak_path.exists():
+            _restore(conn, bak_path)
+    except (sqlite3.Error, OSError) as restore_exc:
+        log.error(
+            "core.sqlite.migration.restore_failed",
+            version=ver,
+            backup=str(bak_path) if bak_path is not None else None,
+            error=str(restore_exc),
+        )
+    finally:
+        if witness is not None:
+            witness.close()
+        conn.close()
+
+
+def refuse_shared_numbers(conn: sqlite3.Connection, dir_: Path) -> None:
+    """Refuse a directory in which two scripts share a number.
+
+    The runner applies the scripts above the store's version in number order: of two scripts
+    sharing a number, the first raised the version and the second was skipped, saying nothing.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` to the store; closed before the refusal.
+        dir_: Directory that holds the store's ``*.sql`` scripts.
+
+    Raises:
+        SqliteMigrationError: Two scripts share a number; the message names them, and nothing
+            was snapshotted, migrated or written.
+    """
+    by_number: dict[int, list[str]] = {}
+    for path in sorted(dir_.glob("*.sql")):
+        if not path.is_file():
+            continue
+        try:
+            by_number.setdefault(_migration_version(path), []).append(path.name)
+        except (ValueError, IndexError):
+            continue  # the runner warns of an unparseable name and skips it
+    shared = [names for names in by_number.values() if len(names) > 1]
+    if not shared:
+        return
+    named = "; ".join(" and ".join(names) for names in shared)
+    log.error("core.sqlite.migration.shared_number", scripts=named)
+    conn.close()
+    raise SqliteMigrationError(f"Migration scripts share a number, one would be skipped: {named}")
+
+
 def refuse_newer_schema(conn: sqlite3.Connection, dir_: Path) -> None:
     """Refuse a store whose schema is newer than the code's highest migration.
 
@@ -213,9 +360,14 @@ def apply_migrations(
        the script, and the next attempt snapshots a whole store, never a
        half-applied one.
     3. **Success** — log ``core.sqlite.migration.applied`` with the version number.
-    4. **Failure** — restore the DB from the snapshot (if one was taken), log
-       ``core.sqlite.migration.failed``, and raise an exception
-       (chained from the original exception).
+    4. **Failure** — log ``core.sqlite.migration.failed``, roll back, and raise an exception
+       (chained from the original exception). A script of which nothing was committed (it failed
+       inside its own transaction, or SQLite ended that transaction itself: a full disk, an I/O
+       error) is undone by the rollback and nothing is restored; one that committed part of
+       itself is restored from the snapshot (if one was taken) through SQLite's backup API, never
+       by writing over the store file: the processes that hold the store open read the restore
+       whole. A restore that fails in its turn is logged (``core.sqlite.migration.restore_failed``,
+       with the backup's path) and changes nothing to what is raised.
 
     A directory that holds a baseline (``<NNN>_baseline.sql``, the whole schema at version ``NNN``)
     is no chain: an empty store takes the script, a store at ``NNN`` is left alone, and any other
@@ -241,6 +393,8 @@ def apply_migrations(
     Raises:
         SqliteSchemaNewerError: When the store's ``user_version`` is higher than
             the highest script number in *dir_*.
+        SqliteMigrationError: Also when two scripts of *dir_* share a number
+            (:func:`refuse_shared_numbers`), whatever ``error_factory`` is: none was attempted.
         SqliteBaselineError: When *dir_* holds a baseline (``<NNN>_baseline.sql``) and the store
             is neither empty nor at ``NNN``; it is refused whole, before any snapshot.
         SqliteMigrationError: When a migration script fails and no
@@ -248,12 +402,10 @@ def apply_migrations(
         BaseException: Whatever ``error_factory(version)`` returns, when supplied.
 
             **Closed-connection invariant**: on EVERY failure path *conn* has
-            already been ``.close()``-d. With a snapshot, because restoring it
-            overwrites the DB file on disk and that requires the active
-            connection closed. Without one, because a script that fails inside
-            its own ``BEGIN`` leaves an open transaction holding the writer
-            lock — the connection is rolled back and closed rather than handed
-            back poisoned. Callers MUST re-open a fresh connection before
+            already been ``.close()``-d, a failed restore included: a script that
+            fails inside its own ``BEGIN`` leaves an open transaction holding the
+            writer lock — the connection is rolled back and closed rather than
+            handed back poisoned. Callers MUST re-open a fresh connection before
             issuing further queries; reusing the closed *conn* will raise
             ``sqlite3.ProgrammingError``.
     """
@@ -270,6 +422,7 @@ def apply_migrations(
 
     refuse_newer_schema(conn, dir_)
     refuse_unbaselined(conn, dir_)
+    refuse_shared_numbers(conn, dir_)
 
     # A store with no schema object at all (a file just created, or left empty) has nothing a
     # snapshot could protect: judged once, before the first script, so the later scripts of the
@@ -307,6 +460,10 @@ def apply_migrations(
 
         # --- Step 2: apply the script ---
         sql_text = script.read_text(encoding="utf-8")
+        before = _schema_state(conn)
+        # Only a store that has a snapshot can be restored, so only it needs the witness.
+        witness = sqlite3.connect(db_path) if bak_path is not None and db_path is not None else None
+        commits_before = _commits_seen(witness)
         try:
             conn.executescript(sql_text)
         except Exception as exc:  # catch-all so we can restore + re-raise
@@ -315,39 +472,12 @@ def apply_migrations(
                 version=ver,
                 error=str(exc),
             )
-            # --- Step 4 (failure path): restore from snapshot ---
-            #
-            # KNOWN LIMITATION (PR #320 review, M8 — OPEN, not fixed here): this
-            # restore rewrites the DB FILE under whatever other processes have it
-            # open. On this host acquire.db and library.db are shared by the web
-            # app, the watcher and the crons, all in WAL mode. A raw file
-            # overwrite leaves their `-wal` / `-shm` siblings untouched, so a
-            # live reader can keep serving pages from a WAL that no longer
-            # describes the file beneath it. A correct restore has to fence the
-            # other readers (or restore through the SQLite backup API onto a
-            # freshly-opened connection with its WAL removed), which is a
-            # migration-runner redesign, not a review fix.
-            if bak_path is not None and db_path is not None and bak_path.exists():
-                conn.close()
-                db_path.write_bytes(bak_path.read_bytes())
-                # Re-open the connection in-place so the caller still holds a valid conn.
-                # We cannot reassign the caller's local variable, but we can copy the
-                # restored file's pages back into the existing connection object via
-                # the backup API.  However, since conn is now closed we cannot use it.
-                # The contract: caller must re-open after error.
-            else:
-                # No snapshot to restore (in-memory DB, or the backup was never
-                # taken). The failed script may have left an OPEN transaction —
-                # 008's explicit BEGIN does exactly that when a statement inside
-                # it raises. Raising without closing it left the caller holding a
-                # connection with `in_transaction=True`, which silently held the
-                # writer lock and made every later write on it fail. Roll back
-                # and close before raising, mirroring the restore branch.
-                safe_rollback(conn)
-                conn.close()
+            _undo_failed_script(conn, ver, bak_path, before, witness, commits_before)
             raise (
                 error_factory(ver) if error_factory is not None else SqliteMigrationError(f"Migration {ver} failed")
             ) from exc
+        if witness is not None:
+            witness.close()
 
         # --- Step 3 (success): log and advance current_version tracker ---
         log.info(

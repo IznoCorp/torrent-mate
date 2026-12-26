@@ -77,7 +77,7 @@ describe("a text outside what the server takes", () => {
   it.each(["61 25 * * *", "60 3 * * *", "0 24 * * *", "0 0 0 * *", "0 0 32 * *", "0 0 * 13 *", "0 0 * * 8",
     "*/0 * * * *", "30-10 * * * *"])("refuses the schedule « %s », a figure out of its field's range", async (typed) => {
     const { refusedText } = await import("./state");
-    expect(refusedText(schedule, typed)).toBe("settings.field.scheduleRefused");
+    expect(refusedText(schedule, typed)).toBe("settings.field.scheduleFieldOut");
   });
 
   it.each(["59 23 31 12 7", "0 0 1 1 0", "*/15 0-23 1,15 * 1-5", "5/10 * * * *"])(

@@ -35,13 +35,13 @@ class TestTrackerEconomyConfig:
             TrackerEconomyConfig(target_ratio=0.5, min_ratio=1.0, min_seed_time=0)
 
     def test_negative_target_ratio_rejected(self) -> None:
-        """Negative target_ratio raises ValidationError."""
-        with pytest.raises(ValidationError, match=r"target_ratio \(-1.0\) must be >= min_ratio"):
+        """Negative target_ratio raises ValidationError, on the field's own bound (the one the settings serve)."""
+        with pytest.raises(ValidationError, match=r"target_ratio\n.*greater than or equal to 0"):
             TrackerEconomyConfig(target_ratio=-1.0, min_seed_time=0)
 
     def test_negative_min_ratio_rejected(self) -> None:
         """Negative min_ratio raises ValidationError."""
-        with pytest.raises(ValidationError, match="min_ratio must be >= 0"):
+        with pytest.raises(ValidationError, match=r"min_ratio\n.*greater than or equal to 0"):
             TrackerEconomyConfig(target_ratio=1.0, min_ratio=-0.1, min_seed_time=0)
 
     def test_extra_field_rejected(self) -> None:
@@ -81,8 +81,8 @@ class TestTrackerEconomyConfig:
             TrackerEconomyConfig(target_ratio=1.0, min_seed_time="-3h")  # type: ignore[arg-type]
 
     def test_nan_target_ratio_rejected(self) -> None:
-        """NaN target_ratio raises ValidationError (finiteness guard catches it)."""
-        with pytest.raises(ValidationError, match="finite"):
+        """NaN target_ratio raises ValidationError (no NaN is at or above the field's bound)."""
+        with pytest.raises(ValidationError, match=r"target_ratio\n.*greater than or equal to 0"):
             TrackerEconomyConfig(target_ratio=float("nan"), min_seed_time=0)
 
     def test_inf_target_ratio_rejected(self) -> None:
@@ -91,8 +91,8 @@ class TestTrackerEconomyConfig:
             TrackerEconomyConfig(target_ratio=float("inf"), min_seed_time=0)
 
     def test_nan_min_ratio_rejected(self) -> None:
-        """NaN min_ratio raises ValidationError (pins the min_ratio finiteness branch)."""
-        with pytest.raises(ValidationError, match="finite"):
+        """NaN min_ratio raises ValidationError (no NaN is at or above the field's bound)."""
+        with pytest.raises(ValidationError, match=r"min_ratio\n.*greater than or equal to 0"):
             TrackerEconomyConfig(target_ratio=2.0, min_ratio=float("nan"), min_seed_time=0)
 
     def test_inf_min_ratio_rejected(self) -> None:

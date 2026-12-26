@@ -23,6 +23,12 @@ class SettingModel(ContractModel):
         precision: How many decimals it is written with; left out when it has none.
         minimum: The smallest number it takes; left out when its field declares none.
         maximum: The largest number it takes; left out when its field declares none.
+        exclusive_minimum: The number it must stay strictly above; left out when its field declares none.
+        exclusive_maximum: The number it must stay strictly under; left out when its field declares none.
+        integer: Whether it takes whole numbers only; left out when it does not.
+        required: Whether it cannot be emptied; left out when it can.
+        absolute: Whether its path must be absolute; left out when it need not.
+        choices: The only values its items may take; left out when any value is taken.
         written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.
     """
 
@@ -33,6 +39,12 @@ class SettingModel(ContractModel):
     precision: int = 0
     minimum: float = 0
     maximum: float = 0
+    exclusive_minimum: float = 0
+    exclusive_maximum: float = 0
+    integer: bool = False
+    required: bool = False
+    absolute: bool = False
+    choices: list[str] = []
     written: bool = True
 
     @classmethod
@@ -59,6 +71,18 @@ class SettingModel(ContractModel):
             fields["minimum"] = setting.minimum
         if setting.maximum is not None:
             fields["maximum"] = setting.maximum
+        if setting.exclusive_minimum is not None:
+            fields["exclusive_minimum"] = setting.exclusive_minimum
+        if setting.exclusive_maximum is not None:
+            fields["exclusive_maximum"] = setting.exclusive_maximum
+        if setting.whole:
+            fields["integer"] = True
+        if setting.required:
+            fields["required"] = True
+        if setting.absolute:
+            fields["absolute"] = True
+        if setting.choices is not None:
+            fields["choices"] = list(setting.choices)
         return cls(**fields)
 
 

@@ -72,6 +72,7 @@
     "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
   },
   "provider": {
+    "key_refused": "Un fournisseur de métadonnées refuse la clé qui lui est donnée ; corrigez-la dans les réglages.",
     "unavailable": "Un fournisseur de métadonnées n'a pas répondu ; réessayez plus tard."
   },
   "library": {
