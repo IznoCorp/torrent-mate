@@ -13,7 +13,9 @@ from typing import ClassVar
 
 # The acquire store's refusal to open while a quarantined copy lies beside it, named here for the v1
 # interface, which never imports the engine: it answers it ``acquisition.store_quarantined``.
-from personalscraper.acquire.errors import AcquireCorruptError as AcquireStoreQuarantined  # noqa: F401
+from personalscraper.acquire.errors import AcquireCorruptError
+
+AcquireStoreQuarantined = AcquireCorruptError
 
 #: The typed facts a refusal carries for the interface's sentence — never a sentence.
 type RefusalParams = Mapping[str, str | int | float | bool | list[str]]
