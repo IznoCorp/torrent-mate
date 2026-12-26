@@ -90,19 +90,23 @@ was really played, and what is left. He validates, or sends back the faulty jour
 ### The switchover
 
 His word: « B puis C, bascule dès B en production vers la v1, C dans la foulé pour finir le
-travail ». Production moves to v1 once these are delivered, target mid-January 2027:
+travail ». Production moves to v1 once these are delivered, in the first week of
+January 2027 at the earliest (his ruling of 2026-12-26):
 
 1. the two waves;
 2. his test of the preprod, and his returns fixed;
 3. what the switchover needs (detail in § 5, « The switchover's own needs »):
-   - the encrypted backup of the secrets, which needs his key pair (he gives the public half);
-   - the settings validated on dev and the preprod carried to production's overlay, `config-prod`;
+   - the encrypted backup of the secrets: the script is built, it needs his key pair (he gives the
+     public half);
+   - the settings validated on dev and the preprod carried to production's overlay, `config-prod`: the
+     command is built, it runs on the day;
    - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
      rehearsed on copies of his real data on 2026-12-26;
-4. the ratio module in its form B (§ 5, « The ratio module »). Its first brick is merged: the cost
-   limits (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540), its
-   second the ledger and forecast per tracker (migration 053), its third the stored cost of each release
-   and the yield of each torrent (migration 054). The cost-aware ranking is still to build.
+4. the measures of the ratio module's form B (§ 5, « The ratio module »): **merged**. The cost limits
+   (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540), the ledger and
+   forecast per tracker (torrent-mate#1559), the cost of each release and the yield of each torrent
+   (torrent-mate#1560). The switchover does not wait for the cost-aware ranking: his ruling of
+   2026-12-26. It is turned on afterwards, tuned on production's real grabs.
 
 Everything else he asked and is not delivered is built afterwards, on v1 in production (§ 5).
 
@@ -191,11 +195,13 @@ of his replaced, is not here.
   torrent-mate#1529).
 - **The switchover's own needs:**
   - *Settings carried to production* — his word of 2026-12-23, as recorded: the dev configuration
-    follows on staging, and on to prod at the switchover. Missing: a written step that shows the
-    difference between the dev or preprod overlay and production's before applying it; the day's
-    table of steps, which `docs/reference/operations.md` cites and no tracked file holds; the
-    environment-file checklist (FCM file, push key, tracker keys, Trakt id, recommendation sources);
-    the step `torrents adopt --apply` for the tags of his legacy torrents (his ruling A of 2026-12-08).
+    follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows
+    each key that differs and checks the secrets file by name, and carries them on the day alone; the
+    day's table of steps, with `torrents adopt --apply` for the tags of his legacy torrents (his ruling A
+    of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». Missing: his word on what
+    acts on c411 by itself in production (cross-seed, publication), and the run of the day.
+  - *What stands in the way of the promotion* (read on 2026-12-26): v1's clone is built on an older
+    commit than `staging`'s; the day's order rebuilds it.
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
     seeding obligations and ratio states, cross-seed history, the destructive journal; the index
     rebuilt by a full scan). Rehearsed on 2026-12-26 on copies of production's stores: the six families
@@ -204,14 +210,16 @@ of his replaced, is not here.
     back; `reprise --verify` checks it and `--undo` takes it back. Missing: the run of the day, whose
     order is in `docs/reference/operations.md`, « The data take-over ».
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
-    2026-12-21). The snapshots and the weekly copy run on the machine; missing: the secrets archive,
-    which waits for his key pair (his public certificate); the scripts versioned; a paragraph in
-    `operations.md`.
+    2026-12-21). The snapshots and the weekly copy run on the machine. The scripts are versioned
+    (`tm-data-snapshot.sh`, `tm_snapshot_check.py`, `tm_secrets_backup.py`; `operations.md`, « The
+    backups »). Missing: installing them on the machine, needed before the day (the script that runs
+    today fails on a store no process holds open), and the secrets archive, which waits for his key pair.
   - *digitalcore in production* — « 2 nouveaux trackers : https://torr9.net/ et
     https://digitalcore.club/ » (2026-06-01). On in dev and on the preprod; it reaches production
     with v1. His later word (2026-10-04) says its releases rarely hold French audio, so the language
     filter refuses most of them.
-- **The ratio module, form B** — below.
+- **The ratio module, form B** — below: its parts 1, 2 and 4 are merged; its part 3, the cost-aware
+  ranking, is not awaited.
 
 ### The ratio module
 
@@ -238,7 +246,8 @@ and 4 below); they decide nothing. Nothing downloads to seed. The module left th
 on 2026-12-15 (torrent-mate#1304); the issues torrent-mate#173, torrent-mate#175 and torrent-mate#176
 are still open.
 
-- **Form B, before the switchover** — pilot, and spend less:
+- **Form B** — pilot, and spend less. Parts 1, 2 and 4 are merged (torrent-mate#1559,
+  torrent-mate#1560); part 3 comes after the switchover:
   1. built: the ledger per tracker — upload and download by day, the trend with the period it rests on,
      the room before each threshold (his alert, the account's floor, the target) and the date each is
      crossed at the present rate; on the tracker's panel (`readTrackerLedger`) and by `seed ledger`.
@@ -249,9 +258,10 @@ are still open.
      none; fixed on the grab at the take (`grab_cost`, migration 054); on the release picker, the
      journey, the torrent's panel; the counted download of the environment's own grabs over 7
      and 30 days on the tracker's panel, dated from the start of the recording;
-  3. then, on about two weeks of recorded grabs: the ranking that counts the cost (freeleech first,
-     the most comfortable tracker, the smallest release the quality profile accepts), switched on dev,
-     then on the preprod;
+  3. **after the switchover** (his ruling of 2026-12-26: the switchover does not wait for it): the
+     ranking that counts the cost (freeleech first, the most comfortable tracker, the smallest release
+     the quality profile accepts), tuned on production's real grabs as part 2 records them, then turned
+     on;
   4. the yield of each held torrent (upload gained per GiB kept), sampled by the seed sweep and kept
      after the torrent's removal. It sees production's torrents only once v1 runs there. **Built**: one
      figure a day per torrent (`torrent_upload`, `torrent_upload_day`, migration 054; the days kept 90
