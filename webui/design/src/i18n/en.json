@@ -3719,7 +3719,7 @@
       "seasonHeld": "Season {{season}} of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "seasonRefused": "Season {{season}} of “{{title}}”: the request did not go through.",
       "rescrapeAsked": "Metadata for “{{title}}” requested again from the providers.",
-      "rescrapeQueued": "Rescrape of “{{title}}” queued — pipeline running.",
+      "rescrapeQueued": "Rescrape of “{{title}}” queued: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "rescrapeRefused": "The rescrape of “{{title}}” did not go through.",
       "rescrapeTaken": "Rescrape of “{{title}}” taken: the request is leaving.",

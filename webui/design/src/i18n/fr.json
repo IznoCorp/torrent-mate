@@ -3719,7 +3719,7 @@
       "seasonHeld": "Saison {{season}} de « {{title}} » demandée — en attente du réseau, elle partira au retour.",
       "seasonRefused": "Saison {{season}} de « {{title}} » : la demande n'a pas abouti.",
       "rescrapeAsked": "Métadonnées de « {{title}} » re-demandées aux fournisseurs.",
-      "rescrapeQueued": "Re-scrape de « {{title}} » en file — pipeline en cours.",
+      "rescrapeQueued": "Re-scrape de « {{title}} » en file : il partira dès que le pipeline sera disponible.",
       "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
       "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
       "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",

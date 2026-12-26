@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import errno
+import os
+import socket
 import sqlite3
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -142,6 +145,22 @@ def test_an_ask_is_said_queued_only_when_something_else_is_in_its_way(world: Wor
     behind_a_running_one = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=11645))
 
     assert (alone.queued, behind_a_waiting_one.queued, behind_a_running_one.queued) == (False, True, True)
+
+
+@pytest.mark.parametrize("held_by", ["pause", "no_supervisor", "command"])
+def test_an_ask_nothing_will_start_yet_is_said_queued(world: World, held_by: str) -> None:
+    """Paused, with no supervisor, or under a hand command: alone in the queue, it was said asked of the providers."""
+    world.index.movie_file(world.index.item("Heat", tmdb="949"), "films/Heat")
+    if held_by == "pause":
+        (world.data_dir / "pipeline.pause").touch()
+    else:
+        assert world.app_store.lease.release(os.getpid(), socket.gethostname())
+    if held_by == "command":
+        world.app_store.lease.claim(
+            _RUNNER_PID, "elsewhere", time.time(), 600.0, lambda _pid: True, holder_kind="command", holder_command="run"
+        )
+
+    assert world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=949)).queued is True
 
 
 def test_holders_without_live_files_are_not_found(world: World) -> None:

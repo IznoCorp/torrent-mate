@@ -44,9 +44,9 @@ class RescrapeAccepted:
     Attributes:
         provider: The provider the medium was named at.
         provider_id: Its id there, as the wire named it.
-        queued: Whether a request waits BEHIND SOMETHING ELSE. An ask alone in the queue starts at the
-            supervisor's next look, and « en file — pipeline en cours » was said of it with nothing
-            running (played on dev, 2026-12-26).
+        queued: Whether a request WAITS FOR SOMETHING (:meth:`RunService.held_back`). An ask alone in the
+            queue starts at the supervisor's next look, and « en file — pipeline en cours » was said of it
+            with nothing running (played on dev, 2026-12-26).
         run_uid: The uid of the lowest holding row's request (one request per row holding
             live files): the one queued now, or the equal one already waiting or running.
             Always the request's uid.
@@ -89,7 +89,7 @@ class LibraryRescrape:
 
         Returns:
             The acceptance, naming the lowest holding row's request; queued when any of
-            the requests waits behind something else.
+            the requests waits for something.
 
         Raises:
             AppNotFound: ``media.not_found`` when no row holding the id (as that kind) has a live file.
@@ -111,7 +111,7 @@ class LibraryRescrape:
             provider=provider,
             provider_id=provider_id,
             queued=any(answer.state == "queued" for answer in answers)
-            and self._runs.waits_behind_another([answer.uid for answer in answers]),
+            and self._runs.held_back([answer.uid for answer in answers]),
             run_uid=answers[0].uid,
         )
 

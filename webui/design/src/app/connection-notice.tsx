@@ -147,6 +147,9 @@ function gesturesNamed(dropped: readonly UnsentDeparture[], say: (key: string) =
   return [...new Set(dropped.map((one) => (one.gesture === undefined ? one.address : say(one.gesture))))].join(", ");
 }
 
+// WHAT THE LAST FAILED TRY SAID, so the next one replaces its own sentence and nobody else's.
+let failedTry: { message: string } | null = null;
+
 /**
  * Sends what waits, from « Envoyer maintenant », and says what came of it.
  *
@@ -159,15 +162,20 @@ export async function sendNow(): Promise<void> {
   await departAll();
   if (outboxDepth() > 0) {
     const said = failureWords(departureStoppedBy());
-    toast?.show({
+    failedTry = {
       message: said === undefined ? i18next.t("connection.stillWaiting") : i18next.t("connection.sendFailed", { reason: said }),
-    });
+    };
+    toast?.show(failedTry);
     return;
   }
   // WHAT WAS SENT MAY SAY ITSELF (a save names its file), and a refusal is the notice's: neither is written over.
-  if (refusedDepartures().length === 0 && toast?.read?.()?.shown !== true) {
-    toast?.show({ message: i18next.t("connection.sentNow") });
-  }
+  // This verb's own « still waiting » is: it lives five seconds, and stood over an action that had just left.
+  const up = toast?.read?.();
+  const ownFailure = failedTry !== null && up?.message === failedTry;
+  failedTry = null;
+  if (up?.shown === true && !ownFailure) return;
+  if (refusedDepartures().length === 0) toast?.show({ message: i18next.t("connection.sentNow") });
+  else if (ownFailure) toast?.hide();
 }
 
 /**

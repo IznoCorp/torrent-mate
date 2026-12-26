@@ -9,10 +9,14 @@ the value; what it does not answer stays as the previous NFO said it.
 """
 
 import copy
+import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import read_nfo_roots
 from personalscraper.scraper.nfo_generator import render_nfo
 
 log = get_logger("scraper.nfo_carry_over")
@@ -25,6 +29,23 @@ _ROW_KEYS = {"uniqueid": "type", "rating": "name"}
 
 #: The value the generator writes for a figure nobody answered.
 _BLANK_FIGURES = frozenset({"0", "0.0"})
+
+#: Elements that never hold a word: there, « None » is a figure or an id an older version wrote for none.
+_NEVER_A_WORD = frozenset(
+    {"runtime", "uniqueid", "id", "imdbid", "tmdbid", "tvdbid", "season", "episode", "value", "votes", "year"}
+)
+
+#: Where an NFO older than ``<uniqueid>`` names a provider's id. A digits-only ``<id>`` says no provider.
+_OLD_IDS = {"imdbid": "imdb", "tmdbid": "tmdb", "tvdbid": "tvdb"}
+
+#: An IMDb id, which ``<id>`` held for a film.
+_IMDB_ID = re.compile(r"tt\d+", re.IGNORECASE)
+
+#: The root of an episode's NFO, the one kind of which a file may hold several.
+_EPISODE = "episodedetails"
+
+#: Titles any show may give its first episode: sharing one ties nothing.
+_ANY_FIRST_EPISODE = frozenset({"pilot", "pilote"})
 
 #: What a provider that only knows the year answers for the day: its first of January.
 _YEAR_ONLY = "-01-01"
@@ -60,6 +81,8 @@ def _says_something(element: ET.Element) -> bool:
     if len(element):
         return any(_says_something(child) for child in element)
     text = _text(element)
+    if element.tag in _NEVER_A_WORD and text.casefold() == "none":
+        return False
     return text != "" and text not in _BLANK_FIGURES
 
 
@@ -97,6 +120,38 @@ def _complete(entry: ET.Element, held: ET.Element) -> bool:
     return carried
 
 
+def _pair_namesakes(
+    now: list[ET.Element], held: list[ET.Element]
+) -> tuple[list[tuple[ET.Element, ET.Element]], list[ET.Element]]:
+    """Pair the actors of one name in the new NFO with those of the previous one.
+
+    One name on each side is one person. Several are told apart by their role; a role the new NFO does not
+    say is taken in the order of the list. A held actor nothing pairs stays an entry of its own: its picture
+    is never given to a namesake.
+
+    Args:
+        now: The new NFO's actors of that name.
+        held: The previous NFO's.
+
+    Returns:
+        The pairs ``(new, held)``, and the held actors left without one.
+    """
+    if len(now) == len(held) == 1:
+        return [(now[0], held[0])], []
+    free, left = list(now), list(held)
+    pairs: list[tuple[ET.Element, ET.Element]] = []
+    for by_role in (True, False):
+        for element in list(left):
+            wanted = _text(element.find("role")).casefold() if by_role else ""
+            entry = next((one for one in free if _text(one.find("role")).casefold() == wanted), None)
+            if entry is None:
+                continue
+            pairs.append((entry, element))
+            free.remove(entry)
+            left.remove(element)
+    return pairs, left
+
+
 def _carry_entries(held: list[ET.Element], parent: ET.Element, tag: str) -> bool:
     """Carry the entries of a list the new NFO no longer has, after its own.
 
@@ -108,16 +163,29 @@ def _carry_entries(held: list[ET.Element], parent: ET.Element, tag: str) -> bool
     Returns:
         True when an entry, or a detail of one, was carried.
     """
-    there = {_entry(element): element for element in parent.findall(tag)}
-    completed = [_complete(there[_entry(element)], element) for element in held if _entry(element) in there]
-    gone = [copy.deepcopy(element) for element in held if _entry(element) not in there]
+    there: dict[str, list[ET.Element]] = {}
+    for element in parent.findall(tag):
+        there.setdefault(_entry(element), []).append(element)
+    before: dict[str, list[ET.Element]] = {}
+    for element in held:
+        before.setdefault(_entry(element), []).append(element)
+    completed: list[bool] = []
+    alone: list[ET.Element] = []
+    for name, entries in before.items():
+        if tag == "actor":
+            pairs, unpaired = _pair_namesakes(there.get(name, []), entries)
+            completed += [_complete(now, element) for now, element in pairs]
+            alone += unpaired
+        elif name not in there:
+            alone += entries
+    gone = [copy.deepcopy(element) for element in alone]
     if gone:
         _place(parent, gone)
     return bool(gone) or any(completed)
 
 
 def _ids(root: ET.Element) -> dict[str, str]:
-    """Read the provider ids an NFO names.
+    """Read the provider ids an NFO names, in ``<uniqueid>`` or in the elements older than it.
 
     Args:
         root: The NFO's root.
@@ -125,7 +193,89 @@ def _ids(root: ET.Element) -> dict[str, str]:
     Returns:
         The id under each provider's name.
     """
-    return {(row.get("type") or "").lower(): _text(row) for row in root.findall("uniqueid") if _says_something(row)}
+    ids = {(row.get("type") or "").lower(): _text(row) for row in root.findall("uniqueid") if _says_something(row)}
+    for tag, provider in _OLD_IDS.items():
+        for element in root.findall(tag):
+            if _says_something(element):
+                ids.setdefault(provider, _text(element))
+    for element in root.findall("id"):
+        if _IMDB_ID.fullmatch(_text(element)):
+            ids.setdefault("imdb", _text(element))
+    return ids
+
+
+def _names(root: ET.Element, *tags: str) -> set[str]:
+    """Read the titles an NFO says under some tags, as two spellings of one title compare.
+
+    Args:
+        root: The NFO's root.
+        tags: The tags.
+
+    Returns:
+        The titles, without case, accents, punctuation nor the year in brackets at their end.
+    """
+    said = (re.sub(r"\s*\(\d{4}\)$", "", _text(element)) for tag in tags for element in root.findall(tag))
+    plain = ("".join(c for c in unicodedata.normalize("NFKD", title).casefold() if c.isalnum()) for title in said)
+    return {title for title in plain if title}
+
+
+def _year(root: ET.Element) -> int | None:
+    """Read the year an NFO gives its medium.
+
+    Args:
+        root: The NFO's root.
+
+    Returns:
+        The year, or ``None`` when it says none.
+    """
+    for tag in ("year", "premiered", "releasedate", "aired"):
+        said = _text(root.find(tag))[:4]
+        if said.isascii() and said.isdigit() and int(said) > 0:
+            return int(said)
+    return None
+
+
+def _tied_without_ids(previous: ET.Element, fresh: ET.Element, ids_named: bool) -> bool:
+    """Tell whether two NFOs that name no provider in common can be about one film or one show.
+
+    Args:
+        previous: The root of the NFO on disk.
+        fresh: The root of the regenerated one.
+        ids_named: Whether the previous NFO names an id at a provider the new one does not.
+
+    Returns:
+        False when their years are more than one apart, or when nothing they both say ties them while the
+        previous one names an id or another title. A title translated since, in the same year, is a tie.
+    """
+    before, now = _year(previous), _year(fresh)
+    if before is not None and now is not None and abs(before - now) > 1:
+        return False
+    if before is not None and before == now:
+        return True
+    was, is_now = _names(previous, "title", "originaltitle"), _names(fresh, "title", "originaltitle")
+    return bool(was & is_now) or not (ids_named or (was and is_now))
+
+
+def _episode_tied_without_ids(previous: ET.Element, fresh: ET.Element, ids_named: bool) -> bool:
+    """Tell whether two NFOs of one episode number that name no provider in common can be of one show.
+
+    Args:
+        previous: The root of the NFO on disk.
+        fresh: The root of the regenerated one.
+        ids_named: Whether the previous NFO names an id at a provider the new one does not.
+
+    Returns:
+        True when they name the same show, or give the episode the same title of its own. Else False when
+        they name two shows, or when the previous one names an id that nothing ties to the new one.
+    """
+    show_was, show_is = _names(previous, "showtitle"), _names(fresh, "showtitle")
+    if show_was & show_is:
+        return True
+    number = _text(fresh.find("episode"))
+    own = not is_placeholder_episode_title(_text(fresh.find("title")), int(number) if number.isdigit() else 0)
+    if own and (_names(previous, "title") & _names(fresh, "title")) - _ANY_FIRST_EPISODE:
+        return True
+    return not (ids_named or (show_was and show_is))
 
 
 def _less_precise(tag: str, now: list[ET.Element], held: list[ET.Element]) -> bool:
@@ -153,18 +303,33 @@ def _same_medium(previous: ET.Element, fresh: ET.Element) -> bool:
         fresh: The root of the regenerated one.
 
     Returns:
-        False when they are of two kinds, agree on no provider's id while contradicting one, or name two
-        episode numbers.
+        False when they are of two kinds, name two episode numbers, or agree on no provider's id while
+        contradicting one. When they name no provider in common, their titles and years decide.
     """
     if previous.tag != fresh.tag:
         return False
-    before, now = _ids(previous), _ids(fresh)
-    agree = [now[provider] == value for provider, value in before.items() if provider in now]
-    if agree and not any(agree):
+    if fresh.tag == _EPISODE and not all(
+        _text(previous.find(tag)) in ("", _text(fresh.find(tag))) for tag in ("season", "episode")
+    ):
         return False
-    if fresh.tag != "episodedetails":
-        return True
-    return all(_text(previous.find(tag)) in ("", _text(fresh.find(tag))) for tag in ("season", "episode"))
+    before, now = _ids(previous), _ids(fresh)
+    agree = [now[provider].casefold() == value.casefold() for provider, value in before.items() if provider in now]
+    if agree:
+        return any(agree)
+    tied = _episode_tied_without_ids if fresh.tag == _EPISODE else _tied_without_ids
+    return tied(previous, fresh, bool(before))
+
+
+def _is_default(row: ET.Element) -> bool:
+    """Tell whether a row is its list's default one; Kodi writes ``default="false"`` on the others.
+
+    Args:
+        row: The row.
+
+    Returns:
+        True for ``default="true"``.
+    """
+    return (row.get("default") or "").strip().lower() == "true"
 
 
 def _place(parent: ET.Element, elements: list[ET.Element]) -> None:
@@ -207,8 +372,8 @@ def _carry_rows(held: list[ET.Element], parent: ET.Element, tag: str) -> bool:
     if not carried:
         return False
     # THE DEFAULT RATING STAYS THE ONE THE READER SAW; the default id is the generator's to name.
-    named = [row for row in parent.findall(tag) if row.get("default")]
-    asked = [row for row in carried if row.get("default")]
+    named = [row for row in parent.findall(tag) if _is_default(row)]
+    asked = [row for row in carried if _is_default(row)]
     chosen = next(iter([*asked, *named] if tag == "rating" else [*named, *asked]), None)
     _place(parent, carried)
     for row in [*named, *asked]:
@@ -259,8 +424,11 @@ def carry_over(previous: ET.Element, fresh: ET.Element) -> list[str]:
         alone: it says where this folder is filed, not what the medium is.
     """
     same = _same_medium(previous, fresh)
+    ids = _ids(fresh)
     held: dict[str, list[ET.Element]] = {}
     for child in previous:
+        if ids.get(_OLD_IDS.get(child.tag, ""), _text(child)) != _text(child):
+            continue  # the new NFO names another id at that provider
         if child.tag != _SIGNATURE and (same or child.tag == "category") and _says_something(child):
             held.setdefault(child.tag, []).append(child)
     return sorted(tag for tag, elements in held.items() if _carry_tag(tag, elements, fresh))
@@ -268,6 +436,9 @@ def carry_over(previous: ET.Element, fresh: ET.Element) -> list[str]:
 
 def keep_what_nfo_held(xml: str, path: Path) -> str:
     """Complete a regenerated NFO with what the file it replaces held.
+
+    A file covering several episodes may hold one root for each of them: the regenerated NFO takes the place
+    of its own episode's, the others stay.
 
     Args:
         xml: The regenerated NFO.
@@ -282,15 +453,22 @@ def keep_what_nfo_held(xml: str, path: Path) -> str:
             not to be written over.
     """
     try:
-        previous = ET.parse(path).getroot()  # an NFO of the library: read, its values only copied
+        roots = read_nfo_roots(path)
     except FileNotFoundError:
         return xml
     except ET.ParseError as exc:
         log.warning("nfo_previous_not_parsable", path=str(path), error=str(exc))
         return xml
-    fresh = ET.fromstring(xml)
-    carried = carry_over(previous, fresh)
-    if not carried:
+    if not roots:
+        log.warning("nfo_previous_holds_nothing", path=str(path))
         return xml
-    log.info("nfo_carried_over", path=str(path), tags=carried)
-    return render_nfo(fresh)
+    fresh = ET.fromstring(xml)
+    at = next((index for index, root in enumerate(roots) if _same_medium(root, fresh)), None)
+    carried = carry_over(roots[at or 0], fresh)
+    several = at is not None and fresh.tag == _EPISODE
+    written = [fresh if index == at else root for index, root in enumerate(roots)] if several else [fresh]
+    first, *others = [root for root in written if root.tag == fresh.tag]
+    if not carried and not others:
+        return xml
+    log.info("nfo_carried_over", path=str(path), tags=carried, episodes=1 + len(others))
+    return render_nfo(first, *others)

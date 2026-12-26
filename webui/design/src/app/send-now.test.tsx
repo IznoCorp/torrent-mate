@@ -18,7 +18,18 @@ vi.mock("./outbox-store", () => ({
   forget: async (key: string) => { kept.delete(key); },
   forgetEverything: async () => { kept.clear(); },
 }));
-vi.mock("../lib/shell-doors", () => ({ toast: { show: ({ message }: { message: string }) => said.push(message) } }));
+// THE MESSAGE STANDS ONCE SAID, as it does for its five seconds: what is said next has to replace it.
+const up = vi.hoisted(() => ({ message: null as { message: string } | null, shown: false }));
+vi.mock("../lib/shell-doors", () => ({
+  toast: {
+    show: (message: { message: string }) => {
+      said.push(message.message);
+      Object.assign(up, { message, shown: true });
+    },
+    hide: () => { up.shown = false; },
+    read: () => ({ ...up, edge: "bottom" }),
+  },
+}));
 // SERVER RENDERING HAS NO SNAPSHOT TO SUBSCRIBE TO: the store is read once, as a client's first draw does.
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
@@ -40,6 +51,7 @@ beforeEach(async () => {
   const { forgetOutbox, holdBack } = await import("./outbox");
   await forgetOutbox();
   said.length = 0;
+  Object.assign(up, { message: null, shown: false });
   await holdBack(WRITE);
 });
 
@@ -80,5 +92,28 @@ describe("« Envoyer maintenant »", () => {
     expect(said).toEqual([words()]);
     expect(await button()).toContain(i18next.t("connection.send"));
     expect(await button()).not.toContain("disabled");
+  });
+
+  it("says it is sent over its own « still waiting », when the second try gets through", async () => {
+    const { setDeparture } = await import("./outbox");
+    const { sendNow } = await import("./connection-notice");
+    setDeparture(() => Promise.reject(new TypeError("Failed to fetch")), () => false);
+    await sendNow();
+    setDeparture(async () => undefined, () => false);
+
+    await sendNow();
+
+    expect(said).toEqual([i18next.t("connection.stillWaiting"), i18next.t("connection.sentNow")]);
+  });
+
+  it("leaves standing what the write said of itself", async () => {
+    const { setDeparture } = await import("./outbox");
+    const { sendNow } = await import("./connection-notice");
+    const { toast } = await import("../lib/shell-doors");
+    setDeparture(async () => { toast?.show({ message: "saved" }); }, () => false);
+
+    await sendNow();
+
+    expect(said).toEqual(["saved"]);
   });
 });

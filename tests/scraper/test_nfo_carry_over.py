@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.api.metadata._tmdb_parsers import parse_media_details
+from personalscraper.nfo_utils import is_episode_nfo_usable
+from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper.nfo_carry_over import keep_what_nfo_held
 from personalscraper.scraper.nfo_generator import NFOGenerator
 
@@ -170,3 +173,154 @@ def test_a_second_rescrape_changes_nothing(tmp_path: Path) -> None:
     path.write_text(first, encoding="utf-8")
 
     assert keep_what_nfo_held(_answered(), path) == first
+
+
+def test_a_runtime_the_provider_does_not_know_stays(tmp_path: Path) -> None:
+    """The typed answer holds ``None``: it was written « None » and taken for an answer."""
+    typed = _coerce_to_movie_data(
+        parse_media_details(
+            {"id": 9101, "title": "Harbor Lights", "release_date": "1995-01-01", "runtime": None}, "tmdb"
+        )
+    )
+    fresh = NFOGenerator().generate_movie_nfo(typed, None)
+
+    assert ET.fromstring(fresh).findtext("runtime") == "0"
+    assert _kept(tmp_path, _HELD, fresh).findtext("runtime") == "92"
+
+
+def test_a_figure_an_older_version_wrote_none_for_is_not_held(tmp_path: Path) -> None:
+    """« None » in a figure's element says nothing: it is not carried over the blank one."""
+    root = _kept(tmp_path, _HELD.replace(">92<", ">None<"), _answered())
+
+    assert root.findtext("runtime") == "0"
+
+
+_OLD_STYLE = """<movie><title>{title}</title>{year}<tagline>Held.</tagline>{ids}
+<trailer>https://video.invalid/old</trailer><playcount>1</playcount></movie>"""
+
+
+@pytest.mark.parametrize(
+    ("title", "year", "ids", "kept"),
+    [
+        # The ids of an NFO older than <uniqueid>: another film's, then this one's.
+        ("Harbor Lights", "", "<id>tt7</id><tmdbid>7</tmdbid>", False),
+        ("Harbor Lights", "", "<id>tt7</id><tmdbid>9101</tmdbid>", True),
+        # No id in common: the year, then the titles.
+        ("Harbor Lights", "<year>1954</year>", "", False),
+        ("Les feux du port", "<year>1995</year>", "", True),
+        ("Another Film", "", "", False),
+        ("harbor lights (1995)", "", "<imdbid>tt9000001</imdbid>", True),
+        ("", "", "<imdbid>tt9000001</imdbid>", False),
+        ("", "", "", True),
+    ],
+)
+def test_an_old_style_nfo_is_judged_by_all_it_says(tmp_path: Path, title: str, year: str, ids: str, kept: bool) -> None:
+    """With no ``<uniqueid>`` in common, any NFO was taken for the same film's."""
+    root = _kept(tmp_path, _OLD_STYLE.format(title=title, year=year, ids=ids), _answered())
+
+    assert (root.findtext("trailer") or "") == ("https://video.invalid/old" if kept else "")
+    assert root.findtext("playcount") == ("1" if kept else "0")
+    assert root.findtext("tmdbid") in (None, "9101")
+
+
+def _episode(number: int = 1, **over: object) -> str:
+    """The NFO the generator writes of an episode at a rescrape: no synopsis, a TVDB id alone.
+
+    Args:
+        number: The episode's number.
+        over: The fields that differ.
+
+    Returns:
+        The NFO's text.
+    """
+    data = {"name": "One", "showtitle": "The Quay", "tvdb_id": 101, "season_number": 1, "episode_number": number}
+    return NFOGenerator().generate_episode_nfo({**data, **over}, None)
+
+
+_EPISODE = """<episodedetails><title>{title}</title><showtitle>{show}</showtitle><season>1</season>
+<episode>{number}</episode><plot>{plot}</plot><playcount>1</playcount>{ids}</episodedetails>"""
+
+
+@pytest.mark.parametrize(
+    ("title", "show", "ids", "kept"),
+    [
+        ("Un", "The Quay (2031)", '<uniqueid type="tmdb">999</uniqueid>', True),
+        ("One", "Le quai", '<uniqueid type="tmdb">999</uniqueid>', True),
+        ("One", "", "", True),
+        ("Other", "", "", True),
+        ("Other", "", '<uniqueid type="tmdb">999</uniqueid>', False),
+        ("Other", "Another Show", "", False),
+    ],
+)
+def test_an_episode_of_another_show_gives_nothing(tmp_path: Path, title: str, show: str, ids: str, kept: bool) -> None:
+    """The show moved from a TMDB identity to a TVDB one: no id in common says nothing of whose synopsis it is."""
+    held = _EPISODE.format(title=title, show=show, number=1, plot="Held.", ids=ids)
+    root = _kept(tmp_path, held, _episode())
+
+    assert (root.findtext("plot") or "") == ("Held." if kept else "")
+    assert ("999" in [u.text for u in root.findall("uniqueid")]) is (kept and "999" in ids)
+
+
+def test_a_first_episode_called_pilot_ties_no_two_shows(tmp_path: Path) -> None:
+    """Any show may call it so."""
+    held = _EPISODE.format(title="Pilot", show="Another Show", number=1, plot="Held.", ids="")
+
+    assert not _kept(tmp_path, held, _episode(name="Pilot")).findtext("plot")
+
+
+def test_every_episode_of_a_double_file_stays(tmp_path: Path) -> None:
+    """A Kodi multi-episode NFO holds one root for each: read as « not XML », both were lost."""
+    path = tmp_path / "S01E01-E02 - One.nfo"
+    path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        + _EPISODE.format(title="Old", show="The Quay", number=1, plot="First.", ids="")
+        + _EPISODE.format(title="Two", show="The Quay", number=2, plot="Second.", ids="")
+    )
+
+    written = keep_what_nfo_held(_episode(), path)
+    path.write_text(written, encoding="utf-8")
+
+    assert is_episode_nfo_usable(path)
+    body = written.split("?>", 1)[1]
+    said = [(e.findtext("title"), e.findtext("plot"), e.findtext("playcount")) for e in ET.fromstring(f"<n>{body}</n>")]
+    assert said == [("One", "First.", "1"), ("Two", "Second.", "1")]
+    assert keep_what_nfo_held(_episode(), path) == written
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        _HELD.split("?>", 1)[1].replace("One light left.", "Un été.").encode("latin-1"),
+        _HELD.replace("One light left.", "Un été.").encode("utf-8") + b"\nhttps://provider.invalid/?tab=film&id=9101\n",
+        _HELD.replace("One light left.", "Un été.").replace("UTF-8", "UTF-16").encode("utf-16"),
+    ],
+    ids=["latin-1", "provider-address", "utf-16"],
+)
+def test_an_nfo_kodi_reads_is_read(tmp_path: Path, raw: bytes) -> None:
+    """Latin-1 with no declaration, or the provider's address after the document: all it held was lost."""
+    path = tmp_path / "movie.nfo"
+    path.write_bytes(raw)
+
+    root = ET.fromstring(keep_what_nfo_held(_answered(), path))
+
+    assert root.findtext("tagline") == "Un été."
+    assert root.findtext("trailer") == "https://video.invalid/watch?v=abc"
+
+
+def test_a_default_rating_written_false_takes_the_default_from_none(tmp_path: Path) -> None:
+    """Kodi writes ``default="false"`` on the others: the file was left with no default rating."""
+    held = _HELD.replace('<rating name="imdb" max', '<rating name="imdb" default="false" max')
+    root = _kept(tmp_path, held, _answered(vote_average=6.6, vote_count=20))
+
+    assert [r.get("name") for r in root.iter("rating") if r.get("default") == "true"] == ["themoviedb"]
+
+
+def test_two_actors_of_one_name_keep_each_their_own_picture(tmp_path: Path) -> None:
+    """Matched by name alone, the last one took both pictures."""
+    actor = "<actor><name>Ada Quill</name><role>{role}</role><thumb>https://image.invalid/{role}.jpg</thumb></actor>"
+    held = f"<movie><title>Harbor Lights</title>{actor.format(role='A')}{actor.format(role='B')}</movie>"
+    cast = [{"name": "Ada Quill", "character": "B"}, {"name": "Ada Quill", "character": "C"}]
+    root = _kept(tmp_path, held, _answered(credits={"cast": cast, "crew": []}))
+
+    pictures = [(a.findtext("role"), a.findtext("thumb") or "") for a in root.findall("actor")]
+    assert pictures == [("B", "https://image.invalid/B.jpg"), ("C", ""), ("A", "https://image.invalid/A.jpg")]

@@ -236,6 +236,43 @@ def read_episode_nfo_roots(nfo_path: Path) -> list[ET.Element]:
     return list(ET.fromstring(f"<nfo>{body}</nfo>"))
 
 
+_FIRST_TAG_RE = re.compile(r"<([A-Za-z_][\w.-]*)")
+
+
+def read_nfo_roots(nfo_path: Path) -> list[ET.Element]:
+    """Read everything an NFO holds, whichever of the shapes Kodi and the older tools wrote it in.
+
+    A single document in any encoding; the sequence of roots of a multi-episode NFO; Latin-1 with no
+    declaration (:func:`read_episode_nfo_roots`); and an NFO followed by the provider's address on its
+    own line, which Kodi allows and no XML parser does: what follows the last root is left out, the ids
+    of the NFO say as much.
+
+    Args:
+        nfo_path: Path to the ``.nfo``.
+
+    Returns:
+        The roots, in document order; empty when the content holds none.
+
+    Raises:
+        ET.ParseError: The content is not XML in any of these shapes (truncated, binary...).
+        OSError: The file cannot be read.
+    """
+    raw = nfo_path.read_bytes()
+    try:
+        return [ET.fromstring(raw)]  # an NFO of the library: read, its values only copied
+    except (ET.ParseError, LookupError, ValueError):
+        text = _decode_nfo_bytes(raw)
+    body = _DOCTYPE_RE.sub("", _XML_DECLARATION_RE.sub("", text, count=1), count=1)
+    first = _FIRST_TAG_RE.search(body)
+    if first is None:
+        return []
+    closing = f"</{first.group(1)}>"
+    end = body.rfind(closing)
+    if end >= 0:
+        body = body[: end + len(closing)]
+    return list(ET.fromstring(f"<nfo>{body}</nfo>"))
+
+
 def episode_nfo_usable_or_unreadable(nfo_path: Path) -> bool:
     """Tell whether an existing episode NFO can be kept, raising when it cannot be read (K-7).
 

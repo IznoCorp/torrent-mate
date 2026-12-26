@@ -577,6 +577,7 @@ def rename_episodes(
     on_sibling_deleted: Callable[[Path], None] | None = None,
     on_moved: Callable[[Path, Path], None] | None = None,
     doomed: list[Path] | None = None,
+    before_move: Callable[[Path, Path], bool] | None = None,
 ) -> int:
     """Rename matched episodes and their subtitles to standard format.
 
@@ -596,6 +597,9 @@ def rename_episodes(
         on_sibling_deleted: Called with each stale sidecar once it is deleted.
         on_moved: Called with ``(source, destination)`` once each video or subtitle is renamed.
         doomed: When given, receives in a dry run each stale sidecar a real run would delete.
+        before_move: Called with ``(source, destination)`` before anything of an episode moves, never in a dry
+            run; ``False`` leaves that episode whole where it is — video, subtitles, sidecars — and the next
+            ones go on.
 
     Returns:
         Number of episodes successfully renamed.
@@ -657,6 +661,9 @@ def rename_episodes(
             log.info("episode_would_rename", source=video_path.name, dest=str(dest))
         else:
             season_dir.mkdir(parents=True, exist_ok=True)
+            if before_move is not None and not before_move(video_path, dest):
+                log.warning("episode_rename_not_prepared", source=str(video_path), dest=str(dest))
+                continue
             video_path.rename(dest)
             log.info("episode_renamed", source=video_path.name, dest=dest.name)
             if on_moved is not None:
