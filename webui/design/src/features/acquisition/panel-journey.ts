@@ -40,6 +40,7 @@ import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
 import { failureInWords } from "../../lib/reasons";
+import { costInWords } from "../../lib/ratio-cost";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -409,6 +410,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
       ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // WHAT THE RELEASE NAMED ABOVE COST IN RATIO, fixed when it was taken.
+      ...(own?.releaseCost === undefined ? [] : [{
+        type: "note" as const, text: translate("panels.journey.releaseCost", { cost: costInWords(own.releaseCost) }),
+      }]),
       // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL, from the ask to the filing: the copy in place stays until then.
       ...(own?.replacing === true ? [{ type: "note" as const, text: translate("panels.journey.replacing") }] : []),
       ...(own?.subtitlesAccepted === true

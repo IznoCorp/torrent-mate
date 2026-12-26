@@ -26,6 +26,9 @@ import { withheldSentences } from "../../lib/replacement-withheld";
 import { stateOf } from "./obligation-state";
 import { messageOf } from "./obligation-outcome";
 import { ruleShownInWords } from "./rule-words";
+import { costInWords } from "../../lib/ratio-cost";
+// What the torrent gave back, a block that reads it itself.
+import "./panel-ratio-measures";
 // The cross-seed block an origin's panel draws, declared to the panel as it evaluates.
 import "./panel-cross-seed";
 // The obligation's outcome, the message that leads the panel.
@@ -217,6 +220,8 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     ...(entry.freeleech === true || entry.freeleech === false
       ? [{ c: say("freeleech"), v: say(entry.freeleech ? "freeleechYes" : "freeleechNo") }]
       : []),
+    // FIXED AT THE TAKE, and no line for an entry no grab of the application took: it cost it nothing to say.
+    ...(entry.ratioCost ? [{ c: i18next.t("ratioCost.title"), v: costInWords(entry.ratioCost) }] : []),
   ];
   if (entry.state === "downloading") {
     lines.push({ c: say("progress"), v: i18next.t("screens.torrents.progress", { percent: written(entry.progress * 100, 0) }) });
@@ -261,6 +266,8 @@ function gonePanel(obligation: Obligation, subject: string): PanelDescriptor {
           { c: say("obligation"), v: obligationOf(obligation) },
         ],
       },
+      // WHAT IT GAVE BACK while it was held, kept after it left.
+      { type: "torrentYield", infoHash: obligation.infoHash, shared: obligation.crossSeedOf != null, left: true },
     ],
   };
 }
@@ -319,6 +326,8 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         ? withheldSentences(entry.replacementWithheld, dayOf).map((text) => ({ type: "note" as const, text }))
         : []),
       { type: "faits", lignes: factsOf(entry, owed) },
+      // WHAT IT GAVE BACK for the room it takes: a complete torrent's alone.
+      entry.progress < 1 ? null : { type: "torrentYield", infoHash: entry.infoHash, shared: entry.provenance === "crossSeed", left: false },
       path === null ? { type: "note", text: say("noFolder") } : null,
       // AN ORIGIN'S CROSS-SEED, tracker by tracker — never repeated on a cross-seed's own entry.
       // AN ORIGIN FROM NONE OF THE CONFIGURED TRACKERS has its block too: it may be offered on one.

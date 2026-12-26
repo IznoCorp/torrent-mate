@@ -93,7 +93,9 @@ BADGE = """() => document.querySelector('[data-part="shell/tab-bar"] [data-page=
 CLEAR = 8
 ROOM = """() => {
   const card = document.querySelector('#sheet[data-open] [data-part="tracker/cross-seed"] ol');
-  const note = document.querySelector('#sheet[data-open] .rulenote');
+  // The note UNDER the card: the counted downloads' own note stands above it.
+  const note = card && [...document.querySelectorAll('#sheet[data-open] .rulenote')]
+    .find(one => card.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING);
   return card && note ? Math.round(note.getBoundingClientRect().top - card.getBoundingClientRect().bottom) : null;
 }"""
 # A floor no seed carries, so what is read back can only be what was typed.

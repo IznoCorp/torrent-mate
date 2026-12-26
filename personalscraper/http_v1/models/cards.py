@@ -36,6 +36,7 @@ from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, Se
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.pipeline import StepReason
+from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -398,6 +399,7 @@ class QueueCardModel(ContractModel):
         absorbed_by: The season's journey that carries it, if any.
         trigger: Who launched the acquisition, when known.
         release: The release it follows, once one is taken.
+        release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
         closure: The tunnel's closure, until the reader saw it.
         found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the
             profile rejects every one there is); left out otherwise.
@@ -440,6 +442,7 @@ class QueueCardModel(ContractModel):
     absorbed_by: str | None = None
     trigger: _Trigger = None
     release: str | None = None
+    release_cost: RatioCostModel | None = None
     closure: ClosureModel | None = None
     found_nothing: bool | None = None
     release_date: str | None = None
@@ -494,6 +497,8 @@ class QueueCardModel(ContractModel):
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:
             values["closure"] = ClosureModel.from_closure(card.closure)
+        if card.release_cost is not None:
+            values["release_cost"] = RatioCostModel.from_cost(card.release_cost)
         # Each left out, never null, when the card holds none.
         optional = {
             "next_search_at": card.next_search_at,

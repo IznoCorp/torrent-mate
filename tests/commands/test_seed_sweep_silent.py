@@ -6,6 +6,7 @@ Redis connection are recorders, the torrent client and the tracker are fakes, an
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import socket
@@ -126,6 +127,14 @@ class _Client:
         """
         self.calls += 1
         return [self.items[h] for h in sorted(hashes) if h in self.items]
+
+    def get_completed(self) -> list[TorrentItem]:
+        """Answer the complete torrents, as the upload sample asks them.
+
+        Returns:
+            The torrents.
+        """
+        return [item for item in self.items.values() if item.progress >= 1.0]
 
 
 class _Tracker:
@@ -512,3 +521,33 @@ def test_the_option_is_in_the_help(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0, result.output
     assert "--silent" in result.output
+
+
+def test_every_pass_keeps_what_each_torrent_sent_and_touches_no_obligation(world: _World) -> None:
+    """The yield's sample: this environment's complete torrents alone, a silent pass included (ratio module)."""
+    sent, unsaid, partial, sandbox = _RUNNING[0], _RUNNING[1], _RUNNING[2], _SANDBOX[0]
+    items = world.client.items
+    items[sent] = dataclasses.replace(items[sent], uploaded_bytes=700)
+    items[partial] = dataclasses.replace(items[partial], uploaded_bytes=5, progress=0.5)
+    items[sandbox] = dataclasses.replace(items[sandbox], uploaded_bytes=9)
+    before = {h: dict(row) for h, row in world.rows().items()}
+
+    assert world.sweep("--silent").exit_code == 0
+
+    # ``unsaid`` states no counter: no row, never a zero.
+    assert items[unsaid].uploaded_bytes is None
+    [(kept, days)] = world.store.torrent_uploads.all()
+    assert (kept.reading.info_hash, kept.uploaded_bytes, len(days)) == (sent, 700, 1)
+    after = {h: dict(row) for h, row in world.rows().items()}
+    judged = ("satisfied_at", "breached_at", "released_at")
+    assert [after[sent][one] for one in judged] == [before[sent][one] for one in judged]
+
+
+def test_a_sample_that_cannot_be_kept_leaves_the_sweep_as_it_is(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sample is a side job: the obligations are settled and the pass succeeds."""
+    monkeypatch.setattr(world.store.torrent_uploads, "sample", MagicMock(side_effect=sqlite3.OperationalError("full")))
+
+    result = world.sweep("--silent")
+
+    assert result.exit_code == 0, result.output
+    assert {h for h, row in world.rows().items() if row["satisfied_at"] is not None} == set(_MET)

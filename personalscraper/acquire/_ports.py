@@ -12,6 +12,8 @@ exposed as attribute namespaces:
   * ``store.watch``      — ``watch_state`` KV store (watcher daemon state)
   * ``store.requesters`` — ``acquisition_requester`` writer + reader (who asked for a follow)
   * ``store.candidates`` — ``wanted_candidate`` writer + reader (a wanted row's ranked candidates)
+  * ``store.grab_costs`` — ``grab_cost`` writer + reader (what each grab cost in ratio)
+  * ``store.torrent_uploads`` — ``torrent_upload`` writer + reader (what each torrent sent)
   * ``store.suggestions`` — ``suggestion`` deck writer + paged reader (titles worth following)
 
 All five sub-stores share a single ``acquire.db`` connection.  Cross-process
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire._watch_store import PendingRun
+    from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
     from personalscraper.acquire.refusals import SearchRefusals
 
 from personalscraper.acquire.domain import (
@@ -1047,8 +1050,44 @@ class CandidateSubStore(Protocol):
         """Return the candidate set of one wanted row, the best rank first."""
         ...
 
-    def record_taken(self, wanted_id: int, info_hash: str, *, freeleech: bool | None, read_at: int) -> bool:
+    def record_taken(
+        self, wanted_id: int, info_hash: str, *, freeleech: bool | None, download_factor: float | None, read_at: int
+    ) -> bool:
         """Keep what the grab's own search read of the release it took, dated of that reading."""
+        ...
+
+
+@runtime_checkable
+class GrabCostSubStore(Protocol):
+    """Writer + reader for the ``grab_cost`` table (migration 054)."""
+
+    def record(self, grab: GrabCost) -> None:
+        """Keep what a grab cost; a grab recorded twice keeps its first figures."""
+        ...
+
+    def by_hashes(self, info_hashes: Iterable[str]) -> dict[str, GrabCost]:
+        """Read the last grab of each torrent asked, by lower-case hash; a hash no recorded grab took is absent."""
+        ...
+
+    def taken_since(self, start: int) -> list[GrabCost]:
+        """Read the grabs taken from an instant on, oldest first."""
+        ...
+
+    def recorded_since(self) -> int | None:
+        """Say when this store started to record what its grabs cost, ``None`` when nothing dates it."""
+        ...
+
+
+@runtime_checkable
+class TorrentUploadSubStore(Protocol):
+    """Writer + reader for the ``torrent_upload`` and ``torrent_upload_day`` tables (migration 054)."""
+
+    def sample(self, readings: Sequence[UploadReading], now: int) -> None:
+        """Add one pass's readings, one figure per torrent and Paris day, and drop what is past its age."""
+        ...
+
+    def all(self) -> list[tuple[TorrentUpload, list[UploadPoint]]]:
+        """Read every torrent kept, with its daily figures, oldest first."""
         ...
 
 
@@ -1267,6 +1306,16 @@ class AcquireStore(Protocol):
     @property
     def candidates(self) -> CandidateSubStore:
         """``wanted_candidate`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def grab_costs(self) -> GrabCostSubStore:
+        """``grab_cost`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def torrent_uploads(self) -> TorrentUploadSubStore:
+        """``torrent_upload`` sub-store (opens on access)."""
         ...
 
     @property
@@ -1499,6 +1548,8 @@ __all__ = [
     "StallWatchSubStore",
     "SuggestionSubStore",
     "TrackerHealthSubStore",
+    "GrabCostSubStore",
+    "TorrentUploadSubStore",
     "TrackerObservationSubStore",
     "WantedSubStore",
     "WatchSubStore",

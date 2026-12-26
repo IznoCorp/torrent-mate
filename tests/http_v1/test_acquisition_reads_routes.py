@@ -165,6 +165,8 @@ class TestReadReleases:
             "tracker": "c411",
             # What the tracker said of it: never said here, so null, which is not « counted ».
             "freeleech": None,
+            # What the ratio pays for it: its tracker stated no share, so the cost is unknown, never free.
+            "ratioCost": {"sizeBytes": 3 * 2**29, "downloadFactor": None, "costBytes": None},
             "season": 2,
             "episode": 5,
         }

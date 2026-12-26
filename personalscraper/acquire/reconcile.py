@@ -73,6 +73,7 @@ layer), and its counts land in their observable run rows
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -82,6 +83,7 @@ from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.domain import TORRENT_GONE, aired_of_season
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
+from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
 
@@ -661,6 +663,39 @@ def _ask_tunnels(vanished: VanishedReleases, row: WantedItem, row_hash: str, *, 
         return None
 
 
+def _record_recovered_cost(store: AcquireStore, row: WantedItem, item: TorrentItem, now: int) -> None:
+    """Keep the ratio cost of a grab whose own record was lost in the add→confirm crash window.
+
+    What the tracker counted was read by the grab that crashed and is gone: the cost is UNKNOWN, and the
+    period's total says one grab is, instead of missing it. The tracker is the stored candidate's of this
+    hash; a tracker that publishes no hash (digitalcore) leaves none to match, and the seed obligation, read
+    from the torrent itself, names it. Best-effort: a failure leaves the sweep as it is.
+
+    A torrent the client added before the row was claimed was already there: the crashed grab downloaded
+    nothing, and nothing is recorded.
+
+    Args:
+        store: The acquire store, the recovered grab's obligation already written.
+        row: The recovered wanted row, as it stood when the grab crashed.
+        item: Its torrent, as the client lists it.
+        now: Unix epoch seconds of the sweep.
+    """
+    info_hash = item.hash.lower()
+    claimed_at = row.last_search_at
+    if item.added_on is not None and claimed_at is not None and item.added_on.timestamp() < claimed_at:
+        return
+    try:
+        candidates = [] if row.id is None else store.candidates.list_for(row.id)
+        named = (one.provider for one in candidates if (one.info_hash or "").lower() == info_hash)
+        tracker = next(named, None) or _resolve_provider(store, info_hash)
+        if tracker == _UNKNOWN_PROVIDER:
+            log.warning("acquire.reconcile.grab_cost_not_kept", wanted_id=row.id, info_hash=info_hash)
+            return
+        store.grab_costs.record(GrabCost(info_hash, now, tracker, RatioCost(item.size_bytes, None)))
+    except sqlite3.Error:
+        log.warning("acquire.reconcile.grab_cost_failed", wanted_id=row.id, info_hash=info_hash, exc_info=True)
+
+
 def _files_absent(vanished: VanishedReleases, row: WantedItem, row_hash: str) -> bool:
     """Ask the tunnels whether a held torrent's files are gone, fail-soft.
 
@@ -969,6 +1004,9 @@ def reconcile_wanted(
                             info_hash=row_hash,
                             error=str(exc),
                         )
+                # After the obligation, which names the tracker of a release no stored candidate matches.
+                if client_items is not None:
+                    _record_recovered_cost(store, row, client_items[row_hash], now)
             continue
 
         # O-5 A for files gone while the torrent seeds on (DESIGN § 2.6): its tunnel closed

@@ -1164,6 +1164,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.publication import UploadService  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.ratio_measures import RatioMeasureService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.roster import TrackerRoster  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory  # noqa: PLC0415 — idem
@@ -1258,6 +1259,7 @@ def _build_tracker_services(
         downloads=downloads,
         cross_seed=cross_seed,
         uploads=uploads,
+        measures=RatioMeasureService(open_store),
     )
 
 

@@ -692,6 +692,76 @@
         "title": "CopiesModel",
         "type": "object"
       },
+      "CountedDownloadModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``CountedDownload``: what this environment took from one tracker over a period.\n\nAttributes:\n    tracker: The tracker's configured name.\n    grabs: The releases taken.\n    taken_bytes: Their sizes added up.\n    counted_bytes: The bytes counted, of the grabs whose cost is known.\n    unknown_grabs: The grabs whose cost is unknown, of which ``counted_bytes`` holds nothing.",
+        "properties": {
+          "countedBytes": {
+            "title": "Countedbytes",
+            "type": "integer"
+          },
+          "grabs": {
+            "title": "Grabs",
+            "type": "integer"
+          },
+          "takenBytes": {
+            "title": "Takenbytes",
+            "type": "integer"
+          },
+          "tracker": {
+            "title": "Tracker",
+            "type": "string"
+          },
+          "unknownGrabs": {
+            "title": "Unknowngrabs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tracker",
+          "grabs",
+          "takenBytes",
+          "countedBytes",
+          "unknownGrabs"
+        ],
+        "title": "CountedDownloadModel",
+        "type": "object"
+      },
+      "CountedPeriodModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``CountedPeriod``: one period's totals.\n\nAttributes:\n    days: How many days it holds, today included; ``None`` for everything recorded.\n    starts_at: Where the figures really start (epoch seconds): the recording's start when it is later\n        than the period's.\n    trackers: One per tracker something was taken from.",
+        "properties": {
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "startsAt": {
+            "title": "Startsat",
+            "type": "number"
+          },
+          "trackers": {
+            "items": {
+              "$ref": "#/components/schemas/CountedDownloadModel"
+            },
+            "title": "Trackers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "startsAt",
+          "trackers"
+        ],
+        "title": "CountedPeriodModel",
+        "type": "object"
+      },
       "CreateAccountBody": {
         "additionalProperties": false,
         "description": "``createAccount``'s body.\n\nAttributes:\n    name: The display name.\n    email: The e-mail, every account's login.\n    role: The role it starts on \u2014 required: nothing is chosen for the manager.\n    password: The provisional password; only its hash is kept.",
@@ -2074,6 +2144,16 @@
           "ratio": {
             "title": "Ratio",
             "type": "number"
+          },
+          "ratioCost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioCostModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "replacementWithheld": {
             "anyOf": [
@@ -6157,7 +6237,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -6418,6 +6498,16 @@
               }
             ],
             "title": "Release"
+          },
+          "releaseCost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatioCostModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "releaseDate": {
             "anyOf": [
@@ -6855,6 +6945,75 @@
         "title": "RankingThresholdBody",
         "type": "object"
       },
+      "RatioCostModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RatioCost``: what taking one release adds to the account's counted download.\n\nAttributes:\n    size_bytes: The release's size.\n    download_factor: The share of it the tracker counts (0 freeleech, 0.5 silverleech, 1 whole); ``None``\n        when it did not say.\n    cost_bytes: The bytes counted; ``None``, unknown, when the factor or the size is.",
+        "properties": {
+          "costBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costbytes"
+          },
+          "downloadFactor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloadfactor"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sizeBytes",
+          "downloadFactor",
+          "costBytes"
+        ],
+        "title": "RatioCostModel",
+        "type": "object"
+      },
+      "RatioCostsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RatioCosts``: what this environment's own grabs cost in ratio.\n\nAttributes:\n    since: When the grabs started to be recorded (epoch seconds); ``None`` when nothing dates it.\n    periods: The periods, the shortest first; none without a start.",
+        "properties": {
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/CountedPeriodModel"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "since",
+          "periods"
+        ],
+        "title": "RatioCostsModel",
+        "type": "object"
+      },
       "ReassignBody": {
         "additionalProperties": false,
         "description": "The contract's ``reassignRequester`` body.\n\nAttributes:\n    kind: A follow, or a card of the queue.\n    acquisition: The acquisition's key, ``<provider>:<providerId>``.\n    source: The requester moved off, by its account id (``from`` on the wire).\n    target: The account moved on, by its account id (``to`` on the wire).",
@@ -6887,6 +7046,31 @@
           "to"
         ],
         "title": "ReassignBody",
+        "type": "object"
+      },
+      "RecentYieldModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RecentYield``: a torrent's yield over its last days.\n\nAttributes:\n    days: How many days the figure really rests on.\n    uploaded_bytes: What was sent in them.\n    ratio: GiB sent per GiB kept, in them.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "number"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          },
+          "uploadedBytes": {
+            "title": "Uploadedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "uploadedBytes",
+          "ratio"
+        ],
+        "title": "RecentYieldModel",
         "type": "object"
       },
       "ReclassifiedModel": {
@@ -7152,7 +7336,7 @@
       },
       "ReleaseModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.",
+        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.",
         "properties": {
           "episode": {
             "anyOf": [
@@ -7187,6 +7371,9 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "ratioCost": {
+            "$ref": "#/components/schemas/RatioCostModel"
           },
           "resolution": {
             "title": "Resolution",
@@ -7235,6 +7422,7 @@
           "score",
           "tracker",
           "freeleech",
+          "ratioCost",
           "season",
           "episode"
         ],
@@ -10204,6 +10392,76 @@
         ],
         "title": "TorrentErrorCode",
         "type": "string"
+      },
+      "TorrentYieldModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TorrentYield``: what one torrent gave back for the room it takes.\n\nAttributes:\n    info_hash: Its hash.\n    tracker: The configured tracker it runs on; ``None`` when none.\n    size_bytes: Its size.\n    uploaded_bytes: What it sent since the client first added it.\n    ratio: GiB sent per GiB kept, since then.\n    added_at: When the client first added it (epoch seconds); ``None`` when it did not say.\n    sampled_at: When its counter was last read (epoch seconds).\n    recent: The same over its last days; ``None`` when the readings are too few.",
+        "properties": {
+          "addedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Addedat"
+          },
+          "infoHash": {
+            "title": "Infohash",
+            "type": "string"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          },
+          "recent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentYieldModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampledAt": {
+            "title": "Sampledat",
+            "type": "number"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          },
+          "uploadedBytes": {
+            "title": "Uploadedbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "infoHash",
+          "tracker",
+          "sizeBytes",
+          "uploadedBytes",
+          "ratio",
+          "addedAt",
+          "sampledAt",
+          "recent"
+        ],
+        "title": "TorrentYieldModel",
+        "type": "object"
       },
       "TrackerCrossSeedModel": {
         "additionalProperties": false,
@@ -24731,6 +24989,168 @@
           }
         },
         "summary": "Read Trackers"
+      }
+    },
+    "/trackers/ratio-costs": {
+      "get": {
+        "description": "What this environment's own grabs cost in ratio, by tracker and by period.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The totals, and since when the grabs are recorded.",
+        "operationId": "readRatioCosts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatioCostsModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Ratio Costs"
+      }
+    },
+    "/trackers/yields": {
+      "get": {
+        "description": "What each torrent of this environment gave back for the room it takes, the removed ones included.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One per torrent a seed sweep has read.",
+        "operationId": "readTorrentYields",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TorrentYieldModel"
+                  },
+                  "title": "Response Readtorrentyields",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Torrent Yields"
       }
     },
     "/trackers/{tracker}/broken-obligations/{infoHash}/seen": {

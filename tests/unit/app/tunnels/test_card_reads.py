@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
+from personalscraper.acquire.ratio_cost import RatioCost
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -3358,3 +3359,21 @@ def test_a_parked_film_is_the_owner_s_card(
 def test_no_parked_read_wired_says_none(reads: CardReads) -> None:
     """The reads built without the parked source serve no such card."""
     assert reads.queue(_actor(OWNER)).arrivals == ()
+
+
+def test_a_card_says_what_its_own_release_cost(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """The tunnel's card carries the cost of the torrent it followed; one that was grabbed again since does not."""
+    cost = RatioCost(4_000, 0.5)
+    acquisitions.add(_acquisition(1, ALICE, release_cost=cost))
+    repository.save(
+        _tunnel(
+            "t-1", rung=Rung.INGEST, state=TunnelState.RUNNING, rungs=[RungEntry(Rung.INGEST, RungState.RUNNING, 100)]
+        )
+    )
+    assert _only(reads.queue(_actor(ALICE)).arrivals).release_cost == cost
+
+    acquisitions.add(_acquisition(1, ALICE, release_cost=cost, grabbed_hash="b" * 40))
+    [arrival] = reads.queue(_actor(ALICE)).arrivals
+    assert arrival.release_cost is None

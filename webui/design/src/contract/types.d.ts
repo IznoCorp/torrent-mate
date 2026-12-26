@@ -1683,6 +1683,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trackers/ratio-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this environment's own grabs cost in ratio, by tracker and by period
+         * @description The counted download of the grabs this environment made, each fixed at the instant of the take. Never the account's volume. Nothing is decided on it.
+         */
+        get: operations["readRatioCosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trackers/yields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each torrent of this environment gave back for the room it takes
+         * @description From the download client's own counters, read at the seed sweep at most once a day per torrent and kept after the torrent's removal. Nothing is decided on it.
+         */
+        get: operations["readTorrentYields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trackers/{tracker}/ledger": {
         parameters: {
             query?: never;
@@ -2224,6 +2264,8 @@ export interface components {
             trigger?: "manual" | "automatic" | null;
             /** @description the release this acquisition follows — the name its torrent carries, a season's pack for a whole season's recovery, an episode's own for an episode; null until one is taken, and then no release is named. The engine holds it on the wanted row's grab and does not serve it on the card yet: demand SR4 (a journey per acquisition, with the release it followed). */
             release?: string | null;
+            /** @description what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it */
+            releaseCost?: components["schemas"]["RatioCost"];
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */
             closure?: components["schemas"]["Closure"] | null;
             /** @description the acquisition's last search concluded and nothing is being grabbed — no release is there yet, or releases exist and the quality profile rejects every one (`allFiltered`): the card says so, and when it searches again, rather than speak a rung it has not reached. Left out otherwise (row 585, I-02; row 616). */
@@ -2559,6 +2601,8 @@ export interface components {
             tracker: string;
             /** @description what the tracker said of the release when it was searched: true, taking it spends no ratio; false, it is counted; null, the tracker did not say — which is never read as free */
             freeleech: boolean | null;
+            /** @description what taking it would add to the account's counted download, as its search read it */
+            ratioCost: components["schemas"]["RatioCost"];
             /** @description the season the release is of, 1-based; null for a film (demand SR6) */
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
@@ -3373,6 +3417,8 @@ export interface components {
             replacementWithheld: components["schemas"]["ReplacementWithheld"] | null;
             /** @description what the tracker stated of the release when the grab that took it searched again, just before adding the torrent: true freeleech, false not stated freeleech (counted, in whole or in part: a half-counted release is false); null when the tracker did not say, no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand), or the grab kept no reading of its own (the search pass's earlier reading is never served in its place). A fact of the grab: a freeleech window that closed since is not read back */
             freeleech?: boolean | null;
+            /** @description what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand) */
+            ratioCost?: components["schemas"]["RatioCost"] | null;
         };
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
         ReplacementWithheld: {
@@ -3463,6 +3509,72 @@ export interface components {
             uploadedBytes: number;
             /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
             observedAt: number;
+        };
+        /** @description WHAT TAKING ONE RELEASE ADDS TO THE ACCOUNT'S COUNTED DOWNLOAD, computed from what its tracker stated: its size times the share of it the tracker counts. Shown and recorded only: nothing prefers, refuses or stops a download by it */
+        RatioCost: {
+            /** @description the release's size */
+            sizeBytes: number;
+            /** @description the share of the size the tracker counts: 0 freeleech, 0.5 silverleech, 1 whole; null when the tracker did not say, which is never read as free */
+            downloadFactor: number | null;
+            /** @description the bytes counted; null, unknown, when the factor or the size is — never 0 for an unknown */
+            costBytes: number | null;
+        };
+        /** @description WHAT THIS ENVIRONMENT TOOK FROM ONE TRACKER over a period, from its own recorded grabs: never the account's volume, which other environments and torrents added by hand share */
+        CountedDownload: {
+            /** @description the tracker's configured name */
+            tracker: string;
+            /** @description the releases taken */
+            grabs: number;
+            /** @description their sizes added up */
+            takenBytes: number;
+            /** @description the bytes counted, of the grabs whose cost is known */
+            countedBytes: number;
+            /** @description the grabs whose cost is unknown: `countedBytes` holds nothing of them */
+            unknownGrabs: number;
+        };
+        /** @description one period's counted download, tracker by tracker */
+        CountedPeriod: {
+            /** @description how many days it holds, Paris days, today included; null for everything recorded */
+            days: number | null;
+            /** @description where the figures really start, Unix-epoch seconds: the period's first midnight, or the start of the recording when it is later */
+            startsAt: number;
+            /** @description one per tracker something was taken from; a tracker absent gave nothing over the period */
+            trackers: components["schemas"]["CountedDownload"][];
+        };
+        /** @description WHAT THIS ENVIRONMENT'S OWN GRABS COST IN RATIO, by tracker and by period */
+        RatioCosts: {
+            /** @description when the grabs started to be recorded, Unix-epoch seconds: before it nothing is known, which is never nothing taken; null when nothing dates it */
+            since: number | null;
+            /** @description the periods, the shortest first, the last everything recorded; none when `since` is null */
+            periods: components["schemas"]["CountedPeriod"][];
+        };
+        /** @description a torrent's yield over its last days */
+        RecentYield: {
+            /** @description how many days the figure really rests on: about seven, fewer for a younger torrent or history, more over a gap in the readings */
+            days: number;
+            /** @description what was sent in them */
+            uploadedBytes: number;
+            /** @description the volume sent in them, per volume kept on the disks */
+            ratio: number;
+        };
+        /** @description WHAT ONE TORRENT OF THIS ENVIRONMENT GAVE BACK for the room it takes, from the download client's own counters read at the seed sweep; kept after its removal */
+        TorrentYield: {
+            /** @description the torrent's hash */
+            infoHash: string;
+            /** @description the configured tracker it runs on; null when none */
+            tracker: string | null;
+            /** @description the room it takes, a cross-seed's shared with its origin */
+            sizeBytes: number;
+            /** @description what it sent since the client first added it, a removal and a new add included */
+            uploadedBytes: number;
+            /** @description the volume sent since then, per volume kept on the disks */
+            ratio: number;
+            /** @description when the client first added it, Unix-epoch seconds; null when it did not say */
+            addedAt: number | null;
+            /** @description when its counter was last read, Unix-epoch seconds */
+            sampledAt: number;
+            /** @description the same over its last days; null when the readings are too few to say — never 0 */
+            recent: components["schemas"]["RecentYield"] | null;
         };
         /** @description a tracker ACCOUNT day by day (the ratio module, form B part 1), shared by every environment and the torrents added by hand */
         TrackerLedger: {
@@ -7840,6 +7952,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tracker"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRatioCosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the totals and since when they are recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatioCosts"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readTorrentYields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description one per torrent a sweep has read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TorrentYield"][];
                 };
             };
             400: components["responses"]["Problem"];
