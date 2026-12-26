@@ -63,13 +63,14 @@ Import direction: ``acquire/`` imports ``api/`` / ``core/`` / ``conf/`` /
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, TypedDict
 
 from personalscraper.acquire._dedup import SearchOutcome, dedup
 from personalscraper.acquire._filters import (
     DEFAULT_ACCEPTED_AUDIO,
     Screened,
     apply_hard_filters,
+    audio_tier_of,
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
@@ -88,6 +89,7 @@ from personalscraper.acquire.domain import (
     release_handle,
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
+from personalscraper.api.tracker._language import AudioTier
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held
 from personalscraper.acquire.refusals import RefusalCause
@@ -429,8 +431,37 @@ def rank_candidates(
         return result.seeders >= ranking.min_seeders and not excluded
 
     representatives = dedup(survivors, eligible=eligible)
-    ranked = rank(representatives, ranking, exclude_hashes=exclude_hashes, media_kind=media_kind)
+    ranked = rank(
+        representatives,
+        ranking,
+        exclude_hashes=exclude_hashes,
+        media_kind=media_kind,
+        language_of=lambda result: _unmarked_language(result, original_language),
+    )
     return representatives, ranked
+
+
+#: The ``language`` token a release with no mark in its name scores as, by the audio it was read to have.
+_TIER_TOKENS: Final = {AudioTier.FRENCH: "FRENCH", AudioTier.SUBTITLES: "VOSTFR", AudioTier.ORIGINAL: "VO"}
+
+
+def _unmarked_language(result: TrackerResult, original_language: str | None) -> str | None:
+    """Name the language a release with no mark in its name scores as (row 863).
+
+    The hard filter keeps a release whose French is said by its tracker's label alone, or by
+    no mark at all for a French-original medium (:func:`audio_tier_of`). The ranking read the
+    name's mark only: such a release scored no language, under any marked one.
+
+    Args:
+        result: The release, its ``language`` empty.
+        original_language: The medium's original language, ``None`` when unknown.
+
+    Returns:
+        ``FRENCH``, ``VOSTFR`` or ``VO``, the entries a ranking map names those audios by;
+        ``None`` when nothing tells the audio.
+    """
+    tier = audio_tier_of(result, original_language)
+    return _TIER_TOKENS.get(tier) if tier is not None else None
 
 
 def _handle_on(wanted_id: int, result: TrackerResult) -> str:
