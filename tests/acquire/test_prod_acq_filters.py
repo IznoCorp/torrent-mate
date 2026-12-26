@@ -787,9 +787,9 @@ class TestOwnReleasesPassTheCatalogueRefusal:
 
         def around(other_id: str) -> _Search:
             return lambda searched: [
-                _catalogue_entry(other_id, f"{followed} : le spin-off"),
-                _catalogue_entry(other_id, f"Les secrets de {followed}"),
-                _catalogue_entry(other_id, f"{searched} le retour"),
+                _catalogue_entry(other_id, f"{followed} All Stars"),
+                _catalogue_entry(other_id, f"Inside {followed}"),
+                _catalogue_entry(other_id, f"{searched} Reunion"),
                 _catalogue_entry(other_id, f"Fear {searched}"),
             ]
 
