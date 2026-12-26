@@ -153,7 +153,7 @@ describe("the « ⋮ » sheet, open while its check goes", () => {
     expect(text(sheet())).toContain(i18next.t("screens.run.errors.config_invalid"));
   });
 
-  it("says word for word what Système's block says, at each moment", async () => {
+  it("says word for word what the system page's block says, at each moment", async () => {
     const sheet = opened();
     const same = () => {
       expect(line(sheet())).not.toBe("");
