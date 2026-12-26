@@ -18,7 +18,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
-from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE, unhashable_token
 from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import obligation_row
 from personalscraper.acquire.season import SeasonRecovery
@@ -187,6 +187,12 @@ class GrabPassMixin(PassGatesMixin):
         # ``set_status``. Leaving the hash on strands the row — see
         # ``clear_grab_intent`` for the full list of actors it locks out.
         self._release_grab_intent(wanted_id)
+        if outcome.reason == "hash_underivable" and outcome.chosen is not None:
+            # No hash to exclude this release on: remembered by its tracker and id, so the next pass
+            # takes the next ranked release instead of fetching the same payload again.
+            self._store.wanted.append_tried_hash(
+                wanted_id, unhashable_token(outcome.chosen.provider, outcome.chosen.tracker_id)
+            )
 
         # §8 (rien en silence): a grab that FAILED leaves its reason ON the row
         # so the card can explain a frozen « À récupérer » — the operator

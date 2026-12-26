@@ -100,3 +100,47 @@ def test_a_failed_grab_still_hands_back_its_own_row(store: ConcreteAcquireStore)
     row = store.wanted.get(rowid)
     assert row is not None
     assert row.status == "available"
+
+
+def test_a_release_with_no_hash_at_all_is_remembered_by_its_tracker_and_id(store: ConcreteAcquireStore) -> None:
+    """[reading of torrent-mate#1527] ``hash_underivable`` leaves a memory: the next pass skips that release."""
+    from personalscraper.acquire.desired import QualityProfile
+    from personalscraper.acquire.domain import unhashable_token
+    from personalscraper.acquire.orchestrator import rank_candidates
+    from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.api.tracker._ranking import RankingConfig
+    from personalscraper.core.units import ByteSize
+
+    def _release(tracker_id: str) -> TrackerResult:
+        return TrackerResult(
+            provider="digitalcore",
+            tracker_id=tracker_id,
+            title=f"Invented.Film.2020.FRENCH.1080p.WEB.H264-{tracker_id}",
+            size=ByteSize(10_000_000_000),
+            seeders=50,
+            leechers=0,
+            resolution="1080p",
+            info_hash=None,
+            download_url="https://tracker.test/torrent/1",
+        )
+
+    rowid = _available(store)
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.grab.return_value = GrabOutcome(
+        disposition="retryable", reason="hash_underivable", chosen=_release("T77"), found=None
+    )
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+
+    AcquisitionService(store=store, orchestrator=orchestrator, event_bus=MagicMock(), config=config).run()
+
+    tried = frozenset(store.wanted.list_tried_hashes(rowid))
+    assert tried == {unhashable_token("digitalcore", "T77")}
+    _kept, ranked = rank_candidates(
+        [_release("T77"), _release("T78")],
+        QualityProfile(),
+        MediaRef(tvdb_id=990099),
+        RankingConfig(min_seeders=0),
+        exclude_hashes=tried,
+    )
+    assert [result.tracker_id for result, _score in ranked] == ["T78"]

@@ -87,6 +87,7 @@ from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_NOT_FREELEECH,
     CHOSEN_RELEASE_OVER_SIZE,
     release_handle,
+    unhashable_token,
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.api.tracker._language import AudioTier
@@ -424,6 +425,15 @@ def rank_candidates(
     # Before dedup: the copy it keeps of a release must already know its tracker's standing.
     if tracker_ratio_state_of is not None and any(c.field == "tracker_ratio_state" for c in ranking.criteria):
         survivors = _with_ratio_standing(survivors, tracker_ratio_state_of)
+
+    if exclude_hashes:
+        # A release with no published hash whose payload yielded none either is remembered by its
+        # tracker and id (:func:`unhashable_token`): it has no hash the ranking could exclude it on.
+        survivors = [
+            one
+            for one in survivors
+            if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
+        ]
 
     # The two drops of rank(): dedup must not keep a copy rank() then drops.
     def eligible(result: TrackerResult) -> bool:

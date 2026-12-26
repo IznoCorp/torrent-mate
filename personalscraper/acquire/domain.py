@@ -157,6 +157,23 @@ CHOSEN_RELEASE_NOT_FREELEECH = "chosen_release_not_freeleech"
 HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED})
 
 
+def unhashable_token(provider: str, tracker_id: str) -> str:
+    """Name a release with no hash at all in a row's ``tried_hashes`` ([reading of torrent-mate#1527]).
+
+    A release whose tracker publishes no hash and whose payload yields none was answered
+    ``hash_underivable`` at every pass, its payload fetched again each time: there was no hash
+    to remember it by. Its tracker and the tracker's own id name it instead.
+
+    Args:
+        provider: The tracker offering the release.
+        tracker_id: The tracker's own id of the release.
+
+    Returns:
+        The token, lower-case as ``tried_hashes`` stores its entries; never a hash's shape.
+    """
+    return f"nohash:{provider}:{tracker_id}".lower()
+
+
 def release_handle(wanted_id: int, *, provider: str, title: str, info_hash: str | None, size_bytes: int) -> str:
     """Name one release found for one wanted row: the handle a person picks it by, and the grab takes it by.
 
