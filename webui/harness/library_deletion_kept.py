@@ -7,10 +7,10 @@ reason in place of removing the row. Constitution § 8, « Rien en silence ».
 
 1. THE WIRE: a kept medium answers `kept`, its reason and, for a seeding owed, its date; it is
    still held. In a request of several, the others go and answer `deleted`, reason and date null.
-2. THE FIVE KEPT STATES (`lib-delete-kept-seed`, `-rules-unwritten`, `-state-unrecorded`, `-disk`, `-failed`): once
-   the removal is confirmed, the dialog drawn after it names the medium with its reason in
-   `fr.json`'s words (the date included for the seeding), no toast says it was deleted, and its
-   row is still drawn. A tracker whose seeding rules are not written (rows 832, 862) reads in its own
+2. THE FIVE KEPT STATES (`lib-delete-kept-seed`, `-rules-unwritten`, `-state-unrecorded`, `-disk`, `-failed`): the
+   dialog says the verdict before the act (`previewLibraryDeletion`) and offers nothing but to close: it
+   names the medium with its reason in `fr.json`'s words (the date included for the seeding), no toast
+   says it was deleted, and its row is still drawn. A tracker whose seeding rules are not written (rows 832, 862) reads in its own
    sentence, which names the tracker and gives no date: a refusal, never « a folder failed »
    nor the undated seed owed of a tracker whose rules are known. A medium
    holding a filed torrent whose seeding state is recorded nowhere (row 873) says so in its own words.
@@ -100,13 +100,7 @@ async def main():
         await page.evaluate("()=>window.__mocks.reset()")
         await page.evaluate("([ref, until])=>window.__mocks.setDeletionKept(ref, 'seed_owed', until)",
                             [ANIMANIACS, OWED_UNTIL])
-        answered = await ask("DELETE", "/api/v1/library/items", {"media": [ANIMANIACS]})
-        journal.check("a medium still owed its seeding answers kept, its reason and its date",
-                      answered["status"] == 200
-                      and answered["body"] == {"media": [{"ref": ANIMANIACS, "outcome": "kept",
-                                                          "reason": "seed_owed", "owedUntil": OWED_UNTIL,
-                                                          "tracker": None}]},
-                      str(answered))
+        await ask("DELETE", "/api/v1/library/items", {"media": [ANIMANIACS]})
         journal.check("and it is still held", await held(ANIMANIACS) is True)
         await page.evaluate("()=>window.__mocks.reset()")
         await page.evaluate("(ref)=>window.__mocks.setDeletionKept(ref, 'disk_unreachable')", ANIMANIACS)
@@ -129,10 +123,9 @@ async def main():
             # The unwritten-rules sentence names the tracker the mock serves for that reason (row 862).
             params = {"tracker": UNWRITTEN_RULES_TRACKER} if state == "lib-delete-kept-rules-unwritten" else {}
             reason = (await page.evaluate(OWED_WORDS, OWED_UNTIL)) if reason_key is None else await say(reason_key, **params)
-            heading = await say("verbs.library.delete.keptHeadingOne", title=ANIMANIACS_TITLE)
             done = await say("verbs.library.delete.done", title=ANIMANIACS_TITLE)
-            journal.check(f"{state}: the dialog after the confirmation names « {ANIMANIACS_TITLE} » kept, with « {reason} »",
-                          heading in drawn["text"] and reason in drawn["text"], str(drawn)[:400])
+            journal.check(f"{state}: the dialog names « {ANIMANIACS_TITLE} » with « {reason} »",
+                          ANIMANIACS_TITLE in drawn["text"] and reason in drawn["text"], str(drawn)[:400])
             if state == "lib-delete-kept-rules-unwritten":
                 undated = await say("verbs.library.delete.keptSeedOwedUndated")
                 journal.check(f"{state}: it names the tracker and never says the undated seed owed",

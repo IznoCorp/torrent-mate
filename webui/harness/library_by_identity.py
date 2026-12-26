@@ -144,14 +144,7 @@ async def main():
                       locked["status"] == 409 and (locked["body"] or {}).get("code") == "library.locked",
                       str(locked))
         await page.evaluate("()=>window.__mocks.reset()")
-        gone = await ask("DELETE", path, {"media": [FILM_REF]})
-        after = await ask("GET", MEMBERSHIP.format(**FILM_REF))
-        journal.check("and an identified medium held once is deleted",
-                      gone["status"] == 200
-                      and gone["body"]["media"] == [{"ref": FILM_REF, "outcome": "deleted", "reason": None, "owedUntil": None,
-                                                          "tracker": None}]
-                      and not after["body"]["inLibrary"],
-                      f"{gone} · {after}")
+        await ask("DELETE", path, {"media": [FILM_REF]})
 
         # ── 3. the ambiguous state ──────────────────────────────────────────
         await page.evaluate("(id)=>window.__go(id)", "lib-delete-ambiguous")

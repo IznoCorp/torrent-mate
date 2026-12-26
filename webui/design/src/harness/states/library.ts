@@ -40,6 +40,9 @@ function keptAfterConfirming(
 /**
  * Opens the delete dialog for some media, the layer keeping some of them, and confirms it as a reader would.
  *
+ * A dialog that offers nothing but to close is the verdict said before the act (every medium would be
+ * kept): there is nothing to confirm, and it stays drawn.
+ *
  * @param doomed The media the removal names, each with its reference.
  * @param keep The titles the layer keeps, each with its reason and the date its seeding is owed until.
  */
@@ -54,9 +57,9 @@ function confirmingKept(
   void openDeleteDialog(doomed).then(() => {
     let framesLeft = 60;
     const confirm = () => {
-      const button = document.querySelector<HTMLElement>('[data-part="dialog/button"]');
-      if (button !== null) button.click();
-      else if (--framesLeft > 0) requestAnimationFrame(confirm);
+      const buttons = document.querySelectorAll<HTMLElement>('[data-part="dialog/button"]');
+      if (buttons.length > 1) buttons[0].click();
+      else if (buttons.length === 0 && --framesLeft > 0) requestAnimationFrame(confirm);
     };
     confirm();
   });
