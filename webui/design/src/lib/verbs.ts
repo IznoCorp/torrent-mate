@@ -24,13 +24,12 @@
 // in both is a defect, not an arbitration — and it is one a rule can read,
 // because a verb answered twice acts twice.
 
+import { BUSY, holdControl } from "./control-hold";
+
 /** What answers a tap on one verb. */
 // AN ACT THAT IS STILL OUT WHEN IT RETURNS hands its promise back: the registry holds the control tapped until
 // it settles (`runVerb`). An act that answers at once (a panel opened, a filter applied) returns nothing.
 type VerbAction = (value: string, element: HTMLElement) => void | Promise<unknown>;
-
-/** The attribute a control wears while its act is out. */
-const BUSY = "aria-busy";
 
 /**
  * Runs one verb's act on the control tapped, and holds the control while the act is out.
@@ -48,14 +47,7 @@ export function runVerb(act: VerbAction, value: string, element: HTMLElement): v
   if (element.getAttribute(BUSY) === "true") return;
   const outcome = act(value, element);
   if (!(outcome instanceof Promise)) return;
-  const control = element as HTMLElement & { disabled?: boolean };
-  const wasDisabled = control.disabled;
-  element.setAttribute(BUSY, "true");
-  if (wasDisabled === false) control.disabled = true;
-  const release = () => {
-    element.removeAttribute(BUSY);
-    if (wasDisabled === false) control.disabled = false;
-  };
+  const release = holdControl(element);
   void outcome.then(release, release);
 }
 

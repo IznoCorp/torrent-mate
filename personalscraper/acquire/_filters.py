@@ -44,7 +44,7 @@ from personalscraper.api.tracker._language import AudioTier, label_tier, parse_l
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from personalscraper.acquire.domain import AiredEpisodeRow
     from personalscraper.core.identity import MediaRef
@@ -494,6 +494,7 @@ def filter_to_episode(
     *,
     titles: Sequence[str | None] | None = None,
     year_window: tuple[int, int] | None = None,
+    other_series: Callable[[str], bool | None] | None = None,
 ) -> list[TrackerResult]:
     """Keep only results whose title carries the exact ``SxxEyy`` token.
 
@@ -523,6 +524,10 @@ def filter_to_episode(
     parsed year lies outside the season's window is an episode of ANOTHER
     season or show — see :func:`_year_outside_window`.
 
+    **Other-series guard** (when *other_series* is provided): a release whose
+    title adds words to the followed show's is refused when the catalogue says
+    that title is another series' own — see :func:`_is_other_series`.
+
     Args:
         results: The raw tracker results for the query.
         season: Wanted season number.
@@ -533,6 +538,9 @@ def filter_to_episode(
         year_window: ``(show's first air year, season's last air year)`` from
             :func:`season_year_window`, or ``None`` to leave the year
             unchecked.
+        other_series: Tells whether a title is the exact title of ANOTHER
+            series the provider knows (``True``), is not (``False``), or the
+            catalogue could not be read (``None``); ``None`` to ask nothing.
 
     Returns:
         The subset whose title names the exact episode (possibly empty).
@@ -578,6 +586,14 @@ def filter_to_episode(
                     wanted_titles=known_titles,
                 )
                 continue
+            if guard_active and parsed_title and _is_other_series(parsed_title, known_titles, other_series):
+                log.info(
+                    "acquire.filter.episode_other_series",
+                    title=r.title,
+                    parsed_title=parsed_title,
+                    wanted_titles=known_titles,
+                )
+                continue
         kept.append(r)
     return kept
 
@@ -613,6 +629,7 @@ def filter_to_season(
     expected_count: int | None = None,
     titles: Sequence[str | None] | None = None,
     year_window: tuple[int, int] | None = None,
+    other_series: Callable[[str], bool | None] | None = None,
 ) -> list[TrackerResult]:
     """Keep only WHOLE-season packs targeting the given *season*.
 
@@ -650,6 +667,9 @@ def filter_to_season(
       that aired 2022-2023, and was grabbed as such (2026-08-28). A release
       whose parsed year lies outside the window is dropped — see
       :func:`_year_outside_window`.
+    * **Other-series guard** (when *other_series* is provided): a release whose
+      title adds words to the followed show's is refused when the catalogue
+      says that title is another series' own — see :func:`_is_other_series`.
 
     Args:
         results: Raw tracker results from the season search query.
@@ -663,6 +683,9 @@ def filter_to_season(
         year_window: ``(show's first air year, season's last air year)`` from
             :func:`season_year_window`, or ``None`` to leave the year
             unchecked.
+        other_series: Tells whether a title is the exact title of ANOTHER
+            series the provider knows (``True``), is not (``False``), or the
+            catalogue could not be read (``None``); ``None`` to ask nothing.
 
     Returns:
         The subset identified as whole-season packs for the given season
@@ -731,6 +754,14 @@ def filter_to_season(
             ):
                 log.debug(
                     "acquire.filter.season_title_mismatch",
+                    title=title,
+                    parsed_title=parsed_title,
+                    wanted_titles=known_titles,
+                )
+                continue
+            if guard_active and parsed_title and _is_other_series(parsed_title, known_titles, other_series):
+                log.info(
+                    "acquire.filter.season_other_series",
                     title=title,
                     parsed_title=parsed_title,
                     wanted_titles=known_titles,
@@ -1231,6 +1262,50 @@ def _names_wanted_title(
     return any(not _drops_distinct_words(parsed_title, t) for t in matching)
 
 
+def _is_other_series(
+    parsed_title: str,
+    known_titles: Sequence[str],
+    other_series: Callable[[str], bool | None] | None,
+) -> bool:
+    """Tell whether a release that names the followed show is another series' own title (row 798).
+
+    A release may add words to the followed show's title: a season's subtitle
+    (``Koh.Lanta.Cambodge``), a country (``Top.Chef.France``), a studio
+    (``Marvels.Daredevil``), or the name of a spin-off (``Fear.The.Walking.Dead``
+    for « The Walking Dead », ``NCIS.Sydney`` for « NCIS »). No spelling rule
+    tells the last from the others; the provider's catalogue does: the release
+    is refused only when its whole title is the exact title of ANOTHER series.
+    A release that adds no word is the follow's own title and asks nothing; a
+    catalogue that cannot be read (``None``) refuses nothing.
+
+    Args:
+        parsed_title: The release's parsed title, already matched to a known title.
+        known_titles: Every known title of the followed series.
+        other_series: The catalogue's answer for a title, or ``None`` to ask nothing.
+
+    Returns:
+        ``True`` when the catalogue says the release's title is another series'.
+    """
+    if other_series is None:
+        return False
+    release_words = _title_words(parsed_title)
+    if any(_words_cover(release_words, _title_words(title)) for title in known_titles):
+        return False
+    return other_series(parsed_title) is True
+
+
+def title_words(title: str) -> list[str]:
+    """Split a title into the comparable words the identity guards read (:func:`_title_words`).
+
+    Args:
+        title: A release's parsed title or a catalogue title.
+
+    Returns:
+        The title's words, in order.
+    """
+    return _title_words(title)
+
+
 def season_year_window(aired: Iterable[AiredEpisodeRow], season: int) -> tuple[int, int] | None:
     """Return the years a release of *season* may carry, from the aired catalog.
 
@@ -1326,4 +1401,5 @@ __all__ = [
     "refusal_of",
     "screen",
     "season_year_window",
+    "title_words",
 ]

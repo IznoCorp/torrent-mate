@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from personalscraper.text_utils import sanitize_filename
+from personalscraper.text_utils import canonical_name, sanitize_filename
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ class NamingPatterns:
             KeyError: If a required template variable is missing.
         """
         pattern = getattr(self, pattern_name)
-        return sanitize_filename(pattern.format(**kwargs))
+        return canonical_name(pattern.format(**kwargs))
 
     def format_base_filename(self, is_episode: bool = False, **kwargs: object) -> str:
         """Resolve the base filename for a media item.
@@ -132,7 +132,7 @@ class NamingPatterns:
         """
         if is_episode:
             return sanitize_filename(self.episode_video.format(**kwargs))
-        return sanitize_filename(str(kwargs.get("Title", "")))
+        return canonical_name(str(kwargs.get("Title", "")))
 
 
 # Singleton — patterns are constants, no need for multiple instances

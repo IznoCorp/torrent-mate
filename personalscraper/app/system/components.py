@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
@@ -32,7 +32,7 @@ from personalscraper.app.store.component_repository import Component, ComponentK
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.model import BlockReason
-from personalscraper.app.tunnels.probes import EngineLiftProbes
+from personalscraper.app.tunnels.probes import EngineLiftProbes, ProviderLook
 from personalscraper.conf.environment import Environment
 from personalscraper.logger import get_logger
 
@@ -103,8 +103,9 @@ _SERVICE_APPS: Final[dict[Environment, dict[str, str]]] = {
     Environment.DEV: {WEB: "torrentmate-v1-dev", SUPERVISOR: "torrentmate-supervisor-dev"},
 }
 
-#: A dependency's probe: whether it answers, ``None`` when there is nothing to ask.
-Probe = Callable[[], bool | None]
+#: A dependency's probe: whether it answers, ``None`` when there is nothing to ask; a metadata provider's
+#: says what its one search came to, a refused key apart from a silence.
+Probe = Callable[[], "bool | ProviderLook | None"]
 
 
 def service_apps(environment: Environment) -> Mapping[str, str]:
@@ -189,8 +190,12 @@ class ComponentWatch:
         *,
         every_s: float,
         came_up_at: float | None = None,
+        key_refused: bool = False,
     ) -> None:
         """Record one look at a component, and announce it when its state changed.
+
+        An offline dependency whose cause changes (a refused key, then a silence, or the reverse) changed
+        what is said of it: that is announced too.
 
         Args:
             kind: A service or a dependency.
@@ -199,16 +204,30 @@ class ComponentWatch:
             every_s: The seconds between two looks of the watcher that made this one.
             came_up_at: When the answering component last started, when the look can tell: a restart
                 quicker than the looks' cadence leaves no gap in them to see it by.
+            key_refused: Whether a look that did not answer was a refusal of the key it gave.
         """
         with self._store.immediate():
             before = self._store.components.get(kind, component_id)
-            after = self._judged(before, kind, component_id, answering, every_s, came_up_at)
+            judged = self._judged(before, kind, component_id, answering, every_s, came_up_at)
+            after = replace(judged, key_refused=answering is False and key_refused)
             self._store.components.save(after)
-        if after.state is (None if before is None else before.state):
+        offline = after.state is ComponentState.OFFLINE
+        said_before = (None, False) if before is None else (before.state, offline and before.key_refused)
+        if (after.state, offline and after.key_refused) == said_before:
             return
         state = ServiceState.UNKNOWN if after.state is None else ServiceState(after.state.value)
-        log.info("component_watch.changed", component=component_id, kind=kind, state=state)
-        self._bus.emit(ServiceStateChanged(component=component_id, kind=kind, state=state, since=after.since))
+        log.info(
+            "component_watch.changed", component=component_id, kind=kind, state=state, key_refused=after.key_refused
+        )
+        self._bus.emit(
+            ServiceStateChanged(
+                component=component_id,
+                kind=kind,
+                state=state,
+                since=after.since,
+                key_refused=offline and after.key_refused,
+            )
+        )
 
     def _judged(
         self,
@@ -312,14 +331,14 @@ def dependency_probes(
         probes = EngineLiftProbes(config, torrent_client=None, registry=None, plex=plex)
         return probes.answering(BlockReason.PLEX_UNREACHABLE, None)
 
-    def provider_answers(name: str) -> bool | None:
+    def provider_answers(name: str) -> ProviderLook | None:
         """Search one metadata provider once.
 
         Args:
             name: The provider, as the registry names it.
 
         Returns:
-            Whether it answers; ``None`` when the registry does not hold it.
+            What its search came to; ``None`` when the registry does not hold it.
         """
         from personalscraper.api.metadata.registry import UnknownProviderError  # noqa: PLC0415
 
@@ -330,7 +349,7 @@ def dependency_probes(
         except UnknownProviderError:
             return None
         probes = EngineLiftProbes(config, torrent_client=None, registry=registry)
-        return probes.answering(BlockReason.PROVIDER_UNREACHABLE, name)
+        return probes.provider_look(name)
 
     return {
         "redis": redis_answers,
@@ -424,8 +443,15 @@ class SupervisorLooks:
                 self._record(ComponentKind.SERVICE, component, answering, SERVICE_LOOK_INTERVAL_S, came_up_at)
         if dependencies:
             for component, probe in self._dependencies.items():
-                answering = self._bounded(component, probe)
-                self._record(ComponentKind.DEPENDENCY, component, answering, DEPENDENCY_LOOK_INTERVAL_S)
+                looked = self._bounded(component, probe)
+                answering = looked is ProviderLook.ANSWERS if isinstance(looked, ProviderLook) else looked
+                self._record(
+                    ComponentKind.DEPENDENCY,
+                    component,
+                    answering,
+                    DEPENDENCY_LOOK_INTERVAL_S,
+                    key_refused=looked is ProviderLook.KEY_REFUSED,
+                )
 
     def _record(
         self,
@@ -434,6 +460,8 @@ class SupervisorLooks:
         answering: bool | None,
         every_s: float,
         came_up_at: float | None = None,
+        *,
+        key_refused: bool = False,
     ) -> None:
         """Hand one look to the watch.
 
@@ -443,13 +471,14 @@ class SupervisorLooks:
             answering: What the look saw.
             every_s: The seconds between two such looks.
             came_up_at: When the component last started, when the look can tell.
+            key_refused: Whether a look that did not answer was a refusal of the key it gave.
         """
         try:
-            self._watch.saw(kind, component, answering, every_s=every_s, came_up_at=came_up_at)
+            self._watch.saw(kind, component, answering, every_s=every_s, came_up_at=came_up_at, key_refused=key_refused)
         except Exception as exc:  # a locked store costs this look alone; the next one writes
             log.warning("component_watch.unrecorded", component=component, error=type(exc).__name__, exc_info=True)
 
-    def _bounded(self, component: str, probe: Probe) -> bool | None:
+    def _bounded(self, component: str, probe: Probe) -> bool | ProviderLook | None:
         """Ask one probe within its time limit.
 
         Args:
@@ -462,7 +491,7 @@ class SupervisorLooks:
         hanging = self._hanging.get(component)
         if hanging is not None and hanging.is_alive():
             return False
-        answers: list[bool | None] = []
+        answers: list[bool | ProviderLook | None] = []
 
         def ask() -> None:
             """Run the probe; its fault is a failed look."""

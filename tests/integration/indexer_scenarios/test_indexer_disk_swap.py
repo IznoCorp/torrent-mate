@@ -15,7 +15,7 @@ scan proceeds normally, re-fingerprinting changed files.
 Test scenarios:
 1. ``test_disk_swap_freeze_without_confirmation``:
    - Seed DB with 5 files via a first scan.
-   - Mutate 4 of the 5 files on disk (new content → new size/mtime).
+   - Mutate 12 of the 15 files on disk (new content → new size/mtime).
    - Set ``disk.merkle_root`` to the OLD value (simulate pre-swap snapshot).
    - Run quick scan WITHOUT ``confirm_bulk_change``.
    - Assert: ``DiskBulkChangeDetected`` is raised (scan halts),
@@ -52,7 +52,7 @@ _MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "person
 
 _GUARD_PATCH = "personalscraper.indexer.scanner.guard_disk_mounted"
 
-# Freeze threshold used in both tests — well below the 4/5 = 80 % delta
+# Freeze threshold used in both tests — well below the 12/15 = 80 % delta
 # that the fixture produces.
 _FREEZE_THRESHOLD = 0.50
 
@@ -188,10 +188,12 @@ def _run_initial_scan(conn: sqlite3.Connection, disk: DiskRow, mount: str) -> Di
 # Fixtures
 # ---------------------------------------------------------------------------
 
-_FILENAMES = ["movie1.mkv", "movie2.mkv", "movie3.mkv", "movie4.mkv", "movie5.mkv"]
+# Fifteen files: twelve mutated is 80 % of the sample and over the absolute floor (row 804: a handful of
+# changed files on a small disk is one dispatch replacement, not a bulk change).
+_FILENAMES = [f"movie{number}.mkv" for number in range(1, 16)]
 
-# 4 of 5 files will be mutated → delta = 0.80 > _FREEZE_THRESHOLD = 0.50.
-_MUTATED_FILENAMES = _FILENAMES[:4]
+# 12 of 15 files will be mutated → delta = 0.80 > _FREEZE_THRESHOLD = 0.50.
+_MUTATED_FILENAMES = _FILENAMES[:12]
 
 
 # ---------------------------------------------------------------------------
@@ -210,9 +212,9 @@ class TestDiskSwapFreeze:
         """Quick scan freezes when >50% of files changed without confirmation.
 
         Scenario:
-        1. Build a disk fixture with 5 .mkv files.
+        1. Build a disk fixture with 15 .mkv files.
         2. Run a full scan to populate media_file rows and store merkle_root.
-        3. Mutate 4 of the 5 files (different content/size) → delta = 80 %.
+        3. Mutate 12 of the 15 files (different content/size) → delta = 80 %.
         4. Run quick scan WITHOUT confirm_bulk_change and with threshold = 0.50.
         5. Assert:
            - ``DiskBulkChangeDetected`` is raised.
@@ -244,7 +246,7 @@ class TestDiskSwapFreeze:
             assert row is not None, f"Expected media_file row for {name!r}"
             pre_sizes[name] = row["size_bytes"]
 
-        # Mutate 4 of 5 files on disk.
+        # Mutate 12 of 15 files on disk.
         _mutate_files(mount, _MUTATED_FILENAMES)
 
         # Quick scan must freeze: DiskBulkChangeDetected raised, no rows changed.

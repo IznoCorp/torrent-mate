@@ -34,9 +34,11 @@ class ServiceStateChanged(Event):
         kind: A service or a dependency.
         state: What it is now.
         since: Since when (epoch seconds); ``None`` for ``unknown``.
+        key_refused: Whether an offline dependency refuses the key it is given, which is not a silence.
     """
 
     component: str
     kind: ComponentKind
     state: ServiceState
     since: float | None
+    key_refused: bool = False

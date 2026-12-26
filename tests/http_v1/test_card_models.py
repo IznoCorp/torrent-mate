@@ -103,6 +103,7 @@ def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
             "resumes": "auto",
             "tracker": "c411",
             "minimumRatio": 2.0,
+            "ratio": 1.0,
             "size": 4_000_000_000.0,
             "keptNewer": ["S03E07"],
         }
@@ -249,6 +250,24 @@ def test_a_card_whose_releases_all_failed_the_profile_is_served_all_filtered() -
 
     assert said.model_dump(by_alias=True, exclude_unset=True)["allFiltered"] is True
     assert "allFiltered" not in silent.model_dump(by_alias=True, exclude_unset=True)
+
+
+def test_a_card_whose_ask_waits_in_the_queue_is_served_search_queued() -> None:
+    """[551]: ``searchQueued`` is served when the card holds it, left out (never ``false``) otherwise."""
+    said = QueueCardModel.from_card(_card(search_queued=True))
+    silent = QueueCardModel.from_card(_card())
+
+    assert said.model_dump(by_alias=True, exclude_unset=True)["searchQueued"] is True
+    assert "searchQueued" not in silent.model_dump(by_alias=True, exclude_unset=True)
+
+
+def test_a_card_whose_trackers_refuse_the_key_is_served_tracker_key_refused() -> None:
+    """[888]: ``trackerKeyRefused`` is served when the card holds it, left out (never ``false``) otherwise."""
+    said = QueueCardModel.from_card(_card(tracker_key_refused=True))
+    silent = QueueCardModel.from_card(_card())
+
+    assert said.model_dump(by_alias=True, exclude_unset=True)["trackerKeyRefused"] is True
+    assert "trackerKeyRefused" not in silent.model_dump(by_alias=True, exclude_unset=True)
 
 
 def test_a_card_of_unknown_kind_is_not_logged(logged_events: LoggedEvents) -> None:

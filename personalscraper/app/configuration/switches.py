@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.configuration.catalogue import HOME_FILES
 from personalscraper.app.configuration.files import load_files
-from personalscraper.conf.models.api_config import TrackerConfig
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.logger import get_logger
 
@@ -35,6 +35,87 @@ _PROVIDER_SWITCHES: Final = ("cross_seed", "accepts_uploads")
 
 #: The files a save writes those keys in: one of them may gain its first switch.
 _SWITCH_FILES: Final = frozenset({HOME_FILES[_ENGINE_KEY], HOME_FILES[_TRACKER_KEY]})
+
+
+def _files_digest(config_dir: Path) -> str:
+    """Digest every configuration file: reading their bytes is cheap, parsing them is not.
+
+    Args:
+        config_dir: The configuration directory.
+
+    Returns:
+        The SHA-256 over their names and bytes; a file that cannot be read counts by its name.
+    """
+    digest = hashlib.sha256()
+    for path in sorted(config_dir.glob("*.json5")):
+        try:
+            content = hashlib.sha256(path.read_bytes()).digest()
+        except OSError:
+            content = b""
+        digest.update(path.name.encode() + b"\0" + content)
+    return digest.hexdigest()
+
+
+class LiveEconomies:
+    """Each tracker's seeding rules as the files say them now (row 868).
+
+    The delete permit of a long-lived process held the rules of its start: a block written, changed or
+    removed since was not read before a restart, so a deletion was decided on rules the files no longer
+    hold. The files are parsed only when their bytes changed.
+    """
+
+    def __init__(self, config_dir: Path, loaded: Config) -> None:
+        """Start from what the process loaded.
+
+        Args:
+            config_dir: The configuration directory.
+            loaded: The configuration the process booted with.
+        """
+        self._config_dir = config_dir
+        self._current: dict[str, TrackerEconomyConfig] = {
+            name: provider.economy
+            for name, provider in loaded.tracker.providers.items()
+            if provider.economy is not None
+        }
+        self._digest = _files_digest(config_dir)
+        # The web's threadpool reads it from several threads.
+        self._lock = threading.Lock()
+
+    def read(self) -> Mapping[str, TrackerEconomyConfig]:
+        """Answer each tracker's economy, reading the files again when one changed.
+
+        Returns:
+            Tracker name → its economy, for the trackers the files give one. NO rule at all when the
+            files cannot be read or are refused: a rule that cannot be read is not known, and a
+            deletion decided on it would be decided on the past (the permit then refuses what a
+            tracker may still be owed).
+        """
+        with self._lock:
+            digest = _files_digest(self._config_dir)
+            if digest != self._digest:
+                self._digest = digest
+                try:
+                    self._current = self._parse()
+                except Exception as exc:  # noqa: BLE001 — whatever is wrong with a file, its rules are not known
+                    log.warning("configuration_economies_unreadable", error=type(exc).__name__)
+                    self._current = {}
+            return self._current
+
+    def _parse(self) -> dict[str, TrackerEconomyConfig]:
+        """Read the trackers' economies from the files.
+
+        Returns:
+            Tracker name → its economy.
+
+        Raises:
+            Exception: A file is missing or refused, or the tracker section holds what its model refuses.
+        """
+        merged: dict[str, Any] = {}
+        # In the loader's order, so ``local.json5``, read last, wins.
+        for loaded in load_files(self._config_dir).values():
+            merged.update(loaded.values)
+        written = TrackerConfig.model_validate(merged.get(_TRACKER_KEY, {})).providers
+        return {name: provider.economy for name, provider in written.items() if provider.economy is not None}
 
 
 def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -109,14 +190,7 @@ class LiveSwitches:
         Returns:
             The SHA-256 over their names and bytes; a file that cannot be read counts by its name.
         """
-        digest = hashlib.sha256()
-        for path in sorted(self._config_dir.glob("*.json5")):
-            try:
-                content = hashlib.sha256(path.read_bytes()).digest()
-            except OSError:
-                content = b""
-            digest.update(path.name.encode() + b"\0" + content)
-        return digest.hexdigest()
+        return _files_digest(self._config_dir)
 
     def _parse(self) -> Config:
         """Put the files' switches on the boot configuration.

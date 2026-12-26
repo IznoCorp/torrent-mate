@@ -14,6 +14,10 @@ import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import i18next from "i18next";
 import { dialog, panel } from "../../lib/shell-doors";
 import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
+import { fly } from "../../lib/acts-in-flight";
+
+/** The levers' one act: while one is asked, none of them is pressed again (`lib/acts-in-flight.ts`). */
+export const LEVER = "pipeline-lever";
 
 /** The reads a lever moves, so what is on screen follows what was asked. */
 const PIPELINE = ["/api/v1/pipeline/status"];
@@ -32,10 +36,24 @@ const WATCHER = "/api/v1/pipeline/watcher";
  * instance — left the section as it was, with no word. The reads are asked again in every case: after a
  * refusal too, the section must say what the server holds.
  *
+ * IN FLIGHT FROM THE TAP until the reads have answered: the section draws the lever asked busy, with words,
+ * and a press of any lever meanwhile asks nothing. The flight ends once the section says the server's state.
+ *
+ * @param lever Which lever is asked: the variant the section draws busy.
  * @param address The operation's address.
  * @param body What to send, when the operation takes one.
  */
-async function ask(address: string, body?: unknown): Promise<void> {
+async function ask(lever: string, address: string, body?: unknown): Promise<void> {
+  await fly(LEVER, lever, () => asked(address, body));
+}
+
+/**
+ * The ask itself, and the reads after it.
+ *
+ * @param address The operation's address.
+ * @param body What to send, when the operation takes one.
+ */
+async function asked(address: string, body?: unknown): Promise<void> {
   const answer = await send("POST", address, body).catch(sayWriteFailure);
   // KEPT BY THE OUTBOX (row 850): the lever has not moved, and the section must not read as though it had.
   if (answer === HELD) return sayWriteHeld();
@@ -48,11 +66,11 @@ async function ask(address: string, body?: unknown): Promise<void> {
 }
 
 registerVerb("pipeline-pause", () => {
-  void ask("/api/v1/pipeline/pause");
+  void ask("pause", "/api/v1/pipeline/pause");
 });
 
 registerVerb("pipeline-resume", () => {
-  void ask("/api/v1/pipeline/resume");
+  void ask("resume", "/api/v1/pipeline/resume");
 });
 
 // THE VALUE SAYS WHICH WAY, and the control carries it: a verb that read the
@@ -63,13 +81,13 @@ registerVerb("pipeline-resume", () => {
 // TURNING IT OFF IS A STOPPING ACT, and is confirmed like the others: once off, finished downloads wait and
 // nothing says so on the screen the person goes back to. Turning it on stops nothing and is sent at once.
 registerVerb("watcher", (value) => {
-  if (value === ON) return void ask(WATCHER, { enabled: true });
+  if (value === ON) return void ask("watcher-on", WATCHER, { enabled: true });
   const say = (word: string) => i18next.t(`screens.system.turnTriggerOffConfirm.${word}`);
   dialog?.open({
     heading: say("heading"),
     body: [{ type: "paragraph", runs: [{ text: say("body") }] }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void ask(WATCHER, { enabled: false }) },
+      { text: say("confirm"), tone: "danger", run: () => void ask("watcher-off", WATCHER, { enabled: false }) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

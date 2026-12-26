@@ -15,7 +15,6 @@
 // 6 asks for the cut before the ceiling rather than after it.
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { markSeasonQueued, refreshPipelineStatus } from "./queued-seasons";
 import { forgetUnknownSeason, markSeasonUnknown } from "./season-unknown";
 import { refusalCode } from "../../lib/refusal";
 import i18next from "i18next";
@@ -96,13 +95,9 @@ export async function askForSeason(
 ): Promise<void> {
   // THE ROW'S REFUSAL IS THE LAST ASK'S: a new ask takes it down before it answers.
   forgetUnknownSeason(client, title, season);
-  const waiting = await grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
-  if (waiting) {
-    // A STATUS THAT CANNOT BE READ keeps the mark: the answer said « queued »,
-    // and an unread status asserts nothing against it.
-    await refreshPipelineStatus(client).catch(() => undefined);
-    markSeasonQueued(client, title, season);
-  }
+  // THE WAIT IS SAID BY THE SEASON'S SERVED CARD (`searchQueued`), read again below: the browser keeps
+  // no mark of its own, which a reload lost while the ask was still waiting.
+  await grabSeason(title, season, key, () => markSeasonUnknown(client, title, season));
   await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
   // AND THE QUEUE: a season of a series nobody follows is queued as a one-off
   // card, and the season's row says « demandée » from that card.

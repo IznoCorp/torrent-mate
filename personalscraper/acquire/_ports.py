@@ -702,8 +702,25 @@ class StallWatchSubStore(Protocol):
         """Record that a reswitch pass read the client connected at *at*."""
         ...
 
+    def record_connection(self, at: int, up: bool, gap_s: int = ...) -> None:
+        """Record one read of the client's network connection by its frequent reader (row 732)."""
+        ...
+
+    def connection_read_gap(self) -> int:
+        """Return the longest time between two reads of one streak, as the reader's last read declared it."""
+        ...
+
+    def connection_streak(self) -> tuple[int, int | None] | None:
+        """Return ``(last read, start of the connected streak)``, or ``None`` when no reader recorded one."""
+        ...
+
     def settle_withheld(
-        self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
+        self,
+        reason: str | None,
+        standing: Mapping[str, float],
+        dead: Collection[str],
+        now: int,
+        left: Mapping[str, str] | None = None,
     ) -> None:
         """Settle the downloads whose replacement is held back after a pass, in one transaction (row 954)."""
         ...
@@ -1332,8 +1349,13 @@ class AiredSubStore(Protocol):
         episodes: Sequence[tuple[int, int, str | None, str]],
         *,
         now: int,
+        undated_seasons: Sequence[int] = (),
     ) -> int:
         """Replace one series' cached catalog with ``(season, episode, title, air_date)`` rows."""
+        ...
+
+    def undated_seasons(self, followed_id: int) -> frozenset[int]:
+        """Return the seasons of a follow the provider lists an undated episode of (row 706)."""
         ...
 
     def list_for_followed(self, followed_id: int) -> list[AiredEpisodeRow]:

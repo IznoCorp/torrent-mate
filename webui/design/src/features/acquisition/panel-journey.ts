@@ -282,6 +282,10 @@ function journeyQuery(ladderId: string): PanelNeed {
       const decision = decisionOfJourney(await heldRead(DECISIONS_QUERY), ladderId);
       return decision === undefined ? [] : read<Stage[]>(journeyAddress(ladderId));
     },
+    // AN EMPTY ANSWER IS A « NOT YET », never kept: a sheet opened before the queue served its card read no
+    // rung, and the cache's « for ever » kept that nothing under a card that had its ladder by the next
+    // opening. A ladder holding a rung stands, refreshed by the events that name a journey.
+    staleTime: (query) => (Array.isArray(query.state.data) && query.state.data.length > 0 ? Infinity : 0),
   };
 }
 

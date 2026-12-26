@@ -39,7 +39,8 @@ class RunErrorCode(StrEnum):
     The tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,
     ``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``
     (``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and
-    ``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and
+    ``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:
+    every provider of the scrape's chain answered 401 or 403, said so instead of its own text), ``VERIFY_BLOCKED`` and
     ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,
     and ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).
 
@@ -67,6 +68,7 @@ class RunErrorCode(StrEnum):
     SORT_REFUSED = "sort_refused"
     CLEAN_FAILED = "clean_failed"
     SCRAPE_FAILED = "scrape_failed"
+    PROVIDER_KEY_REFUSED = "provider_key_refused"
     ENFORCE_FAILED = "enforce_failed"
     VERIFY_BLOCKED = "verify_blocked"
     VERIFY_BLOCKED_AT_DISPATCH = "verify_blocked_at_dispatch"

@@ -62,7 +62,6 @@ def _verdict(plan: str, mode: str, shards: str) -> subprocess.CompletedProcess[s
         pytest.param("cancelled", "", "skipped", 1, "test-plan job ended 'cancelled'", id="plan-cancelled"),
         pytest.param("success", "", "success", 1, "with no plan", id="plan-gave-no-mode"),
         pytest.param("success", "none", "success", 0, "The plan runs no test", id="plan-runs-nothing"),
-        pytest.param("success", "relied", "success", 0, "relied run's", id="label-relies"),
     ],
 )
 def test_the_required_check_is_red_unless_the_plan_was_honoured(
@@ -84,30 +83,22 @@ def test_the_required_check_runs_whatever_its_dependencies_ended() -> None:
     assert _flat(job["if"]).endswith("&& always() && !cancelled()")
 
 
-def test_a_relied_label_run_mirrors_the_relied_runs_test() -> None:
-    """A label event with nothing new to run waits for the earlier run's `test` and takes its verdict."""
-    steps = JOBS["test"]["steps"]
-    wait = next(step for step in steps if step.get("name") == "The relied run's test passed")
-    assert wait["if"] == "needs.changes.outputs.relied == '' && needs.test-plan.outputs.mode == 'relied'"
-    assert wait["run"] == 'python3 scripts/choose-tests.py wait --run "$RELIED_RUN"'
-    assert wait["env"]["RELIED_RUN"] == "${{ needs.test-plan.outputs.relied_run }}"
-
-
 def test_the_plan_reads_the_diff_the_labels_and_the_event() -> None:
-    """The chooser gets the whole history, the base, the head, the labels and the label action."""
+    """The chooser gets the whole history, the base, the head and the labels, and no label action."""
     steps = JOBS["test-plan"]["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["fetch-depth"] == 0
     plan = next(step for step in steps if step.get("id") == "plan")
     command = _flat(plan["run"])
     assert command.startswith("python3 scripts/choose-tests.py plan --out test-plan")
-    for option in ("--event", "--action", "--base-ref", "--labels", "--base", "--head"):
+    for option in ("--event", "--base-ref", "--labels", "--base", "--head"):
         assert f"{option} " in command
-    assert plan["env"]["ACTION"] == "${{ github.event.action }}"
+    # A label event plans like any other: no reliance on a run the concurrency group may have cancelled.
+    assert "--action" not in command and "ACTION" not in plan["env"]
     assert plan["env"]["LABELS"] == "${{ join(github.event.pull_request.labels.*.name, ',') }}"
-    # The step whose name records the mode, read back by a later label event at this head.
+    # The step whose name records the mode, read back by scripts/promote.sh.
     assert any(step.get("name") == "Plan mode ${{ steps.plan.outputs.mode }}" for step in steps)
-    assert JOBS["test-plan"]["outputs"]["relied_run"] == "${{ steps.plan.outputs.relied_run }}"
+    assert "relied_run" not in JOBS["test-plan"]["outputs"]
 
 
 def test_each_shard_runs_its_own_list_and_reports_its_coverage_and_times() -> None:

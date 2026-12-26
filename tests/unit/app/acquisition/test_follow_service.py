@@ -603,6 +603,25 @@ class TestInconclusiveSearch:
 
         assert view.search_inconclusive is False
 
+    def test_a_search_every_tracker_refused_the_key_of_says_which_kind(self, world: FollowWorld) -> None:
+        """[888]: a broken key is inconclusive AND named: its sentence is not the outage's."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="tracker_auth")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_key_refused is True
+
+    @pytest.mark.parametrize("outcome", ["trackers_unavailable", "circuit_open", "search_api_error", "no_candidates"])
+    def test_an_outage_or_a_verdict_is_no_refused_key(self, world: FollowWorld, outcome: str) -> None:
+        """Only the trackers refusing their identifier is one."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome=outcome)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_key_refused is False
+
     def test_a_row_never_searched_is_not(self, world: FollowWorld) -> None:
         """No search ran: « not searched yet », not an inconclusive search."""
         row = _create(world, ALICE)

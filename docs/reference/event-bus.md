@@ -171,7 +171,7 @@ The payload fields of every class, generated from the code:
 | `DecisionsChanged` | `personalscraper.app.tunnels.events` | `decision_id: str` |
 | `StagingChanged` | `personalscraper.app.tunnels.events` | `media_id: str` |
 | `PipelineStateChanged` | `personalscraper.app.tunnels.events` | `state: PipelineState` |
-| `ServiceStateChanged` | `personalscraper.app.system.events` | `component: str`, `kind: ComponentKind`, `state: ServiceState`, `since: float \| None` |
+| `ServiceStateChanged` | `personalscraper.app.system.events` | `component: str`, `kind: ComponentKind`, `state: ServiceState`, `since: float \| None`, `key_refused: bool` |
 | `ConfigurationChanged` | `personalscraper.app.configuration.events` | `file: str` |
 | `AccountRightsChanged` | `personalscraper.app.accounts.events` | `account_ids: tuple[str, ...]`, `cause: RightsChangeCause` |
 | `PlexSessionOpened` | `personalscraper.app.accounts.events` | `account_id: AccountId`, `device: str \| None` |

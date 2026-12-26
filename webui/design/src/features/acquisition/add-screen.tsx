@@ -46,6 +46,7 @@ import { actionButton, backAction, emptyNote, resultCount, screen, screenBar, sc
 import { Disclosure } from "../../ui/disclosure";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { AddFooter } from "./add-footer";
+import { SearchDegraded } from "./search-degraded";
 import {
   addForm,
   addRow,
@@ -320,6 +321,9 @@ export function AddScreen() {
             </button>
           </div>
         </div>
+        {/* A LOT ONE PROVIDER DID NOT CONTRIBUTE TO SAYS SO ([947]), over its results and over « aucun
+            résultat » alike: a series only the silent provider holds is not one that does not exist. */}
+        {hasQuery && !searchRead.isError ? <SearchDegraded degraded={SEARCH?.degraded} /> : null}
         {hasQuery && searchRead.isError ? (
           // A SEARCH THAT FAILED IS NOT A SEARCH THAT FOUND NOTHING: it says why and asks again.
           <SurfaceError

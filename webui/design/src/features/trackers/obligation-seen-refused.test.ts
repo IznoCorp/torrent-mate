@@ -32,7 +32,10 @@ import "./verbs";
 await i18next.changeLanguage("fr");
 
 const said: string[] = [];
-fillToastDoor({ show: (toast: { message: string }) => void said.push(toast.message) } as never);
+// THE OUTCOMES: the standing sentence saying the act is in progress is read by `lib/act-taken.test.ts`.
+fillToastDoor({
+  show: (toast: { message: string; standing?: boolean }) => void (toast.standing || said.push(toast.message)),
+} as never);
 
 beforeEach(() => {
   held.sent.length = 0;

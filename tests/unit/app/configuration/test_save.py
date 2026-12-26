@@ -1283,3 +1283,31 @@ def test_a_relative_path_is_refused_where_the_path_must_be_absolute(rig: Rig, wr
 
     assert refusal.value.params == {"keys": ["paths.staging_dir"], "codes": ["path_relative"]}
     assert rig.snapshot() == before
+
+
+def test_an_absent_economy_block_is_created_by_its_two_required_keys_written_together(rig: Rig, writer: Actor) -> None:
+    """Row 887: the keys now offered for a tracker with no ``economy`` create the block in one save."""
+    economy = "tracker.providers.draupnirr.economy"
+
+    outcome = rig.save.update(
+        writer, "tracker", {f"{economy}.target_ratio": 1.5, f"{economy}.min_seed_time": "72h"}, rig.digest("tracker")
+    )
+
+    assert outcome.conflict is False
+    assert rig.values("tracker")["tracker"]["providers"]["draupnirr"]["economy"] == {
+        "target_ratio": 1.5,
+        "min_seed_time": "72h",
+    }
+
+
+def test_one_required_key_of_an_absent_economy_block_is_refused_naming_the_other(rig: Rig, writer: Actor) -> None:
+    """Half a block writes nothing: the refusal names the key still missing."""
+    economy = "tracker.providers.draupnirr.economy"
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", {f"{economy}.target_ratio": 1.5}, rig.digest("tracker"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
+    assert refused.value.params == {"keys": [f"{economy}.min_seed_time"], "codes": ["missing"]}
+    assert rig.snapshot() == before

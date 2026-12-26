@@ -770,7 +770,8 @@
         "obligationMetEarlier": "Obligation en cours : elle avait été atteinte le {{date}} sous la règle écrite à l'ajout, elle ne l'est pas sous celle d'aujourd'hui.",
         "obligationMetNowBy": {
           "seedTime": "terminée, par le temps de partage",
-          "ratio": "terminée, par le ratio"
+          "ratio": "terminée, par le ratio",
+          "elapsed": "terminée, par le temps écoulé depuis sa prise"
         },
         "observed": "Relevé du torrent",
         "hours": "{{hours}} h",
@@ -801,6 +802,7 @@
         "seedTime": "Les {{hours}} h de seed demandées par le tracker sont atteintes.",
         "ratio": "Le ratio de {{ratio}} est atteint sur ce tracker (son minimum plus une marge de 0,1).",
         "ratioReached": "Le ratio demandé par le tracker est atteint.",
+        "elapsed": "Les {{hours}} h de seed demandées sont écoulées depuis la prise ; le torrent n'a pas été relevé ici.",
         "unknown": "La raison n'est pas connue.",
         "released": {
           "removedHere": "Le torrent a été retiré de qBittorrent depuis TorrentMate",
@@ -1064,6 +1066,10 @@
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
       "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
       "searchSubject": "La recherche",
+      "degraded": {
+        "key_refused": "{{provider}} refuse notre clé : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. La clé est à remplacer.",
+        "unavailable": "{{provider}} ne répond pas : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. Réessayez dans un instant."
+      },
       "noResultTitle": "Aucun résultat pour « {{query}} ».",
       "noResultBody": "Vérifiez l'orthographe, essayez le titre original, ou ajoutez le média par son identifiant ci-dessous.",
       "noResultBodyKind": "Rien de ce type sous ce titre : essayez « Tout », le titre original, ou l'identifiant ci-dessous.",
@@ -1190,6 +1196,8 @@
         "lastTry": "dernier essai {{time}}"
       },
       "downSince": "ne répond pas depuis {{time}}",
+      "keyRefused": "refuse notre clé",
+      "keyRefusedSince": "depuis {{time}} — la clé est à remplacer",
       "unavailableLabel": "État",
       "unavailable": "indisponible",
       "unavailableLine": {
@@ -1232,6 +1240,12 @@
       "boundByHand": "réglé à la main, dans {{file}}",
       "boundUnset": "non défini",
       "pauseAll": "Mettre tout en pause",
+      "leverAsked": {
+        "pause": "Mise en pause demandée…",
+        "resume": "Reprise demandée…",
+        "watcher-on": "Activation demandée…",
+        "watcher-off": "Désactivation demandée…"
+      },
       "resumeAll": "Reprendre",
       "nothingRunning": "Rien ne tourne.",
       "pipelineQueued": "Demandé — ce passage attend que la maintenance en cours se termine.",
@@ -1398,13 +1412,16 @@
         "follow_not_active": "le suivi n'est plus actif",
         "release_gone": "la release choisie n'est plus proposée",
         "release_not_taken": "la release choisie n'a pas été prise",
-        "no_torrent_client": "aucun client torrent n'est configuré"
+        "no_torrent_client": "aucun client torrent n'est configuré",
+        "provider_key_refused": "un fournisseur de métadonnées refuse sa clé"
       },
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
       "outboxWaiting": "en attente",
+      "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
       "watchNow": "Vérifier les nouveautés maintenant",
+      "watchAsked": "Vérification demandée…",
       "watchSeeRun": "Voir ce passage →",
       "lockHolder": {
         "pipeline": "tenu par un passage du pipeline",
@@ -1590,6 +1607,7 @@
         "sort_refused": "Tri par catégorie refusé ({{status}}) : {{detail}}",
         "clean_failed": "Nettoyage des noms échoué : {{problems}}",
         "scrape_failed": "Identification échouée : {{error}}",
+        "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée : {{problems}}",
         "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",
         "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement ({{status}}) : {{checks}}",
@@ -1850,6 +1868,7 @@
         "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
+      "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "asks_one": "{{count}} demande",
       "asks_other": "{{count}} demandes",
       "askCount": "{{count}} {{outcome}}",
@@ -2093,6 +2112,7 @@
       "whereValue": "sur le serveur",
       "whereSub": "votre navigateur ne garde qu'un cookie qui la désigne ; vous déconnecter la ferme sur le serveur",
       "signOut": "Se déconnecter",
+      "signingOut": "Déconnexion…",
       "role": "Rôle",
       "roleSub": "un seul par compte ; ses droits sont les vôtres",
       "can": "Ce que ce compte peut faire",
@@ -2464,6 +2484,7 @@
       "subtitle": "Accès à votre médiathèque et à vos acquisitions.",
       "password": "Mot de passe",
       "submit": "Se connecter",
+      "signingIn": "Connexion…",
       "reasonExpired": "Session expirée : reconnectez-vous.",
       "reasonDisabled": "Accès désactivé par un administrateur.",
       "reasonSignOutUnconfirmed": "Déconnexion non confirmée : le serveur n'a pas répondu. Votre session est peut-être encore ouverte.",
@@ -2492,6 +2513,7 @@
       "grant": "Donner : {{right}}",
       "withdraw": "Retirer : {{right}}",
       "saved": "Enregistré.",
+      "saving": "Enregistrement…",
       "refused": "Refusé : ce changement dépasse vos droits, ou laisserait le serveur sans Admin.",
       "newRole": "Nouveau rôle",
       "newAccount": "Nouveau compte",
@@ -2559,6 +2581,7 @@
       },
       "roleDelete": {
         "act": "Supprimer le rôle",
+        "deleting": "Suppression…",
         "heading": "Supprimer le rôle « {{name}} » ?",
         "body": "Aucun compte ne le tient et aucun nouveau compte n'y démarre. La suppression est définitive.",
         "confirm": "Supprimer",
@@ -2787,6 +2810,7 @@
       "searchFiltered": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche le {{day}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
+      "trackerKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
         "follow": "suivi par {{name}}",
@@ -2873,6 +2897,8 @@
       "notFound": "{{rung}} — introuvable",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio de ce torrent est sous le seuil de rangement.",
+      "ratioUnderFilingFloor": "Différé : le ratio de ce torrent ({{ratio}}) est sous le seuil de rangement ({{minimum}}).",
+      "liftAtFilingFloor": "Il repart seul dès que ce ratio atteint {{minimum}}.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
         "medium_held": "En file — attend qu'un autre téléchargement du même média soit rangé, puis repart seul.",
@@ -2947,6 +2973,9 @@
         "client_idle": "qBittorrent ne transfère rien",
         "transfer_unreadable": "le débit de qBittorrent n'a pas pu être lu",
         "pass_gap": "le passage précédent est trop ancien : le délai de blocage repart de zéro",
+        "connection_recent": "la connexion de qBittorrent est revenue depuis trop peu de temps : le délai de blocage repart de zéro",
+        "size_unknown": "qBittorrent n'indique pas encore la taille de ce téléchargement : la place libre ne peut pas être vérifiée",
+        "download_path_unknown": "qBittorrent n'indique pas le dossier où ce téléchargement s'écrit : son disque ne peut pas être vérifié",
         "unknown": "cause inconnue"
       }
     },
@@ -3108,6 +3137,7 @@
       "destructiveNote": " L'essai à blanc reste activé tant que rien n'a montré ce qui serait détruit : un « êtes-vous sûr ? » se répond sans lire, une liste se regarde. Lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
       "runDry": "Lancer à blanc",
       "run": "Lancer",
+      "asked": "Demande envoyée…",
       "runForReal": "Lancer pour de vrai",
       "outcome": {
         "asked": "Demande envoyée : la commande n'est pas encore lue dans l'historique.",
@@ -3397,6 +3427,9 @@
       "deletedMany": "{{count}} médias supprimés.",
       "deleteRefused": "La suppression a été refusée : rien n'a été supprimé.",
       "deleteHeld": "La suppression partira dès que le serveur répondra.",
+      "deleteReading": "Lecture de ce qui serait supprimé…",
+      "deleteGoing": "Suppression de « {{title}} » prise en compte : elle est en cours.",
+      "deleteGoingMany": "Suppression de {{count}} médias prise en compte : elle est en cours.",
       "deleteUnidentified": "« {{title}} » n'a aucune identité dans la médiathèque : il ne peut pas être supprimé d'ici."
     },
     "acquisition": {
@@ -3483,6 +3516,10 @@
       "rescrapeQueued": "Re-scrape de « {{title}} » en file — pipeline en cours.",
       "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
       "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
+      "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
+      "rescrapeRefreshed": "Re-scrape de « {{title}} » terminé : ses métadonnées sont rafraîchies.",
+      "rescrapeUnchanged": "Re-scrape de « {{title}} » terminé : rien n'a été modifié, le média a été laissé tel quel.",
+      "rescrapeFailed": "Le re-scrape de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
       "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à re-scraper tant qu'il n'est pas identifié.",
       "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer.",
       "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."
@@ -3558,6 +3595,9 @@
         "done": "« {{title}} » a quitté qBittorrent.",
         "partial": "Retrait incomplet : les torrents qui partageaient ses fichiers ont quitté qBittorrent, « {{title}} » y est encore.",
         "refused": "Le retrait n'a pas abouti.",
+        "reading": "Lecture du torrent à retirer…",
+        "going": "Retrait de « {{title}} » pris en compte : il est en cours.",
+        "seenGoing": "« Vu » pris en compte : enregistrement en cours.",
         "kept": {
           "library": "Fichiers conservés : ils sont dans la médiathèque.",
           "shared": "Fichiers conservés : un autre torrent les partage encore.",
@@ -3632,6 +3672,8 @@
       "uploadsOffDone": "{{tracker}} n'accepte plus les uploads : aucun torrent n'y sera publié.",
       "conflict": "Rien n'a été enregistré : la configuration a changé entre-temps. Recommencez.",
       "held": "Hors connexion : le changement partira au retour du réseau.",
+      "going": "Demande prise en compte : elle est en cours.",
+      "switchGoing": "Changement pris en compte sur {{tracker}} : enregistrement en cours.",
       "refusedUpload": {
         "cross_seed": {
           "duplicate": "Une demande est déjà en file pour ce tracker.",
@@ -3973,7 +4015,9 @@
       "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
-      "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée."
+      "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
+      "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
+      "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
     },
     "follow": {
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
@@ -4201,6 +4245,10 @@
       "service_down": {
         "title": "Service injoignable",
         "body": "{{service}} ne répond plus.",
+        "key_refused": {
+          "title": "Clé refusée",
+          "body": "{{service}} refuse la clé qui lui est donnée : elle est à remplacer. Voir Système."
+        },
         "log_errors": {
           "title": "Erreurs dans le journal",
           "body": "Erreurs relevées dans le journal : {{count}}. Voir Système."

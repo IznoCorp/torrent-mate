@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
+import pytest
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from starlette.types import Message, Receive, Scope, Send
 
+from personalscraper.acquire.errors import AcquireCorruptError
 from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
 from personalscraper.http_v1.app import V1_PREFIX
 from personalscraper.http_v1.contract import ContractModel
@@ -50,6 +53,23 @@ def _probe_router() -> APIRouter:
         """Raise the router's own exception under a status that is neither 404 nor 405."""
         raise HTTPException(status_code=418, detail=_SECRET)
 
+    @router.get("/quarantined")
+    def _quarantined() -> None:
+        """Meet the acquire store set aside as damaged."""
+        raise AcquireCorruptError(Path(f"/data/{_SECRET}/acquire.db"), Path(f"/data/{_SECRET}/acquire.db.corrupt-1"))
+
+    @router.get("/malformed")
+    def _malformed() -> None:
+        """Meet the acquire store read malformed by a read-only reader: nothing was set aside."""
+        store = Path(f"/data/{_SECRET}/acquire.db")
+        raise AcquireCorruptError(store, store)
+
+    @router.get("/unlistable")
+    def _unlistable() -> None:
+        """Meet a folder that cannot be listed: whether a copy was set aside is not known."""
+        store = Path(f"/data/{_SECRET}/acquire.db")
+        raise AcquireCorruptError(store, store.parent, listing_error=PermissionError(13, "denied"))
+
     @router.get("/crash")
     def _crash() -> None:
         """Fail with an unhandled exception."""
@@ -84,6 +104,26 @@ def test_coded_refusal_is_its_status_code_and_params(make_v1_app: Callable[..., 
     assert body["params"] == {"rights": ["library.read"]}
     assert body["detail"] == "Not held."
     assert isinstance(body["title"], str) and body["title"]
+
+
+def test_a_quarantined_acquire_store_is_said_as_such(make_v1_app: Callable[..., FastAPI]) -> None:
+    """Rows 994-998: the store set aside as damaged answers its own code, never a 500 nor a path."""
+    response = _client(make_v1_app).get("/quarantined")
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "acquisition.store_quarantined"
+    assert _SECRET not in response.text
+
+
+@pytest.mark.parametrize("path", ["/malformed", "/unlistable"])
+def test_a_store_that_was_not_set_aside_is_not_said_set_aside(make_v1_app: Callable[..., FastAPI], path: str) -> None:
+    """A store read malformed where it lies, or a folder that cannot be listed: no quarantine happened."""
+    response = _client(make_v1_app).get(path)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "acquisition.store_unreadable"
+    assert "set aside" not in response.json()["detail"]
+    assert _SECRET not in response.text
 
 
 def test_codeless_refusal_is_internal_and_logged(

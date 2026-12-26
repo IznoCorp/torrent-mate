@@ -55,6 +55,10 @@ __all__ = ["BlockedTunnels", "LiftProbes", "LiftWatch", "SpaceReading"]
 
 log = get_logger("app.tunnels.lifts")
 
+#: How many reads of the client in a row must not list a torrent before its hand-blocked tunnel is
+#: ended for it: one read is not a removal (row 928).
+ABSENT_READS: Final = 2
+
 _GIB: Final = 1024**3
 
 #: The room a filing keeps beyond its own size, as dispatch computes it (``max(floor, size × margin)``).
@@ -224,6 +228,8 @@ class LiftWatch:
         self._vanish = vanish
         self._gone = gone
         self._sweep = sweep
+        # How many reads of the client in a row did not list a hand-blocked tunnel's torrent.
+        self._absent_reads: dict[TunnelId, int] = {}
 
     def tick(self, probes: LiftProbes, now: int) -> list[TunnelId]:
         """Probe each cause once and resume every tunnel a lifted cause held.
@@ -263,7 +269,9 @@ class LiftWatch:
         """Hand each tunnel blocked by hand before its staging, its torrent gone from the client, to its end.
 
         One read of the client for all of them; a read that fails ends none, and one end refused is
-        logged while the others go on.
+        logged while the others go on. A torrent is gone once :data:`ABSENT_READS` reads in a row did
+        not list it (row 928): one read of a client that has just restarted, or that answers a partial
+        list, is not the torrent's removal, and the tunnel it would end is one a person has to judge.
 
         Args:
             probes: The probes.
@@ -274,14 +282,22 @@ class LiftWatch:
             tunnel for tunnel in self._tunnels.blocked_by_hand() if tunnel.info_hash and not carries_its_medium(tunnel)
         ]
         if not waiting:
+            self._absent_reads.clear()
             return
         hashes = frozenset(tunnel.info_hash for tunnel in waiting if tunnel.info_hash)
         held = _probed(None, len(hashes), lambda: probes.held(hashes))
         if held is None:
+            # Not a read: the streak of every tunnel starts again.
+            self._absent_reads.clear()
             return
+        streaks = self._absent_reads
+        self._absent_reads = {
+            tunnel.id: streaks.get(tunnel.id, 0) + 1 for tunnel in waiting if tunnel.info_hash not in held
+        }
         for tunnel in waiting:
-            if tunnel.info_hash in held:
+            if self._absent_reads.get(tunnel.id, 0) < ABSENT_READS:
                 continue
+            del self._absent_reads[tunnel.id]
             log.info("tunnel.hand_block_torrent_gone", tunnel_id=tunnel.id, info_hash=tunnel.info_hash)
             try:
                 self._vanish(tunnel)

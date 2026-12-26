@@ -91,7 +91,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -103,6 +103,7 @@ from personalscraper.acquire._stall import (
     classify_stall_reason,
     is_stalled,
 )
+from personalscraper.acquire._stall_watch import connection_read_gap
 from personalscraper.acquire.delete_authority import FilesReading, obligation_state
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
@@ -144,7 +145,8 @@ MAX_PASS_GAP_S = 13 * 60 * 60
 #: unreadable, or a value that is none of the known ones), or read transferring nothing or not read at all; or
 #: the first pass that reads the client connected after a silence longer than :data:`MAX_PASS_GAP_S` (R1);
 #: two incomplete grabs or more, every one judged dead in the same pass; or a stall mark that could not be read or
-#: written before the first switch.
+#: written before the first switch; or the client's connection read up by its frequent reader for less than one
+#: whole deadline (``connection_recent``, row 732).
 type WithheldBecause = Literal[
     "all_broken",
     "all_stalled",
@@ -161,6 +163,7 @@ type WithheldBecause = Literal[
     "client_idle",
     "transfer_unreadable",
     "pass_gap",
+    "connection_recent",
 ]
 
 #: What qBittorrent's transfer info reads while its network connection works: the deadline rule runs only then.
@@ -341,6 +344,28 @@ def _free_bytes(path: str) -> int:
     return shutil.disk_usage(path).free
 
 
+#: Where volumes are mounted: a path under none of these is on the system disk.
+_VOLUME_PARENTS = (("/", "Volumes"), ("/", "mnt"), ("/", "media"), ("/", "run", "media"))
+
+
+def _names_a_volume(path: str) -> bool:
+    """Whether a path names a volume that can be unmounted, not a folder of the system disk.
+
+    :func:`~personalscraper.core.sqlite.is_mounted` answers false for every folder of the system disk (it
+    refuses the root filesystem, to tell a mounted volume from a folder left under its unmounted path). A
+    download root that IS on the system disk, under no volume's path, is always there: read through it alone,
+    it withheld every pass as « unmounted ».
+
+    Args:
+        path: An absolute path.
+
+    Returns:
+        ``True`` for a path under a folder where volumes are mounted, with a volume's name below it.
+    """
+    parts = Path(path).parts
+    return any(parts[: len(parent)] == parent and len(parts) > len(parent) for parent in _VOLUME_PARENTS)
+
+
 def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
     """Say why the download root of an incomplete torrent cannot be read as able to receive it (RS-4 a b).
 
@@ -348,9 +373,10 @@ def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
     the folder it WRITES to while incomplete (the client's stated download path, auditor ruling 2: qBittorrent's
     incomplete folder sits apart from the save folder) present, on a mounted volume
     (:func:`~personalscraper.core.sqlite.is_mounted`: a folder left on the system disk under an unmounted
-    volume's path is not one), with more free space than the torrent still has to receive (its size times what
-    is left). A free-space reading that raises is no reading. A download path the client does not state is not
-    read here: that grab alone stays, said by the pass (``download_path_unknown``).
+    volume's path is not one; a root under no volume's path is the system disk's own, always there), with
+    more free space than the torrent still has to receive (its size times what is left). A free-space reading
+    that raises is no reading. A download path the client does not state is not read here: that grab alone
+    stays, said by the pass (``download_path_unknown``).
 
     Args:
         item: An incomplete torrent as the client reported it.
@@ -366,7 +392,7 @@ def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
         return None
     if not os.path.isdir(written):
         return "download_root_absent"
-    if not is_mounted(written):
+    if _names_a_volume(written) and not is_mounted(written):
         return "download_root_unmounted"
     try:
         free = _free_bytes(written)
@@ -465,6 +491,63 @@ def _covered(store: AcquireStore, now: float) -> bool:
     return last is not None and 0 <= now - last <= MAX_PASS_GAP_S
 
 
+def _streak_covers(store: AcquireStore, now: float, dead_after_s: float) -> bool:
+    """Say whether the client's connection was up for one whole deadline, as its frequent reader saw it (row 732).
+
+    Two passes are hours apart: an outage that began and ended between them stalls a download for a time no
+    pass read, and the second pass, reading the client connected and another torrent transferring, would
+    replace a lone grab for it. The supervisor reads the connection on its watch cadence
+    (:func:`record_client_connection`); a grab is replaced only when every such read found it up for
+    *dead_after_s*. Where no frequent reader ever ran (a command run by hand with no supervisor) nothing is
+    known of the time between two passes, and the pass judges as it did; so does it when the reader's last
+    read is older than the whole deadline and than its own gap (a supervisor stopped since): that reader
+    recorded nothing of the time the pass judges, and a read left in the store would otherwise withhold
+    every pass run by hand for ever.
+
+    Args:
+        store: The acquire store (``stall_watch``'s connected streak).
+        now: Current Unix epoch seconds.
+        dead_after_s: The hard deadline of a stall.
+
+    Returns:
+        ``False`` when a reader recorded the connection within the deadline and its streak is ended,
+        stale, or shorter than the deadline.
+    """
+    streak = store.stall_watch.connection_streak()
+    if streak is None:
+        return True
+    last, since = streak
+    gap_s = store.stall_watch.connection_read_gap()
+    if now - last > max(dead_after_s, gap_s):
+        return True
+    if since is None or not 0 <= now - last <= gap_s:
+        return False
+    return now - since >= dead_after_s
+
+
+def record_client_connection(
+    store: AcquireStore, torrent_client: object, now: float, *, cadence_s: float | None = None
+) -> None:
+    """Read the client's network connection once and record it, for the reswitch's streak (row 732).
+
+    The supervisor calls it on its watch cadence. A connection that is not read up, whatever the cause,
+    ends the streak; a store that cannot be written is logged, and the stale read then withholds the
+    next pass by itself.
+
+    Args:
+        store: The acquire store (writes ``stall_watch``'s connected streak).
+        torrent_client: The torrent client; ``connection_status`` is its transfer-info reading.
+        now: Current Unix epoch seconds.
+        cadence_s: Seconds between two calls (``watch.poll_interval_s``): two reads of one streak may be a
+            few cycles apart, whatever the cadence. ``None`` keeps the default gap.
+    """
+    up = _connection_withheld(torrent_client) is None  # type: ignore[arg-type]
+    try:
+        store.stall_watch.record_connection(int(now), up, connection_read_gap(cadence_s))
+    except Exception as exc:  # noqa: BLE001 — the watch cycle goes on; a stale read withholds by itself
+        log.warning("acquire.reswitch.connection_unrecorded", error=type(exc).__name__)
+
+
 def _restamp(store: AcquireStore, items: Collection[TorrentItem], now: float) -> None:
     """Date every stall mark now, after a pass that withheld (audit 12 RS-3, ruling D): kept, never pruned.
 
@@ -558,7 +641,11 @@ def _close_intent(journal: ReswitchJournal | None, item: TorrentItem, *, unknown
 
 
 def _pass_withheld(
-    store: AcquireStore, torrent_client: _StallClient, by_hash: dict[str, TorrentItem], now: float
+    store: AcquireStore,
+    torrent_client: _StallClient,
+    by_hash: dict[str, TorrentItem],
+    now: float,
+    dead_after_s: float = DEFAULT_DEAD_AFTER_S,
 ) -> WithheldBecause | None:
     """Read what a switch needs positively, and say why this pass must switch nothing, ``None`` when it may judge.
 
@@ -567,7 +654,9 @@ def _pass_withheld(
     and the clock restarts at the next reading it can trust ([d95a32]-[9b3b65] point A). A connection not
     read up (ruling B) or a client not read transferring (doubt d) KEEPS every mark and dates it now (ruling D).
     When the last pass that read the connection up is unknown or older than :data:`MAX_PASS_GAP_S` (R1), every
-    mark is dated now and the pass switches nothing (``pass_gap``). A pass that reads the connection up and
+    mark is dated now and the pass switches nothing (``pass_gap``). When the client's frequent reader did not see
+    its connection up for one whole deadline (:func:`_streak_covers`, row 732), the marks are kept and dated now
+    like any connection withholding (``connection_recent``). A pass that reads the connection up and
     withholds is recorded as a read pass after its marks are dated; one that judges is recorded by
     :func:`reswitch_stalled` after its last write.
 
@@ -576,6 +665,7 @@ def _pass_withheld(
         torrent_client: The torrent client.
         by_hash: The grabbed torrents the client reported, of this instance, by lower-case hash.
         now: Current Unix epoch seconds.
+        dead_after_s: The hard deadline of a stall, which the connected streak must cover.
 
     Returns:
         The reason, logged, or ``None``.
@@ -592,6 +682,8 @@ def _pass_withheld(
             # and the pass switches nothing, a single-reading dead swarm included.
             withheld = "pass_gap"
             store.stall_watch.restamp_all(int(now))
+        if withheld is None and not _streak_covers(store, now, dead_after_s):
+            withheld = "connection_recent"
         withheld = withheld or _transfer_withheld(torrent_client)
         if withheld is not None:
             _restamp(store, by_hash.values(), now)
@@ -700,7 +792,11 @@ def _try_read_grabs(
 
 
 def _record_withheld(
-    store: AcquireStore, readings: Collection[_Reading] | None, reason: WithheldBecause | None, now: float
+    store: AcquireStore,
+    readings: Collection[_Reading] | None,
+    reason: WithheldBecause | None,
+    now: float,
+    left: Mapping[str, str] | None = None,
 ) -> None:
     """Settle which downloads the reswitch holds the replacement of back, after the pass's decision (row 954).
 
@@ -716,6 +812,8 @@ def _record_withheld(
         readings: The pass's readings, ``None`` when they could not be read.
         reason: The pass's ``withheld`` code, ``None`` when it held nothing back.
         now: Current Unix epoch seconds.
+        left: Lower-case hash → ``size_unknown`` or ``download_path_unknown``, for each download a pass that
+            judged left in place though dead: said where the screens read it, like a withholding (rows 994-998).
     """
     if readings is None:
         return
@@ -727,7 +825,7 @@ def _record_withheld(
             if read.grabbed_hash.lower() in grabbed and read.verdict is not StallVerdict.HEALTHY
         }
         dead = {read.grabbed_hash.lower() for read in readings if read.verdict is StallVerdict.STALLED_DEAD}
-        store.stall_watch.settle_withheld(reason, standing, dead, int(now))
+        store.stall_watch.settle_withheld(reason, standing, dead, int(now), left)
     except Exception as exc:  # noqa: BLE001 — the record is advisory: the pass's outcome stands
         log.warning("acquire.reswitch.withheld_unrecorded", error_class=type(exc).__name__)
 
@@ -855,7 +953,7 @@ def reswitch_stalled(
         # The verdicts, read before any withholding dates the marks again: they say which downloads it holds back.
         early = _try_read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s) if judged else None
         if judged:
-            withheld = _pass_withheld(store, torrent_client, by_hash, now)
+            withheld = _pass_withheld(store, torrent_client, by_hash, now, dead_after_s)
             if withheld is not None:
                 _record_withheld(store, early, withheld, now)
                 return ReswitchSummary(checked=len(by_hash), withheld=withheld)
@@ -884,6 +982,8 @@ def reswitch_stalled(
     delete_raised: list[tuple[str, str]] = []
     size_unknown: list[str] = []
     download_path_unknown: list[str] = []
+    # The dead downloads this pass leaves in place, each with its own cause, for the screens (rows 994-998).
+    left: dict[str, str] = {}
     # A switch that raised stops the pass: what it did is said, and the pass is no read pass (round 2 finding 1).
     failed = False
     stopped: tuple[str, str, StoppedWhere] | None = None
@@ -895,12 +995,14 @@ def reswitch_stalled(
             # client does not state is no reading. This grab stays, said; the others are judged.
             log.info("acquire.reswitch.download_path_unknown", info_hash=info_hash)
             download_path_unknown.append(item.name)
+            left[info_hash] = "download_path_unknown"
             continue
         if unread == "size_unknown":
             # A size the client does not say is no reading of room on the disk (round 1 finding 2): this grab
             # stays, said; the others are judged, so a magnet without metadata never holds every switch.
             log.info("acquire.reswitch.size_unknown", info_hash=info_hash)
             size_unknown.append(item.name)
+            left[info_hash] = "size_unknown"
             continue
 
         try:
@@ -979,7 +1081,7 @@ def reswitch_stalled(
         except Exception as exc:  # noqa: BLE001 — unrecorded, the next pass reads a gap and switches nothing
             log.warning("acquire.reswitch.read_pass_unrecorded", error=type(exc).__name__)
     # The pass held nothing back: a download read moving, complete, switched or gone leaves the record (row 954).
-    _record_withheld(store, readings, None, now)
+    _record_withheld(store, readings, None, now, left)
     return ReswitchSummary(
         checked=len(readings),
         reswitched=reswitched,

@@ -96,7 +96,7 @@ registerVerb("selmode", (value) => {
 // THE MAP HOLDS IDENTITIES, so the dialog names what the reader ticked — never an
 // index into a source array the listing may have reordered, nor a title two
 // media may share.
-registerVerb("delsel", () => openDeleteDialog([...ticked().values()]));
+registerVerb("delsel", (_value, element) => void openDeleteDialog([...ticked().values()], element));
 
 /* THE BAR COUNTS MEDIA, not ticks. One press on an identity this library holds
    twice lights both rows and the dialog says « 2 médias »; a caption counting
@@ -124,5 +124,5 @@ registerVerb("del", (title, element) => {
   if (ref === null) return void toast?.show({ message: i18next.t("verbs.library.deleteUnidentified", { title }) });
   panel.close();
   // THE KIND THE ROW OR THE SHEET WAS DRAWN WITH: a film and a show can share a number (row 533).
-  openDeleteDialog([{ title, ref, kind: asMediaKind(element.dataset.delKind) ?? undefined }]);
+  void openDeleteDialog([{ title, ref, kind: asMediaKind(element.dataset.delKind) ?? undefined }], element);
 });

@@ -21,7 +21,13 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
-from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, WantedCandidate, WantedItem
+from personalscraper.acquire.domain import (
+    HOLD_REASONS,
+    OPEN_WANTED_STATUSES,
+    WantedCandidate,
+    WantedItem,
+    aired_of_season,
+)
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
@@ -650,7 +656,8 @@ class SearchPassMixin(PassGatesMixin):
             Episode numbers of aired episodes in that season (may be empty).
         """
         aired_rows = self._store.aired.list_for_followed(followed_id)
-        return [int(r.episode) for r in aired_rows if r.season == season]
+        # Aired by today (row 706): the cache holds the announced episodes too.
+        return [int(r.episode) for r in aired_of_season(aired_rows, season)]
 
     def _follow_titles(self, followed_id: int) -> list[str | None]:
         """Resolve a follow's known titles (display + original) for the season identity guard.
@@ -700,6 +707,9 @@ class SearchPassMixin(PassGatesMixin):
         """
         rows = [r for r in self._store.aired.list_for_followed(followed_id) if r.season == season]
         if not rows:
+            return False
+        if season in self._store.aired.undated_seasons(followed_id):
+            # The provider lists an episode of the season with no date (row 706): on a break, not over.
             return False
         for row in rows:
             try:

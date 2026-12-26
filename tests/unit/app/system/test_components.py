@@ -33,6 +33,7 @@ from personalscraper.app.system.components import (
     service_apps,
 )
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
+from personalscraper.app.tunnels.probes import ProviderLook
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.core.event_bus import EventBus
@@ -482,7 +483,7 @@ def test_the_dependency_probes_ask_what_the_lift_probes_ask(monkeypatch: pytest.
         "redis": True,
         "qbittorrent": True,
         "plex": False,
-        "tmdb": True,
+        "tmdb": ProviderLook.ANSWERS,
         "tvdb": None,
     }
     assert asked == ["ping", "closed", "hashes"]

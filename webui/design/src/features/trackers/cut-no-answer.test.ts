@@ -12,7 +12,10 @@ const shown = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
-  toast: { show: ({ message }: { message: string }) => shown.toasts.push(message) },
+  toast: {
+    // THE OUTCOMES: the standing sentence saying an act is in progress is read by `lib/act-taken.test.ts`.
+    show: ({ message, standing }: { message: string; standing?: boolean }) => void (standing || shown.toasts.push(message)),
+  },
   panel: { redraw: () => undefined },
 }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({

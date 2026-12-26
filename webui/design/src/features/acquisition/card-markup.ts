@@ -44,6 +44,8 @@ type Rung = {
   /** For a ratio deferral, the tracker it is under, and that tracker's own threshold. */
   tracker?: string | null;
   minimumRatio?: number | null;
+  /** For a ratio deferral, the torrent's ratio as the deferral read it. */
+  ratio?: number | null;
   /** For an unreachable provider, its name; for a full library, the bytes needed. */
   provider?: string | null;
   size?: number | null;
@@ -102,6 +104,8 @@ export type MediumCard = {
   foundNothing?: boolean;
   /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
   allFiltered?: boolean;
+  /** Every tracker refused its last search for the identifier given: the block says why ([888]). */
+  trackerKeyRefused?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
@@ -255,15 +259,20 @@ function causeSentence(rung: Rung): string {
     provider: rung.provider ?? "",
     size: rung.size == null ? "" : sizeOf(rung.size),
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
+    ratio: new Intl.NumberFormat(i18next.language, { maximumFractionDigits: 2 }).format(rung.ratio ?? 0),
   };
+  // THE TWO FIGURES OF A DEFERRAL UNDER THE GLOBAL FLOOR, when the server serves both (row 849): the ratio read
+  // and the floor it is under. No tracker is named: none carries that floor.
+  const figured = unset && rung.minimumRatio != null && rung.ratio != null;
   // NO FLOOR SERVED is never an invented « 0 ».
   // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
   const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
   const cause = unset
-    ? i18next.t("surfaces.ladder.ratioWithoutThreshold", values)
+    ? i18next.t(figured ? "surfaces.ladder.ratioUnderFilingFloor" : "surfaces.ladder.ratioWithoutThreshold", values)
     : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
-  const resume = unset ? "surfaces.ladder.liftWithoutThreshold" : `surfaces.ladder.lifts.${reason}`;
+  const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
+  const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
   return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;
 }
 
@@ -547,6 +556,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
       // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
       : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(i18next.t("surfaces.card.plexChecking"))
+      // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
+      : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
       : medium.foundNothing

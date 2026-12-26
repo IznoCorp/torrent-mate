@@ -16,7 +16,7 @@ import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
 import { hasNoStage } from "./posed-no-stage";
 import { withAcquisitionFacts, withRequesters } from "./requesters";
-import { recoveringSeason } from "./season-recovery";
+import { recoveringSeason, whileQueued } from "./season-recovery";
 import { mockState } from "../state";
 import { newFollow } from "./new-follow";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
@@ -572,8 +572,8 @@ export function acquisitionRoutes(): MockRoute[] {
         // A SEARCH WHOSE RELEASES ALL FAIL HIS PROFILE STAYS BLOCKED: it waits for him, whatever the next search finds.
         // A STEP THAT CRASHED ON A RUNG NO PIPELINE STEP NAMES is blocked too, lifted by hand alone (row 597).
         blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards(), ...stepErrorCards()])
-          .map((card) => onTheWire(card)),
-        inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
+          .map((card) => whileQueued(onTheWire(card))),
+        inFlight: withRequesters(onTheLadder(inFlight)).map((card) => whileQueued(onTheWire(card))),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
         outages: servedOutages(),

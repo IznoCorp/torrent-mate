@@ -38,6 +38,11 @@ export type SeasonRecovery = {
   foundNothing?: boolean;
   /** The releases found all fail his profile: the row says that, never « rien trouvé » (row 616). */
   allFiltered?: boolean;
+  /**
+   * Its ask waits in the supervisor's queue, as its served card says (`searchQueued`): the row says
+   * « En file » from it, on every device and after a reload — the browser keeps no mark of its own.
+   */
+  queued?: boolean;
 };
 
 /**
@@ -64,6 +69,7 @@ export function askedSeasons(
     seasons.set(card.season, {
       asked, rung: standing === REQUESTED ? null : standing, foundNothing,
       allFiltered: card.allFiltered === true,
+      queued: card.searchQueued === true,
     });
   }
   return seasons;

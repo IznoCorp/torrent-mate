@@ -34,6 +34,8 @@ import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
+import { fly } from "../lib/acts-in-flight";
+import { SIGN_OUT } from "../lib/sign-out-act";
 import { rememberSignedOut, revokeThisDevice } from "../features/account/push-device";
 import {
   alreadyInstalled,
@@ -214,6 +216,13 @@ export function hideSignIn(silent = false): void {
  * confirmed (`SIGN_OUT_UNCONFIRMED`) instead of pretending.
  */
 export async function signOut(): Promise<void> {
+  // ONE SIGN-OUT, SAID UNDER WAY (`lib/acts-in-flight.ts`): it revokes the device, ends the session and empties
+  // the caches before the gate comes up, and its button kept « Se déconnecter » through all of it.
+  await fly(SIGN_OUT, "", signedOut);
+}
+
+/** The sign-out itself, from the panel closed to the gate shown. */
+async function signedOut(): Promise<void> {
   panel.close();
   // WHICH DEVICE THIS BROWSER WAS, before the session and the worker go: v1 stops sending to it with
   // the session, and the next sign-in registers it again (`features/account/push-device.ts`).

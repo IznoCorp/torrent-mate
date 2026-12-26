@@ -72,10 +72,17 @@ import { Frame } from "./frame";
 import { installArrival } from "./arrival";
 import { installNavigation } from "../lib/navigate";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createQueryClient, installSharedQueryClient } from "../lib/query-client";
+import {
+  createQueryClient,
+  installSharedQueryClient,
+} from "../lib/query-client";
+import { installForegroundRefresh } from "../lib/foreground-refresh";
 import { followAccountLanguage } from "../lib/account";
 import { installDecisionLookup } from "../features/acquisition/decision-queries";
-import { installLibraryDelete, installLibraryPaging } from "../features/library/queries";
+import {
+  installLibraryDelete,
+  installLibraryPaging,
+} from "../features/library/queries";
 import { installLandingRedraw } from "./landing-redraw";
 import { installNavigationSeam } from "./navigation-seam";
 import {
@@ -95,7 +102,6 @@ import { installSearchLookup } from "../features/acquisition/search-queries";
 import { installStore } from "../lib/store-access";
 import { fillIconsDoor } from "../lib/shell-doors";
 import { icons } from "./icons";
-
 
 // THE BOOT ORDER, AND IT IS THE WHOLE OF WHAT THIS FILE DECIDES. Each call
 // below installs one seam in the one position it can be installed in. The four
@@ -149,6 +155,8 @@ installStore(store);
 // the dependency is stated instead of resting on when a function is called.
 const queryClient = createQueryClient();
 installSharedQueryClient(queryClient);
+// A screen put away and taken back reads everything again: the reload a phone never does.
+installForegroundRefresh(queryClient, document);
 // The interface speaks the signed-in account's language from its first read on.
 followAccountLanguage(queryClient);
 installPanelHost(store, queryClient);

@@ -527,6 +527,17 @@ async function awaitPlex(pinId: number, generation: number): Promise<void> {
   }
 }
 
+/** Whether a password sign-in is asked and not answered yet. */
+let signingIn = false;
+
+/** Draws the password door's button: off with its words while the sign-in is asked, as it was otherwise. */
+function drawSubmit(): void {
+  const button = node<HTMLButtonElement>('[data-part="login/submit"]');
+  if (!button) return;
+  button.disabled = signingIn;
+  button.textContent = i18next.t(signingIn ? "screens.gate.signingIn" : "screens.gate.submit");
+}
+
 /**
  * Signs in with a password — the owner's fallback, or a local account's door.
  *
@@ -538,8 +549,23 @@ async function signInWithPassword(
   password: string,
 ): Promise<void> {
   const refusal = node("#loginerr");
+  // ASKED, AND SAID ASKED: the button is off with « Connexion… » from the submit to the answer. It kept « Se
+  // connecter », so a slow answer read as a press not taken, and each further press sent the credentials again.
+  if (signingIn) return;
+  signingIn = true;
+  drawSubmit();
   const answer = await postJson("/api/v1/auth/login", { email, password }).catch(() => null);
-  if (answer?.ok) return land();
+  if (answer?.ok) {
+    // THE BUTTON STAYS BUSY while the account is read and the frame lands, then is given back under the gate.
+    try {
+      return await land();
+    } finally {
+      signingIn = false;
+      drawSubmit();
+    }
+  }
+  signingIn = false;
+  drawSubmit();
   if (refusal) {
     // THE LINE IS AN ALERT, so a screen reader says the refusal it cannot see appear.
     refusal.setAttribute("role", "alert");

@@ -1,0 +1,139 @@
+// A change of « Comptes » says at the tap that it is being saved, and nothing else leaves while it is out.
+//
+// WHAT MAKES THIS NON-VACUOUS. The installed verbs are run as a tap runs them over a write the test holds open,
+// and the panels are PRODUCED while it is out. A role's rights are sent as the WHOLE list the change leaves:
+// two rights tapped one after the other each left with the list read before the first had landed, so the
+// second write undid the first — and nothing on the panel said a write was out.
+import { QueryClient } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "i18next";
+import "../../i18n";
+
+const net = vi.hoisted(() => ({
+  sent: [] as { address: string; body: unknown }[],
+  open: [] as { resolve: (answer: unknown) => void; reject: (failure: unknown) => void }[],
+  verbs: new Map<string, (value: string) => void>(),
+  toasts: [] as string[],
+  redrawn: 0,
+  closed: 0,
+}));
+vi.mock("../../lib/shell-doors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
+  toast: { show: ({ message }: { message: string }) => net.toasts.push(message) },
+  dialog: { open: () => undefined, close: () => undefined },
+  panel: { close: () => { net.closed += 1; }, redraw: () => { net.redrawn += 1; }, produce: () => undefined },
+}));
+vi.mock("../../lib/verbs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/verbs")>()),
+  registerVerb: (name: string, run: (value: string) => void) => void net.verbs.set(name, run),
+}));
+vi.mock("../../lib/query-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/query-client")>()),
+  send: (_method: string, address: string, body: unknown) => {
+    net.sent.push({ address, body });
+    return new Promise((resolve, reject) => { net.open.push({ resolve, reject }); });
+  },
+}));
+
+const { installRosterVerbs, PART } = await import("./roster-panels");
+const { producerFor } = await import("../../ui/panel/contract");
+const { accountQuery, accountsQuery } = await import("../../lib/account");
+const { forgetFlights } = await import("../../lib/acts-in-flight");
+
+const ADMIN = { id: "admin", name: "Admin", rights: [], bypassesRights: true };
+const FRIENDS = { id: "friends", name: "Friends", rights: ["library.read"] };
+const GUESTS = { id: "guests", name: "Guests", rights: [] };
+const OWNER = { id: "1", name: "Owner", email: "owner@example.org", role: ADMIN, signInKind: "owner", signInAllowed: true, language: "fr" };
+const GUEST = { id: "7", name: "Guest", email: "guest@example.org", role: GUESTS, signInKind: "local", signInAllowed: true };
+const ROSTER = { accounts: [OWNER, GUEST], roles: [ADMIN, FRIENDS, GUESTS] };
+
+type Button = { text: string; mention?: string; desactive?: boolean; target?: Record<string, string> };
+
+/** The action buttons of one panel, as it is produced now. */
+function buttons(kind: "roster" | "role", id: string): Button[] {
+  const held = (key: readonly unknown[]) => (key[0] === accountsQuery.queryKey[0] ? ROSTER : OWNER);
+  const panel = producerFor(kind)!(id, { held } as never)!;
+  const blocks = panel.blocs as ({ type: string; actions?: (Button | null)[] } | null)[];
+  return blocks.filter((block) => block?.type === "actions").flatMap((block) => block!.actions as Button[]);
+}
+
+/** Lets every promise chained so far run. */
+const settled = async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); };
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+  net.sent.length = 0;
+  net.open.length = 0;
+  net.toasts.length = 0;
+  net.redrawn = 0;
+  forgetFlights();
+  const client = new QueryClient();
+  client.setQueryData(accountsQuery.queryKey, ROSTER);
+  client.setQueryData(accountQuery.queryKey, OWNER);
+  vi.spyOn(client, "refetchQueries").mockResolvedValue();
+  vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+  installRosterVerbs(client);
+});
+
+describe("a role given to an account, while its write is out", () => {
+  it("says it is being saved on the role tapped, turns every role off, and sends once", async () => {
+    const target = ["7", "friends"].join(PART);
+    net.verbs.get("account-role")!(target);
+    net.verbs.get("account-role")!(["7", "admin"].join(PART));
+
+    expect(net.sent).toHaveLength(1);
+    expect(net.redrawn).toBeGreaterThan(0);
+    const busy = buttons("roster", "7");
+    expect(i18next.exists("screens.accounts.saving")).toBe(true);
+    expect(busy.every((one) => one.desactive === true)).toBe(true);
+    expect(busy.find((one) => one.target?.["account-role"] === target)!.mention).toBe(i18next.t("screens.accounts.saving"));
+
+    net.open[0].resolve(undefined);
+    await settled();
+    expect(net.toasts).toEqual([i18next.t("screens.accounts.saved")]);
+    expect(buttons("roster", "7").some((one) => one.desactive !== true)).toBe(true);
+  });
+
+  it("is given back, the refusal said, when the server refuses", async () => {
+    net.verbs.get("account-role")!(["7", "friends"].join(PART));
+    net.open[0].reject({ status: 403, body: { code: "role.escalation" } });
+    await settled();
+
+    expect(net.toasts).toHaveLength(1);
+    expect(buttons("roster", "7").some((one) => one.desactive !== true)).toBe(true);
+  });
+});
+
+describe("two rights of a role tapped one after the other", () => {
+  it("send one list: the second waits for the first, and cannot leave with the list read before it", async () => {
+    net.verbs.get("role-right")!(["friends", "media.request", "true"].join(PART));
+    net.verbs.get("role-right")!(["friends", "library.delete", "true"].join(PART));
+
+    expect(net.sent).toEqual([{ address: "/api/v1/roles/friends", body: { rights: ["library.read", "media.request"] } }]);
+    expect(buttons("role", "friends").every((one) => one.desactive === true)).toBe(true);
+  });
+});
+
+describe("a role deleted, while its write is out", () => {
+  it("sends once, and closes its panel with the done word when the answer lands", async () => {
+    net.verbs.get("confirm-role-delete")!("friends");
+    net.verbs.get("confirm-role-delete")!("friends");
+
+    expect(net.sent).toHaveLength(1);
+    expect(buttons("role", "friends").every((one) => one.desactive === true)).toBe(true);
+
+    net.open[0].resolve(undefined);
+    await settled();
+    expect(net.closed).toBeGreaterThan(0);
+    expect(net.toasts).toEqual([i18next.t("screens.accounts.roleDelete.done")]);
+  });
+});
+
+describe("an access given back, while its write is out", () => {
+  it("sends once", () => {
+    net.verbs.get("account-access")!(["7", "true"].join(PART));
+    net.verbs.get("account-access")!(["7", "true"].join(PART));
+
+    expect(net.sent).toHaveLength(1);
+  });
+});

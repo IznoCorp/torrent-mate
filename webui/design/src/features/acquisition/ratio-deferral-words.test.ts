@@ -69,4 +69,15 @@ describe("a card deferred on its ratio", () => {
   it("says the neutral sentence where a floor is served without its tracker", () => {
     expect(wordsOf(null, 1.5)).toContain(i18next.t("surfaces.ladder.ratioWithoutThreshold"));
   });
+
+  it("says the ratio read and the floor it is under where the server serves both, naming no tracker (row 849)", () => {
+    const ladder = [
+      { rung: "requested", state: "done", at: 1 },
+      { rung: "arrived", state: "waiting", reason: "ratio_below_threshold", resumes: "auto", tracker: null, minimumRatio: 1.5, ratio: 0.42, at: 2 },
+    ] as unknown as MediumCard["ladder"];
+    const words = mediumCardMarkup({ title: "An Invented Film", ladder }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    expect(words).toContain(i18next.t("surfaces.ladder.ratioUnderFilingFloor", { ratio: "0,42", minimum: "1,5" }));
+    expect(words).toContain(i18next.t("surfaces.ladder.liftAtFilingFloor", { minimum: "1,5" }));
+    expect(words).not.toContain("{{");
+  });
 });

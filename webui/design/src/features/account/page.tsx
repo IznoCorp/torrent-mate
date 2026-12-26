@@ -23,9 +23,13 @@ import { NotificationsSection } from "./notifications-section";
 import { InstallSection } from "./install-section";
 import { LanguageSection } from "./language-section";
 import { SessionsSection } from "./sessions-section";
+import { useFlights } from "../../lib/acts-in-flight";
+import { SIGN_OUT } from "../../lib/sign-out-act";
 
 export function AccountPage(): ReactElement | null {
   const { t } = useTranslation();
+  // THE SIGN-OUT IS UNDER WAY (`app/entry.ts`): its button says so until the gate comes up.
+  const leaving = useFlights().has(SIGN_OUT);
   // FROM THE CACHE (invariant 4).
   const { data: ACCOUNT } = useAccount();
   const rights = useRights();
@@ -129,8 +133,9 @@ export function AccountPage(): ReactElement | null {
           secondaryLine: t("screens.accountPage.whereSub"),
         },
       ])}
-      <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-signout="1">
-        {t("screens.accountPage.signOut")}
+      <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-signout="1"
+        disabled={leaving} aria-busy={leaving || undefined}>
+        {t(leaving ? "screens.accountPage.signingOut" : "screens.accountPage.signOut")}
       </button>
 
     </>

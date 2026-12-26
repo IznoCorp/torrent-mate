@@ -323,6 +323,7 @@
   },
   "indexer_scan": {
     "backfill_requires_enrich": "--backfill-streams requires --mode enrich",
+    "disk_outside_sandbox": "disk {{disk}} is not walked: its index row is mounted at {{path}}, outside this environment's own roots (an index copied from another environment). Point the row at this environment's disk, or remove it, then scan again.",
     "bulk_restore": "disk {{disk}} looks like a bulk restore ({{delta}} files changed: {{gone}} gone, {{changed}} changed, {{unreadable}} unreadable, of {{asked}}). Re-run with --confirm-bulk-change to proceed.",
     "config_error": "Config error: {{error}}",
     "invalid_mode": "Invalid mode '{{mode}}'. Valid: {{valid_modes}}"
