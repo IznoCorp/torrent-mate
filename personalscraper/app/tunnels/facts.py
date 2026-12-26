@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.cadence import Cadence, next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
@@ -54,20 +55,22 @@ log = get_logger("app.tunnels.facts")
 _NO_CLIENT: Final = "torrent"
 
 
-def _owns(ownership: OwnershipReader, item: WantedItem) -> bool:
+def _owns(store: AcquireStore, ownership: OwnershipReader, item: WantedItem) -> bool:
     """Whether the library holds a wanted row's film or episode, as « Suivis » reads it.
 
+    THE one predicate (:func:`~personalscraper.acquire.reconcile.owned_for`, row 1012): a film under a
+    replacement is not owned until its new release reached the library, so its card stays in a bucket.
+
     Args:
+        store: The open acquire store.
         ownership: The library's ownership reader.
         item: The wanted row.
 
     Returns:
         True on a live file; False for a season, whose « à jour » needs its catalogue.
     """
-    if item.kind == "movie":
-        return ownership.owns(item.media_ref, kind="movie")
-    if item.kind == "episode" and item.season is not None and item.episode is not None:
-        return ownership.owns(item.media_ref, kind="episode", season=item.season, episode=item.episode)
+    if item.kind == "movie" or (item.kind == "episode" and item.season is not None and item.episode is not None):
+        return owned_for(store, ownership, item)
     return False
 
 
@@ -150,16 +153,17 @@ class AcquireFacts:
                 for _, item in sorted(rows.items())
                 if item.grabbed_hash is not None or item.followed_id not in stopped
             ]
-            owned = self._owned(kept)
+            owned = self._owned(store, kept)
             return [replace(self._of(store, item), owned=item.id in owned) for item in kept]
 
-    def _owned(self, items: Sequence[WantedItem]) -> set[int]:
+    def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
         """The wanted rows whose film or episode the library holds a live file of (row 891).
 
         An unreadable library reads nothing owned, logged: never an empty queue nor a failed read (the
         auditor's condition, row 891).
 
         Args:
+            store: The open acquire store.
             items: The wanted rows, read from the store.
 
         Returns:
@@ -169,7 +173,7 @@ class AcquireFacts:
             return set()
         try:
             with closing(self._open_ownership()) as ownership:
-                return {item.id for item in items if item.id is not None and _owns(ownership, item)}
+                return {item.id for item in items if item.id is not None and _owns(store, ownership, item)}
         except Exception:  # an unreadable library is no reason to lose the queue: it reads not owned
             log.warning("app.tunnels.facts.ownership_unreadable", exc_info=True)
             return set()
@@ -245,6 +249,7 @@ class AcquireFacts:
             poster=card.poster_url if card is not None else None,
             dispatched=provenance is not None and provenance.dispatched_at is not None,
             replacement_withheld=self._withheld(store, item),
+            replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
         )
 
     @staticmethod
@@ -375,17 +380,23 @@ class ProvenanceGrabDates:
             log.warning("app.tunnels.facts.grab_move_failed", old_path=old_path, new_path=new_path, error=str(exc))
 
     def close_path(self, path: str) -> None:
-        """Take the open records of a removed folder out of every folder.
+        """Take the open records of a removed folder out of every folder, and end the replacements it carried.
 
         The store's own ``close_path``: each record at *path* or under it keeps its journey, in no
-        folder. Advisory: the folder is gone already, so a failure is logged, never raised.
+        folder. A replacement whose film want holds one of those torrents ends with its staged medium
+        (« Abandonner », a deletion): its flag is lowered in the same transaction (row 1012). Advisory: the
+        folder is gone already, so a failure is logged, never raised.
 
         Args:
             path: Where the folder was.
         """
         try:
-            with closing(self._open_store()) as store:
+            with closing(self._open_store()) as store, store.transaction():
+                hashes = store.provenance.hashes_under(path)
                 store.provenance.close_path(path)
+                ended = store.follow.end_replacements_of(hashes)
+            if ended:
+                log.info("app.tunnels.facts.replacement_ended", path=path, followed_ids=ended)
         except Exception as exc:  # noqa: BLE001 — advisory: the removal is done, whatever acquire.db says
             log.warning("app.tunnels.facts.grab_close_failed", path=path, error=str(exc))
 

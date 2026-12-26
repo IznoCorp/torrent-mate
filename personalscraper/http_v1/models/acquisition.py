@@ -258,6 +258,8 @@ class FollowModel(ContractModel):
         paused: Whether the follow is paused in force.
         search_refusals: What the latest concluded search of a row waiting on a search found and why it kept
             none (row 857); left out when no waiting row's search concluded.
+        replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends
+            (row 1012); left out otherwise.
     """
 
     title: str
@@ -283,6 +285,7 @@ class FollowModel(ContractModel):
     own_paused: bool | None = None
     paused: bool | None = None
     search_refusals: SearchRefusalsModel | None = None
+    replacing: bool | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -314,6 +317,8 @@ class FollowModel(ContractModel):
             if view.search_refusals is None
             else {"search_refusals": SearchRefusalsModel.from_refusals(view.search_refusals)}
         )
+        # Left out, not false, where no replacement is asked: the same reading.
+        replacing: dict[str, Any] = {"replacing": True} if view.replacing else {}
         return cls(
             title=view.title,
             kind=view.kind,
@@ -336,6 +341,7 @@ class FollowModel(ContractModel):
             **inconclusive,
             **asks,
             **refused,
+            **replacing,
             **shows_only,
         )
 
@@ -359,6 +365,26 @@ class CreateFollowBody(ContractModel):
     year: int | None = None
     provider: str | None = None
     provider_id: int | None = None
+
+
+class AskReplacementBody(ContractModel):
+    """The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).
+
+    ``createFollow``'s identity, the pair required: a replacement names the film the library holds.
+
+    Attributes:
+        title: The title, for a new follow.
+        kind: ``movie``; any other kind is refused ``replacement.film_only``.
+        year: The year, for a new follow.
+        provider: The provider the id belongs to.
+        provider_id: The id at that provider.
+    """
+
+    title: str
+    kind: str
+    year: int | None = None
+    provider: str
+    provider_id: int
 
 
 class UpdateFollowBody(ContractModel):

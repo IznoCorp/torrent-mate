@@ -106,6 +106,8 @@ def _make_ctx(
     """
     store = MagicMock()
     store.follow.list_active.return_value = series
+    # The ownership predicate reads the follow's replacement flag: the double answers the row, as the store does.
+    store.follow.get.side_effect = lambda followed_id: next((one for one in series if one.id == followed_id), None)
     store.wanted.find.side_effect = lambda **kw: (
         existing if existing is not None and existing.status in kw.get("statuses", (existing.status,)) else None
     )

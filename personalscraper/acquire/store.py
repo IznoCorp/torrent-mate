@@ -849,13 +849,27 @@ class _FollowSubStore:
                 (series_status, followed_id),
             )
 
-    def clear_replace_owned(self, followed_id: int) -> None:
-        """Spend the §5 replacement authorisation.
+    def set_replace_owned(self, followed_id: int) -> None:
+        """Raise the §5 replacement authorisation of a film follow (``askReplacement``, row 1012).
 
-        Called once the wanted row exists: the acquisition the operator asked
-        for is under way, so the flag has done its job. Leaving it set would
-        make EVERY future detect re-acquire the film, which is a loop, not a
-        replacement.
+        The flag lives exactly as long as the replacement: it is lowered by each of its ends
+        (:meth:`clear_replace_owned`, :meth:`end_replacements_of`), never at the enqueue.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET replace_owned = 1 WHERE id = ?",
+                (followed_id,),
+            )
+
+    def clear_replace_owned(self, followed_id: int) -> None:
+        """Lower the §5 replacement authorisation: the replacement ended (row 1012).
+
+        Called inside the transaction of the end itself: the new copy landed (the sweep), or the
+        person abandoned a want that holds no torrent (``deleteFollow``). Left raised, every later
+        detect would ask the film again, which is a loop, not a replacement.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -865,6 +879,46 @@ class _FollowSubStore:
                 "UPDATE followed_series SET replace_owned = 0 WHERE id = ?",
                 (followed_id,),
             )
+
+    def end_replacements_of(self, hashes: Sequence[str]) -> list[int]:
+        """Lower the replacement authorisation of the follows whose OPEN want holds one of *hashes* (row 1012).
+
+        The torrent of a replacement removed from the client, or its staged medium abandoned: the
+        replacement ends with it. The replacement's want is the follow's open one, and it alone is
+        read: a closed row of the same follow keeps the hash of the release it once took (the copy in
+        place, when this follow acquired it; a want given up), and removing THAT torrent ends nothing.
+        Only a film follow carries the flag; one raised on any other follow (``REPLACE_FLAG_ORPHAN``)
+        is lowered alike, lowering ends nothing that runs. Written inside the caller's transaction
+        when one is open.
+
+        Args:
+            hashes: The info hashes, any letter case.
+
+        Returns:
+            The follows whose flag this call lowered.
+        """
+        wanted = sorted({one.lower() for one in hashes if one})
+        if not wanted:
+            return []
+        marks = ", ".join("?" for _ in wanted)
+        open_statuses = tuple(sorted(OPEN_WANTED_STATUSES))
+        with _write_tx(self._conn):
+            rows = self._conn.execute(
+                f"""
+                SELECT DISTINCT f.id FROM followed_series AS f
+                JOIN wanted AS w ON w.followed_id = f.id
+                WHERE f.replace_owned = 1 AND lower(w.grabbed_hash) IN ({marks})
+                  AND w.status IN ({", ".join("?" for _ in open_statuses)})
+                """,  # noqa: S608 — placeholders only
+                (*wanted, *open_statuses),
+            ).fetchall()
+            ids = [int(row[0]) for row in rows]
+            if ids:
+                self._conn.execute(
+                    f"UPDATE followed_series SET replace_owned = 0 WHERE id IN ({', '.join('?' for _ in ids)})",  # noqa: S608
+                    ids,
+                )
+        return ids
 
     def delete(self, followed_id: int) -> None:
         """REMOVE a follow: everything still queued for it goes, and the follow with it when nothing else is left.
@@ -1320,6 +1374,27 @@ class _SeedSubStore:
         return [
             info_hash for info_hash, filed, _grabbed in self.unrecorded_dispatches() if is_same_or_under(filed, path)
         ]
+
+    def hashes_filed_under(self, path: Path) -> tuple[str, ...]:
+        """Return every hash the library holds filed at *path* or below it: provenance filings and obligation rows.
+
+        The held copy's releases a replacement must never pick again (row 1012): a provenance row whose
+        ``dispatch_path`` lies there, and an obligation row whose ``dispatched_path`` lies there, released
+        or not. Matched by :func:`~personalscraper.core.path_forms.is_same_or_under` (row 879).
+
+        Args:
+            path: The held film's library folder.
+
+        Returns:
+            The lower-case hashes, ordered; empty for a copy no record names (a film dropped by hand).
+        """
+        filings = self._conn.execute(
+            "SELECT lower(info_hash), dispatch_path FROM staging_provenance WHERE dispatch_path IS NOT NULL"
+        ).fetchall()
+        rows = self._conn.execute(
+            "SELECT lower(info_hash), dispatched_path FROM seed_obligation WHERE dispatched_path IS NOT NULL"
+        ).fetchall()
+        return tuple(sorted({info_hash for info_hash, filed in (*filings, *rows) if is_same_or_under(filed, path)}))
 
     def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
         """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it.

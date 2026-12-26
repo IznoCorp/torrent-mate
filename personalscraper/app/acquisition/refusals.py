@@ -7,12 +7,23 @@ words may name; never a sentence (X4).
 from __future__ import annotations
 
 from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.errors import (
+    AppBadRequest,
+    AppConflict,
+    AppForbidden,
+    AppNotFound,
+    AppUnavailable,
+    RefusalCode,
+)
 
 __all__ = [
+    "refuse_already_asked",
     "refuse_ambiguous",
+    "refuse_film_only",
     "refuse_not_found",
+    "refuse_not_held",
     "refuse_not_requester",
+    "refuse_ownership_unknown",
     "refuse_not_restorable",
     "refuse_release_unavailable",
     "refuse_season_unknown",
@@ -34,6 +45,67 @@ def refuse_not_found(key: AcquisitionKey) -> AppNotFound:
     """
     return AppNotFound(
         "No acquisition answers this key.", code=RefusalCode.ACQUISITION_NOT_FOUND, params={_KEY_PARAM: key.wire}
+    )
+
+
+def refuse_not_held(key: AcquisitionKey) -> AppConflict:
+    """A replacement asked of a film the library holds no live file of (row 1012).
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 replacement.not_held`` refusal.
+    """
+    return AppConflict(
+        "The library holds no film under this identity.",
+        code=RefusalCode.REPLACEMENT_NOT_HELD,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_already_asked(key: AcquisitionKey) -> AppConflict:
+    """A replacement asked of a film whose replacement is already asked and not ended.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 replacement.already_asked`` refusal.
+    """
+    return AppConflict(
+        "A replacement of this film is already asked.",
+        code=RefusalCode.REPLACEMENT_ALREADY_ASKED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_ownership_unknown(key: AcquisitionKey) -> AppUnavailable:
+    """A replacement asked while the library index cannot say whether it holds the film.
+
+    Unknown is no « held »: nothing is asked, since the filing would replace a copy nobody read.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``503 replacement.ownership_unknown`` refusal.
+    """
+    return AppUnavailable(
+        "Whether the library holds this film cannot be read.",
+        code=RefusalCode.REPLACEMENT_OWNERSHIP_UNKNOWN,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_film_only() -> AppBadRequest:
+    """A replacement asked of anything but a film: a held show gets its missing episodes by its follow (row 1012).
+
+    Returns:
+        The ``400 replacement.film_only`` refusal, naming the field.
+    """
+    return AppBadRequest(
+        "Only a film is replaced.", code=RefusalCode.REPLACEMENT_FILM_ONLY, params={"fields": ["kind"]}
     )
 
 

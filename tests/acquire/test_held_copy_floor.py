@@ -1,0 +1,301 @@
+"""A replacement never takes a release the ranking does not score strictly above the copy in place (row 1012).
+
+The replacement's want carries the held copy's facts (its resolution, its source, its size, as the library
+knows them) in its criteria. The engine scores the held copy and every candidate with the operator's ranking,
+over the facts the held copy has, and refuses a candidate that does not score strictly above it: a worse
+release, or an identical one, never replaces a film. The refusal is typed (``not_better``) and counted, so
+the card says why nothing was taken. A copy whose resolution the library never read gives the engine nothing
+to compare with: the person confirmed knowing it, and the profile alone chooses.
+
+Every title and group below is invented.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+
+from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire.desired import (
+    QualityProfile,
+    SourceCriteria,
+    source_criteria_from_json,
+    source_criteria_to_json,
+)
+from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.held_copy import HeldCopy, above_held
+from personalscraper.acquire.orchestrator import GrabOrchestrator
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._quality import parse_title_quality
+from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion, ThresholdEntry
+from personalscraper.conf.models.acquire import BandwidthConfig
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
+
+_NAME = "Quiet.Harbour.2021.MULTi.{res}.{source}.x264-NOGRP"
+_GB = 1_000_000_000
+
+#: The operator's ranking: the resolution first, then the source, then the size; seeders and a freeleech
+#: bonus beside, which say nothing of the film's quality.
+RANKING = RankingConfig(
+    min_seeders=0,
+    criteria=[
+        RankingCriterion(field="resolution", weight=4, values={"2160p": 20, "1080p": 15, "720p": 10}),
+        RankingCriterion(field="source", weight=2, values={"BluRay": 15, "WEB-DL": 10}),
+        RankingCriterion(
+            field="size",
+            weight=1,
+            prefer="higher",
+            thresholds=[ThresholdEntry(at=0, score=0), ThresholdEntry(at=5 * _GB, score=10)],
+        ),
+        RankingCriterion(
+            field="seeders",
+            weight=2,
+            prefer="higher",
+            thresholds=[ThresholdEntry(at=0, score=0), ThresholdEntry(at=100, score=22)],
+        ),
+    ],
+)
+
+
+def _release(
+    resolution: str, source: str = "WEB-DL", *, size_gb: int = 8, seeders: int = 20, freeleech: bool = False
+) -> TrackerResult:
+    """A release of the film as a tracker client builds it.
+
+    Args:
+        resolution: Its resolution token.
+        source: Its source token.
+        size_gb: Its size, in gigabytes.
+        seeders: Its seeders.
+        freeleech: Whether its tracker serves it freeleech.
+
+    Returns:
+        The release.
+    """
+    title = _NAME.format(res=resolution, source=source)
+    return TrackerResult(
+        provider="c411",
+        tracker_id=f"{resolution}-{source}-{size_gb}-{seeders}",
+        title=title,
+        size=ByteSize(size_gb * _GB),
+        seeders=seeders,
+        leechers=0,
+        resolution=resolution,
+        source=source,
+        language=parse_title_quality(title)["language"],
+        info_hash=hashlib.sha1(f"{resolution}-{source}-{size_gb}-{seeders}".encode()).hexdigest(),  # noqa: S324
+        is_freeleech=freeleech,
+    )
+
+
+class _Registry:
+    """Tracker registry stub: the same results for every query."""
+
+    def __init__(self, results: list[TrackerResult]) -> None:
+        self._results = results
+
+    def search_candidates(self, query: str, media_type: object, year: int | None) -> SearchOutcome:
+        """Answer every query with the same results.
+
+        Args:
+            query: The query sent.
+            media_type: The medium's kind.
+            year: The year sent, if any.
+
+        Returns:
+            The results, one tracker queried, none errored.
+        """
+        return SearchOutcome(results=list(self._results), trackers_queried=1, trackers_errored=0)
+
+    def transports(self) -> dict[str, object]:
+        """No transport: nothing is fetched.
+
+        Returns:
+            An empty map.
+        """
+        return {}
+
+
+def _orchestrator(results: list[TrackerResult]) -> GrabOrchestrator:
+    """An orchestrator over a tracker that answers *results*.
+
+    Args:
+        results: What the fake tracker answers.
+
+    Returns:
+        The orchestrator, with no torrent client.
+    """
+    return GrabOrchestrator(
+        tracker_registry=_Registry(results),  # type: ignore[arg-type]
+        torrent_client=None,
+        event_bus=EventBus(),
+        ranking=RANKING,
+        title_resolver=lambda _item: "Quiet Harbour",
+        year_resolver=lambda _item: 2021,
+        original_language_resolver=lambda _item: "en",
+        accepted_audio=frozenset({"VF"}),
+        bandwidth=BandwidthConfig(),
+    )
+
+
+def _want(held: HeldCopy | None) -> WantedItem:
+    """The film's want, carrying the held copy's facts when it is a replacement's.
+
+    Args:
+        held: The held copy, ``None`` for an ordinary want.
+
+    Returns:
+        The want.
+    """
+    return WantedItem(
+        media_ref=MediaRef(tmdb_id=9_100_001),
+        kind="movie",
+        status="searching",
+        enqueued_at=0,
+        followed_id=1,
+        id=7,
+        criteria_json=None if held is None else source_criteria_to_json(SourceCriteria(held_copy=held)),
+    )
+
+
+HELD_1080_WEB = HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8 * _GB)
+
+
+class TestTheCriteria:
+    """The request carries the held copy's facts."""
+
+    def test_the_facts_round_trip_through_the_wants_criteria(self) -> None:
+        """Resolution, source and size are read back as they were written."""
+        blob = source_criteria_to_json(SourceCriteria(held_copy=HELD_1080_WEB))
+
+        assert source_criteria_from_json(blob).held_copy == HELD_1080_WEB
+
+    def test_criteria_with_no_held_copy_keep_their_old_shape(self) -> None:
+        """An ordinary want's criteria name no held copy, and decode to none."""
+        blob = source_criteria_to_json(SourceCriteria())
+
+        assert "held_copy" not in json.loads(blob)
+        assert source_criteria_from_json(blob).held_copy is None
+
+    def test_a_copy_with_no_resolution_is_unknown(self) -> None:
+        """The size alone says nothing of the quality: the facts are known with the resolution."""
+        assert HeldCopy(resolution=None, source=None, size_bytes=8 * _GB).known is False
+        assert HELD_1080_WEB.known is True
+
+
+class TestAboveHeld:
+    """The comparison: the operator's ranking, over the facts the held copy has."""
+
+    def _kept(self, held: HeldCopy, *releases: TrackerResult) -> tuple[list[str], int]:
+        """The releases kept and how many were refused.
+
+        Args:
+            held: The held copy.
+            *releases: The ranked candidates.
+
+        Returns:
+            ``(tracker ids kept, refused count)``.
+        """
+        kept, refused = above_held([(one, 0) for one in releases], held, RANKING, media_kind="movie")
+        return [one.tracker_id for one, _score in kept], refused
+
+    def test_a_higher_resolution_is_kept(self) -> None:
+        """2160p over a 1080p copy scores above it."""
+        assert self._kept(HELD_1080_WEB, _release("2160p")) == (["2160p-WEB-DL-8-20"], 0)
+
+    def test_a_lower_resolution_is_refused(self) -> None:
+        """720p never replaces a 1080p copy."""
+        assert self._kept(HELD_1080_WEB, _release("720p", "BluRay")) == ([], 1)
+
+    def test_an_identical_release_is_refused(self) -> None:
+        """The same resolution, source and size tier: not strictly above."""
+        assert self._kept(HELD_1080_WEB, _release("1080p")) == ([], 1)
+
+    def test_a_better_source_at_the_same_resolution_is_kept(self) -> None:
+        """BluRay over a WEB-DL copy of the same resolution scores above it."""
+        assert self._kept(HELD_1080_WEB, _release("1080p", "BluRay")) == (["1080p-BluRay-8-20"], 0)
+
+    def test_seeders_and_freeleech_lift_no_release_above_the_copy(self) -> None:
+        """A well-seeded freeleech release of the same quality is still the same quality."""
+        assert self._kept(HELD_1080_WEB, _release("1080p", seeders=500, freeleech=True)) == ([], 1)
+
+    def test_a_fact_the_copy_lacks_is_not_compared(self) -> None:
+        """A copy whose source no name tells is compared on its resolution and size alone."""
+        held = HeldCopy(resolution="1080p", source=None, size_bytes=8 * _GB)
+
+        assert self._kept(held, _release("1080p", "BluRay"), _release("2160p")) == (["2160p-WEB-DL-8-20"], 1)
+
+
+class TestTheSearch:
+    """The engine's verdict on a replacement's want."""
+
+    def test_a_search_that_finds_nothing_better_refuses_with_its_typed_cause(self) -> None:
+        """A lower and an identical release: nothing is takeable, and the cause is counted."""
+        verdict = _orchestrator([_release("720p"), _release("1080p")]).search(_want(HELD_1080_WEB), QualityProfile())
+
+        assert verdict.outcome == "all_filtered"
+        assert verdict.found == 0 and verdict.ranked == ()
+        assert dict(verdict.refusals) == {RefusalCause.NOT_BETTER: 2}
+
+    def test_only_the_releases_above_the_copy_are_ranked(self) -> None:
+        """The candidates a person may pick are the better ones alone."""
+        verdict = _orchestrator([_release("720p"), _release("1080p"), _release("2160p")]).search(
+            _want(HELD_1080_WEB), QualityProfile()
+        )
+
+        assert verdict.outcome == "available"
+        assert [one.resolution for one, _score in verdict.ranked] == ["2160p"]
+
+    def test_an_ordinary_want_is_not_compared_with_anything(self) -> None:
+        """No held copy in the criteria: the ranking's first is taken, as ever."""
+        verdict = _orchestrator([_release("720p")]).search(_want(None), QualityProfile())
+
+        assert verdict.outcome == "available"
+
+    def test_a_copy_of_unknown_facts_sets_no_floor(self) -> None:
+        """The person confirmed knowing the copy's quality is not known: the profile alone chooses."""
+        unknown = HeldCopy(resolution=None, source=None, size_bytes=8 * _GB)
+
+        verdict = _orchestrator([_release("720p")]).search(_want(unknown), QualityProfile())
+
+        assert verdict.outcome == "available"
+
+
+class TestTheGrab:
+    """The grab re-searches: it meets the same floor."""
+
+    def test_the_grab_takes_nothing_when_nothing_is_better(self) -> None:
+        """A release that became the best since the search is refused at the grab too."""
+        outcome = _orchestrator([_release("1080p")]).grab(_want(HELD_1080_WEB), QualityProfile())
+
+        assert (outcome.disposition, outcome.reason) == ("not_found", "all_filtered")
+
+    def test_a_picked_release_that_is_not_better_is_not_taken(self) -> None:
+        """A person's pick of the very release, by its handle, meets the floor as the engine's choice does."""
+        from personalscraper.acquire.domain import release_handle  # noqa: PLC0415 — one test reads it
+
+        worse, better = _release("720p"), _release("2160p")
+        handle = release_handle(
+            7, provider=worse.provider, title=worse.title, info_hash=worse.info_hash, size_bytes=worse.size.bytes
+        )
+
+        outcome = _orchestrator([worse, better]).grab(
+            _want(HELD_1080_WEB), QualityProfile(), release=worse.title, release_id=handle
+        )
+
+        assert (outcome.disposition, outcome.reason) == ("retryable", "chosen_release_gone")
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_the_cause_is_stored_and_read_back(count: int) -> None:
+    """The refusal a card reads keeps the cause through the wanted row's column."""
+    stored = SearchRefusals(raw=count, causes={RefusalCause.NOT_BETTER: count}).to_json()
+
+    read = SearchRefusals.from_json(stored)
+
+    assert read is not None and dict(read.causes) == {RefusalCause.NOT_BETTER: count}

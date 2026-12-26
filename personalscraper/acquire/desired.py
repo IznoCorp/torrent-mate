@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from personalscraper.logger import get_logger
 
@@ -110,6 +110,54 @@ class QualityProfile:
     exclude_3d: bool = True
 
 
+@dataclass(frozen=True)
+class HeldCopy:
+    """What the library knows of the copy a replacement replaces.
+
+    Attributes:
+        resolution: The frame size of its largest video file (``"1080p"``), ``None`` when its streams were
+            never read.
+        source: The source its file's name tells (``"BluRay"``, ``"WEB-DL"``), ``None`` when it tells none.
+        size_bytes: The size of its largest video file, ``None`` when the index holds none.
+    """
+
+    resolution: str | None = None
+    source: str | None = None
+    size_bytes: int | None = None
+
+    @property
+    def known(self) -> bool:
+        """Whether the copy can be compared with a release: its resolution is known."""
+        return self.resolution is not None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Encode the facts for the want's criteria.
+
+        Returns:
+            ``{"resolution": ..., "source": ..., "size_bytes": ...}``.
+        """
+        return {"resolution": self.resolution, "source": self.source, "size_bytes": self.size_bytes}
+
+    @classmethod
+    def from_dict(cls, data: object) -> HeldCopy | None:
+        """Decode the facts from the want's criteria.
+
+        Args:
+            data: The ``held_copy`` value of the criteria, or ``None``.
+
+        Returns:
+            The held copy; ``None`` when the criteria name none (an ordinary want).
+        """
+        if not isinstance(data, dict):
+            return None
+        resolution, source, size = data.get("resolution"), data.get("source"), data.get("size_bytes")
+        return cls(
+            resolution=str(resolution) if resolution else None,
+            source=str(source) if source else None,
+            size_bytes=int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) else None,
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class SourceCriteria:
     """Per-item source overrides decoded from ``WantedItem.criteria_json``.
@@ -123,10 +171,14 @@ class SourceCriteria:
             ``None`` (inherit from ``QualityProfile``).
         required_audio: Item-level audio requirement override.  Empty =
             inherit from ``QualityProfile``.
+        held_copy: The copy in place a REPLACEMENT's want replaces, as the library knew it at the ask
+            (row 1012): the engine takes no release the ranking does not score strictly above it
+            (:func:`personalscraper.acquire.held_copy.above_held`). ``None`` for every other want.
     """
 
     preferred_resolution: Resolution | None = None
     required_audio: frozenset[str] = field(default_factory=frozenset)
+    held_copy: HeldCopy | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -190,12 +242,13 @@ def source_criteria_to_json(c: SourceCriteria) -> str:
     Returns:
         JSON string suitable for storage in ``criteria_json`` column.
     """
-    return json.dumps(
-        {
-            "preferred_resolution": c.preferred_resolution.value if c.preferred_resolution is not None else None,
-            "required_audio": sorted(c.required_audio),
-        }
-    )
+    data: dict[str, object] = {
+        "preferred_resolution": c.preferred_resolution.value if c.preferred_resolution is not None else None,
+        "required_audio": sorted(c.required_audio),
+    }
+    if c.held_copy is not None:  # a replacement's want alone names one: every other keeps its shape
+        data["held_copy"] = c.held_copy.to_dict()
+    return json.dumps(data)
 
 
 def source_criteria_from_json(blob: str | None) -> SourceCriteria:
@@ -217,7 +270,23 @@ def source_criteria_from_json(blob: str | None) -> SourceCriteria:
     return SourceCriteria(
         preferred_resolution=Resolution(pref_res_val) if pref_res_val is not None else None,
         required_audio=frozenset(data.get("required_audio", [])),
+        held_copy=HeldCopy.from_dict(data.get("held_copy")),
     )
+
+
+def held_copy_of(criteria_json: str | None) -> HeldCopy | None:
+    """The copy in place a want's criteria name, for the engine's floor (row 1012).
+
+    Args:
+        criteria_json: The want's ``criteria_json``.
+
+    Returns:
+        The held copy; ``None`` for a want that replaces nothing.
+
+    Raises:
+        json.JSONDecodeError: On a corrupt blob, as :func:`source_criteria_from_json` raises it.
+    """
+    return source_criteria_from_json(criteria_json).held_copy
 
 
 def cadence_to_json(cadence: Cadence) -> str:
@@ -348,6 +417,7 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
 
 
 __all__ = [
+    "HeldCopy",
     "QualityProfile",
     "Resolution",
     "SourceCriteria",
@@ -356,6 +426,7 @@ __all__ = [
     "cadence_to_json",
     "effective_cadence",
     "effective_quality",
+    "held_copy_of",
     "quality_profile_from_json",
     "quality_profile_to_json",
     "source_criteria_from_json",

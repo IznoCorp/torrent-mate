@@ -895,7 +895,8 @@
         "released": "sorti",
         "in_production": "en production",
         "planned": "prévue"
-      }
+      },
+      "replace": "Remplacer…"
     },
     "profile": {
       "back": "Retour",
@@ -1708,6 +1709,10 @@
         "identity": {
           "anotherMedium_one": "{{count}} trouvée, d'un autre titre",
           "anotherMedium_other": "{{count}} trouvées, toutes d'un autre titre"
+        },
+        "not_better": {
+          "none_one": "{{count}} conforme au profil, pas meilleure que la version en place",
+          "none_other": "{{count}} conformes au profil, aucune meilleure que la version en place"
         },
         "over_size": {
           "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Go)",
@@ -3052,7 +3057,8 @@
       "absorbedRunning": "{{episode}} — téléchargement déjà en cours",
       "absorbedCovered": "{{episode}} — couvert par la saison",
       "markSeen": "Marquer comme vu",
-      "keptNewer": "{{episode}} — gardé : choisi plus récemment"
+      "keptNewer": "{{episode}} — gardé : choisi plus récemment",
+      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'au classement de la nouvelle."
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
@@ -3080,7 +3086,9 @@
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
       "ownedFilm": "Ce film est déjà dans votre médiathèque.",
-      "seeSheet": "Voir la fiche"
+      "seeSheet": "Voir la fiche",
+      "replace": "Remplacer…",
+      "replacementAsked": "Remplacement demandé"
     },
     "follow": {
       "film": "Film",
@@ -3125,7 +3133,8 @@
       "resumeOwn": "Reprendre pour moi",
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
-      "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir."
+      "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
+      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'au classement de la nouvelle."
     },
     "reassign": {
       "act": "Réaffecter…",
@@ -3496,6 +3505,37 @@
           "duplicate": "Ce cross-seed est en cours de traitement : rien n'a été supprimé."
         }
       }
+    },
+    "replacement": {
+      "heading": "Remplacer « {{title}} » ?",
+      "inPlace": "Version en place",
+      "folder": "Dossier",
+      "folderUnread": "non lu",
+      "quality": "Qualité",
+      "qualityUnread": "non lue",
+      "searched": "Une nouvelle version sera recherchée et téléchargée. ",
+      "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'au classement de la nouvelle, qui la remplacera alors.",
+      "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
+      "uncompared": {
+        "heading": "Qualité en place inconnue.",
+        "text": "La qualité de la version en place n'a pas pu être lue : la nouvelle version ne lui sera pas comparée. Elle sera choisie par votre profil et votre classement seuls, et peut être de qualité inférieure ou identique."
+      },
+      "seed": {
+        "heading": "Partage en cours.",
+        "waits": "Le torrent de la version en place partage encore ces fichiers : la nouvelle version attendra la fin de cette obligation avant d'être classée.",
+        "until": "Fin prévue le {{date}}.",
+        "unknown": "Un partage est encore dû sur la version en place, et on ne sait pas d'où son torrent partage ses fichiers : la nouvelle version attendra tant que ce n'est pas lu.",
+        "unreadable": "Les obligations de partage de la version en place sont illisibles pour l'instant : la nouvelle version attendra qu'elles soient lues."
+      },
+      "disk": {
+        "heading": "Disque absent.",
+        "unreadable": "Le disque de la version en place ne répond pas : la nouvelle version attendra son retour pour être classée."
+      },
+      "replace": "Remplacer",
+      "cancel": "Annuler",
+      "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'au classement de la nouvelle.",
+      "refused": "Le serveur a refusé le remplacement : rien n'a été demandé.",
+      "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
     }
   },
   "discover": {
@@ -3752,6 +3792,12 @@
     "follow": {
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier."
+    },
+    "replacement": {
+      "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",
+      "not_held": "La médiathèque ne possède pas ce film : il n'y a rien à remplacer.",
+      "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'au classement de la nouvelle version.",
+      "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé. Réessayez dans un instant."
     },
     "staging": {
       "not_in_tunnel": "Aucun traitement ne porte ce dossier : il n'y a rien à reprendre.",

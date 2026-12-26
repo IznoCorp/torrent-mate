@@ -11,7 +11,8 @@ accepts, never guessed by the client).
 Every filter that can refuse every release of a search names its cause: the hard filters
 (``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
 exclusion, the language, the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
-(``title``, row 970) and the ranking's seeders minimum (``seeders``). Every cause has its words in the
+(``title``, row 970), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
+row 1012: no release the ranking scores strictly above the copy in place). Every cause has its words in the
 catalogue (a test walks the enum). The two cost causes are worded with a figure the client cannot guess:
 the ceiling in force and the trackers that refused, kept beside the counts as the accepted audio is.
 """
@@ -64,6 +65,10 @@ class RefusalCause(StrEnum):
     #: Offered by a tracker listed freeleech-only (``acquire.freeleech_only_trackers``) and not freeleech:
     #: counted, or the tracker did not say (unknown is never free).
     NOT_FREELEECH = "not_freeleech"
+
+    #: A replacement's want (row 1012): every filter kept the release, and the ranking does not score it
+    #: strictly above the copy in place. A worse release, or an identical one, never replaces a film.
+    NOT_BETTER = "not_better"
 
 
 @dataclass(frozen=True)

@@ -19,13 +19,14 @@ import pytest
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._filters import refusal_of, screen
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits, cost_limits_of
-from personalscraper.acquire.desired import QualityProfile
+from personalscraper.acquire.desired import QualityProfile, SourceCriteria, source_criteria_to_json
 from personalscraper.acquire.domain import WantedItem, release_handle
+from personalscraper.acquire.held_copy import HeldCopy
 from personalscraper.acquire.orchestrator import CHOSEN_RELEASE_GONE, GrabOrchestrator, rank_candidates
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.api.torrent._base import TorrentLimits, TorrentSource
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -231,13 +232,19 @@ def _fetch(candidate: TrackerResult, _transports: object) -> MagicMock:
     return source
 
 
-def _orchestrator(offered: list[TrackerResult], limits: CostLimits, client: _Client | None = None) -> GrabOrchestrator:
+def _orchestrator(
+    offered: list[TrackerResult],
+    limits: CostLimits,
+    client: _Client | None = None,
+    ranking: RankingConfig | None = None,
+) -> GrabOrchestrator:
     """Build an orchestrator whose trackers answer *offered*, under *limits*.
 
     Args:
         offered: What the trackers return for every query.
         limits: The cost limits in force.
         client: The torrent client a grab adds to; ``None`` for a search.
+        ranking: The operator's ranking; ``None`` for one that scores nothing.
 
     Returns:
         The orchestrator, for the film « Quiet Harbour » (2021).
@@ -251,7 +258,7 @@ def _orchestrator(offered: list[TrackerResult], limits: CostLimits, client: _Cli
         tracker_registry=registry,
         torrent_client=client,  # type: ignore[arg-type]
         event_bus=EventBus(),
-        ranking=RankingConfig(min_seeders=0),
+        ranking=ranking or RankingConfig(min_seeders=0),
         title_resolver=lambda _item: "Quiet Harbour",
         year_resolver=lambda _item: 2021,
         original_language_resolver=lambda _item: "en",
@@ -350,6 +357,89 @@ def test_a_release_a_person_picks_on_a_freeleech_only_tracker_is_not_added_when_
 
     assert client.added == []
     assert outcome.reason == CHOSEN_RELEASE_GONE
+
+
+# ---------------------------------------------------------------------------
+# A replacement (row 1012): the cost limits and the held copy's floor both filter
+# ---------------------------------------------------------------------------
+
+#: A ranking that scores the resolution, so a 2160p release is above a held 1080p copy and a 1080p one is not.
+_BY_RESOLUTION = RankingConfig(
+    min_seeders=0,
+    criteria=[RankingCriterion(field="resolution", weight=4, values={"2160p": 20, "1080p": 15})],
+)
+
+
+def _replacement() -> WantedItem:
+    """The claimed want of a replacement: the library holds the film in 1080p.
+
+    Returns:
+        The row, its criteria carrying the held copy's facts.
+    """
+    held = HeldCopy(resolution="1080p", source=None, size_bytes=_GB)
+    return WantedItem(
+        id=7,
+        media_ref=_REF,
+        kind="movie",
+        status="searching",
+        enqueued_at=0,
+        followed_id=1,
+        criteria_json=source_criteria_to_json(SourceCriteria(held_copy=held)),
+    )
+
+
+def test_a_replacement_search_refuses_the_better_release_above_the_ceiling() -> None:
+    """The only release better than the copy in place is above the ceiling: nothing is kept, both causes named."""
+    offered = [_release(_LARGE, size_gb=8.0), _release(_SMALL, size_gb=1.2)]
+
+    verdict = _orchestrator(offered, CostLimits(max_size_gb=1.5), ranking=_BY_RESOLUTION).search(
+        _replacement(), QualityProfile()
+    )
+
+    assert (verdict.disposition, verdict.outcome) == ("not_found", "all_filtered")
+    assert dict(verdict.refusals) == {RefusalCause.OVER_SIZE: 1, RefusalCause.NOT_BETTER: 1}
+    assert verdict.max_release_size_gb == 1.5
+
+
+def test_a_replacement_search_names_the_freeleech_only_tracker_beside_the_floor() -> None:
+    """The better release is counted on a freeleech-only tracker: refused, and the tracker is named."""
+    offered = [_release(_LARGE, freeleech=False), _release(_SMALL, provider="draupnirr")]
+
+    verdict = _orchestrator(offered, CostLimits(freeleech_only=frozenset({"c411"})), ranking=_BY_RESOLUTION).search(
+        _replacement(), QualityProfile()
+    )
+
+    assert verdict.outcome == "all_filtered"
+    assert dict(verdict.refusals) == {RefusalCause.NOT_FREELEECH: 1, RefusalCause.NOT_BETTER: 1}
+    assert verdict.not_freeleech_on == ("c411",)
+
+
+def test_a_replacement_grab_never_adds_the_better_release_above_the_ceiling() -> None:
+    """The grab of a replacement meets both filters: the costly better release is not added, nor the equal one."""
+    offered = [_release(_LARGE, size_gb=8.0, seeders=900), _release(_SMALL, size_gb=1.2)]
+    client = _Client()
+
+    with patch(_RESOLVE, side_effect=_fetch):
+        outcome = _orchestrator(offered, CostLimits(max_size_gb=1.5), client, _BY_RESOLUTION).grab(
+            _replacement(), QualityProfile()
+        )
+
+    assert client.added == []
+    assert (outcome.disposition, outcome.reason) == ("not_found", "all_filtered")
+
+
+def test_a_replacement_grab_takes_the_better_release_the_limits_allow() -> None:
+    """Under the ceiling and better than the copy in place: the replacement takes it."""
+    offered = [_release(_LARGE, size_gb=1.4), _release(_SMALL, size_gb=1.2, seeders=900)]
+    client = _Client()
+
+    with patch(_RESOLVE, side_effect=_fetch):
+        outcome = _orchestrator(offered, CostLimits(max_size_gb=1.5), client, _BY_RESOLUTION).grab(
+            _replacement(), QualityProfile()
+        )
+
+    assert outcome.disposition == "success"
+    assert client.added == [offered[0].info_hash]
 
 
 # ---------------------------------------------------------------------------

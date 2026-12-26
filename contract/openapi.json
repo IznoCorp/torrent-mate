@@ -1933,6 +1933,108 @@
         "description": "Refused 404 `media.not_found` when no library row holds the id. 403 `media.outside_sandbox` when, in a sandbox (the preprod, the dev environment), a media folder of the medium lies outside the environment's own marked roots — prod's library, copied into the preprod's index: nothing is asked, since the rescrape would refuse it there (row 718). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699)."
       }
     },
+    "/acquisition/replacements": {
+      "post": {
+        "operationId": "askReplacement",
+        "x-rights": "library.delete",
+        "summary": "Replace a film the library holds",
+        "description": "The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).",
+        "tags": [
+          "acquisition"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "`movie`; any other kind is refused `replacement.film_only`"
+                  },
+                  "year": {
+                    "type": "integer"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "providerId": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "title",
+                  "kind",
+                  "provider",
+                  "providerId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the film's follow as it now stands, `replacing` true",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "refused: `replacement.film_only` (params.fields `[\"kind\"]`) for a show or any kind but a film, nothing written; `request.invalid` naming a missing field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "description": "refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; or `follow.ambiguous`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "description": "refused: `replacement.ownership_unknown` when the library index cannot say whether it holds the film: nothing is asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-unseeded": "the film's follow as it now stands, `replacing` true, built from the request over the seeded follows."
+      }
+    },
     "/acquisition/followed": {
       "get": {
         "operationId": "readFollows",
@@ -8951,6 +9053,10 @@
           "nextSearchAt": {
             "type": "number",
             "description": "when this acquisition's OWN cadence tier (its follow's override, else the global policy) makes its next search due, epoch seconds — the date the card gives, never the job's next fire. Left out for a row not waiting on a search, or never searched (the next pass takes it) (row 585, I-08)."
+          },
+          "replacing": {
+            "type": "boolean",
+            "description": "this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise."
           }
         },
         "required": [
@@ -9342,6 +9448,10 @@
           "paused": {
             "type": "boolean",
             "description": "whether the acquisition IS paused: every requester whose role holds `acquisition.pause.own` asked for it, and at least one did (round 10 Q6)"
+          },
+          "replacing": {
+            "type": "boolean",
+            "description": "a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise."
           }
         },
         "required": [
@@ -9355,6 +9465,63 @@
           "status",
           "title",
           "year"
+        ]
+      },
+      "OwnedCopy": {
+        "type": "object",
+        "description": "the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked",
+        "properties": {
+          "seedDuty": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "seedsElsewhere",
+              "waits",
+              "unknown",
+              null
+            ],
+            "description": "what the filing will do, read from the very functions it calls (the delete permit, then what the filing would break): `none` nothing is owed; `seedsElsewhere` seeding is owed and the torrent seeds its own files, the filing replaces a copy and breaks nothing; `waits` seeding is owed and the torrent seeds from the held folder's own files, the filing waits, the new version staged, until the seeding is met; `unknown` seeding is owed and where the torrent seeds from cannot be read, the filing waits as well. null: the seed obligations cannot be read, the new version waits in the staging while they stay unreadable"
+          },
+          "seedOwedUntil": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "when the seeding owed is met, epoch seconds; null when nothing is owed or no instant can be named"
+          },
+          "diskReadable": {
+            "type": "boolean",
+            "description": "every folder of the held copy answers on its disk; false when one sits on a disk not mounted (the replacement then waits in the staging for it)"
+          },
+          "replacing": {
+            "type": "boolean",
+            "description": "a replacement of this film is already asked and not ended, on a standing follow: what `askReplacement` refuses a second ask on (a removed follow whose torrent is in flight reads false, a new ask of it is accepted)"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the copy's media folders as the library names them (`<category>/<media folder>`): what the replacement replaces"
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the frame size of the copy's largest video file (`2160p`, `1080p`, `720p`, `480p`); null when its streams were never read: the replacement is then compared with nothing, and the confirmation says so"
+          }
+        },
+        "required": [
+          "seedDuty",
+          "seedOwedUntil",
+          "diskReadable",
+          "replacing",
+          "folders",
+          "quality"
         ]
       },
       "SearchResult": {
@@ -9404,6 +9571,10 @@
               "null"
             ],
             "description": "the poster's address, or null when none is known"
+          },
+          "ownedCopy": {
+            "$ref": "#/components/schemas/OwnedCopy",
+            "description": "the copy the library holds of this film, as the replacement dialog reads it; left out for a show or a film the library does not hold"
           }
         },
         "required": [
@@ -13291,9 +13462,10 @@
           "adult",
           "identity",
           "over_size",
-          "not_freeleech"
+          "not_freeleech",
+          "not_better"
         ],
-        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it"
+        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)"
       },
       "RefusalCount": {
         "type": "object",
@@ -14462,6 +14634,10 @@
           "acquisition.season_unknown",
           "follow.not_restorable",
           "follow.ambiguous",
+          "replacement.film_only",
+          "replacement.not_held",
+          "replacement.already_asked",
+          "replacement.ownership_unknown",
           "suggestion.not_found",
           "staging.not_in_tunnel",
           "staging.not_reclassified",

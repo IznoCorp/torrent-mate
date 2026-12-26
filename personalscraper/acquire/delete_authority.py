@@ -36,6 +36,7 @@ from personalscraper.core.delete_permit import (
     ObligationState,
     ObligationsUnreadable,
     PermitDecision,
+    _Allow,
     veto,
 )
 from personalscraper.core.event_bus import current_run_uid
@@ -68,6 +69,30 @@ if TYPE_CHECKING:
 
 
 log = get_logger("acquire.delete_authority")
+
+#: Filing a replacement owes no seeding of the copy held: the permit allows.
+SEED_DUTY_NONE: Final = "none"
+#: Seeding is owed and the torrent seeds its own files elsewhere: the filing breaks nothing.
+SEED_DUTY_ELSEWHERE: Final = "seedsElsewhere"
+#: Seeding is owed and the torrent seeds from the folder's own files: the filing waits until it is met.
+SEED_DUTY_WAITS: Final = "waits"
+#: Seeding is owed and where the torrent seeds from cannot be read: the filing waits as well.
+SEED_DUTY_UNKNOWN: Final = "unknown"
+
+
+@dataclass(frozen=True)
+class ReplacementSeedDuty:
+    """What filing a replacement over a held film does to its torrent's seeding.
+
+    Attributes:
+        duty: :data:`SEED_DUTY_NONE`, :data:`SEED_DUTY_ELSEWHERE`, :data:`SEED_DUTY_WAITS` or
+            :data:`SEED_DUTY_UNKNOWN`.
+        owed_until: When the seeding owed is met, epoch seconds; ``None`` when nothing is owed or no instant
+            can be named.
+    """
+
+    duty: str
+    owed_until: int | None
 
 
 @dataclass(frozen=True)
@@ -841,6 +866,37 @@ class DeleteAuthority:
             return None
         return tracker, self._economies_now().get(tracker)
 
+    def replacement_seed_duty(self, folder: Path) -> ReplacementSeedDuty | None:
+        """Say what filing a replacement over a held film's *folder* will meet of its seeding.
+
+        Read from the very functions the filing calls, in its order, never a second judgement: the permit
+        (:meth:`may_delete`), then, on a veto, what the filing would break (:meth:`filing_break` over the
+        folder whole, a film's replace destroying it).
+
+        Args:
+            folder: The held film's library folder.
+
+        Returns:
+            ``none`` when the permit allows; ``seedsElsewhere`` when seeding is owed and every torrent
+            seeds its own copy (the filing goes on); ``waits`` when a torrent seeds from the folder's own
+            files (the filing waits, the new version kept staged, until the seeding is met); ``unknown``
+            when where the torrents seed from cannot be read (the filing waits as well). ``None`` when the
+            obligations cannot be read (the filing does not replace then).
+        """
+        try:
+            decision = self.may_delete(folder)
+        except ObligationsUnreadable as exc:
+            log.warning("acquire.replacement_seed_duty.unreadable", path=str(folder), error=str(exc))
+            return None
+        if isinstance(decision, _Allow):
+            return ReplacementSeedDuty(SEED_DUTY_NONE, None)
+        broken = self.filing_break(folder)
+        if broken is FilingBreak.NONE:
+            return ReplacementSeedDuty(SEED_DUTY_ELSEWHERE, decision.owed_until)
+        if broken is FilingBreak.UNREADABLE:
+            return ReplacementSeedDuty(SEED_DUTY_UNKNOWN, decision.owed_until)
+        return ReplacementSeedDuty(SEED_DUTY_WAITS, decision.owed_until)
+
     def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
         """Say what a filing over *path* would break of the seeding its veto protects.
 
@@ -1208,4 +1264,15 @@ def build_delete_authority(
     )
 
 
-__all__ = ["DeleteAuthority", "FilesReading", "StrictDeletePermit", "build_delete_authority", "obligation_state"]
+__all__ = [
+    "SEED_DUTY_WAITS",
+    "SEED_DUTY_ELSEWHERE",
+    "SEED_DUTY_NONE",
+    "SEED_DUTY_UNKNOWN",
+    "DeleteAuthority",
+    "FilesReading",
+    "ReplacementSeedDuty",
+    "StrictDeletePermit",
+    "build_delete_authority",
+    "obligation_state",
+]

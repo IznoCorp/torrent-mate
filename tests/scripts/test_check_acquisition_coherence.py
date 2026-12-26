@@ -40,6 +40,12 @@ Plus the queue's own surface rule (file-absorbee, ticket 411):
 - QUEUE_ABSORBED_DANGLING fires when an ``absorbed`` row's pointer is NULL or names a
   missing row, stays SILENT on the resolvable pointer (the shape of the 31 live rows),
   and is a ``warning`` — an unsupported claim is not a proven lie.
+
+Plus the replacement flag's rule (row 1012):
+
+- REPLACE_FLAG_ORPHAN fires on a flag raised on a show, or on a film with no want open nor
+  abandoned under a standing follow; silent on a live replacement (a want open, or abandoned
+  by age under a standing follow, or a torrent in flight under a removed one).
 """
 
 from __future__ import annotations
@@ -935,3 +941,142 @@ def test_absorbed_dangling_is_a_warning_not_an_error(tmp_path: Path) -> None:
     fired = [a for a in collect_anomalies(acquire, indexer, client_hashes=set()) if a.rule == "QUEUE_ABSORBED_DANGLING"]
     assert len(fired) == 1
     assert fired[0].severity == "warning"
+
+
+# ---------------------------------------------------------------------------
+# REPLACE_FLAG_ORPHAN (row 1012): a raised replacement flag with no replacement behind it
+# ---------------------------------------------------------------------------
+
+
+def _raise_flag(conn: sqlite3.Connection, followed_id: int, *, removed: bool = False) -> None:
+    """Raise a follow's replacement flag, and remove the follow when asked.
+
+    Args:
+        conn: The acquire connection.
+        followed_id: The follow.
+        removed: Mark it removed.
+    """
+    conn.execute(
+        "UPDATE followed_series SET replace_owned = 1, removed_at = ? WHERE id = ?",
+        (NOW if removed else None, followed_id),
+    )
+    conn.commit()
+
+
+def test_replace_flag_orphan_fires_on_a_film_whose_want_is_done(tmp_path: Path) -> None:
+    """A film follow's flag whose want is done: the card announces a replacement nothing runs."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="done")
+    acquire.commit()
+    _raise_flag(acquire, 1)
+
+    anomalies = [a for a in collect_anomalies(acquire, indexer, client_hashes=set()) if a.rule == "REPLACE_FLAG_ORPHAN"]
+
+    assert len(anomalies) == 1 and anomalies[0].severity == "error"
+
+
+def test_replace_flag_orphan_fires_on_a_show(tmp_path: Path) -> None:
+    """Only a film is replaced: a flag on a show is an anomaly, whatever its wants."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, season=1, episode=1, status="pending")
+    acquire.commit()
+    _raise_flag(acquire, 1)
+
+    fired = [a for a in collect_anomalies(acquire, indexer, client_hashes=set()) if a.rule == "REPLACE_FLAG_ORPHAN"]
+    assert len(fired) == 1 and "only a film is replaced" in fired[0].explanation
+
+
+def test_replace_flag_orphan_fires_on_an_abandoned_want_of_a_removed_follow(tmp_path: Path) -> None:
+    """Abandoned under a removed follow: detect reopens nothing, the replacement has ended."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="abandoned")
+    acquire.commit()
+    _raise_flag(acquire, 1, removed=True)
+
+    assert "REPLACE_FLAG_ORPHAN" in _rules(acquire, indexer)
+
+
+@pytest.mark.parametrize("status", ["pending", "grabbed", "abandoned"])
+def test_replace_flag_orphan_silent_on_a_live_replacement(tmp_path: Path, status: str) -> None:
+    """A film want open, or abandoned this minute under a standing follow (no end, detect reopens it): silent."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    grabbed = "EEFF33" if status == "grabbed" else None
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status=status, grabbed_hash=grabbed)
+    acquire.commit()
+    if grabbed:
+        _insert_spine(acquire, grabbed, status="ingested", kind="movie")
+    _raise_flag(acquire, 1)
+
+    assert "REPLACE_FLAG_ORPHAN" not in _rules(acquire, indexer)
+
+
+@pytest.mark.parametrize(
+    ("age_s", "fires"), [(-3_600, False), (3_600, True)], ids=["inside-the-bound", "past-the-bound"]
+)
+def test_replace_flag_orphan_bounds_an_abandoned_want_of_a_standing_follow(
+    tmp_path: Path, age_s: int, fires: bool
+) -> None:
+    """Abandoned under a standing follow: silent inside the bound (detect reopens it), an orphan past it.
+
+    The abandon's instant is the want's last touch: here its last search, an hour either side of the bound,
+    counted from the test's own instant (a clock read at import drifts past a narrow margin in a long run).
+    """
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    touched = int(time.time()) - _mod._REPLACE_ABANDONED_GRACE_S - age_s
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="abandoned", last_search_at=touched)
+    acquire.execute("UPDATE wanted SET enqueued_at = ? WHERE id = 1", (touched - 3_600,))
+    acquire.commit()
+    _raise_flag(acquire, 1)
+
+    assert ("REPLACE_FLAG_ORPHAN" in _rules(acquire, indexer)) is fires
+
+
+def test_replace_flag_orphan_fires_on_a_standing_film_follow_with_no_want(tmp_path: Path) -> None:
+    """A standing film follow whose flag stands over no film want at all: nothing runs behind it."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    acquire.commit()
+    _raise_flag(acquire, 1)
+
+    assert "REPLACE_FLAG_ORPHAN" in _rules(acquire, indexer)
+
+
+def test_replace_flag_orphan_fires_on_a_removed_follow_whatever_the_age_of_its_abandon(tmp_path: Path) -> None:
+    """Removed, its want abandoned this minute: the bound is for a standing follow only, this one rings at once."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="abandoned", last_search_at=NOW)
+    acquire.commit()
+    _raise_flag(acquire, 1, removed=True)
+
+    assert "REPLACE_FLAG_ORPHAN" in _rules(acquire, indexer)
+
+
+def test_replace_flag_orphan_silent_on_a_grabbed_want_of_a_removed_follow(tmp_path: Path) -> None:
+    """A torrent in flight under a removed follow still replaces the copy: the flag stands, silent."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="grabbed", grabbed_hash="EEFF33")
+    acquire.commit()
+    _insert_spine(acquire, "EEFF33", status="ingested", kind="movie")
+    _raise_flag(acquire, 1, removed=True)
+
+    assert "REPLACE_FLAG_ORPHAN" not in _rules(acquire, indexer)
+
+
+def test_a_replacement_in_flight_over_an_owned_film_is_not_grabbed_owned(tmp_path: Path) -> None:
+    """The guard reads the one predicate: the old copy held is not what the replacement's want asked for."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, title="Film Test", kind="movie")
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="grabbed", grabbed_hash="EEFF33")
+    acquire.commit()
+    _insert_spine(acquire, "EEFF33", status="ingested", kind="movie")
+    _raise_flag(acquire, 1)
+    _own_movie(indexer, tmdb_id=777)
+
+    assert "GRABBED_OWNED" not in _rules(acquire, indexer)

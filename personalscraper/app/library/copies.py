@@ -430,7 +430,7 @@ def unaccounted(reports: Sequence[CopyReport], contents: Sequence[FolderContent 
     )
 
 
-def _resolution(width: int, height: int) -> str:
+def frame_size_name(width: int, height: int) -> str:
     """Name a frame size: a cropped film keeps its width, a 4:3 one its height."""
     if width >= 3800 or height >= 2100:
         return "2160p"
@@ -522,7 +522,7 @@ def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str
         return None, (), ["video"]
     spellings = _VIDEO_CODECS.get(video.codec.casefold().removeprefix(_VFW_WRAPPER), ())
     missing = [] if spellings else [f"video codec {video.codec}"]
-    return _resolution(video.width, video.height), spellings, missing
+    return frame_size_name(video.width, video.height), spellings, missing
 
 
 def _audio_facts(file: IndexFile) -> tuple[tuple[str, ...], tuple[str, ...], frozenset[str], list[str]]:
