@@ -456,6 +456,7 @@ class SearchPassMixin(PassGatesMixin):
                     episode=episode,
                     searched_at=searched_at,
                     freeleech=result.freeleech,
+                    download_factor=result.download_factor,
                 )
             )
         try:

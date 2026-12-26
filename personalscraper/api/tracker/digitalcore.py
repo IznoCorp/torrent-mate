@@ -172,6 +172,7 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
     title = str(row["name"])
     category = row.get("category")
     quality = parse_title_quality(title)
+    flag = row.get("frileech")
 
     return TrackerResult(
         provider=ProviderName.DIGITALCORE.value,
@@ -186,8 +187,10 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         download_url=DIGITALCORE_DOWNLOAD_PATH.format(id=torrent_id),
         info_hash=None,
         source_url=f"{DIGITALCORE_BASE_URL}/torrent/{torrent_id}/",
-        is_freeleech=row.get("frileech") == 1,
-        freeleech_stated=row.get("frileech") is not None,
+        is_freeleech=flag == 1,
+        freeleech_stated=flag is not None,
+        # The API states a flag, no partial factor: free or counted whole, any other value unknown.
+        download_factor=0.0 if flag == 1 else 1.0 if flag == 0 else None,
         upload_date=_parse_added(row.get("added")),
         format=quality.get("format"),
         codec=quality.get("codec"),

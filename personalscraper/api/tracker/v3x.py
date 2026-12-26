@@ -45,7 +45,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
-from personalscraper.api.tracker._base import TrackerAccountStats, TrackerResult, wrap_parser_drift
+from personalscraper.api.tracker._base import (
+    TrackerAccountStats,
+    TrackerResult,
+    parse_download_factor,
+    wrap_parser_drift,
+)
 from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable, TorrentSearchable
 from personalscraper.api.tracker._errors import AUTH_HTTP_STATUSES, TrackerAuthError, raising_auth_error
 from personalscraper.api.tracker._language import label_text
@@ -169,6 +174,7 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         is_freeleech=factor == 0,
         freeleech_stated="downloadvolumefactor" in row,
         is_silverleech=factor == 0.5,
+        download_factor=parse_download_factor(row.get("downloadvolumefactor")),
         upload_date=_parse_pubdate(row.get("pubdate")),
         format=quality.get("format"),
         codec=quality.get("codec"),
