@@ -196,6 +196,10 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
       v: [i18next.t(`screens.torrents.states.${entry.state}`), errorOf(entry)].filter(Boolean).join(" — "),
     },
     { c: say("size"), v: sizeOf(entry.sizeBytes) },
+    // WHAT THE TRACKER STATED WHEN THE RELEASE WAS TAKEN, and no line where it said nothing.
+    ...(entry.freeleech === true || entry.freeleech === false
+      ? [{ c: say("freeleech"), v: say(entry.freeleech ? "freeleechYes" : "freeleechNo") }]
+      : []),
   ];
   if (entry.state === "downloading") {
     lines.push({ c: say("progress"), v: i18next.t("screens.torrents.progress", { percent: written(entry.progress * 100, 0) }) });

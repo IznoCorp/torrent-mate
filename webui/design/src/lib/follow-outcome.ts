@@ -100,6 +100,28 @@ function costLimitsVerdict(refusals: SearchRefusals, rest: number, t: TFunction)
   return t("screens.acquisition.refused.costLimits", { size, freeleech });
 }
 
+/**
+ * What the search that TOOK a release refused beside it, for the cost limits of the configuration.
+ *
+ * The one release under the size ceiling is taken, and the others are left: the follow's panel says how many the
+ * ceiling refused and how many a freeleech-only tracker did, each with its figure. Any other cause says nothing
+ * here: a release was taken, and the profile's demands are read on the quality screen.
+ *
+ * @param follow The follow.
+ * @param t The translation function.
+ * @returns The sentence, or null when the follow serves nothing set aside by a cost limit.
+ */
+export function setAsideSentence(follow: Pick<Follow, "searchSetAside">, t: TFunction): string | null {
+  const setAside = follow.searchSetAside;
+  if (setAside === undefined) return null;
+  const causes = [OVER_SIZE_CAUSE, NOT_FREELEECH_CAUSE]
+    .map((cause) => [cause, countOf(setAside, cause)] as const)
+    .filter(([, count]) => count > 0)
+    .map(([cause, count]) => costSentence(setAside, cause, count, t))
+    .filter((sentence): sentence is string => sentence !== null);
+  return causes.length === 0 ? null : t("screens.acquisition.setAsideByLastSearch", { causes: causes.join(", ") });
+}
+
 /** Two digits, as a season or an episode is numbered in a release name. */
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 

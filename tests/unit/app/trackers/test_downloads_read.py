@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import personalscraper.app.store as app_store_package
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import WantedCandidate, WantedItem
 from personalscraper.api.torrent._base import TorrentErrorCode
 from personalscraper.app.trackers.downloads import (
     CrossSeedQuota,
@@ -246,6 +246,55 @@ def test_the_medium_is_the_wanted_rows(config: Config, stores: Stores, tunnels: 
     assert (row.title, row.kind, row.season, row.episode) == ("President Curtis", "episode", 1, 10)
     assert row.ids == MediaRef(tvdb_id=466198, tmdb_id=296756)
     assert row.poster == "p.webp"
+
+
+def _candidate(info_hash: str, rank: int, freeleech: bool | None) -> WantedCandidate:
+    """A release a search ranked, with what its tracker said of freeleech.
+
+    Args:
+        info_hash: Its hash.
+        rank: Its rank in the set.
+        freeleech: ``True`` free, ``False`` counted, ``None`` not stated.
+
+    Returns:
+        The candidate.
+    """
+    return WantedCandidate(
+        rank=rank,
+        provider="c411",
+        title="President.Curtis.S01E10.MULTi.1080p.WEB-NOGRP",
+        info_hash=info_hash,
+        size_bytes=1_000,
+        seeders=5,
+        resolution="1080p",
+        source="WEB",
+        language="MULTi",
+        score=10,
+        season=1,
+        episode=10,
+        searched_at=NOW,
+        freeleech=freeleech,
+    )
+
+
+@pytest.mark.parametrize("stated", [True, False, None])
+def test_the_release_taken_says_what_its_tracker_stated_of_freeleech(
+    config: Config, stores: Stores, tunnels: TunnelRepository, stated: bool | None
+) -> None:
+    """The freeleech of the release taken is the one its search stored, read by the hash that was grabbed.
+
+    The film journey of 2026-12-26: every release offered was stated freeleech, the one taken too, and neither
+    the torrent's card nor its panel said so. Another candidate of the same search says nothing of this entry.
+    """
+    followed = stores.follow("President Curtis", ref=MediaRef(tvdb_id=466198))
+    wanted_id = stores.grabbed(HASH_A.upper(), followed, ref=MediaRef(tvdb_id=466198))
+    stores.seeding.candidates.replace(
+        wanted_id, [_candidate(HASH_B, 1, not stated if stated is not None else True), _candidate(HASH_A, 2, stated)]
+    )
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A, tags=["c411"]), entry(HASH_C)])).downloads
+
+    assert [row.freeleech for row in rows] == [stated, None], "an entry no search of this instance took says nothing"
 
 
 def test_else_the_tunnels_with_its_staging_folder(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:

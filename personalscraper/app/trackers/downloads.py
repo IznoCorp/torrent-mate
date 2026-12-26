@@ -166,6 +166,9 @@ class Download:
         replacement_withheld: Why the reswitch holds back the replacement of this download judged dead, and since
             when (row 954); ``None`` unless the download is incomplete and not beyond the progress it was held back
             at, its grab still exists, and the last pass held it back.
+        freeleech: What its tracker stated of the release when the search that took it ranked it: ``True``
+            free, ``False`` counted; ``None`` when the tracker did not say, or no search of this instance took
+            this entry.
     """
 
     info_hash: str
@@ -198,6 +201,7 @@ class Download:
     folder: str | None
     cross_seed: TorrentCrossSeed | None = None
     replacement_withheld: ReplacementWithheld | None = None
+    freeleech: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -460,7 +464,28 @@ class DownloadsRead:
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
             replacement_withheld=withheld if withheld is not None and withheld.stands_at(item.progress) else None,
+            freeleech=None if copy else self._freeleech(store, info_hash, wanted),
         )
+
+    @staticmethod
+    def _freeleech(store: AcquireStore, info_hash: str, wanted: WantedItem | None) -> bool | None:
+        """Read what the tracker stated of the release an acquisition took, as its search stored it.
+
+        Args:
+            store: The open store.
+            info_hash: The entry's hash, lower-case.
+            wanted: The acquisition that grabbed the entry, if any.
+
+        Returns:
+            ``True`` free, ``False`` counted; ``None`` when no acquisition grabbed this hash, its search kept
+            no candidate of this hash, or the tracker did not say.
+        """
+        if wanted is None or wanted.id is None or (wanted.grabbed_hash or "").lower() != info_hash:
+            return None
+        for candidate in store.candidates.list_for(wanted.id):
+            if (candidate.info_hash or "").lower() == info_hash:
+                return candidate.freeleech
+        return None
 
     @staticmethod
     def _provenance(store: AcquireStore, info_hash: str, *, origin: bool, copy: bool, grabbed: bool) -> Provenance:

@@ -514,6 +514,9 @@
         "source": "Source",
         "seeders": "Seeders",
         "size": "Taille",
+        "freeleech": "Freeleech à la prise",
+        "freeleechYes": "oui, annoncé par le tracker : ce téléchargement n'était pas compté",
+        "freeleechNo": "non : ce téléchargement était compté dans le ratio",
         "provider": "Tracker",
         "tracker_ratio_state": "État du ratio du tracker"
       },
@@ -619,6 +622,7 @@
         "rulesUnknown": "Règles de partage inconnues",
         "seedTimeUnknown": "Échéance inconnue"
       },
+      "freeleechTaken": "pris en freeleech",
       "obligationOpen": "Obligation en cours",
       "obligationBreached": "En infraction depuis le {{date}}",
       "obligationDone": "Obligation terminée",
@@ -678,6 +682,9 @@
         "origin": "Origine",
         "state": "État",
         "size": "Taille",
+        "freeleech": "Freeleech à la prise",
+        "freeleechYes": "oui, annoncé par le tracker : ce téléchargement n'était pas compté",
+        "freeleechNo": "non : ce téléchargement était compté dans le ratio",
         "progress": "Progression",
         "transfer": "Réception et envoi",
         "sources": "Popularité",
@@ -1759,6 +1766,7 @@
         },
         "costLimits": "{{size}}, {{freeleech}}"
       },
+      "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "asks_one": "{{count}} demande",
