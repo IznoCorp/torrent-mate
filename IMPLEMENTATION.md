@@ -95,8 +95,10 @@ travail ». Production moves to v1 once these are delivered, target mid-January 
 1. the two waves;
 2. his test of the preprod, and his returns fixed;
 3. what the switchover needs (detail in § 5, « The switchover's own needs »):
-   - the encrypted backup of the secrets, which needs his key pair (he gives the public half);
-   - the settings validated on dev and the preprod carried to production's overlay, `config-prod`;
+   - the encrypted backup of the secrets: the script is built, it needs his key pair (he gives the
+     public half);
+   - the settings validated on dev and the preprod carried to production's overlay, `config-prod`: the
+     command is built, it runs on the day;
    - a rehearsal of the data take-over (`personalscraper/app/reprise/`) on his real data, before the
      run of the day;
 4. the ratio module in its form B (§ 5, « The ratio module »). Its first brick is merged: the cost
@@ -191,20 +193,24 @@ of his replaced, is not here.
   torrent-mate#1529).
 - **The switchover's own needs:**
   - *Settings carried to production* — his word of 2026-12-23, as recorded: the dev configuration
-    follows on staging, and on to prod at the switchover. Missing: a written step that shows the
-    difference between the dev or preprod overlay and production's before applying it; the day's
-    table of steps, which `docs/reference/operations.md` cites and no tracked file holds; the
-    environment-file checklist (FCM file, push key, tracker keys, Trakt id, recommendation sources);
-    the step `torrents adopt --apply` for the tags of his legacy torrents (his ruling A of 2026-12-08).
+    follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows
+    each key that differs and checks the secrets file by name, and carries them on the day alone; the
+    day's table of steps, with `torrents adopt --apply` for the tags of his legacy torrents (his ruling A
+    of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». Missing: his word on what
+    acts on c411 by itself in production (cross-seed, publication), and the run of the day.
+  - *What stands in the way of the promotion* (read on 2026-12-26): two hotfixes of `prod`
+    (torrent-mate#1485, torrent-mate#1495) are not recorded as merged in `develop`, so
+    `scripts/promote.sh prod` refuses; v1's clone is built on an older commit than `staging`'s.
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
     seeding obligations and ratio states, cross-seed history, the destructive journal; the index
     rebuilt by a full scan). The tool is built and never ran against production; missing: a check that
     each of the six families has its carried line, a rehearsal on his real data, and the run of the
     day.
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
-    2026-12-21). The snapshots and the weekly copy run on the machine; missing: the secrets archive,
-    which waits for his key pair (his public certificate); the scripts versioned; a paragraph in
-    `operations.md`.
+    2026-12-21). The snapshots and the weekly copy run on the machine. The scripts are versioned
+    (`tm-data-snapshot.sh`, `tm_snapshot_check.py`, `tm_secrets_backup.py`; `operations.md`, « The
+    backups »). Missing: installing them on the machine, needed before the day (the script that runs
+    today fails on a store no process holds open), and the secrets archive, which waits for his key pair.
   - *digitalcore in production* — « 2 nouveaux trackers : https://torr9.net/ et
     https://digitalcore.club/ » (2026-06-01). On in dev and on the preprod; it reaches production
     with v1. His later word (2026-10-04) says its releases rarely hold French audio, so the language

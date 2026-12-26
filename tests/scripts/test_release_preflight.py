@@ -1,4 +1,4 @@
-"""Tests for `scripts/release_preflight.py`, the day's first step (K9 DESIGN § 4.2, § 4.3 D1).
+"""Tests for `scripts/release_preflight.py`, the day's first step (docs/reference/operations.md, « The day »).
 
 Each test builds an invented, complete production in ``tmp_path`` — v1's clone with its build and
 the real ``ecosystem.config.js``, its overlay (a git copy of v0's), its secrets file with a planted
@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -308,6 +309,33 @@ def test_each_key_missing_from_the_overlay_is_said(
     status, red, printed = _run(preflight, production.argv(), capsys)
     assert status == 1
     assert len(red) == 1 and said in red[0], printed
+
+
+def test_an_enabled_tracker_without_its_key_is_said(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Such a tracker stops v1 from booting: its own line, and none for a tracker switched off."""
+    production.overlay["tracker"] = {"providers": {"c411": {"enabled": True}, "v3x": {"enabled": True}}}
+    production.write_overlay()
+    status, red, printed = _run(preflight, production.argv(), capsys)
+    assert status == 1
+    assert len(red) == 1 and "V3X_API_KEY" in red[0], printed
+    production.overlay["tracker"]["providers"]["v3x"]["enabled"] = False  # type: ignore[index]
+    production.write_overlay()
+    assert _run(preflight, production.argv(), capsys)[0] == 0
+
+
+def test_nothing_is_written_in_the_data_folder(
+    production: Production, preflight: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The preflight reads production: its library.db keeps its bytes and gains no file beside it."""
+    store = sqlite3.connect(production.data / "library.db")
+    store.execute("CREATE TABLE media_item (id INTEGER PRIMARY KEY, category_id TEXT)")
+    store.commit()
+    store.close()
+    before = {path.name: path.read_bytes() for path in production.data.iterdir()}
+    assert _run(preflight, production.argv(), capsys)[0] == 0
+    assert {path.name: path.read_bytes() for path in production.data.iterdir()} == before
 
 
 def test_an_overlay_that_does_not_load_is_said(

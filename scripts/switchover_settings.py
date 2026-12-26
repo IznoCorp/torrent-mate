@@ -1,0 +1,441 @@
+"""What the preprod's settings hold that production's do not, key by key, and their carrying on the day.
+
+Run with v1's venv (docs/reference/operations.md, « The day », step D3b)::
+
+    ~/deploy/torrentmate-app-venv/bin/python scripts/switchover_settings.py
+    … scripts/switchover_settings.py --take tracker.providers.c411.cross_seed --leave acquire.max_release_size_gb
+    … scripts/switchover_settings.py --apply --day 2026-12-30
+
+Without ``--apply`` it reads and writes nothing. Each key whose value differs between the two overlays is one of:
+
+- ``stays``: it says which environment this is (disks, folders, port, client's scope, alerts); never carried;
+- ``carried``: a setting; the ones the operator set in the interface are marked, read from the overlay's git history;
+- ``asked``: it spends or publishes on a tracker account; carried only when ``--take`` names it;
+- ``retired``: a tracker the engine has no client for; never carried.
+
+``--leave KEY`` keeps production's value of one key; a prefix names every key under it. It then checks production's
+secrets file by name: what the resulting settings need, present or missing. No value of it is ever printed.
+
+``--apply`` writes production's overlay and adds the missing names it can take from the preprod's secrets file (a
+tracker account is the same in every environment); it never replaces a name production already holds. It is refused
+unless ``--day`` is today in Paris, v0's apps are out of PM2 with no run in progress, and v1's are not running. The
+result is validated as production loads it BEFORE anything is written; the files replaced are kept in
+``<config-prod>/.backups/switchover-<stamp>/`` and ``<secrets file>.bak-<stamp>``, and the overlay is committed.
+
+Exit status 0, or 1 when something is missing or refused.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Final, NamedTuple
+from zoneinfo import ZoneInfo
+
+import json5
+from dotenv import dotenv_values
+
+from personalscraper.api._activation import PROVIDER_CREDS, PROVIDER_OPTIONAL_SECRETS
+from personalscraper.app.reprise.plan import check_pipeline_stopped
+from personalscraper.app.reprise.refusals import RepriseRefused
+from personalscraper.conf.config_git import commit_config_dir
+from personalscraper.conf.environment import ENV_VAR, Environment
+from personalscraper.conf.envfile import write_env_keys
+from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5
+from personalscraper.conf.loader import load_json5_file, validate_candidate
+from personalscraper.conf.models.config import Config
+from personalscraper.io_utils import atomic_write_text
+
+#: Absent from an overlay, told apart from ``null``.
+ABSENT: Final = object()
+
+#: The keys that say which environment an overlay is.
+_ENVIRONMENT: Final = (
+    "disks",
+    "paths",
+    "torrent.clients.*.scope",
+    "torrent.clients.*.production_scope",
+    "web.port",
+    "web.plex_forward_url",
+    "web.stream_key",
+    "notify",
+)
+#: The leaves that act on a tracker account by themselves once true.
+_ASKED: Final = ("cross_seed", "accepts_uploads")
+#: What names the preprod inside a value: such a value is never production's.
+_PREPROD_MARKS: Final = ("tm-preprod", "-staging", "tm-dev")
+#: The names v1's production needs whatever its settings (scripts/release_preflight.py holds the first five).
+_ALWAYS: Final = ("FCM_SERVICE_ACCOUNT_FILE", "PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN")
+
+_V1_APPS: Final = ("torrentmate-app", "torrentmate-supervisor")
+
+
+class Refused(Exception):
+    """Nothing was written. The message names keys and files, never a secret."""
+
+
+class Difference(NamedTuple):
+    """One key the two overlays hold differently.
+
+    Attributes:
+        key: Its dotted path.
+        kind: ``stays``, ``carried``, ``asked`` or ``retired``.
+        staging: The preprod's value, or ``ABSENT``.
+        prod: Production's, or ``ABSENT``.
+        file: The overlay file it goes in.
+        by_hand: The operator set it in the interface.
+    """
+
+    key: str
+    kind: str
+    staging: Any
+    prod: Any
+    file: str
+    by_hand: bool
+
+
+def leaves(value: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
+    """Walk an overlay down to its values; a list is one value.
+
+    Args:
+        value: The overlay, or a part of it.
+        prefix: The path so far.
+
+    Yields:
+        Each dotted path and its value; an empty object is a value too.
+    """
+    if isinstance(value, dict) and value:
+        for key, inner in value.items():
+            yield from leaves(inner, f"{prefix}.{key}" if prefix else key)
+    else:
+        yield prefix, value
+
+
+def read_overlay(config_dir: Path) -> tuple[dict[str, Any], dict[str, str]]:
+    """Read an overlay's files as they are written, without loading them as an environment.
+
+    Args:
+        config_dir: The overlay.
+
+    Returns:
+        Each value by its dotted path, and the file each top-level key is in.
+
+    Raises:
+        Refused: It holds a ``local.json5``, which would win over whatever is written.
+    """
+    if (config_dir / "local.json5").exists():
+        raise Refused(f"{config_dir}/local.json5 wins over the other files: fold it into them first")
+    files: dict[str, str] = {}
+    held: dict[str, Any] = {}
+    for name in ["config.json5", *load_json5_file(config_dir / "config.json5").get("overlays", [])]:
+        for key, value in load_json5_file(config_dir / name).items():
+            if key != "overlays":
+                held[key], files[key] = value, name
+    return dict(leaves(held)), files
+
+
+def set_by_hand(config_dir: Path) -> set[str]:
+    """List the keys the operator last changed in the interface, from the overlay's git history.
+
+    Args:
+        config_dir: The overlay, whose interface edits are commits saying ``(web-UI)``.
+
+    Returns:
+        Their dotted paths; empty when it has no history.
+    """
+
+    def git(*args: str) -> str:
+        """Run one read-only git command there; empty when it fails."""
+        command = ["git", "-C", str(config_dir), *args]
+        env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60, env=env).stdout
+
+    def at(commit: str, name: str) -> dict[str, Any]:
+        """Read a file as one commit held it; empty when it did not."""
+        text = git("show", f"{commit}:{name}")
+        return dict(leaves(json5.loads(text))) if text else {}
+
+    keys: set[str] = set()
+    for commit in git("log", "--fixed-strings", "--grep=(web-UI)", "--format=%H").split():
+        for name in git("show", "--format=", "--name-only", commit).split():
+            if name.endswith(".json5"):
+                before, after = at(f"{commit}^", name), at(commit, name)
+                keys |= {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+    return keys
+
+
+def _under(key: str, prefix: str) -> bool:
+    """Say whether a key is a prefix's, ``*`` standing for one part.
+
+    Args:
+        key: The dotted path.
+        prefix: The prefix.
+
+    Returns:
+        Whether it is that key or one under it.
+    """
+    parts, wanted = key.split("."), prefix.split(".")
+    return len(parts) >= len(wanted) and all(w in ("*", p) for p, w in zip(parts, wanted, strict=False))
+
+
+def kind_of(key: str, staging: Any) -> str:
+    """Say what is to be done of a key that differs.
+
+    Args:
+        key: The dotted path.
+        staging: The preprod's value, or ``ABSENT``.
+
+    Returns:
+        ``stays``, ``carried``, ``asked`` or ``retired``.
+    """
+    parts = key.split(".")
+    if any(_under(key, prefix) for prefix in _ENVIRONMENT):
+        return "stays"
+    if staging is not ABSENT and any(mark in json.dumps(staging) for mark in _PREPROD_MARKS):
+        return "stays"
+    if parts[:2] == ["tracker", "providers"] and parts[2] not in PROVIDER_CREDS:
+        return "retired"
+    return "asked" if parts[-1] in _ASKED and staging is True else "carried"
+
+
+def differences(staging_dir: Path, prod_dir: Path) -> list[Difference]:
+    """Compare the two overlays.
+
+    Args:
+        staging_dir: The preprod's.
+        prod_dir: Production's.
+
+    Returns:
+        One entry per key that differs, sorted.
+    """
+    staging, staging_files = read_overlay(staging_dir)
+    prod, prod_files = read_overlay(prod_dir)
+    by_hand = set_by_hand(staging_dir)
+    found = []
+    for key in sorted(staging.keys() | prod.keys()):
+        ours, theirs = staging.get(key, ABSENT), prod.get(key, ABSENT)
+        # An empty object on one side, its keys on the other: the keys say it.
+        if ours == theirs or (ours is ABSENT and theirs == {}) or (theirs is ABSENT and ours == {}):
+            continue
+        top = key.partition(".")[0]
+        file = prod_files.get(top) or staging_files[top]
+        found.append(Difference(key, kind_of(key, ours), ours, theirs, file, key in by_hand))
+    return found
+
+
+def candidate(prod_dir: Path, chosen: Sequence[Difference]) -> dict[str, dict[str, Any]]:
+    """Make production's files hold the values carried, in memory.
+
+    Args:
+        prod_dir: Production's overlay.
+        chosen: What is carried.
+
+    Returns:
+        Each file that changes, whole.
+    """
+    files: dict[str, dict[str, Any]] = {}
+    for one in chosen:
+        values = files.setdefault(one.file, load_json5_file(prod_dir / one.file))
+        *parents, leaf = one.key.split(".")
+        for part in parents:
+            if not isinstance(values.get(part), dict):
+                values[part] = {}
+            values = values[part]
+        if one.staging is ABSENT:
+            values.pop(leaf, None)
+        else:
+            values[leaf] = copy.deepcopy(one.staging)
+    return files
+
+
+def secret_state(config: Config, held: Mapping[str, str | None]) -> tuple[list[str], list[str]]:
+    """Name what production's settings need of its secrets file and do not find.
+
+    Args:
+        config: The settings, with what is carried.
+        held: The secrets file.
+
+    Returns:
+        The names without which a service is off or the boot fails, and those that only close one act
+        (publishing on a tracker).
+    """
+    trackers = [name for name, entry in config.tracker.providers.items() if entry.enabled]
+    sources = {name for chain in config.providers.model_dump().values() if isinstance(chain, dict) for name in chain}
+    services = [*trackers, *sorted(sources), config.torrent.active]
+    services += [name for name, entry in config.notify.model_dump().items() if (entry or {}).get("enabled")]
+    needed = [*_ALWAYS, *(key for name in services for key in PROVIDER_CREDS.get(name, []))]
+    optional = [key for name in trackers for key in PROVIDER_OPTIONAL_SECRETS.get(name, [])]
+    missing = [key for key in dict.fromkeys(needed) if not held.get(key)]
+    return missing, [key for key in dict.fromkeys(optional) if not held.get(key)]
+
+
+def _shown(value: Any, other: Any) -> str:
+    """Write a setting on one line, long ones cut; of two lists, only what the other does not hold.
+
+    Args:
+        value: The value, or ``ABSENT``.
+        other: What the other overlay holds.
+
+    Returns:
+        Its text.
+    """
+    if isinstance(value, list) and isinstance(other, list) and any(isinstance(item, dict) for item in value):
+        value = [item for item in value if item not in other]
+    text = "absent" if value is ABSENT else json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 100 else f"{text[:97]}…"
+
+
+def check_day(day: str | None, v0_data: Path) -> None:
+    """Refuse outside the day, or while anything of either version runs.
+
+    Args:
+        day: What ``--day`` said.
+        v0_data: v0's data folder.
+
+    Raises:
+        Refused: The date is not today's, v0 is held by PM2 or runs, or v1 runs.
+    """
+    today = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+    if day != today:
+        raise Refused(f"--apply is for the day of the switchover alone: --day must be today's date, {today}")
+    try:
+        check_pipeline_stopped(v0_data, writes_source=True)
+    except RepriseRefused as exc:
+        raise Refused(f"v0 is not stopped ({exc})") from exc
+    done = subprocess.run(["pm2", "jlist"], capture_output=True, text=True, check=False, timeout=30)
+    try:
+        apps = {app["name"]: app["pm2_env"]["status"] for app in json.loads(done.stdout)}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise Refused("PM2 cannot be read") from exc
+    if running := [name for name in _V1_APPS if apps.get(name, "stopped") != "stopped"]:
+        raise Refused(f"{', '.join(running)} runs and has read its settings: stop it first")
+
+
+def write(prod_dir: Path, env_file: Path, files: Mapping[str, dict[str, Any]], names: Mapping[str, str]) -> list[Path]:
+    """Write the overlay's files and the missing names, after a copy of each file.
+
+    Args:
+        prod_dir: Production's overlay.
+        env_file: Its secrets file.
+        files: Each overlay file that changes, whole.
+        names: The names to add to the secrets file, with their values.
+
+    Returns:
+        The copies made.
+
+    Raises:
+        Refused: The overlay is written but git did not commit it.
+    """
+    stamp = datetime.now(ZoneInfo("Europe/Paris")).strftime("%Y%m%d-%H%M%S")
+    kept: list[Path] = []
+    # Every edit is made before the first write: one that cannot be made leaves everything as it was.
+    edits = {}
+    for name, values in files.items():
+        text = (prod_dir / name).read_text(encoding="utf-8")
+        gone = dict(leaves(json5.loads(text))).keys() - dict(leaves(values)).keys()
+        edits[name] = edit_json5(text, values, removed=[tuple(key.split(".")) for key in gone]).text
+    if edits:
+        backups = prod_dir / ".backups" / f"switchover-{stamp}"
+        backups.mkdir(mode=0o700, parents=True)
+        for name in edits:
+            kept.append(Path(shutil.copy2(prod_dir / name, backups / name)))
+        for name, text in edits.items():
+            atomic_write_text(prod_dir / name, text, mode=(prod_dir / name).stat().st_mode & 0o777)
+    if names:
+        copy_of = env_file.with_name(f"{env_file.name}.bak-{stamp}")
+        kept.append(Path(shutil.copy2(env_file, copy_of)))
+        copy_of.chmod(0o600)
+        write_env_keys(dict(names), env_file)
+    if edits and not commit_config_dir(prod_dir, "switchover: the preprod's settings carried", sorted(edits)):
+        raise Refused(f"the overlay is written, but git did not commit it in {prod_dir}: commit it by hand")
+    return kept
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the differences and the secrets file's state, and carry them with ``--apply``.
+
+    Args:
+        argv: The arguments, ``sys.argv[1:]`` when ``None``.
+
+    Returns:
+        0, or 1 when a needed name is missing or the run was refused.
+    """
+    home = Path.home()
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--staging", type=Path, default=home / ".torrentmate" / "config-staging")
+    parser.add_argument("--prod", type=Path, default=home / ".torrentmate" / "config-prod")
+    parser.add_argument("--staging-env", type=Path, default=home / ".torrentmate" / ".env-staging")
+    parser.add_argument("--prod-env", type=Path, default=home / ".torrentmate" / ".env-prod")
+    parser.add_argument("--v0-data", type=Path, default=home / "dev" / "PersonalScraper" / ".data")
+    parser.add_argument("--take", action="append", default=[], metavar="KEY", help="carry a key that is asked")
+    parser.add_argument("--leave", action="append", default=[], metavar="KEY", help="keep production's value")
+    parser.add_argument("--apply", action="store_true", help="write; refused outside the day")
+    parser.add_argument("--day", help="the day of the switchover, YYYY-MM-DD: today's date")
+    args = parser.parse_args(argv)
+    os.environ[ENV_VAR] = Environment.PROD.value
+    try:
+        found = differences(args.staging, args.prod)
+        for key in [*args.take, *args.leave]:
+            if not any(_under(one.key, key) for one in found):
+                raise Refused(f"{key} names no key that differs")
+        chosen = [
+            one
+            for one in found
+            if not any(_under(one.key, key) for key in args.leave)
+            and (one.kind == "carried" or (one.kind == "asked" and any(_under(one.key, key) for key in args.take)))
+        ]
+        for one in found:
+            mark = "→" if one in chosen else " "
+            hand = ", set in the interface" if one.by_hand else ""
+            print(
+                f"{mark} [{one.kind}{hand}] {one.key}: {_shown(one.prod, one.staging)} ⇐ {_shown(one.staging, one.prod)}"
+            )
+        files = candidate(args.prod, chosen)
+        config, _ = validate_candidate(args.prod, files)
+        print(f"{len(chosen)} keys to carry into {len(files)} files; the result loads as production")
+
+        prod_env, staging_env = dotenv_values(args.prod_env), dotenv_values(args.staging_env)
+        missing, closed = secret_state(config, prod_env)
+        # The settings' own trackers and sources alone: what identifies an environment is never copied.
+        shared = {
+            key for table in (PROVIDER_CREDS, PROVIDER_OPTIONAL_SECRETS) for keys in table.values() for key in keys
+        }
+        added = {key: staging_env[key] or "" for key in [*missing, *closed] if key in shared and staging_env.get(key)}
+        for key in missing:
+            where = "the preprod's file holds it, --apply adds it" if key in added else "the operator gives it"
+            print(f"✗ secrets file: {key} is missing — {where}")
+        for key in closed:
+            where = "the preprod's file holds it, --apply adds it" if key in added else "publishing there stays closed"
+            print(f"  secrets file: {key} is absent — {where}")
+        account = Path(prod_env.get("FCM_SERVICE_ACCOUNT_FILE") or "/absent").expanduser()
+        if not account.is_file():
+            missing.append("the push channel's service account")
+            print("✗ the file FCM_SERVICE_ACCOUNT_FILE names does not exist")
+        if not missing:
+            print("✓ the secrets file holds every name these settings need")
+        if not args.apply:
+            print("Read only: nothing was written.")
+            return 1 if missing else 0
+
+        check_day(args.day, args.v0_data)
+        if left := [name for name in missing if name not in added]:
+            raise Refused(f"missing, and not in the preprod's file: {', '.join(left)}")
+        for path in write(args.prod, args.prod_env, files, added):
+            print(f"kept: {path}")
+        print(f"Written: {len(files)} files of {args.prod}, {len(added)} names added to {args.prod_env}.")
+    except (Refused, OSError, ValueError, Json5EditRefused) as refused:
+        print(f"REFUSED: {refused}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

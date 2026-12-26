@@ -1,0 +1,289 @@
+"""Tests for `scripts/switchover_settings.py`: what is carried to production, what is not, and when it may be written.
+
+Two invented overlays, git repositories with JSON5 files and comments, and two invented secrets files, all under
+``tmp_path``. PM2 is a fake; no real overlay is ever read.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from zoneinfo import ZoneInfo
+
+import json5
+import pytest
+
+from personalscraper.conf import ids as CID
+from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "switchover_settings.py"
+_TODAY = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+
+_STAGING_TRACKER = """{
+  // the preprod's own words
+  tracker: {
+    providers: {
+      lacale: { enabled: false },
+      c411: {
+        enabled: true, cross_seed: true, accepts_uploads: true,
+        economy: { target_ratio: 2.0, min_seed_time: "72h", account_min_ratio: 0.8 },
+      },
+      v3x: { enabled: true, cross_seed: false },
+    },
+    priority: ["c411", "v3x"],
+  },
+}
+"""
+_PROD_TRACKER = """{
+  // production's own words
+  tracker: {
+    providers: {
+      // kept as it is
+      c411: { enabled: true, cross_seed: false, economy: { target_ratio: 2.0, min_seed_time: "72h", min_ratio: 1.0 } },
+    },
+    priority: ["c411"],
+  },
+}
+"""
+
+
+def _git(cwd: Path, *args: str) -> str:
+    """Run git with an identity of its own.
+
+    Args:
+        cwd: The repository.
+        *args: The arguments.
+
+    Returns:
+        Its output.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    named = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args]
+    return subprocess.run(named, cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
+
+
+class Machine:
+    """The two overlays, the two secrets files, and the script run over them."""
+
+    def __init__(self, root: Path, module: ModuleType) -> None:
+        """Lay them out.
+
+        Args:
+            root: The test's directory.
+            module: The script.
+        """
+        self.module = module
+        self.staging, self.prod = root / "config-staging", root / "config-prod"
+        self.staging_env, self.prod_env = root / ".env-staging", root / ".env-prod"
+        self.v0_data = root / "v0-data"
+        self.v0_data.mkdir()
+        account = root / "account.json"
+        account.write_text("{}", encoding="utf-8")
+        for folder, environment, tracker in (
+            (self.staging, "staging", _STAGING_TRACKER),
+            (self.prod, "prod", _PROD_TRACKER),
+        ):
+            data = root / f"data-{environment}"
+            for made in (folder, data, root / environment):
+                made.mkdir()
+            (data / ".tm-environment").write_text(f"{environment}\n", encoding="utf-8")
+            base = {
+                "overlays": ["tracker.json5", "acquire.json5"],
+                "paths": {
+                    "torrent_complete_dir": str(root / environment / "complete"),
+                    "staging_dir": str(root / environment),
+                    "data_dir": str(data),
+                },
+                "disks": [
+                    {"id": "disk_1", "path": str(root / environment), "categories": list(CID.BUILTIN_CATEGORY_IDS)}
+                ],
+                "staging_dirs": [entry.model_dump(mode="json") for entry in CANONICAL_STAGING_DIRS],
+                "web": {"port": 8711 if environment == "staging" else 8710},
+                "torrent": {
+                    "active": "qbittorrent",
+                    "clients": {"qbittorrent": {"production_scope": {"sandbox_categories": ["tm-preprod"]}}},
+                },
+            }
+            (folder / "config.json5").write_text(json.dumps(base), encoding="utf-8")
+            (folder / "tracker.json5").write_text(tracker, encoding="utf-8")
+            (folder / "acquire.json5").write_text('{ acquire: { accepted_audio: ["VF"] } }\n', encoding="utf-8")
+            (folder / ".gitignore").write_text(".backups/\n", encoding="utf-8")
+            _git(folder, "init", "-q")
+            _git(folder, "add", "-A")
+            _git(folder, "commit", "-q", "-m", "copied")
+            _git(folder, "config", "user.name", "t")
+            _git(folder, "config", "user.email", "t@t")
+        wanted = '{ acquire: { accepted_audio: ["VF"], max_release_size_gb: 15 } }\n'
+        (self.staging / "acquire.json5").write_text(wanted, encoding="utf-8")
+        _git(self.staging, "commit", "-q", "-a", "-m", "config_edit: acquire.json5 (web-UI)")
+        names = ("PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN", "QBIT_USERNAME", "QBIT_PASSWORD", "TMDB_API_KEY")
+        names += ("TVDB_API_KEY", "C411_API_KEY", "OMDB_API_KEY", "TRAKT_CLIENT_ID", "HEALTHCHECK_URL")
+        held = [f"FCM_SERVICE_ACCOUNT_FILE={account}", *(f"{name}=planted-prod-{name}" for name in names)]
+        self.prod_env.write_text("\n".join(held) + "\n", encoding="utf-8")
+        staging = "PLEX_TOKEN=planted-staging\nV3X_API_KEY=planted-v3x\n"
+        self.staging_env.write_text(staging, encoding="utf-8")
+
+    def run(self, *extra: str) -> int:
+        """Run the script.
+
+        Args:
+            *extra: Its arguments.
+
+        Returns:
+            The exit status.
+        """
+        places = {
+            "--staging": self.staging,
+            "--prod": self.prod,
+            "--staging-env": self.staging_env,
+            "--prod-env": self.prod_env,
+            "--v0-data": self.v0_data,
+        }
+        return self.module.main([*(str(part) for place in places.items() for part in place), *extra])
+
+    def written(self) -> dict[str, bytes]:
+        """Every file of production's overlay, git's aside, and its secrets file."""
+        files = [path for path in self.prod.rglob("*") if path.is_file() and ".git" not in path.parts]
+        return {str(path): path.read_bytes() for path in [*files, self.prod_env]}
+
+
+@pytest.fixture
+def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
+    """The two overlays, with v0 and v1 out of PM2."""
+    spec = importlib.util.spec_from_file_location("switchover_settings", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    _pm2(monkeypatch, {})
+    return Machine(tmp_path, module)
+
+
+def _pm2(monkeypatch: pytest.MonkeyPatch, apps: dict[str, str]) -> None:
+    """Make ``pm2 jlist`` answer some apps; every other command runs.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        apps: Each app's status.
+    """
+    listing = json.dumps([{"name": name, "pm2_env": {"status": status}} for name, status in apps.items()])
+    run = subprocess.run
+
+    def fake(command: list[str], **kwargs: object) -> object:
+        if command == ["pm2", "jlist"]:
+            return SimpleNamespace(stdout=listing, returncode=0)
+        return run(command, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(subprocess, "run", fake)
+
+
+def test_the_comparison_tells_the_kinds_apart_and_writes_nothing(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Paths and port stay, settings are carried, what acts on an account is asked, a dead tracker is retired."""
+    before = machine.written()
+    assert machine.run() == 1  # V3X_API_KEY is missing
+    printed = capsys.readouterr()
+    lines = printed.out.splitlines()
+    assert "→ [carried, set in the interface] acquire.max_release_size_gb: absent ⇐ 15" in lines
+    assert "  [stays] web.port: 8710 ⇐ 8711" in lines
+    assert any(line.startswith("  [stays] paths.data_dir") for line in lines)
+    assert "  [asked] tracker.providers.c411.cross_seed: false ⇐ true" in lines
+    assert "  [asked] tracker.providers.c411.accepts_uploads: absent ⇐ true" in lines
+    assert "  [retired] tracker.providers.lacale.enabled: absent ⇐ false" in lines
+    assert "→ [carried] tracker.providers.c411.economy.min_ratio: 1.0 ⇐ absent" in lines
+    assert any("V3X_API_KEY is missing — the preprod's file holds it" in line for line in lines)
+    assert "planted" not in printed.out + printed.err
+    assert machine.written() == before
+
+
+def test_the_day_writes_keeps_and_commits(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    """The result is what was printed, production's comments stay, the old files are kept, a second run is empty."""
+    before = machine.written()
+    assert machine.run("--apply", "--day", _TODAY, "--take", "tracker.providers.c411.cross_seed") == 0
+    text = (machine.prod / "tracker.json5").read_text(encoding="utf-8")
+    assert "// production's own words" in text and "// kept as it is" in text
+    tracker = json5.loads(text)["tracker"]
+    assert tracker["priority"] == ["c411", "v3x"]
+    assert tracker["providers"] == {
+        "c411": {
+            "enabled": True,
+            "cross_seed": True,
+            "economy": {"target_ratio": 2.0, "min_seed_time": "72h", "account_min_ratio": 0.8},
+        },
+        "v3x": {"enabled": True, "cross_seed": False},
+    }
+    secrets = machine.prod_env.read_text(encoding="utf-8")
+    assert "V3X_API_KEY=planted-v3x" in secrets
+    assert "PLEX_TOKEN=planted-prod-PLEX_TOKEN" in secrets and "planted-staging" not in secrets
+    assert machine.prod_env.stat().st_mode & 0o777 == 0o600
+    (kept,) = (machine.prod / ".backups").iterdir()
+    assert (kept / "tracker.json5").read_bytes() == before[str(machine.prod / "tracker.json5")]
+    (old_env,) = machine.prod_env.parent.glob(".env-prod.bak-*")
+    assert old_env.read_bytes() == before[str(machine.prod_env)]
+    assert old_env.stat().st_mode & 0o777 == 0o600
+    assert _git(machine.prod, "status", "--porcelain") == ""
+    assert "switchover" in _git(machine.prod, "log", "-1", "--format=%s")
+    capsys.readouterr()
+    assert machine.run() == 0
+    assert "0 keys to carry" in capsys.readouterr().out
+
+
+def test_a_key_left_keeps_production_s_value(machine: Machine) -> None:
+    """``--leave`` holds for a key and for everything under it; a key that names nothing is refused."""
+    assert machine.run("--apply", "--day", _TODAY, "--leave", "tracker") == 0
+    assert (machine.prod / "tracker.json5").read_text(encoding="utf-8") == _PROD_TRACKER
+    assert machine.run("--leave", "tracker.priorty") == 1
+
+
+@pytest.mark.parametrize("when", ["no day", "another day", "v0 runs", "v1 runs", "local", "a run of v0"])
+def test_apply_is_refused_outside_the_day(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], when: str
+) -> None:
+    """Refused, and not a byte of production changed."""
+    arguments = ["--apply", "--day", _TODAY]
+    if when == "no day":
+        arguments = ["--apply"]
+    elif when == "another day":
+        arguments = ["--apply", "--day", "2020-01-01"]
+    elif when == "v0 runs":
+        _pm2(monkeypatch, {"torrentmate-web": "online"})
+    elif when == "v1 runs":
+        _pm2(monkeypatch, {"torrentmate-app": "online"})
+    elif when == "local":
+        (machine.prod / "local.json5").write_text("{}", encoding="utf-8")
+    else:
+        (machine.v0_data / "pipeline.lock").write_text(str(os.getpid()), encoding="utf-8")
+        monkeypatch.setattr("personalscraper.app.reprise.plan.is_lock_held", lambda path: True)
+    before = machine.written()
+    assert machine.run(*arguments) == 1
+    assert "REFUSED" in capsys.readouterr().err
+    assert machine.written() == before
+
+
+def test_settings_that_do_not_load_are_never_written(machine: Machine) -> None:
+    """The result is validated whole before the first write."""
+    path = machine.staging / "acquire.json5"
+    path.write_text('{ acquire: { accepted_audio: "many" } }\n', encoding="utf-8")
+    before = machine.written()
+    assert machine.run("--apply", "--day", _TODAY) == 1
+    assert machine.written() == before
+
+
+def test_a_name_nobody_holds_stops_the_write(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    """An enabled tracker without its key stops v1 from booting: the operator gives the key first."""
+    machine.staging_env.write_text("PLEX_TOKEN=planted-staging\n", encoding="utf-8")
+    before = machine.written()
+    assert machine.run("--apply", "--day", _TODAY) == 1
+    said = capsys.readouterr()
+    assert "V3X_API_KEY is missing — the operator gives it" in said.out
+    assert "V3X_API_KEY" in said.err
+    assert machine.written() == before
