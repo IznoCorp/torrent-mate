@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.library.identity import MediaKind
     from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
+    from personalscraper.app.trackers.ledger import LedgerRead, TrackerLedger
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead
     from personalscraper.app.trackers.model import BrokenObligation, Tracker
     from personalscraper.app.trackers.obligations import Obligation, ObligationsRead
@@ -43,17 +44,26 @@ log = get_logger("app.trackers.service")
 
 
 class TrackerService:
-    """``readTrackers`` and ``markBrokenObligationSeen``."""
+    """``readTrackers``, ``readTrackerLedger`` and ``markBrokenObligationSeen``."""
 
-    def __init__(self, roster: TrackerRoster, *, bus: EventBus, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        roster: TrackerRoster,
+        ledger: LedgerRead,
+        *,
+        bus: EventBus,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         """Wire the acts.
 
         Args:
             roster: Reads the configured trackers and marks their broken obligations.
+            ledger: Reads what a tracker's account moves day by day.
             bus: The process's bus, where an obligation newly marked seen is published.
-            clock: Unix epoch seconds now, which dates a seen mark.
+            clock: Unix epoch seconds now, which dates a seen mark and a ledger.
         """
         self._roster = roster
+        self._ledger = ledger
         self._bus = bus
         self._clock = clock
 
@@ -68,6 +78,25 @@ class TrackerService:
             The trackers, in the configuration's order.
         """
         return self._roster.read()
+
+    @requires("readTrackerLedger")
+    def read_ledger(self, actor: Actor, tracker: str) -> TrackerLedger:
+        """Read what a tracker's account moves day by day, and its room before each threshold.
+
+        Args:
+            actor: Who asks; needs ``trackers.view``.
+            tracker: The tracker's configured name.
+
+        Returns:
+            The ledger, over the last :data:`~personalscraper.app.trackers.ledger.LEDGER_DAYS` days.
+
+        Raises:
+            AppNotFound: ``tracker.not_found``, the configuration names no such tracker.
+        """
+        ledger = self._ledger.read(tracker, self._clock())
+        if ledger is None:
+            raise AppNotFound("The configuration names no such tracker.", code=RefusalCode.TRACKER_NOT_FOUND)
+        return ledger
 
     @requires("markBrokenObligationSeen")
     def mark_broken_obligation_seen(self, actor: Actor, tracker: str, info_hash: str) -> BrokenObligation:

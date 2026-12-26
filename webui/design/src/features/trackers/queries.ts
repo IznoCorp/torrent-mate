@@ -29,6 +29,22 @@ export function useTrackers() {
   });
 }
 
+/** The key a tracker's ledger is cached under, one entry per tracker: a ratio measured anew refreshes them. */
+export const ledgerKey = ["/api/v1/trackers/ledger"];
+
+/**
+ * What a tracker's account moved day by day, its rate, and its room before each threshold.
+ *
+ * @param tracker The tracker's configured name.
+ * @returns The query, its answer in the contract's names.
+ */
+export function useLedger(tracker: string) {
+  return useQuery({
+    queryKey: [...ledgerKey, tracker],
+    queryFn: async () => read<Schemas["TrackerLedger"]>(`/api/v1/trackers/${encodeURIComponent(tracker)}/ledger`),
+  });
+}
+
 /** One entry of the download client, on the tracker it runs on. */
 export type Download = Schemas["Download"];
 

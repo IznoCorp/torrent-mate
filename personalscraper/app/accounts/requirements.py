@@ -160,6 +160,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readDeletionJournal": holds(Right.SYSTEM_VIEW),
         "readLocks": holds(Right.SYSTEM_VIEW),
         "readTrackers": holds(Right.TRACKERS_VIEW),
+        "readTrackerLedger": holds(Right.TRACKERS_VIEW),
         "readDownloads": holds(Right.TRACKERS_VIEW),
         "readObligations": holds(Right.TRACKERS_VIEW),
         # The media sheet's block summarises the Trackers page: the same right.

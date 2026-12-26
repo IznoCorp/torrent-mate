@@ -69,6 +69,55 @@
       "supervisor_running": "A supervisor holds its lease: the silent sweep is refused, nothing was swept. Stop the supervisor first.",
       "lease_unreadable": "The supervisor's state cannot be read right now: the silent sweep is refused, nothing was swept. Retry in a moment."
     },
+    "ledger": {
+      "help": "Prints what each tracker's account uploaded and downloaded day by day, its rate, and the room before each threshold.\n\nRead only: no tracker is called and nothing is written. The volumes are the account's, shared by the three environments and the torrents added by hand.",
+      "tracker_help": "The tracker's name in the configuration; every tracker switched on without it.",
+      "days_help": "How many days are read, today included; the rate rests on the same days.",
+      "title": "Account {{tracker}}, day by day",
+      "col_day": "Day",
+      "col_uploaded": "Uploaded",
+      "col_downloaded": "Downloaded",
+      "col_state": "Readings",
+      "states": {
+        "running": "under way",
+        "partial": "incomplete: at least",
+        "unmeasured": "not enough readings",
+        "unread": "no reading"
+      },
+      "unknown": "unknown",
+      "units": {
+        "b": "B",
+        "kib": "KiB",
+        "mib": "MiB",
+        "gib": "GiB",
+        "tib": "TiB"
+      },
+      "trend": "Rate from {{since}} to {{until}}: {{uploaded}} uploaded and {{downloaded}} downloaded a day.",
+      "no_trend": "Rate: not enough recent readings.",
+      "threshold": "{{kind}} {{ratio}}: {{room}}; {{when}}.",
+      "kinds": {
+        "alert": "Alert threshold",
+        "floor": "Account floor",
+        "target": "Target"
+      },
+      "room": "{{volume}} can still be downloaded before going under",
+      "missing": "already under, {{volume}} of upload missing",
+      "room_unknown": "room unknown",
+      "under_dated": "at this rate, crossed on {{day}}",
+      "under_never": "not crossed at this rate",
+      "under_beyond_year": "at this rate, not within a year",
+      "back_dated": "at this rate, back at it on {{day}}",
+      "back_never": "not back at it at this rate",
+      "back_beyond_year": "at this rate, not back at it within a year",
+      "outlook_unknown": "date unknown",
+      "reasons": {
+        "ratioNotPublished": "This tracker does not publish the account's ratio: the room is not computed.",
+        "ratioNotFromVolumes": "The published ratio is not the uploaded over the downloaded: the room is not computed."
+      },
+      "never_read": "{{tracker}}: the account was never read.",
+      "not_found": "The configuration names no tracker “{{tracker}}”.",
+      "shared": "Volumes of the whole account: the three environments and the torrents added by hand."
+    },
     "purge": {
       "help": "Delete a sandbox's torrents whose seed obligation is met, and keep every other one.\n\nRuns in the preprod and dev, never in prod. Prints one line per decision\n(verdict, info hash, name), then a summary.",
       "dry_run_help": "Decide and report only: nothing is deleted, released or journaled.",

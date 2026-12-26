@@ -10,6 +10,7 @@ holding fixed entries. No tracker, client or provider is reached.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -519,3 +520,60 @@ class TestMarkBrokenObligationSeen:
         assert response.status_code == 403
         assert response.json()["code"] == "instance.forbidden_write"
         assert store.seed.list_records()[0].breach_seen_at is None
+
+
+class TestReadTrackerLedger:
+    """``GET /trackers/{tracker}/ledger`` — ``readTrackerLedger``."""
+
+    def test_an_account_never_read_is_served_unknown_not_zero(self, v1_client: Callable[..., TestClient]) -> None:
+        """Fourteen unread days, no rate, thresholds with no room and the reason."""
+        response = v1_client(rights=VIEW).get("/trackers/c411/ledger")
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["observedAt"] is None and body["trend"] is None
+        assert body["roomUnknownReason"] == "notRead"
+        assert len(body["days"]) == 14
+        assert {(day["uploadedBytes"], day["downloadedBytes"], day["state"]) for day in body["days"]} == {
+            (None, None, "unread")
+        }
+        assert body["thresholds"][0] == {
+            "kind": "alert",
+            "ratio": 1.2,
+            "below": None,
+            "downloadRoomBytes": None,
+            "uploadMissingBytes": None,
+            "outlook": "unknown",
+            "crossesAt": None,
+        }
+
+    def test_the_account_s_readings_are_served_by_day_with_the_rate_and_the_room(
+        self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
+    ) -> None:
+        """Five days at 10 up and 1 down an hour."""
+        now = int(time.time())
+        for hour in range(121):
+            up, down = 9_000 + 10 * hour, 3_000 + hour
+            store.tracker_observations.append(
+                TrackerObservation("c411", now - 3600 * (120 - hour), up, down, ratio=up / down)
+            )
+
+        body = v1_client(rights=VIEW).get("/trackers/c411/ledger").json()
+
+        assert body["observedAt"] == now and body["roomUnknownReason"] is None
+        assert (body["trend"]["uploadedPerDay"], body["trend"]["downloadedPerDay"]) == (240, 24)
+        assert body["days"][-3]["state"] == "whole"
+        target = body["thresholds"][-1]
+        assert (target["kind"], target["below"], target["outlook"]) == ("target", False, "never")
+        assert target["downloadRoomBytes"] == (10_200 - 2 * 3_120) // 2
+
+    def test_a_tracker_not_configured_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
+        """404 with its own code."""
+        response = v1_client(rights=VIEW).get("/trackers/elsewhere/ledger")
+
+        assert response.status_code == 404
+        assert response.json()["code"] == "tracker.not_found"
+
+    def test_it_needs_the_trackers_right(self, v1_client: Callable[..., TestClient]) -> None:
+        """The right every read of the Trackers page asks."""
+        assert v1_client(rights=frozenset({Right.LIBRARY_READ})).get("/trackers/c411/ledger").status_code == 403

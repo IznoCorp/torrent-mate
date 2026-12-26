@@ -64,6 +64,7 @@ from personalscraper.acquire.domain import (
     SetAsideMark,
     SourceOutcomeRow,
     SuggestionRow,
+    TrackerDay,
     TrackerDisabledReason,
     TrackerHealthRow,
     TrackerObservation,
@@ -1110,8 +1111,28 @@ class TrackerObservationSubStore(Protocol):
         """Return the tracker's newest reading made at or before *observed_at*, ``None`` when there is none."""
         ...
 
+    def readings_from(self, tracker: str, observed_at: int) -> list[TrackerObservation]:
+        """Return the tracker's readings made at or after *observed_at*, oldest first."""
+        ...
+
+    def trackers(self) -> list[str]:
+        """Return the names of the trackers that hold a reading, sorted."""
+        ...
+
     def prune_before(self, observed_at: int) -> int:
         """Delete every tracker's readings made strictly before *observed_at*; return the row count."""
+        ...
+
+    def days(self, tracker: str, since: str) -> list[TrackerDay]:
+        """Return the tracker's kept days from *since* (``YYYY-MM-DD``) on, oldest first."""
+        ...
+
+    def last_day(self, tracker: str) -> TrackerDay | None:
+        """Return the tracker's newest kept day, ``None`` when none was kept."""
+        ...
+
+    def keep_days(self, days: Iterable[TrackerDay]) -> None:
+        """Write the days, each replacing the row of its tracker and day."""
         ...
 
 

@@ -171,6 +171,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readLocks: "system.view",
 
   readTrackers: "trackers.view",
+  readTrackerLedger: "trackers.view",
   readDownloads: "trackers.view",
   readObligations: "trackers.view",
   // THE MEDIA SHEET'S BLOCK summarises the Trackers page: the same right (L18 § 1.2).

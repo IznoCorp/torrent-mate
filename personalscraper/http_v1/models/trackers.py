@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from personalscraper.app.trackers.ledger import LedgerDay, LedgerThreshold, LedgerTrend, TrackerLedger
 from personalscraper.app.trackers.model import (
     AccountFigures,
     BrokenObligation,
@@ -204,4 +205,151 @@ class TrackerModel(ContractModel):
             reachable=tracker.reachable,
             unreachable_since=tracker.unreachable_since,
             ratio_unknown_reason=(None if tracker.ratio_unknown_reason is None else tracker.ratio_unknown_reason.value),
+        )
+
+
+class TrackerLedgerDayModel(ContractModel):
+    """The contract's ``TrackerLedgerDay``: what an account moved in one day.
+
+    Attributes:
+        day: The calendar day in Europe/Paris, ``YYYY-MM-DD``.
+        uploaded_bytes: Bytes uploaded; ``None`` when nothing measures it.
+        downloaded_bytes: Bytes downloaded; ``None`` when nothing measures it.
+        state: How much of the day the figures cover.
+    """
+
+    day: str
+    uploaded_bytes: int | None
+    downloaded_bytes: int | None
+    state: Literal["whole", "running", "partial", "unmeasured", "unread"]
+
+    @classmethod
+    def from_day(cls, day: LedgerDay) -> TrackerLedgerDayModel:
+        """Map the ledger's day.
+
+        Args:
+            day: The day.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            day=day.day,
+            uploaded_bytes=day.uploaded_bytes,
+            downloaded_bytes=day.downloaded_bytes,
+            state=day.state.value,
+        )
+
+
+class TrackerLedgerTrendModel(ContractModel):
+    """The contract's ``TrackerLedgerTrend``: the rate an account moves at, and the period it rests on.
+
+    Attributes:
+        since: The reading the period starts at (epoch seconds).
+        until: The reading it ends at (epoch seconds).
+        uploaded_per_day: Bytes uploaded per day.
+        downloaded_per_day: Bytes downloaded per day.
+    """
+
+    since: float
+    until: float
+    uploaded_per_day: int
+    downloaded_per_day: int
+
+    @classmethod
+    def from_trend(cls, trend: LedgerTrend) -> TrackerLedgerTrendModel:
+        """Map the ledger's trend.
+
+        Args:
+            trend: The trend.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            since=trend.since,
+            until=trend.until,
+            uploaded_per_day=trend.uploaded_per_day,
+            downloaded_per_day=trend.downloaded_per_day,
+        )
+
+
+class TrackerLedgerThresholdModel(ContractModel):
+    """The contract's ``TrackerLedgerThreshold``: the room before one threshold, and when it is crossed.
+
+    Attributes:
+        kind: The operator's alert, the account's floor or the target.
+        ratio: Its value.
+        below: Whether the account is under it; ``None`` when unknown.
+        download_room_bytes: What can still be downloaded before it is crossed; ``None`` when under, or unknown.
+        upload_missing_bytes: What must be uploaded to be back at it; ``None`` when not under, or unknown.
+        outlook: What the present rate says of the crossing.
+        crosses_at: The crossing's date (epoch seconds), with the outlook ``dated`` alone.
+    """
+
+    kind: Literal["alert", "floor", "target"]
+    ratio: float
+    below: bool | None
+    download_room_bytes: int | None
+    upload_missing_bytes: int | None
+    outlook: Literal["dated", "beyondYear", "never", "unknown"]
+    crosses_at: float | None
+
+    @classmethod
+    def from_threshold(cls, threshold: LedgerThreshold) -> TrackerLedgerThresholdModel:
+        """Map the ledger's threshold.
+
+        Args:
+            threshold: The threshold.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            kind=threshold.kind.value,
+            ratio=threshold.ratio,
+            below=threshold.below,
+            download_room_bytes=threshold.download_room_bytes,
+            upload_missing_bytes=threshold.upload_missing_bytes,
+            outlook=threshold.outlook.value,
+            crosses_at=threshold.crosses_at,
+        )
+
+
+class TrackerLedgerModel(ContractModel):
+    """The contract's ``TrackerLedger``: a tracker account day by day, its rate and its room.
+
+    Attributes:
+        tracker: The tracker's configured name.
+        observed_at: The last reading (epoch seconds); ``None`` when the account was never read.
+        days: The period's days, oldest first, today last, none left out.
+        trend: The rate over the period; ``None`` with too few recent readings.
+        thresholds: The thresholds that are set.
+        room_unknown_reason: Why they carry no room, as a code the interface words; ``None`` when they do.
+    """
+
+    tracker: str
+    observed_at: float | None
+    days: list[TrackerLedgerDayModel]
+    trend: TrackerLedgerTrendModel | None
+    thresholds: list[TrackerLedgerThresholdModel]
+    room_unknown_reason: Literal["notRead", "ratioNotPublished", "ratioNotFromVolumes", None]
+
+    @classmethod
+    def from_ledger(cls, ledger: TrackerLedger) -> TrackerLedgerModel:
+        """Map the read model's ledger.
+
+        Args:
+            ledger: The ledger.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            tracker=ledger.tracker,
+            observed_at=ledger.observed_at,
+            days=[TrackerLedgerDayModel.from_day(one) for one in ledger.days],
+            trend=None if ledger.trend is None else TrackerLedgerTrendModel.from_trend(ledger.trend),
+            thresholds=[TrackerLedgerThresholdModel.from_threshold(one) for one in ledger.thresholds],
+            room_unknown_reason=(None if ledger.room_unknown_reason is None else ledger.room_unknown_reason.value),
         )

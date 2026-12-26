@@ -1141,6 +1141,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.held_poster import held_poster_of  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.ledger import LedgerRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
@@ -1235,7 +1236,10 @@ def _build_tracker_services(
         streams=lambda: MediaInfoWrapper(min_size_mb=0),
     )
     return TrackerServices(
-        roster=TrackerService(roster, bus=event_bus), downloads=downloads, cross_seed=cross_seed, uploads=uploads
+        roster=TrackerService(roster, LedgerRead(config, open_store), bus=event_bus),
+        downloads=downloads,
+        cross_seed=cross_seed,
+        uploads=uploads,
     )
 
 

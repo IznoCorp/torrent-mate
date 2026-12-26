@@ -938,6 +938,37 @@ class TrackerObservation:
 
 
 @dataclass(frozen=True)
+class TrackerDay:
+    """What one tracker account moved during one calendar day in Europe/Paris (the tracker day table, migration 053).
+
+    Folded from the readings (``app/trackers/ledger.py``) and kept once they are pruned.
+
+    Attributes:
+        tracker: The tracker's name.
+        day: The day, ``YYYY-MM-DD`` (with ``tracker``, the row's key).
+        first_at: Unix epoch seconds of the day's first reading.
+        last_at: Unix epoch seconds of its last one.
+        uploaded_bytes: The account's Upload counter at the last reading.
+        downloaded_bytes: The account's Download counter at the last reading.
+        uploaded_delta: Bytes uploaded during the day, ``None`` when no two readings measure any of it.
+        downloaded_delta: Bytes downloaded during the day, ``None`` like the above.
+        from_start: Whether the day is measured from its midnight on.
+        restarted: Whether a counter went down during the day: the deltas leave that step out.
+    """
+
+    tracker: str
+    day: str
+    first_at: int
+    last_at: int
+    uploaded_bytes: int
+    downloaded_bytes: int
+    uploaded_delta: int | None
+    downloaded_delta: int | None
+    from_start: bool
+    restarted: bool = False
+
+
+@dataclass(frozen=True)
 class TrackerHealthRow:
     """What the engine recorded of one tracker's health (the tracker health table, migration 029).
 
@@ -1128,6 +1159,7 @@ __all__ = [
     "SuggestionRow",
     "TrackerDisabledReason",
     "TrackerHealthRow",
+    "TrackerDay",
     "TrackerObservation",
     "WantedCandidate",
     "WantedItem",

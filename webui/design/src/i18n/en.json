@@ -663,7 +663,60 @@
       "writeFailedLead": "Unable to save",
       "failureSince": "{{reason}} since {{date}}",
       "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
-      "policyLoading": "This tracker's policy is being read."
+      "policyLoading": "This tracker's policy is being read.",
+      "ledger": {
+        "title": "The account, day by day",
+        "shared": "Volumes of the whole account: production, preprod, dev and the torrents added by hand.",
+        "errorSubject": "this account's readings",
+        "chartLabel": "Uploaded and downloaded per day",
+        "legend": {
+          "uploaded": "Uploaded",
+          "downloaded": "Downloaded",
+          "unknown": "Volumes unknown"
+        },
+        "peak": "highest day: {{volume}}",
+        "today": "today",
+        "day": {
+          "whole": "{{date}}: {{uploaded}} uploaded, {{downloaded}} downloaded.",
+          "running": "{{date}}, so far: {{uploaded}} uploaded, {{downloaded}} downloaded.",
+          "partial": "{{date}}, incomplete readings: at least {{uploaded}} uploaded and {{downloaded}} downloaded.",
+          "unmeasured": "{{date}}: not enough readings, volumes unknown.",
+          "unread": "{{date}}: no reading, volumes unknown."
+        },
+        "trend": "The account's rate",
+        "trendDetail": "{{uploaded}} uploaded and {{downloaded}} downloaded a day on average, from {{since}} to {{until}}.",
+        "trendUnknown": "Not enough recent readings: three days of them are needed.",
+        "kinds": {
+          "alert": "Alert threshold {{ratio}}",
+          "floor": "Account floor {{ratio}}",
+          "target": "Target {{ratio}}"
+        },
+        "unknown": "unknown",
+        "room": "{{volume}} left",
+        "missing": "{{volume}} missing",
+        "counts": {
+          "above": "To download, uploading nothing, before going under.",
+          "below": "Already under: upload needed to be back at it."
+        },
+        "outlook": {
+          "unknown": "Date unknown.",
+          "above": {
+            "dated": "At the present rate, crossed on {{date}}.",
+            "beyondYear": "At the present rate, not crossed within a year.",
+            "never": "Not crossed at the present rate."
+          },
+          "below": {
+            "dated": "At the present rate, back at it on {{date}}.",
+            "beyondYear": "At the present rate, not back at it within a year.",
+            "never": "Not back at it at the present rate."
+          }
+        },
+        "roomReasons": {
+          "notRead": "The account has not been read yet: the room before each threshold is unknown.",
+          "ratioNotPublished": "This tracker does not publish the account's ratio: the room before each threshold is unknown.",
+          "ratioNotFromVolumes": "The ratio this tracker publishes is not the uploaded over the downloaded: the room before each threshold is unknown."
+        }
+      }
     },
     "torrents": {
       "errorSubject": "the torrents",
@@ -1617,10 +1670,10 @@
         "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
         "engine_error": "The engine met an unexpected error.",
         "health_anomalies": "The health check found anomalies.",
-      "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
-      "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
-      "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
-      "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
+        "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
+        "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
+        "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
+        "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
       },
       "health": {
         "found_one": "The health check found {{count}} anomaly.",
@@ -1630,7 +1683,7 @@
         "log_errors_one": "{{count}} error in the application's log.",
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
-      "unrecorded": "This run did not record which: it predates their keeping."
+        "unrecorded": "This run did not record which: it predates their keeping."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -4103,7 +4156,8 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
-      "still_failing": "Nothing was saved: {{tracker}} still fails ({{reasonSaid}}), it is not switched on."
+      "still_failing": "Nothing was saved: {{tracker}} still fails ({{reasonSaid}}), it is not switched on.",
+      "not_found": "This tracker is no longer in the configuration."
     },
     "configuration": {
       "file_unknown": "Nothing was saved: that configuration file does not exist here.",

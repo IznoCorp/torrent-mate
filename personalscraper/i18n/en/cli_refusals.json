@@ -148,6 +148,7 @@
     "medium_gone": "No tunnel and no staged folder carries this decision's medium."
   },
   "tracker": {
+    "not_found": "The configuration names no such tracker.",
     "broken_obligation_not_found": "This tracker has no broken obligation on this torrent.",
     "still_failing": "{{tracker}} still fails: it is not switched on."
   },

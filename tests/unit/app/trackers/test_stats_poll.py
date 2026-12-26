@@ -488,3 +488,34 @@ def test_a_read_that_gives_figures_clears_the_refusal(store: ConcreteAcquireStor
     row = store.tracker_health.get("c411")
     assert row is not None
     assert row.stats_refusal is None
+
+
+def test_the_days_are_kept_before_their_readings_are_pruned(store: ConcreteAcquireStore) -> None:
+    """A tracker nobody reads any more too: its readings leave with the others', its days stay."""
+    old = _NOW - OBSERVATION_RETENTION_SECONDS - 86_400
+    for hour in range(3):
+        store.tracker_observations.append(TrackerObservation("digitalcore", old + 3600 * hour, 100 * hour, 10 * hour))
+
+    _poll({"v3x": _Claiming(_stats())}, store)
+
+    assert store.tracker_observations.latest("digitalcore") is None
+    kept = store.tracker_observations.days("digitalcore", "1970-01-01")
+    assert sum(day.uploaded_delta or 0 for day in kept) == 200
+    assert sum(day.downloaded_delta or 0 for day in kept) == 20
+    assert [day.tracker for day in store.tracker_observations.days("v3x", "1970-01-01")] == ["v3x"]
+
+
+def test_a_fold_that_fails_prunes_nothing(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next pass folds what this one could not, and the pass itself goes on."""
+
+    def fail(*args: object) -> None:
+        raise RuntimeError("no fold")
+
+    old = _NOW - OBSERVATION_RETENTION_SECONDS - 86_400
+    store.tracker_observations.append(TrackerObservation("digitalcore", old, 1, 1))
+    monkeypatch.setattr("personalscraper.app.trackers.stats_poll.fresh_days", fail)
+
+    report, _ = _poll({"v3x": _Claiming(_stats())}, store)
+
+    assert report.observed == 1
+    assert store.tracker_observations.latest("digitalcore") is not None

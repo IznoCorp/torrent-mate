@@ -1,8 +1,8 @@
-"""The ``trackers`` tag's routes: the configured trackers, and a broken obligation marked seen.
+"""The ``trackers`` tag's routes: the configured trackers, one's ledger, and a broken obligation marked seen.
 
 § 18, DOIT-13, NE-DOIT-PAS-1: each tracker says its own figures or that they are unknown, never one
 computed or summed here (C411's client alone applies its site's ratio formula to its site's totals),
-and neither route calls a tracker. Each makes ONE call to
+and no route calls a tracker. Each makes ONE call to
 :class:`~personalscraper.app.trackers.service.TrackerService`.
 """
 
@@ -16,9 +16,12 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
-from personalscraper.http_v1.models.trackers import BrokenObligationModel, TrackerModel
+from personalscraper.http_v1.models.trackers import BrokenObligationModel, TrackerLedgerModel, TrackerModel
 
 router = APIRouter()
+
+#: ``readTrackerLedger``'s refusals: 404 for a tracker the configuration does not name.
+_LEDGER_RESPONSES: Final = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 
 #: ``markBrokenObligationSeen``'s refusals: 404 for no such broken obligation; it declares no 503.
 _SEEN_RESPONSES: Final = {
@@ -48,6 +51,34 @@ def read_trackers(
         The trackers, in the configuration's order.
     """
     return [TrackerModel.from_tracker(one) for one in app_services.trackers.roster.read(signed_in)]
+
+
+@router.get(
+    "/trackers/{tracker}/ledger",
+    operation_id="readTrackerLedger",
+    response_model=TrackerLedgerModel,
+    status_code=200,
+    responses=_LEDGER_RESPONSES,
+)
+def read_tracker_ledger(
+    tracker: Annotated[str, Path(description="the tracker's configured name")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> TrackerLedgerModel:
+    """One tracker account day by day: volumes, the rate, the room before each threshold and its date.
+
+    Args:
+        tracker: The tracker's configured name.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The ledger.
+
+    Raises:
+        AppNotFound: ``tracker.not_found``.
+    """
+    return TrackerLedgerModel.from_ledger(app_services.trackers.roster.read_ledger(signed_in, tracker))
 
 
 @router.post(

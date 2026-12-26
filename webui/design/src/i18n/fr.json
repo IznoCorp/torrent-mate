@@ -663,7 +663,60 @@
       "writeFailedLead": "Enregistrement impossible",
       "failureSince": "{{reason}} depuis le {{date}}",
       "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
-      "policyLoading": "La politique de ce tracker est en cours de lecture."
+      "policyLoading": "La politique de ce tracker est en cours de lecture.",
+      "ledger": {
+        "title": "Le compte, jour par jour",
+        "shared": "Volumes du compte entier : la prod, la préprod, le dev et les torrents ajoutés à la main.",
+        "errorSubject": "le relevé de ce compte",
+        "chartLabel": "Envoyé et téléchargé par jour",
+        "legend": {
+          "uploaded": "Envoyé",
+          "downloaded": "Téléchargé",
+          "unknown": "Volumes inconnus"
+        },
+        "peak": "jour le plus haut : {{volume}}",
+        "today": "aujourd'hui",
+        "day": {
+          "whole": "{{date}} : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
+          "running": "{{date}}, jusqu'ici : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
+          "partial": "{{date}}, relevés incomplets : au moins {{uploaded}} envoyés et {{downloaded}} téléchargés.",
+          "unmeasured": "{{date}} : pas assez de relevés, volumes inconnus.",
+          "unread": "{{date}} : pas de relevé, volumes inconnus."
+        },
+        "trend": "Rythme du compte",
+        "trendDetail": "{{uploaded}} envoyés et {{downloaded}} téléchargés par jour en moyenne, du {{since}} au {{until}}.",
+        "trendUnknown": "Pas assez de relevés récents : il en faut sur trois jours.",
+        "kinds": {
+          "alert": "Seuil d'alerte {{ratio}}",
+          "floor": "Plancher du compte {{ratio}}",
+          "target": "Cible {{ratio}}"
+        },
+        "unknown": "inconnu",
+        "room": "encore {{volume}}",
+        "missing": "il manque {{volume}}",
+        "counts": {
+          "above": "À télécharger, sans rien envoyer, avant de passer dessous.",
+          "below": "Déjà dessous : envoi à faire pour le retrouver."
+        },
+        "outlook": {
+          "unknown": "Date inconnue.",
+          "above": {
+            "dated": "Au rythme actuel, franchi le {{date}}.",
+            "beyondYear": "Au rythme actuel, pas franchi avant un an.",
+            "never": "Pas franchi au rythme actuel."
+          },
+          "below": {
+            "dated": "Au rythme actuel, retrouvé le {{date}}.",
+            "beyondYear": "Au rythme actuel, pas retrouvé avant un an.",
+            "never": "Pas retrouvé au rythme actuel."
+          }
+        },
+        "roomReasons": {
+          "notRead": "Le compte n'a pas encore été lu : la marge avant chaque seuil est inconnue.",
+          "ratioNotPublished": "Ce tracker ne publie pas le ratio du compte : la marge avant chaque seuil est inconnue.",
+          "ratioNotFromVolumes": "Le ratio publié par ce tracker n'est pas l'envoyé divisé par le téléchargé : la marge avant chaque seuil est inconnue."
+        }
+      }
     },
     "torrents": {
       "errorSubject": "les torrents",
@@ -1617,10 +1670,10 @@
         "config_invalid": "La configuration des fournisseurs de métadonnées est invalide : la tâche n'a pas pu démarrer. Corrigez-la, puis relancez.",
         "engine_error": "Le moteur a rencontré une erreur inattendue.",
         "health_anomalies": "Le contrôle de santé a relevé des anomalies.",
-      "search_inconclusive": "La recherche n'a rien pu conclure : aucun tracker n'a donné de réponse vérifiable. Une panne n'est pas une absence ; relancez la recherche plus tard.",
-      "follow_not_active": "Ce suivi n'existe plus ou n'est plus actif : rien n'a été cherché pour lui.",
-      "release_gone": "La release choisie n'est plus proposée par son tracker : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
-      "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place."
+        "search_inconclusive": "La recherche n'a rien pu conclure : aucun tracker n'a donné de réponse vérifiable. Une panne n'est pas une absence ; relancez la recherche plus tard.",
+        "follow_not_active": "Ce suivi n'existe plus ou n'est plus actif : rien n'a été cherché pour lui.",
+        "release_gone": "La release choisie n'est plus proposée par son tracker : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
+        "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place."
       },
       "health": {
         "found_one": "Le contrôle de santé a relevé {{count}} anomalie.",
@@ -1630,7 +1683,7 @@
         "log_errors_one": "{{count}} erreur dans le journal de l'application.",
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
-      "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation."
+        "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -4103,7 +4156,8 @@
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
-      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours ({{reasonSaid}}), il n'est pas activé."
+      "still_failing": "Rien n'a été enregistré : {{tracker}} échoue toujours ({{reasonSaid}}), il n'est pas activé.",
+      "not_found": "Ce tracker n'est plus dans la configuration."
     },
     "configuration": {
       "file_unknown": "Rien n'a été enregistré : ce fichier de configuration n'existe pas ici.",

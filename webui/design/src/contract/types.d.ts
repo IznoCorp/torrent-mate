@@ -1683,6 +1683,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trackers/{tracker}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One tracker account day by day: volumes, rate, room before each threshold
+         * @description The ratio module, form B part 1 (IMPLEMENTATION.md § 5): MEASURE AND SHOW, nothing decides anything from it. Upload and Download by calendar day (Europe/Paris) over the last 14 days, from the account's own counters; the rate over the period it names; and, for each threshold set (the operator's alert, the account's floor, the target), what can still be downloaded before it is crossed and the date the present rate crosses it. THE ACCOUNT IS SHARED by the three environments and by the torrents added by hand: these are never this environment's volumes.
+         */
+        get: operations["readTrackerLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trackers/{tracker}/broken-obligations/{infoHash}/seen": {
         parameters: {
             query?: never;
@@ -3412,6 +3432,72 @@ export interface components {
             /** @description when the engine read these figures from the tracker, Unix-epoch seconds */
             observedAt: number;
         };
+        /** @description a tracker ACCOUNT day by day (the ratio module, form B part 1), shared by every environment and the torrents added by hand */
+        TrackerLedger: {
+            /** @description the tracker's configured name */
+            tracker: string;
+            /** @description the last reading, Unix-epoch seconds; null when the account was never read */
+            observedAt: number | null;
+            /** @description the last 14 days, oldest first, today last, none left out */
+            days: components["schemas"]["TrackerLedgerDay"][];
+            /** @description the rate over the period; null with too few recent readings (under three days between the first and the last, or none for two days) */
+            trend: components["schemas"]["TrackerLedgerTrend"] | null;
+            /** @description the thresholds that are set, in the order alert, floor, target */
+            thresholds: components["schemas"]["TrackerLedgerThreshold"][];
+            /**
+             * @description why the thresholds carry no room, a code the interface words; null when they do. `notRead`: no reading of the account; `ratioNotPublished`: volumes only; `ratioNotFromVolumes`: the ratio the tracker publishes is not Upload over Download, so nothing here can say what a download costs it
+             * @enum {string|null}
+             */
+            roomUnknownReason: "notRead" | "ratioNotPublished" | "ratioNotFromVolumes" | null;
+        };
+        /** @description what an account moved in one day, the difference between its own counters */
+        TrackerLedgerDay: {
+            /** @description the calendar day in Europe/Paris, YYYY-MM-DD */
+            day: string;
+            /** @description bytes uploaded; null when nothing measures it, never 0 */
+            uploadedBytes: number | null;
+            /** @description bytes downloaded; null when nothing measures it, never 0 */
+            downloadedBytes: number | null;
+            /**
+             * @description how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: the figures are a minimum), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made
+             * @enum {string}
+             */
+            state: "whole" | "running" | "partial" | "unmeasured" | "unread";
+        };
+        /** @description the rate an account moves at, with the period it rests on */
+        TrackerLedgerTrend: {
+            /** @description the reading the period starts at, Unix-epoch seconds */
+            since: number;
+            /** @description the reading it ends at, Unix-epoch seconds */
+            until: number;
+            /** @description bytes uploaded per day over it */
+            uploadedPerDay: number;
+            /** @description bytes downloaded per day over it */
+            downloadedPerDay: number;
+        };
+        /** @description one threshold of an account's ratio: the room before it, and when the present rate crosses it */
+        TrackerLedgerThreshold: {
+            /**
+             * @description the operator's alert, the account's floor, or the target
+             * @enum {string}
+             */
+            kind: "alert" | "floor" | "target";
+            /** @description the threshold */
+            ratio: number;
+            /** @description whether the account is under it; null when unknown */
+            below: boolean | null;
+            /** @description what the account can still download, counted by the tracker, before its ratio goes under; null when it is under already, or unknown */
+            downloadRoomBytes: number | null;
+            /** @description what it must upload to be back at it; null when it is not under, or unknown */
+            uploadMissingBytes: number | null;
+            /**
+             * @description what the present rate says of the crossing — going under when above, coming back when below
+             * @enum {string}
+             */
+            outlook: "dated" | "beyondYear" | "never" | "unknown";
+            /** @description the crossing's date, Unix-epoch seconds; set with `dated` alone */
+            crossesAt: number | null;
+        };
         /** @description a size-or-count threshold and the score it awards */
         RankingThreshold: {
             /** @description the threshold — bytes for a size, a count for seeders; a size may be a literal the file allows ("1GB"), read as bytes */
@@ -3985,7 +4071,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -7727,6 +7813,36 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readTrackerLedger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the tracker's configured name */
+                tracker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the ledger */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerLedger"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
