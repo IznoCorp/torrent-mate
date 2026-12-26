@@ -74,6 +74,17 @@ describe("a film filed whose Plex check is still owed", () => {
     expect(liveCards(queue)).toEqual([]);
   });
 
+  // The harness's reading of torrent-mate#1552 (R224, R611, the cold boot): a rung « vérifié » merely
+  // `pending` is a check nobody is running (a journey ended with no Plex check, the layer's folders
+  // filed yesterday). Said « vérification Plex en cours », such a card stood on « En cours » for ever.
+  it("is not said checking while its Plex check has not begun: nothing moves", () => {
+    const notBegun = filed("pending");
+    const queue = { blocked: [], arrivals: [notBegun], inFlight: [] };
+
+    expect(plexCheckOwed(notBegun)).toBe(false);
+    expect(inFlightCards(queue)).toEqual([]);
+  });
+
   it("leaves the tab once Plex agreed", () => {
     const agreed = filed("done");
     const queue = { blocked: [], arrivals: [agreed], inFlight: [] };

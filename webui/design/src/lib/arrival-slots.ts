@@ -18,8 +18,9 @@ export type ArrivalSection = { blocked: QueueCard[]; inFlight: QueueCard[]; setA
 const SHELVED = "shelved";
 // The rung « vérifié dans Plex », the last one: until it is done the journey is not over.
 const VERIFIED = "verified";
-// The states of a rung that asks nothing more.
-const SETTLED_STATES: ReadonlySet<string> = new Set(["done", "skipped"]);
+// The states of a rung a journey stands on and is working at: running, or waiting its turn inside it. A rung
+// merely `pending` is one nobody is on: a check that has not begun is not a check in progress.
+const UNDERWAY_STATES: ReadonlySet<string> = new Set(["now", "waiting"]);
 
 /**
  * Whether a card is filed in the library and its Plex check is still owed.
@@ -27,13 +28,17 @@ const SETTLED_STATES: ReadonlySet<string> = new Set(["done", "skipped"]);
  * The filing ends a film's follow, and the tunnel then waits on Plex: for that time the card stays on « En
  * cours », said « vérification Plex en cours », so no tab reads empty over a journey still running.
  *
+ * ONLY WHILE THE CHECK RUNS. The server lays « vérifié » `now` or `waiting` for a journey standing on its Plex
+ * check, and `pending` for one that is not on it (a journey ended with no check): said « vérification Plex en
+ * cours », that one would stand on « En cours » for ever, where nothing moves.
+ *
  * @param card A card of any list of the queue's answer.
- * @returns True when « rangé » is done and « vérifié dans Plex » is not.
+ * @returns True when « rangé » is done and « vérifié dans Plex » is running or waiting its turn.
  */
 export function plexCheckOwed(card: { ladder?: readonly { rung: string; state: string }[] | null }): boolean {
   const ladder = card.ladder ?? [];
   return ladder.some((rung) => rung.rung === SHELVED && rung.state === "done")
-    && ladder.some((rung) => rung.rung === VERIFIED && !SETTLED_STATES.has(rung.state));
+    && ladder.some((rung) => rung.rung === VERIFIED && UNDERWAY_STATES.has(rung.state));
 }
 
 /**
