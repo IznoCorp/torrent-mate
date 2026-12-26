@@ -38,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from personalscraper.acquire.delete_authority import obligation_state
 from personalscraper.acquire.entry_tracker import EntryTracker
@@ -73,6 +73,7 @@ class PurgeVerdict(StrEnum):
     KEPT_OUTSIDE_ROOT = "kept_outside_root"
     KEPT_CAP = "kept_cap"
     KEPT_CLIENT_ERROR = "kept_client_error"
+    KEPT_JOURNAL_UNAVAILABLE = "kept_journal_unavailable"
     KEPT_CROSS_SEED = "kept_cross_seed"
     KEPT_HELD_ELSEWHERE = "kept_held_elsewhere"
 
@@ -92,6 +93,57 @@ class PurgeDecision:
     name: str
     verdict: PurgeVerdict
     obligation_id: int | None
+
+
+#: A row of the destruction journal: the intent written BEFORE the client's delete, then the act's own
+#: row, or the ``unknown`` row when the delete raised (what it destroyed is then not known).
+PurgeStage = Literal["intent", "done", "unknown"]
+
+#: Records one stage of a destruction, given the content path. The ``intent`` stage MUST raise when its
+#: row could not be written: a torrent whose intent is not traced is kept.
+PurgeJournal = Callable[[Path, PurgeStage], None]
+
+
+class _WholeClient:
+    """The whole client's listing, read once for the run.
+
+    « Another entry holds these files » is read on every entry of the client. The purge listed it
+    once per torrent it decided on; one listing serves the run, less the torrents the run deleted.
+    """
+
+    def __init__(self, client: _PurgeClient) -> None:
+        """Hold the client; nothing is listed before a decision needs it.
+
+        Args:
+            client: The shared torrent client.
+        """
+        self._client = client
+        self._read = False
+        self._entries: list[TorrentItem] | None = None
+
+    def entries(self) -> list[TorrentItem] | None:
+        """Return every entry of the client, listed on the first call.
+
+        Returns:
+            The entries, or ``None`` when the listing failed: unsure keeps, for the whole run.
+        """
+        if not self._read:
+            self._read = True
+            try:
+                self._entries = list(list_whole(self._client))
+            except Exception as exc:  # noqa: BLE001 — fail-closed: a client that cannot list keeps the files
+                log.warning("acquire.preprod_purge.listing_failed", error=type(exc).__name__)
+                self._entries = None
+        return self._entries
+
+    def forget(self, info_hash: str) -> None:
+        """Drop a torrent the run deleted from the listing.
+
+        Args:
+            info_hash: Its hash, in any letter case.
+        """
+        if self._entries is not None:
+            self._entries = [entry for entry in self._entries if entry.hash.lower() != info_hash.lower()]
 
 
 class _PurgeClient(Protocol):
@@ -204,7 +256,7 @@ def purge_preprod_downloads(
     dry_run: bool,
     max_purged: int,
     event_bus: EventBus,
-    journal: Callable[[Path], None],
+    journal: PurgeJournal,
 ) -> list[PurgeDecision]:
     """Remove the preprod's completed torrents whose seed obligation is written as met.
 
@@ -216,8 +268,9 @@ def purge_preprod_downloads(
         dry_run: When ``True``, decide and report only: no delete, no release, no journal.
         max_purged: The most torrents this run purges; the next met ones are kept at the cap.
         event_bus: Bus the one :class:`PreprodPurgeCompleted` of the run is emitted on.
-        journal: Records one destruction, given the content path the client deleted;
-            called once per purged torrent, never in a dry run.
+        journal: Traces one destruction, given the content path: its ``intent`` before the client's
+            delete (a torrent whose intent cannot be written is kept), then ``done``, or ``unknown``
+            when the delete raised. Never called in a dry run.
 
     Returns:
         One :class:`PurgeDecision` per completed torrent of the scope's category, in
@@ -232,6 +285,7 @@ def purge_preprod_downloads(
     scope = _require_scope(config)
     items = scoped(client.get_completed(), scope)
     entry_tracker = EntryTracker(config)
+    whole = _WholeClient(client)
 
     decisions: list[PurgeDecision] = []
     purged = 0
@@ -242,6 +296,8 @@ def purge_preprod_downloads(
             config,
             item,
             scope,
+            whole=whole,
+            journal=journal,
             rule_unknown=entry_tracker.rule_unknown(item),
             now=now,
             dry_run=dry_run,
@@ -258,6 +314,7 @@ def purge_preprod_downloads(
         if decision.verdict is PurgeVerdict.PURGED:
             purged += 1
             if not dry_run:
+                whole.forget(item.hash)
                 _record(store, journal, item, decision.obligation_id, now)
 
     kept = len(decisions) - purged
@@ -273,6 +330,8 @@ def _decide(
     item: TorrentItem,
     scope: TorrentScope,
     *,
+    whole: _WholeClient,
+    journal: PurgeJournal,
     rule_unknown: bool,
     now: int,
     dry_run: bool,
@@ -286,6 +345,8 @@ def _decide(
         config: The loaded preprod configuration.
         item: The torrent.
         scope: The preprod's scope.
+        whole: The whole client's listing, read once for the run.
+        journal: The destruction journal: the intent is written before the delete.
         rule_unknown: Whether the torrent's tracker declares no economy (the shared predicate's tracker arm).
         now: Unix epoch seconds of the run (logged on a failed delete).
         dry_run: When ``True``, the client is never asked to delete.
@@ -328,26 +389,51 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_CAP, obligation_id)
     # « Another entry holds these files » is read on the WHOLE client: the store's pairs know this
     # instance's cross-seeds, not the entry another instance has on the same files.
-    held = _held_elsewhere(client, item)
+    held = _held_elsewhere(client, whole, item)
     if held is None:
         return _kept(PurgeVerdict.KEPT_CLIENT_ERROR, obligation_id)
     if held:
         return _kept(PurgeVerdict.KEPT_HELD_ELSEWHERE, obligation_id)
 
     if not dry_run:
+        if item.content_path is not None:
+            # The intent BEFORE the act: files that go with no row to say so are gone untraced.
+            try:
+                journal(item.content_path, "intent")
+            except Exception as exc:  # noqa: BLE001 — a journal that cannot write keeps the torrent
+                log.error("acquire.preprod_purge.journal_failed", info_hash=item.hash, error=str(exc))
+                return _kept(PurgeVerdict.KEPT_JOURNAL_UNAVAILABLE, obligation_id)
         try:
             client.delete(item.hash, delete_files=True)
         except Exception as exc:  # noqa: BLE001 — fail-closed: a refused delete keeps the torrent unmarked
             log.error("acquire.preprod_purge.delete_failed", info_hash=item.hash, now=now, error=str(exc))
+            _close(journal, item, "unknown")
             return _kept(PurgeVerdict.KEPT_CLIENT_ERROR, obligation_id)
     return _kept(PurgeVerdict.PURGED, obligation_id)
 
 
-def _held_elsewhere(client: _PurgeClient, item: TorrentItem) -> bool | None:
+def _close(journal: PurgeJournal, item: TorrentItem, stage: PurgeStage) -> None:
+    """Close the intent written for *item*, best-effort: an intent no row closes reads as an act stopped part-way.
+
+    Args:
+        journal: The destruction journal.
+        item: The torrent whose intent was written.
+        stage: ``done`` (the act's own row) or ``unknown`` (the delete raised).
+    """
+    if item.content_path is None:
+        return
+    try:
+        journal(item.content_path, stage)
+    except Exception as exc:  # noqa: BLE001 — the closing row never undoes the act it records
+        log.error("acquire.preprod_purge.journal_failed", info_hash=item.hash, stage=stage, error=str(exc))
+
+
+def _held_elsewhere(client: _PurgeClient, whole: _WholeClient, item: TorrentItem) -> bool | None:
     """Say whether another entry of the whole client holds any of the torrent's files.
 
     Args:
-        client: The shared torrent client, listed whole (every instance's entries).
+        client: The shared torrent client (the files of an entry are read through it).
+        whole: The whole client's listing (every instance's entries), read once for the run.
         item: The torrent about to be purged with its files.
 
     Returns:
@@ -355,10 +441,8 @@ def _held_elsewhere(client: _PurgeClient, item: TorrentItem) -> bool | None:
         itself (an empty or partial answer): unsure keeps.
     """
     info_hash = item.hash.lower()
-    try:
-        listed = list_whole(client)
-    except Exception as exc:  # noqa: BLE001 — fail-closed: a client that cannot list keeps the files
-        log.warning("acquire.preprod_purge.listing_failed", info_hash=item.hash, error=type(exc).__name__)
+    listed = whole.entries()
+    if listed is None:
         return None
     if info_hash not in {entry.hash.lower() for entry in listed}:
         log.warning("acquire.preprod_purge.listing_failed", info_hash=item.hash, error="torrent_not_listed")
@@ -366,10 +450,11 @@ def _held_elsewhere(client: _PurgeClient, item: TorrentItem) -> bool | None:
     return FileFootprints(client).held_elsewhere(item, (info_hash,), listed)
 
 
-def _record(
-    store: AcquireStore, journal: Callable[[Path], None], item: TorrentItem, obligation_id: int | None, now: int
-) -> None:
-    """Release the purged torrent's obligation and journal its content path (each failure logged).
+def _record(store: AcquireStore, journal: PurgeJournal, item: TorrentItem, obligation_id: int | None, now: int) -> None:
+    """Close the purged torrent's intent and release its obligation (each failure logged).
+
+    The release stays AFTER the delete: it says the torrent is gone from the client, which is only
+    true then.
 
     The torrent is already gone from the client: a failure here is logged, never
     raised, so the run goes on (the sweep releases a row whose torrent stays absent).
@@ -381,17 +466,13 @@ def _record(
         obligation_id: Its obligation row, or ``None`` when it had none.
         now: Unix epoch seconds stamped as ``released_at``.
     """
+    _close(journal, item, "done")
     if obligation_id is not None:
         try:
             # The purge removes the torrent itself: the contract's « by any other way ».
             store.seed.release(obligation_id, now, "goneFromClient")
         except Exception as exc:  # noqa: BLE001 — the delete happened; the sweep will release the row
             log.error("acquire.preprod_purge.release_failed", info_hash=item.hash, error=str(exc))
-    if item.content_path is not None:
-        try:
-            journal(item.content_path)
-        except Exception as exc:  # noqa: BLE001 — a journal failure never undoes the delete it records
-            log.error("acquire.preprod_purge.journal_failed", info_hash=item.hash, error=str(exc))
 
 
-__all__ = ["PurgeDecision", "PurgeVerdict", "purge_preprod_downloads"]
+__all__ = ["PurgeDecision", "PurgeJournal", "PurgeStage", "PurgeVerdict", "purge_preprod_downloads"]

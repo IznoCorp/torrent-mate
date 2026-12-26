@@ -14,7 +14,14 @@ from personalscraper.conf.environment import Environment, StoreName, current_env
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.i18n import t
-from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, record_destruction
+from personalscraper.indexer.destructive_journal import (
+    INTENT_PREFIX,
+    OP_DELETE,
+    UNKNOWN_PREFIX,
+    journal_reachable,
+    record_destruction,
+    record_destruction_strict,
+)
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -29,6 +36,8 @@ DEFAULT_MAX_PURGED = 20
 
 #: ``destructive_op.actor`` of the preprod purge's journal rows.
 _PURGE_ACTOR = "preprod-purge"
+#: What the intent and ``unknown`` rows say of the act.
+_PURGE_DETAIL = "torrent and files removed from the client"
 
 
 def environment_refusal() -> str | None:
@@ -45,25 +54,33 @@ def environment_refusal() -> str | None:
     return t("cli_acquisition.seed.purge.not_sandbox", env=env.value)
 
 
-def _purge_journal(app_db: Path) -> Callable[[Path], None]:
+def _purge_journal(app_db: Path) -> PurgeJournal:
     """Build the purge's destruction journal over the environment's ``app`` store.
 
-    The purge refuses to run while the journal does not answer, so the check here only
-    covers a store removed mid-run (logged: the delete it records already happened).
+    The intent is written BEFORE the client's delete and raises when it cannot be: the purge then
+    keeps the torrent. The row that closes it (the act's own, or ``unknown:`` when the delete
+    raised) is best-effort: an intent no row closes reads as an act stopped part-way.
 
     Args:
         app_db: The environment's ``app`` store (``Config.app_db_path``).
 
     Returns:
-        A callable recording one ``delete`` row, actor ``preprod-purge``, per content path.
+        A callable recording one ``delete`` row, actor ``preprod-purge``, per content path and stage.
     """
     run_uid = current_run_uid()
 
-    def journal(path: Path) -> None:
+    def journal(path: Path, stage: PurgeStage) -> None:
+        if stage == "intent":
+            detail = f"{INTENT_PREFIX}{_PURGE_DETAIL}"
+            record_destruction_strict(
+                app_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, detail=detail, run_uid=run_uid
+            )
+            return
         if not app_db.is_file():
             log.warning("seed_purge_journal_unavailable", db_path=str(app_db), path=str(path))
             return
-        record_destruction(app_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, run_uid=run_uid)
+        detail_after = f"{UNKNOWN_PREFIX}{_PURGE_DETAIL}" if stage == "unknown" else None
+        record_destruction(app_db, op=OP_DELETE, path=path, actor=_PURGE_ACTOR, detail=detail_after, run_uid=run_uid)
 
     return journal
 
