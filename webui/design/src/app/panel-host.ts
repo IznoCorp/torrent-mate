@@ -20,6 +20,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
+import { panelLeft, panelOpened } from "../lib/panel-opening";
 import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
@@ -75,6 +76,10 @@ let onCurrentEntry = false;
    cache as it WAS, and putting that back would redraw the same stale sheet. */
 let openKind: string | null = null;
 let openSubject = "";
+
+/* WHAT THE PANEL ON SCREEN IS ABOUT, null while none is: the same subject drawn again is the same opening, whose
+   fields keep what is typed; another one, or the same after a close, is a new one (`lib/panel-opening.ts`). */
+let shownSubject: string | null = null;
 
 /**
  * Runs a producer's open with the history write suppressed.
@@ -136,6 +141,13 @@ function openPanel(
   // Wrapping the opening WITHOUT the carry would have been worse than nothing:
   // the sheet already slides up in its own stylesheet, and a view transition
   // over it is the same two-systems-one-element defect the hero paid for.
+  const subject = produced ? `${produced.kind}:${produced.subject}` : descriptor.address ?? descriptor.title;
+  const wasOpen = isPanelOpen();
+  if (!wasOpen || subject !== shownSubject) {
+    if (wasOpen) panelLeft();
+    panelOpened();
+    shownSubject = subject;
+  }
   flushSync(() =>
     store.write({ panelDescriptor: descriptor, panelOpen: true }),
   );
@@ -175,6 +187,8 @@ function closePanel(pop?: boolean): void {
   if (!isPanelOpen()) return;
   openKind = null;
   openSubject = "";
+  shownSubject = null;
+  panelLeft();
   flushSync(() => store.write({ panelOpen: false }));
   // `pop` means the entry is already being popped by the gesture that got us
   // here; otherwise the layer unwinds its own, through the ladder's latch.

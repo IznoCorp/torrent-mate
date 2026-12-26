@@ -13,7 +13,8 @@
 // ONE DERIVATION, read by the card's foot, its panel and its journey (one card, one behaviour, R43).
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { dialog, icons, panel, toast } from "../../lib/shell-doors";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
+import { dialog, icons, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
@@ -140,6 +141,7 @@ export async function setEpisodeAside(title: string, unit: SetAsideUnit | null):
     i18next.t(`verbs.acquisition.episodeSetAside.${word}`, { title, unit: unit === null ? "" : unitSaid(unit) });
   // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
   if (unit === null) return void toast?.show({ message: say("refused") });
+  const tappedIn = currentPanel();
   const sent = await sendVerb(
     "POST", `/api/v1/acquisition/followed/${followSegment(unit.key)}/seasons/${unit.season}/set-aside`,
     { episode: unit.episode });
@@ -155,7 +157,7 @@ export async function setEpisodeAside(title: string, unit: SetAsideUnit | null):
     return void toast?.show({ message: say("failed") });
   }
   // THE SHEET IT WAS ASKED FROM speaks of a card that is gone: it leaves with it.
-  panel?.close();
+  closePanelOf(tappedIn);
   for (const queryKey of MOVED) await sharedQueryClient?.invalidateQueries({ queryKey });
   toast?.show({ message: say("done") });
 }

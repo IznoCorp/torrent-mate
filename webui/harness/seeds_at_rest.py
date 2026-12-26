@@ -331,10 +331,10 @@ async def main():
             await page.wait_for_timeout(SETTLED)
             await page.click(f'[data-setting="{moved["identity"]}"]')
             await page.wait_for_timeout(SETTLED)
-            # A SWITCH FILES ITS EDIT ON THE TAP that changes it — there is
-            # nothing held back for a « Valider » to release, which is why the
-            # panel offers none for this kind.
+            # « VALIDER » ALONE FILES THE CHANGE, and closes the panel on it.
             await page.click('#sheetin [data-part="field/toggle"]')
+            await page.wait_for_timeout(SETTLED)
+            await page.click('#sheetin [data-commitsetting]')
             await page.wait_for_timeout(SETTLED)
             for _ in range(4):
                 if "panel=" not in await page.evaluate("()=>location.search"):
@@ -375,6 +375,8 @@ async def main():
                 await page.click(f'[data-setting="{ordinary["identity"]}"]')
                 await page.wait_for_timeout(SETTLED)
                 await page.click('#sheetin [data-part="field/toggle"]')
+                await page.wait_for_timeout(SETTLED)
+                await page.click('#sheetin [data-commitsetting]')
                 await page.wait_for_timeout(SETTLED)
                 for _ in range(4):
                     if "panel=" not in await page.evaluate("()=>location.search"):

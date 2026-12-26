@@ -7,12 +7,13 @@
 // `panel-setting.ts`, `panel-secret.ts`, `panel-field.tsx` — so this file grows
 // no producer and imports no other feature.
 import { fillPendingEditsDoor } from "../../lib/pending-edits-door";
-import { panel } from "../../lib/shell-doors";
+import i18next from "i18next";
+import { panel, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { registerVerb } from "../../lib/verbs";
 import { settingIdentifier } from "./catalog";
 import { settingsVerbs } from "./panel-setting";
-import { changeSetting, rawValue } from "./pending-edits";
+import { addListItem, changeSetting, draftSetting, drawnValue } from "./pending-edits";
 import { heldSettings, renewPins } from "./queries";
 import type { Setting } from "./types";
 import { SETTINGS_STATE } from "./state";
@@ -31,19 +32,19 @@ function heldSetting(identifier: string): Setting | undefined {
 }
 
 /**
- * Files a list setting changed by one item, and re-produces its panel.
+ * Changes the list a setting's panel draws, and re-produces the panel: « Valider » files it.
  *
  * Args:
  *     identifier: The list setting's `<file>:<key>`.
  *     change: What happens to the list's items, in place.
  */
-function fileList(identifier: string, change: (items: unknown[]) => void): void {
+function changeList(identifier: string, change: (items: unknown[]) => void): void {
   const setting = heldSetting(identifier);
   if (setting === undefined) return;
-  const drawn = rawValue(setting);
+  const drawn = drawnValue(setting);
   const items = Array.isArray(drawn) ? [...(drawn as unknown[])] : [];
   change(items);
-  changeSetting(identifier, items);
+  draftSetting(identifier, items);
   panel.produce("setting", identifier);
 }
 
@@ -57,17 +58,18 @@ registerVerb("setting", (identifier) => {
 // replacing it. The producer takes the KEY and reads the layer's answer itself.
 registerVerb("secret", (key) => panel.produce("secret", key));
 
-// A switch carries the value it would file (`data-to`) beside the setting it
+// A switch carries the value it turns to (`data-to`) beside the setting it
 // edits (`data-field`); the field alone is an input, and answers nothing here.
+// Nothing is filed: the panel draws it turned, and « Valider » files it.
 registerVerb("to", (target, element) => {
   const identifier = element.dataset.field ?? "";
   if (heldSetting(identifier) === undefined) return;
-  changeSetting(identifier, target === "oui");
+  draftSetting(identifier, target === "oui");
   panel.produce("setting", identifier);
 });
 
 registerVerb("deletefield", (identifier, element) =>
-  fileList(identifier, (items) => {
+  changeList(identifier, (items) => {
     items.splice(Number(element.dataset.index), 1);
   }));
 
@@ -77,17 +79,26 @@ registerVerb("movefield", (identifier, element) => {
   const from = Number(element.dataset.index);
   const to = from + Number(element.dataset.by);
   const setting = heldSetting(identifier);
-  const drawn = setting === undefined ? undefined : rawValue(setting);
+  const drawn = setting === undefined ? undefined : drawnValue(setting);
   if (!Array.isArray(drawn) || to < 0 || to >= drawn.length || from < 0 || from >= drawn.length) return;
-  fileList(identifier, (items) => {
+  changeList(identifier, (items) => {
     items.splice(to, 0, ...items.splice(from, 1));
   });
 });
 
 // « AJOUTER » OPENS AN EMPTY ROW, and files nothing: the value is the person's to type. It used to push the words
-// « valeur N » into the list, which the save then wrote into the configuration.
+// « valeur N » into the list, which the save then wrote into the configuration. With a row open, it takes the row's
+// value into the list drawn and opens the next one; a value refused keeps its row (`addListItem` says why).
 registerVerb("addfield", (identifier) => {
   if (heldSetting(identifier) === undefined) return;
+  if (SETTINGS_STATE.adding === identifier) {
+    const row = document.querySelector<HTMLInputElement>(
+      `#sheetin [data-part="field/list-input"][data-field="${CSS.escape(identifier)}"]`);
+    if (row !== null && row.value.trim() === "") {
+      return void toast?.show({ message: i18next.t("settings.field.emptyRow") });
+    }
+    if (row !== null && !addListItem(identifier, row.value)) return;
+  }
   SETTINGS_STATE.adding = identifier;
   panel.produce("setting", identifier);
 });

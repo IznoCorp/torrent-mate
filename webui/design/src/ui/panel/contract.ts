@@ -41,11 +41,6 @@ export type Action = {
   mentionBeside?: boolean;
   infobulle?: string;
   /**
-   * Another number is another button, at the same place and under the same verb: the producer changes it
-   * when the act a press began must not be ended by that press's click on the panel it re-produced.
-   */
-  renewal?: number;
-  /**
    * The press leaves the focus where it is: a field the person typed in keeps it, and its keyboard, until the
    * act's own verb has read it. Without it the press blurs the field before its click.
    */

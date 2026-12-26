@@ -12,7 +12,8 @@
 // once (`via` = `request`) — the server refuses anyone else (`acquisition.not_requester`).
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { dialog, icons, panel, toast } from "../../lib/shell-doors";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
+import { dialog, icons, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
@@ -148,6 +149,7 @@ async function dropRequest(title: string, key: string | null, left = false): Pro
   const say = (word: string) => i18next.t(`verbs.acquisition.requestDrop.${word}`, { title });
   // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
   if (key === null) return void toast?.show({ message: say("refused") });
+  const tappedIn = currentPanel();
   const sent = await sendVerb("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`);
   // HELD: the outbox keeps the leave, the request goes on until it is sent, and nothing is read again.
   if (sent.kind === "held") return void toast?.show({ message: say("held") });
@@ -161,7 +163,7 @@ async function dropRequest(title: string, key: string | null, left = false): Pro
     return void toast?.show({ message: say("failed") });
   }
   // THE SHEET IT WAS DROPPED FROM speaks of a card that is gone: it leaves with it.
-  panel?.close();
+  closePanelOf(tappedIn);
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
   toast?.show({ message: say(left ? "doneLeft" : "done") });
 }

@@ -69,7 +69,7 @@ async def main():
                 """()=>{const topics = window.__queries
                     ?.getQueryData(['/api/v1/config/schema']) || [];
                   const text = topics.flatMap((one) => one.settings)
-                    .find((one) => one.type === 'path' || one.type === 'text');
+                    .find((one) => one.type === 'boolean');
                   return text ? (text.file + ':' + text.key) : null;}""")
             if typed and await page.query_selector(f'[data-setting="{typed}"]'):
                 row = typed
@@ -77,7 +77,7 @@ async def main():
             await page.evaluate("()=>history.back()")
             await page.wait_for_timeout(420)
         if not row:
-            journal.check("a rubric holding a setting one can type into is drawn",
+            journal.check("a rubric holding a switch is drawn",
                           False, f"none among {rubrics}")
             journal.summary()
             return
@@ -88,18 +88,17 @@ async def main():
         journal.check("the row opens its setting panel", opened["panel"],
                       f"{opened}")
 
-        # THREE EDITS MADE THE WAY A READER MAKES THEM: into the panel's own
-        # field, filed by the field's own `change` as the focus leaves it.
+        # THREE EDITS MADE THE WAY A READER MAKES THEM: on the panel's own
+        # switch, which re-produces the panel at each tap, and the re-production
+        # is the subject. A typed text re-produces nothing: only « Valider »
+        # files it, and closes the panel on a value it takes.
         # `window.__changeSetting` was used first and the rule went GREEN — the
         # seam writes the pending edit without re-producing the panel, so it
-        # measured a path that cannot stack an entry at all. The field's change
-        # is what re-produces, and the re-production is the subject. « Valider »
-        # is not the gesture here: it closes the panel on a value it takes.
+        # measured a path that cannot stack an entry at all.
         for attempt in range(3):
-            await page.fill('#sheetin [data-part="field/input"]', f"/tmp/r189-{attempt}")
-            await page.locator('#sheetin [data-part="field/input"]').blur()
+            await page.click('#sheetin [data-part="field/toggle"]')
             await page.wait_for_timeout(320)
-            if not await page.query_selector('#sheetin [data-part="field/input"]'):
+            if not await page.query_selector('#sheetin [data-part="field/toggle"]'):
                 # The panel closed on an edit filed, which is a different
                 # behaviour from the one under test — said rather than worked around.
                 journal.check(f"the panel stands through edit {attempt + 1}",

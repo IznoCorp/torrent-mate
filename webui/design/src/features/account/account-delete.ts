@@ -13,6 +13,7 @@ import { accountsQuery } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
 import { bypassesRights } from "../../lib/rights";
 import { HELD, send } from "../../lib/query-client";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { dialog, panel, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
@@ -81,7 +82,8 @@ function askToDelete(client: QueryClient, account: Schemas["AccountSummary"]): v
  * @param account The account.
  */
 async function deleteAccount(client: QueryClient, account: Schemas["AccountSummary"]): Promise<void> {
-  const flown = fly(ROSTER_CHANGE, `account-delete:${account.id}`, () => deleted(client, account));
+  const tappedIn = currentPanel();
+  const flown = fly(ROSTER_CHANGE, `account-delete:${account.id}`, () => deleted(client, account, tappedIn));
   // « Suppression… » ON THE PANEL STILL OPEN, from the confirmation to the answer; a refusal gives the button back.
   panel?.redraw();
   if ((await flown) !== IN_FLIGHT) panel?.redraw();
@@ -92,11 +94,12 @@ async function deleteAccount(client: QueryClient, account: Schemas["AccountSumma
  *
  * @param client The cache.
  * @param account The account.
+ * @param tappedIn The panel the deletion was asked from.
  */
-async function deleted(client: QueryClient, account: Schemas["AccountSummary"]): Promise<void> {
+async function deleted(client: QueryClient, account: Schemas["AccountSummary"], tappedIn: number): Promise<void> {
   try {
     const answer = await send("DELETE", `/api/v1/accounts/${encodeURIComponent(account.id)}`);
-    panel?.close();
+    closePanelOf(tappedIn);
     if (answer === HELD) return;
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     // THE CARDS THAT NAME IT say it is removed at their next draw.

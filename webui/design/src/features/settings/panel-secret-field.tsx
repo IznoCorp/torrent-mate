@@ -51,4 +51,6 @@ function SecretKeyBlock({
   );
 }
 
-registerBlock("secretKey", (block) => <SecretKeyBlock block={block} />);
+// KEYED BY THE SECRET, under the panel's own key by opening (`ui/sheet.tsx`): the panel reuses its nodes, and what is
+// typed for one secret must never stand in, nor be sent for, another.
+registerBlock("secretKey", (block) => <SecretKeyBlock key={block.key} block={block} />);

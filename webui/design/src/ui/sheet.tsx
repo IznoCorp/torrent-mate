@@ -16,10 +16,11 @@
 // not an absence — the CSS transition that carries the sheet in and out needs
 // both states on the same element, and the legacy `#sheetin` likewise kept its
 // content after closing.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { closeLayers } from "../app/layers";
 import { useUiState } from "../lib/store-access";
 import { feedback } from "../lib/feedback";
+import { panelOpening } from "../lib/panel-opening";
 import { isDesktop } from "../app/rail";
 import { PanelContent } from "../ui/panel";
 import type { PanelDescriptor } from "../ui/panel/contract";
@@ -32,6 +33,19 @@ const CLOSE_THRESHOLD = 70;
 // THE AXIS THE SHEET LEAVES BY: down on a phone, to the right on a desktop, where it is a side
 // sheet (DECIDED 3) — the drag follows the edge the sheet is anchored to. `dy` is the travel along it.
 type Drag = { y: number; dy: number; axis: "x" | "y" };
+
+/**
+ * The content of the panel opened.
+ *
+ * KEYED BY THE OPENING: a field typed in one panel is never the next one's, whatever its kind; one drawn again is the
+ * same field, with what is being typed in it.
+ *
+ * @param descriptor The panel's facts.
+ * @returns Its content.
+ */
+export function openedContent(descriptor: PanelDescriptor): ReactElement {
+  return <PanelContent key={panelOpening()} descriptor={descriptor} />;
+}
 
 export function Sheet({
   close,
@@ -247,7 +261,7 @@ export function Sheet({
           // at that instant and not afterwards.
           onScroll={(event) => setAtTop(event.currentTarget.scrollTop === 0)}
         >
-          {descriptor ? <PanelContent descriptor={descriptor} /> : null}
+          {descriptor ? openedContent(descriptor) : null}
         </div>
       </div>
     </>
