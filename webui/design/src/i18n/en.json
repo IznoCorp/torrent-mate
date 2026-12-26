@@ -1078,9 +1078,16 @@
       "inForce": "In force: {{floor}} — the highest quality requested by those who can choose it.",
       "inForceDefault": "the default profile",
       "audioHint": "A release must carry at least one of the checked tracks. At least one track stays checked.",
-      "followNote": "This follow sets one thing: your minimum resolution. The accepted audio tracks are set for every follow, in the default profile (Settings).",
+      "followNote": "This follow sets two things: your minimum resolution, and an exception to the French-audio rule. The audio every other follow accepts is set in the default profile (Settings).",
       "defaultNote": "The default profile sets the audio tracks a release must carry, for every follow. The minimum resolution is set follow by follow.",
       "savedFollow": "Saved. In force: {{floor}}.",
+      "exceptionHeading": "VOSTFR exception",
+      "exceptionHint": "French audio stays the rule of every follow. Tick this for this one to also accept the original version with French subtitles; a French version always comes first.",
+      "acceptSubtitles": "Accept VOSTFR",
+      "acceptSubtitlesHint": "For this follow only",
+      "exceptionInForce": "VOSTFR accepted for this follow.",
+      "savedException": "Saved. VOSTFR accepted for this follow: its waiting requests will be searched again.",
+      "savedNoException": "Saved. This follow only accepts French audio again.",
       "savedDefault": "Saved: the next automatic search will apply it.",
       "restartOwed": "The rest of the service will apply it after a restart, offered in Settings.",
       "held": "Not saved yet: the write will go out when the network is back.",
@@ -2859,6 +2866,7 @@
       "correct": "Correct"
     },
     "card": {
+      "subtitlesAccepted": "VOSTFR accepted",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -3396,6 +3404,7 @@
       "pausedForAll": "Paused: every requester who can pause it has asked for it.",
       "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it.",
       "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open.",
+      "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
       "replacing": "Replacement asked: the version in place stays in your library until the new one is filed."
     },
     "reassign": {

@@ -1078,9 +1078,16 @@
       "inForce": "En vigueur : {{floor}} — la plus haute qualité demandée par ceux qui peuvent la choisir.",
       "inForceDefault": "le profil par défaut",
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
-      "followNote": "Ce suivi règle une chose : votre résolution minimale. Les pistes audio acceptées se règlent pour tous les suivis, dans le profil par défaut (Réglages).",
+      "followNote": "Ce suivi règle deux choses : votre résolution minimale, et une exception à la règle du français. Les pistes audio de tous les autres suivis se règlent dans le profil par défaut (Réglages).",
       "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
       "savedFollow": "Enregistré. En vigueur : {{floor}}.",
+      "exceptionHeading": "Exception VOSTFR",
+      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que celui-ci accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
+      "acceptSubtitles": "Accepter la VOSTFR",
+      "acceptSubtitlesHint": "Pour ce suivi seulement",
+      "exceptionInForce": "VOSTFR acceptée pour ce suivi.",
+      "savedException": "Enregistré. VOSTFR acceptée pour ce suivi : ses demandes en attente vont être recherchées de nouveau.",
+      "savedNoException": "Enregistré. Ce suivi n'accepte plus que le français.",
       "savedDefault": "Enregistré : la prochaine recherche automatique l'appliquera.",
       "restartOwed": "Le reste du service l'appliquera après un redémarrage, proposé dans Réglages.",
       "held": "Pas encore enregistré : l'écriture partira au retour du réseau.",
@@ -2859,6 +2866,7 @@
       "correct": "Corriger"
     },
     "card": {
+      "subtitlesAccepted": "VOSTFR acceptée",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -3396,6 +3404,7 @@
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
+      "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
       "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
     },
     "reassign": {

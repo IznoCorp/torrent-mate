@@ -229,6 +229,19 @@ describe("the quality screen opened on a follow", () => {
     expect(text).not.toContain("Deux verrous"); // french-ok: the heading of the two switches nothing stored
   });
 
+  it("offers the VOSTFR exception of this follow alone, unticked while the follow keeps the common rule", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    const plain = await readQualityScreen();
+    expect(plain.html).toMatch(/<button[^>]*aria-checked="false"[^>]*data-qexception=""/);
+    expect(plain.text).not.toContain(i18next.t("screens.profile.exceptionInForce"));
+
+    held.follow = { ...DUNE, subtitlesAccepted: true };
+    const excepted = await readQualityScreen();
+    expect(excepted.html).toMatch(/<button[^>]*aria-checked="true"[^>]*data-qexception=""/);
+    expect(excepted.text).toContain(i18next.t("screens.profile.exceptionInForce"));
+  });
+
   it("carries an act on « Enregistrer », never a sentence", async () => {
     route.name = "tmdb:438631";
     held.follow = DUNE;

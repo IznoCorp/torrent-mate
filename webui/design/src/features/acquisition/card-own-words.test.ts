@@ -35,6 +35,13 @@ describe("a card says its own request", () => {
     expect(said).toContain(i18next.t(`screens.acquisition.pickHeld.${pickHeld}`));
   });
 
+  it("says the VOSTFR exception asked for it alone, and nothing on a card of the common rule", () => {
+    const label = i18next.t("surfaces.card.subtitlesAccepted");
+
+    expect(words(mediumCardMarkup(card({ subtitlesAccepted: true })))).toContain(label);
+    expect(words(mediumCardMarkup(card({})))).not.toContain(label);
+  });
+
   it("never says a release a cost limit refused is gone", () => {
     const said = words(mediumCardMarkup(card({ pickHeld: "over_size" })));
 

@@ -114,6 +114,8 @@ export type MediumCard = {
   releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
   pickHeld?: Schemas["HeldPick"];
+  /** This acquisition also takes a release subtitled in French: the exception a person asked for it alone. */
+  subtitlesAccepted?: boolean;
   /** What its OWN last search found and which demand refused it (row 886). */
   searchRefusals?: Schemas["SearchRefusals"];
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
@@ -580,7 +582,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     chip: medium.closure ? { tone: CLOSED_TONE, label: i18next.t("surfaces.ladder.closed") }
       : onLadder ? onLadder.chip : medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null,
     rating: medium.note != null ? String(medium.note) : undefined,
-    caption: medium.caption,
+    // THE VOSTFR EXCEPTION IS SAID ON ITS CARD: every other acquisition is French only.
+    caption: [medium.caption, medium.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : null]
+      .filter(Boolean).join(" · ") || undefined,
     fresh: medium.fresh ? i18next.t("surfaces.card.freshTag") : undefined,
     // THE LINE IS COMPOSED FROM THE ANSWER — its name and where the asking
     // happened — never from a constant (§13).

@@ -149,6 +149,8 @@ export function FollowsTab(): ReactElement {
               { count: follow.searches },
             )
           : null,
+        // THE EXCEPTION A PERSON ASKED FOR IT ALONE is said on its card: every other follow is French only.
+        follow.subtitlesAccepted === true ? t("surfaces.card.subtitlesAccepted") : null,
       ]
         .filter(Boolean)
         .join(" · ") || undefined,
