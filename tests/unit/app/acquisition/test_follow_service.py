@@ -1372,3 +1372,113 @@ class TestThePosters:
         }
         card = world.store.follow.card(legacy)
         assert card is not None and card.poster_url == "https://artworks.example/350665.jpg"
+
+
+class TestHeldPick:
+    """A follow's ``pick_held``: why the release a person picked for one of its waiting rows was not taken."""
+
+    @pytest.mark.parametrize(
+        ("reason", "said"),
+        [
+            ("chosen_release_over_size", "over_size"),
+            ("chosen_release_not_freeleech", "not_freeleech"),
+            ("chosen_release_gone", "gone"),
+            ("chosen_release_failed", "failed"),
+        ],
+    )
+    def test_a_row_held_for_a_pick_says_which_hold(self, world: FollowWorld, reason: str, said: str) -> None:
+        """The limit that refused the pick is said by the follow, never left in the log alone."""
+        row = _create(world, ALICE)
+        held = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="available", outcome="available")
+        world.store.wanted.record_grab_failure(held, reason, NOW - 60)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.pick_held == said
+
+    def test_a_failure_that_holds_nothing_is_no_held_pick(self, world: FollowWorld) -> None:
+        """An ordinary failed grab (the engine's own choice) holds no row: nothing is said of a pick."""
+        row = _create(world, ALICE)
+        failed = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="available", outcome="available")
+        world.store.wanted.record_grab_failure(failed, "fetch_failed", NOW - 60)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.pick_held is None
+
+    def test_a_row_no_longer_waiting_to_be_taken_says_nothing(self, world: FollowWorld) -> None:
+        """A row whose release was grabbed since is the pick met."""
+        row = _create(world, ALICE)
+        grabbed = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="available")
+        world.store.wanted.record_grab_failure(grabbed, "chosen_release_over_size", NOW - 60)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.pick_held is None
+
+
+class TestUpToDateBesideAnAsk:
+    """« À jour » is never said beside an ask still waiting on a search (row 895)."""
+
+    def test_a_show_whose_aired_episodes_are_held_and_one_ask_waits_is_not_up_to_date(self, world: FollowWorld) -> None:
+        """Every aired episode is held and a season row still waits on a search: the follow reads « pending »."""
+        row = world.legacy_follow(MediaRef(tvdb_id=81189), title="Breaking Bad")
+        world.aired(row, [(1, 1, "2026-01-01"), (1, 2, "2026-01-08")])
+        world.ownership.pairs = {(1, 1), (1, 2)}
+        world.searched_row(row, 2, last_search_at=NOW - 3_600, outcome="no_candidates")
+
+        (view,) = world.follows.read_follows(actor(DAVE))
+
+        assert view.ask_counts == AskCounts(found_nothing=1, all_filtered=0, inconclusive=0, not_searched=0)
+        assert view.status == "pending"
+
+    def test_an_ask_never_searched_reads_unverified(self, world: FollowWorld) -> None:
+        """A waiting row no search visited yet is not known: « unverified », never « à jour »."""
+        row = world.legacy_follow(MediaRef(tvdb_id=81189), title="Breaking Bad")
+        world.aired(row, [(1, 1, "2026-01-01")])
+        world.ownership.pairs = {(1, 1)}
+        world.searched_row(row, 2, last_search_at=None)
+
+        (view,) = world.follows.read_follows(actor(DAVE))
+
+        assert view.status == "unverified"
+
+    def test_a_show_with_no_waiting_ask_stays_up_to_date(self, world: FollowWorld) -> None:
+        """The control: nothing waits, every aired episode is held."""
+        row = world.legacy_follow(MediaRef(tvdb_id=81189), title="Breaking Bad")
+        world.aired(row, [(1, 1, "2026-01-01")])
+        world.ownership.pairs = {(1, 1)}
+
+        (view,) = world.follows.read_follows(actor(DAVE))
+
+        assert view.status == "up_to_date"
+
+
+class TestRemovalEndsWhatWillNeverArrive:
+    """Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take."""
+
+    def test_a_grabbed_ask_the_watch_will_never_take_is_closed_and_its_torrent_left(self, world: FollowWorld) -> None:
+        """The request ends with the follow; nothing is asked of the client, the torrent keeps seeding."""
+        row = _create(world, ALICE)
+        kept = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="available")
+        coming = world.searched_row(row, 2, last_search_at=NOW - 3_600, status="grabbed", outcome="available")
+        world.grabbed(kept, "k" * 40)
+        world.grabbed(coming, "c" * 40)
+        world.never_taken = {"k" * 40}
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert world.status(kept) == "abandoned"
+        assert world.status(coming) == "grabbed", "a download on its way still lands"
+        assert world.asked_of_client == [{"k" * 40, "c" * 40}], "one read of the client, and no write"
+
+    def test_a_client_that_does_not_answer_closes_nothing(self, world: FollowWorld) -> None:
+        """Unknown is not « never taken »: the ask is left to the reconciliation, as before."""
+        row = _create(world, ALICE)
+        kept = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="available")
+        world.grabbed(kept, "k" * 40)
+        world.never_taken = set()
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert world.status(kept) == "grabbed"

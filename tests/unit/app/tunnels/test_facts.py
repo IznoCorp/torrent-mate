@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +18,13 @@ from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.tunnels.facts import AcquireFacts, AcquireTrackers, ProvenanceGrabDates, SharedTorrentClient
+from personalscraper.app.tunnels.facts import (
+    AcquireFacts,
+    AcquireTrackers,
+    NeverTaken,
+    ProvenanceGrabDates,
+    SharedTorrentClient,
+)
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
 from personalscraper.conf.models.api_config import TorrentScope
@@ -963,3 +969,107 @@ class TestReplacementWithheld:
         held = _facts(test_config).acquisition(wanted_id)
 
         assert held is not None and held.replacement_withheld is None
+
+
+class _Torrents:
+    """The download client, as a table of torrents by hash."""
+
+    def __init__(self, torrents: dict[str, Download]) -> None:
+        """Hold the torrents.
+
+        Args:
+            torrents: The torrents by hash.
+        """
+        self._torrents = torrents
+
+    def download(self, info_hash: str) -> Download | None:
+        """Read one torrent.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            The torrent, ``None`` when the client holds none.
+        """
+        return self._torrents.get(info_hash)
+
+    def downloads_of(self, hashes: Collection[str]) -> dict[str, Download]:
+        """Read several torrents at once.
+
+        Args:
+            hashes: Their hashes.
+
+        Returns:
+            The torrents held among them, by lowercase hash.
+        """
+        return {one.lower(): self._torrents[one] for one in hashes if one in self._torrents}
+
+
+class _HeldClient:
+    """A torrent client holding several complete torrents the triage keeps, or failing; it counts its requests."""
+
+    def __init__(self, hashes: Collection[str], error: Exception | None = None) -> None:
+        """Hold the torrents.
+
+        Args:
+            hashes: The hashes held.
+            error: What every call raises; ``None`` answers.
+        """
+        self._hashes = set(hashes)
+        self._error = error
+        self.calls = 0
+
+    def get_by_hashes(self, hashes: set[str]) -> list[Any]:
+        """Answer the held torrents among *hashes*, in one request.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            Those held, complete and marked for seeding only.
+
+        Raises:
+            Exception: The failure held.
+        """
+        self.calls += 1
+        if self._error is not None:
+            raise self._error
+        return [
+            SimpleNamespace(hash=one, progress=1.0, tags=[SEED_PURE], category=None, completion_on=None)
+            for one in sorted(self._hashes & hashes)
+        ]
+
+
+@pytest.mark.parametrize("down", [False, True], ids=["answering", "down"])
+def test_never_taken_asks_the_client_once_whatever_the_number_of_torrents(
+    test_config: Config, monkeypatch: pytest.MonkeyPatch, down: bool
+) -> None:
+    """One request to the client for all the follow's torrents: « Ne plus suivre » never waits one call per torrent.
+
+    The reading of torrent-mate#1552: the reader asked the client once per hash, before the removal's
+    transaction, so a client that is down made the act wait one failed call per held torrent.
+    """
+    held = ["a" * 40, "b" * 40, "c" * 40]
+    client = _HeldClient(held, error=ConnectionError("down") if down else None)
+    _borrowing(monkeypatch, client)
+    reader = NeverTaken(SharedTorrentClient(test_config.torrent).downloads_of, lambda info_hash: None, lambda _: False)
+
+    stranded = reader([*held, "d" * 40])
+
+    assert stranded == (set() if down else set(held))
+    assert client.calls == 1
+
+
+def test_never_taken_names_only_the_complete_downloads_the_watch_passes_by() -> None:
+    """Kept by the triage or listed by the ingest record: never taken. Downloading, absent or takeable: not one."""
+    torrents = _Torrents(
+        {
+            "K" * 40: Download(progress=1.0, kept="seed_only"),
+            "i" * 40: Download(progress=1.0),
+            "d" * 40: Download(progress=0.5, kept="seed_only"),
+            "t" * 40: Download(progress=1.0),
+        }
+    )
+    reader = NeverTaken(torrents.downloads_of, lambda info_hash: None, lambda info_hash: info_hash == "i" * 40)
+
+    assert reader(["K" * 40, "i" * 40, "d" * 40, "t" * 40, "a" * 40]) == {"k" * 40, "i" * 40}

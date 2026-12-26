@@ -2173,6 +2173,10 @@ export interface components {
             nextSearchAt?: number;
             /** @description this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise. */
             replacing?: boolean;
+            /** @description why the release a person picked for this acquisition was not taken, while its row is held for that pick and waits to be taken again: the card says the limit or the loss in words. Left out for a row no pick holds. */
+            pickHeld?: components["schemas"]["HeldPick"];
+            /** @description what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886). */
+            searchRefusals?: components["schemas"]["SearchRefusals"];
         };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {
@@ -2284,6 +2288,8 @@ export interface components {
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];
+            /** @description why the release a person picked for one of the follow's rows was not taken, while that row waits to be taken again; of several, the oldest. Left out when no row is held for a pick */
+            pickHeld?: components["schemas"]["HeldPick"];
             /** @description what the latest search that KEPT a release refused beside it, for a row whose release is offered or taken and not yet filed: the panel says the size ceiling or a freeleech-only tracker refused the others. Never served with a refusal of the same row: `searchRefusals` is of a search that kept none. Left out when that search refused no release */
             searchSetAside?: components["schemas"]["SearchRefusals"];
             /** @description episodes held. Shows only */
@@ -2441,6 +2447,7 @@ export interface components {
             source: string;
             language: string;
             seeders: number;
+            /** @description its size in binary gigabytes (2^30 bytes, the interface's « Gio »), rounded to the hundredth */
             sizeGigabytes: number;
             /** @description the ranking score */
             score: number;
@@ -2832,10 +2839,15 @@ export interface components {
             replacementWithheld?: components["schemas"]["ReplacementWithheld"];
         };
         /**
-         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own.
+         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
          * @enum {string}
          */
-        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued" | "medium_held" | "kept_for_seeding" | "not_own";
+        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech";
+        /**
+         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`).
+         * @enum {string}
+         */
+        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued" | "medium_held" | "kept_for_seeding" | "not_own" | "already_taken" | "superseded";
         Problem: {
             status: number;
             /** @description what went wrong, in one English line, for logs — never shown */
@@ -3572,7 +3584,7 @@ export interface components {
             causes: components["schemas"]["RefusalCount"][];
             /** @description the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version) */
             acceptedAudio: ("VF" | "VOSTFR" | "VO")[];
-            /** @description the size ceiling the search ran under, in decimal gigabytes: what the `over_size` sentence names; left out when no release was refused for its size */
+            /** @description the size ceiling the search ran under, in binary gigabytes (2^30 bytes, the interface's « Gio »): what the `over_size` sentence names; left out when no release was refused for its size */
             maxReleaseSizeGigabytes?: number;
             /** @description the trackers, by their configured name, whose releases were refused for not being freeleech: what the `not_freeleech` sentence names; left out when none was */
             freeleechOnlyTrackers?: string[];

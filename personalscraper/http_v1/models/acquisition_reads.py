@@ -27,8 +27,9 @@ from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 
-#: Bytes in the decimal gigabyte a release's size is told in, as the preview's samples are written.
-_BYTES_PER_GIGABYTE = 1_000_000_000
+#: Bytes in the binary gigabyte (2**30, the interface's « Gio ») a release's size is told in: the unit of every
+#: other size the interface tells, the size ceiling of a search among them (``cost_limits.binary_gigabytes``).
+_BYTES_PER_GIGABYTE = 2**30
 
 #: The contract's nullable ``ProviderIds``: a map of ids, each an integer or a string, or ``null``.
 ProviderIdsOrNull = Annotated[
@@ -93,7 +94,7 @@ class ReleaseModel(ContractModel):
         source: Its source, ``""`` when unknown.
         language: Its language tag, ``""`` when unknown.
         seeders: Its seeders when searched.
-        size_gigabytes: Its size in decimal gigabytes.
+        size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.
         score: The ranking score.
         tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.
         freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``
@@ -133,7 +134,7 @@ class ReleaseModel(ContractModel):
             source=candidate.source or "",
             language=candidate.language or "",
             seeders=candidate.seeders,
-            size_gigabytes=candidate.size_bytes / _BYTES_PER_GIGABYTE,
+            size_gigabytes=round(candidate.size_bytes / _BYTES_PER_GIGABYTE, 2),
             score=candidate.score,
             tracker=candidate.provider,
             freeleech=candidate.freeleech,

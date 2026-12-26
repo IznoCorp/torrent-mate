@@ -45,6 +45,8 @@ from os import PathLike
 from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.domain import held_pick_of
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
@@ -100,6 +102,7 @@ __all__ = [
     "staging_media_id",
     "staged_owners",
     "superseded_holds",
+    "watch_refusal",
 ]
 
 
@@ -144,18 +147,32 @@ class StageWait(StrEnum):
     torrent marked for seeding only (``seed_only``, ``seed_pure``) or not this instance's (``not_own``). A
     hand lifts them in the client (the mark removed, the torrent filed back under the instance): the arrival
     watch then takes it.
+
+    ``already_taken`` and ``superseded`` are the arrival watch's two other refusals of a complete download
+    (``ArrivalWatch._arrived``): the ingest record already lists its hash or its tunnel is done (it was taken
+    once, and is never taken twice), or its tunnel closed ``superseded`` (a release chosen later holds its
+    place). No tunnel opens on it again; the request is ended by a hand.
     """
 
     MEDIUM_HELD = "medium_held"
     KEPT_FOR_SEEDING = "kept_for_seeding"
     NOT_OWN = "not_own"
+    ALREADY_TAKEN = "already_taken"
+    SUPERSEDED = "superseded"
 
 
-#: The triage's skip reasons (``triage_skip_reason``), by what « arrivé » waits on while one stands.
+#: Why the arrival watch passes a complete download by for another cause than the triage (``Download.kept``).
+_ALREADY_TAKEN: Final = "already_taken"
+_SUPERSEDED: Final = "superseded"
+
+#: The triage's skip reasons (``triage_skip_reason``) and the arrival watch's two other refusals, by what
+#: « arrivé » waits on while one stands.
 _WAIT_OF_KEPT: Final = {
     "seed_only": StageWait.KEPT_FOR_SEEDING,
     "seed_pure": StageWait.KEPT_FOR_SEEDING,
     "not_own": StageWait.NOT_OWN,
+    _ALREADY_TAKEN: StageWait.ALREADY_TAKEN,
+    _SUPERSEDED: StageWait.SUPERSEDED,
 }
 
 
@@ -218,6 +235,8 @@ class Acquisition:
         replacement_withheld: Why the last reswitch pass held back the replacement of its grabbed download, and
             since when (row 954); ``None`` unless its row is ``grabbed`` and a pass held that hash back.
         replacing: Its film's follow carries a replacement asked and not yet ended (``replace_owned``, row 1012).
+        last_grab_reason: The reason its last grab attempt left on the row (``wanted.last_grab_reason``): the
+            hold of a release a person picked among them; ``None`` when it left none.
     """
 
     wanted_id: int
@@ -243,6 +262,9 @@ class Acquisition:
     owned: bool = False
     replacement_withheld: ReplacementWithheld | None = None
     replacing: bool = False
+    last_grab_reason: str | None = None
+    #: What the row's last search found and which demand refused it (``wanted.last_search_refusals_json``).
+    last_search_refusals: SearchRefusals | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +274,9 @@ class Download:
     Attributes:
         progress: The fraction downloaded, ``0.0`` to ``1.0``.
         kept: Why the instance's own triage leaves it alone (``triage_skip_reason``: ``seed_only``,
-            ``seed_pure``, ``not_own``), ``None`` when it takes it: a torrent kept is never filed.
+            ``seed_pure``, ``not_own``), ``None`` when it takes it: a torrent kept is never filed. The card
+            reads add the arrival watch's two other refusals of a complete download (``already_taken``,
+            ``superseded``, :meth:`CardReads._held_download`).
         completed_at: When its download completed, as the client dates it; ``None`` while it downloads, or
             when the client gives no date.
     """
@@ -263,10 +287,10 @@ class Download:
 
     @property
     def left_alone(self) -> StageWait | None:
-        """Why a complete download will never arrive: the triage keeps its torrent.
+        """Why a complete download will never arrive: the triage keeps its torrent, or the arrival watch refuses it.
 
         Returns:
-            What « arrivé » waits on; ``None`` while it downloads, or when the triage takes it.
+            What « arrivé » waits on; ``None`` while it downloads, or when the arrival watch takes it.
         """
         if self.progress < 1.0 or self.kept is None:
             return None
@@ -514,6 +538,9 @@ class Card:
         next_search_at: When its own cadence tier makes its next search due, epoch seconds.
         replacing: Its acquisition replaces a copy the library holds, from the ask until the replacement ends
             (row 1012): the card says the held version will be replaced at the filing.
+        pick_held: Why the release a person picked for it was not taken, while its row is held for that pick
+            (:func:`~personalscraper.acquire.domain.held_pick_of`): ``over_size``, ``not_freeleech``, ``gone``
+            or ``failed``; ``None`` for a row no pick holds.
     """
 
     journey_id: TunnelId | None
@@ -541,6 +568,11 @@ class Card:
     all_filtered: bool = False
     next_search_at: int | None = None
     replacing: bool = False
+    pick_held: str | None = None
+    #: What this row's own last search found and which demand refused it, while it waits on that search (row 886).
+    search_refusals: SearchRefusals | None = None
+    #: When that search ran, epoch seconds.
+    searched_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1127,6 +1159,41 @@ def _arrived(tunnel: Tunnel) -> Stage:
     return _laid(LadderRung.ARRIVED, tunnel, _ARRIVED)
 
 
+def watch_refusal(tunnel: Tunnel | None, ingested: Callable[[], bool], grabbed_at: int | None = None) -> str | None:
+    """Why the arrival watch never takes a complete torrent the triage does not keep.
+
+    The watch's own two tests (``ArrivalWatch._arrived``): the ingest record lists the hash, or the
+    torrent's tunnel is done or closed ``superseded``. A tunnel on its way carries the card itself, and one
+    closed for a release that can come back reopens when it does: neither is a refusal.
+
+    A done tunnel opened AFTER the row took the torrent is that row's own journey, ended filed: the watch
+    refused nothing, the row only waits for the reconciliation to close it. Said « taken once already », a
+    download filed normally invited dropping its request for as long as the library did not own its work
+    yet (a pack one episode short, an index that lags). The refusal is the older journey: the torrent was
+    filed once, and a row took it again since.
+
+    Args:
+        tunnel: The torrent's tunnel (``TunnelRepository.by_hash``: the one not closed first); ``None``
+            when it has none.
+        ingested: Whether the ingest record lists the torrent's hash; asked only when the tunnel says nothing.
+        grabbed_at: When the row asking took the torrent, epoch seconds; ``None`` when the caller reads no
+            row's own journey (a follow being removed: every done journey leaves its ask with no pass to
+            take it).
+
+    Returns:
+        ``already_taken``, ``superseded``, or ``None`` when the watch will take it or took it for this row.
+    """
+    if tunnel is not None:
+        if tunnel.state is TunnelState.DONE:
+            own = grabbed_at is not None and tunnel.created_at >= grabbed_at
+            return None if own else _ALREADY_TAKEN
+        if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is ClosureReason.SUPERSEDED:
+            return _SUPERSEDED
+        if tunnel.state in _OPEN:
+            return None
+    return _ALREADY_TAKEN if ingested() else None
+
+
 class _Bucket(StrEnum):
     """The three K3 buckets an acquisition no tunnel carries goes to."""
 
@@ -1153,6 +1220,12 @@ _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", 
 #: :data:`_NOT_FOUND_OUTCOMES` it stays a block, in « À traiter » (the auditor's ruling of 2026-12-22): only a
 #: new profile or a conforming release lifts it. Nothing is being grabbed either, so its card says « cherché ».
 _FILTERED_OUTCOME: Final = "all_filtered"
+
+#: The outcomes of a search that stored what refused its releases (the follow's reading, row 857): every release
+#: failed the profile or a cost limit, or the swarm was dead.
+_REFUSAL_OUTCOMES: Final = frozenset(
+    {_FILTERED_OUTCOME, "no_candidates", "no_matching_episode", "no_matching_season", "no_seeders"}
+)
 
 #: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
 #: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
@@ -1321,6 +1394,7 @@ class CardReads:
         medium_waits: Callable[[TunnelId], bool] | None = None,
         show_dirs: Collection[str] = (),
         film_dirs: Collection[str] = (),
+        ingested: Callable[[str], bool] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1339,7 +1413,10 @@ class CardReads:
             show_dirs: The staging's show directories, by name under the root: a tunnel whose folder left
                 the staging is still read as a series by the directory it was opened in.
             film_dirs: The staging's film directories, likewise: a film.
+            ingested: Whether the ingest record lists a torrent's hash (``IngestTracker.is_ingested``): the
+                arrival watch passes such a torrent by; ``None`` when no record is wired, and none is read.
         """
+        self._ingested = ingested
         self._show_dirs = frozenset(show_dirs)
         self._film_dirs = frozenset(film_dirs)
         self._tunnels = tunnels
@@ -1486,11 +1563,21 @@ class CardReads:
 
         Returns:
             Its download; ``None`` for a row that holds no torrent (not grabbed, nor a season fallen back on its
-            pack), or one the client does not hold.
+            pack), or one the client does not hold. A complete download the triage takes and the arrival watch
+            still passes by says why (:meth:`_refused_by_the_watch`): no tunnel will open on it, and « arrivé »
+            would wait for ever with no reason.
         """
         if acquisition.status not in (_GRABBED, _FALLBACK) or acquisition.grabbed_hash is None:
             return None
-        return self._downloads.download(acquisition.grabbed_hash)
+        download = self._downloads.download(acquisition.grabbed_hash)
+        if download is None or download.progress < 1.0 or download.kept is not None:
+            return download
+        refused = watch_refusal(
+            self._tunnels.by_hash(acquisition.grabbed_hash),
+            lambda: self._ingested is not None and self._ingested(acquisition.grabbed_hash or ""),
+            grabbed_at=acquisition.grabbed_at,
+        )
+        return download if refused is None else replace(download, kept=refused)
 
     def _holds_a_live_fallback(self, acquisition: Acquisition, tunneled: set[str], download: Download | None) -> bool:
         """Say whether a season fallen back to its episodes still holds a torrent the client has (row 588).
@@ -2023,6 +2110,7 @@ class CardReads:
                 ladder = self._tunnel_ladder(season_tunnel, season)
             elif season is not None:
                 ladder = self._acquisition_ladder(season)
+        refused = acquisition.status == _PENDING and acquisition.last_search_outcome in _REFUSAL_OUTCOMES
         return Card(
             journey_id=None,
             title=acquisition.title,
@@ -2043,6 +2131,11 @@ class CardReads:
             all_filtered=acquisition.status == _PENDING and acquisition.last_search_outcome == _FILTERED_OUTCOME,
             next_search_at=acquisition.next_search_at,
             replacing=acquisition.replacing,
+            # Said only while the row still waits to be taken: a release grabbed since is the pick met.
+            pick_held=None if acquisition.grabbed_hash is not None else held_pick_of(acquisition.last_grab_reason),
+            # THE ROW'S OWN REFUSAL (row 886): only while it waits on a search that read releases and kept none.
+            search_refusals=acquisition.last_search_refusals if refused else None,
+            searched_at=int(acquisition.last_search_at) if refused and acquisition.last_search_at else None,
         )
 
     @staticmethod

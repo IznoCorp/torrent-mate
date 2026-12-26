@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from contextlib import AbstractContextManager
 
 from personalscraper.acquire._store_rows import (
@@ -31,8 +31,10 @@ from personalscraper.logger import get_logger
 
 log = get_logger("acquire.wanted_store")
 
-#: The hold reasons as the pair the SQL guards bind (see ``claim_for_grab``, ``record_grab_failure``).
+#: The hold reasons as the SQL guards bind them (see ``claim_for_grab``, ``record_grab_failure``).
 _HOLD = tuple(sorted(HOLD_REASONS))
+#: Their placeholders, one per reason: the only text interpolated into a guard.
+_HOLD_MARKS = ", ".join("?" for _ in _HOLD)
 
 
 class _WantedSubStore:
@@ -299,14 +301,14 @@ class _WantedSubStore:
         """
         with self._write_tx(self._conn):
             cur = self._conn.execute(
-                """
+                f"""
                 UPDATE wanted
                 SET status = 'searching',
                     last_search_at = ?,
-                    last_grab_reason = CASE WHEN last_grab_reason IN (?, ?) THEN last_grab_reason END,
-                    last_grab_at = CASE WHEN last_grab_reason IN (?, ?) THEN last_grab_at END
+                    last_grab_reason = CASE WHEN last_grab_reason IN ({_HOLD_MARKS}) THEN last_grab_reason END,
+                    last_grab_at = CASE WHEN last_grab_reason IN ({_HOLD_MARKS}) THEN last_grab_at END
                 WHERE id = ? AND status = 'available'
-                """,
+                """,  # noqa: S608 — only placeholders are interpolated
                 (now, *_HOLD, *_HOLD, wanted_id),
             )
             return cur.rowcount == 1
@@ -941,6 +943,51 @@ class _WantedSubStore:
                 )
         return [_row_to_wanted(r) for r in rows]
 
+    def abandon_grabbed(self, followed_id: int, hashes: Collection[str]) -> list[WantedItem]:
+        """Close ``abandoned`` the rows of a follow that hold one of *hashes*, and return them.
+
+        The removal of a follow whose download is complete and that the arrival watch will never take (kept
+        for seeding only, not this instance's, already taken once, superseded): no tunnel will ever carry it,
+        so its request stood open for ever. Only the row is closed: the torrent is left as it is in the
+        client. A row still ``grabbed`` (or a season fallen back on its pack) is the only one closed; one a
+        pass holds a claim on is left.
+
+        Args:
+            followed_id: The follow's rowid.
+            hashes: The torrents' hashes, in any letter case.
+
+        Returns:
+            The rows closed, as they were before the close, by id.
+        """
+        wanted = sorted({one.lower() for one in hashes})
+        if not wanted:
+            return []
+        marks = ", ".join("?" for _ in wanted)
+        self._conn.row_factory = sqlite3.Row
+        with self._write_tx(self._conn):
+            rows = self._conn.execute(
+                f"""
+                SELECT id, followed_id, media_ref_json, kind, season, episode,
+                       status, criteria_json, enqueued_at, last_search_at, attempts,
+                       grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                       outage_streak, carried,
+                       absorbed_by, trigger
+                FROM wanted
+                WHERE followed_id = ? AND status IN ('grabbed', 'fallback_episodes')
+                  AND lower(grabbed_hash) IN ({marks})
+                ORDER BY id
+                """,  # noqa: S608 — only placeholders are interpolated
+                (followed_id, *wanted),
+            ).fetchall()
+            if rows:
+                ids = [int(row["id"]) for row in rows]
+                id_marks = ", ".join("?" for _ in ids)
+                self._conn.execute(
+                    f"UPDATE wanted SET status = 'abandoned' WHERE id IN ({id_marks})",  # noqa: S608 — idem
+                    ids,
+                )
+        return [_row_to_wanted(r) for r in rows]
+
     def fallback_season(self, season_wanted_id: int) -> bool:
         """Transition a season row to ``fallback_episodes`` — the cutoff path (R6).
 
@@ -1060,16 +1107,29 @@ class _WantedSubStore:
             # A hold outlives every later failure that is not itself a hold (DESIGN O-14): only
             # ``mark_grabbed`` of a person's new pick clears it.
             self._conn.execute(
-                """
+                f"""
                 UPDATE wanted
-                SET last_grab_reason = CASE WHEN last_grab_reason IN (?, ?) AND ? NOT IN (?, ?)
+                SET last_grab_reason = CASE WHEN last_grab_reason IN ({_HOLD_MARKS}) AND ? NOT IN ({_HOLD_MARKS})
                                             THEN last_grab_reason ELSE ? END,
-                    last_grab_at = CASE WHEN last_grab_reason IN (?, ?) AND ? NOT IN (?, ?)
+                    last_grab_at = CASE WHEN last_grab_reason IN ({_HOLD_MARKS}) AND ? NOT IN ({_HOLD_MARKS})
                                         THEN last_grab_at ELSE ? END
                 WHERE id = ?
-                """,
+                """,  # noqa: S608 — only placeholders are interpolated
                 (*_HOLD, reason, *_HOLD, reason, *_HOLD, reason, *_HOLD, at, wanted_id),
             )
+
+    def grab_reason(self, wanted_id: int) -> str | None:
+        """Return the reason the row's LAST grab attempt left, the hold of a person's pick included.
+
+        Args:
+            wanted_id: The ``wanted`` row.
+
+        Returns:
+            The reason slug :meth:`record_grab_failure` wrote; ``None`` when the last grab left none, or
+            when there is no such row.
+        """
+        row = self._conn.execute("SELECT last_grab_reason FROM wanted WHERE id = ?", (wanted_id,)).fetchone()
+        return None if row is None or row[0] is None else str(row[0])
 
     def ids_with_grab_reason(self, reasons: Iterable[str]) -> frozenset[int]:
         """Return the ids of the rows whose LAST grab attempt left one of *reasons*.

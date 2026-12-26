@@ -205,7 +205,8 @@ class _SearchChainResult:
         top: Top-ranked ``(result, score)`` pair, or ``None`` when no candidate
             survived.
         offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
-            Set on the ``"available"`` path alone, where a person's picked release is looked for.
+            Set on the ``"available"`` and ``"all_filtered"`` paths, where a person's picked release is
+            looked for.
         raw_count: How many releases the trackers returned for the query that stood, before any
             filter; ``None`` on a path where the search did not conclude.
         refusals: How many results each profile demand refused; set on ``"all_filtered"`` alone.
@@ -1237,6 +1238,7 @@ class GrabOrchestrator:
                 exit_path="all_filtered",
                 ranked=[],
                 top=None,
+                offered=tuple(results),
                 raw_count=chosen.raw_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
@@ -1293,6 +1295,7 @@ class GrabOrchestrator:
                 exit_path="all_filtered",
                 ranked=[],
                 top=None,
+                offered=tuple(results),
                 raw_count=chosen.raw_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
@@ -1616,6 +1619,17 @@ class GrabOrchestrator:
         if result.exit_path == "no_matching_season":
             return self._not_found(media_ref, "no_matching_season")
         if result.exit_path == "all_filtered":
+            if release is not None:
+                # The release a person picked is still offered and a cost limit is what refuses it: the search
+                # kept none because of the limit, so the pick is not « gone », the reason names the limit.
+                if release_id is None:
+                    picked = [one for one in result.offered if one.title == release]
+                else:
+                    assert item.id is not None  # a handle names the claimed row
+                    picked = [one for one in result.offered if _handle_on(item.id, one) == release_id]
+                refused_by = self._cost_refusal_of_pick(item, profile, picked)
+                if refused_by is not None:
+                    return self._retryable(media_ref, refused_by)
             return self._not_found(media_ref, "all_filtered")
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")

@@ -32,7 +32,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
-import { outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
+import { heldPickSentence, outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -108,7 +108,9 @@ export function FollowsTab(): ReactElement {
       .join(" · "),
     // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, whatever its status (row 633): a follow with no catalogue reads
     // « Non vérifié » and still says what its rows found. A server that counts none leaves the older sentence.
-    reason:
+    // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY, FIRST: the limit is said on the card, never in the log alone.
+    reason: [
+      heldPickSentence(follow.pickHeld, t),
       askSentence(follow, nextSearchAt)
       ?? (follow.status === "pending"
         ? [
@@ -119,6 +121,7 @@ export function FollowsTab(): ReactElement {
             .filter(Boolean)
             .join(" ")
         : undefined),
+    ].filter(Boolean).join(" ") || undefined,
     f: followFraction(follow) ?? undefined,
     // « NOUVEAU », the tag the card draws for a follow just made: the record
     // carried it and the row dropped it on the way (B-039), so nothing said

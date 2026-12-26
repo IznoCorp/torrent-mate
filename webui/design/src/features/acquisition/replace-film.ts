@@ -194,8 +194,10 @@ registerVerb("replace", (value) => {
 
 // THE SHEET'S ACT: the film by its TMDB id, written on the button. The provider search answers the same
 // result the « + » screen draws, with the copy in place as the server reads it NOW.
-registerVerb("replacefilm", (value) => {
-  void read<SearchResults>(`${ACQUISITION}/search/by-id`, new URLSearchParams({ provider: FILM_PROVIDER, id: value }))
+// THE READ IS HANDED BACK: « Remplacer » is held until the confirmation opens or the refusal is said
+// (`runVerb`) — the tap showed nothing while the film was read, and a second one opened a second dialog.
+registerVerb("replacefilm", (value) =>
+  read<SearchResults>(`${ACQUISITION}/search/by-id`, new URLSearchParams({ provider: FILM_PROVIDER, id: value }))
     .then((answer) => {
       const result = answer.results.find((one) => one.kind === "movie");
       // SAID, NEVER SILENT: a film the library no longer holds has nothing to replace.
@@ -203,5 +205,4 @@ registerVerb("replacefilm", (value) => {
       if (replacementAsked(result)) return void toast?.show({ message: i18next.t("refusals.replacement.already_asked") });
       askBeforeReplace(result);
     })
-    .catch(() => toast?.show({ message: say("unread") }));
-});
+    .catch(() => void toast?.show({ message: say("unread") })));

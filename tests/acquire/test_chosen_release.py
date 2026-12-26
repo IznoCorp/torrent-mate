@@ -22,7 +22,13 @@ import pytest
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution, quality_profile_to_json
-from personalscraper.acquire.domain import FollowedSeries, WantedCandidate, WantedItem, release_handle
+from personalscraper.acquire.domain import (
+    HOLD_REASONS,
+    FollowedSeries,
+    WantedCandidate,
+    WantedItem,
+    release_handle,
+)
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService, RunSummary
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -355,10 +361,52 @@ def test_a_named_release_a_cost_limit_refuses_is_not_said_gone(store: ConcreteAc
 
     assert client.added == []
     assert (summary.grabbed, summary.release_gone) == (0, 0), "an offered release is not « no longer offered »"
-    assert _last_grab(store, wanted_id)[0] == "chosen_release_failed", "the person's pick is unmet: the row is held"
+    assert _last_grab(store, wanted_id)[0] == "chosen_release_over_size", "the row names the limit that refused it"
     row = store.wanted.get(wanted_id)
     assert row is not None
     assert row.status == "available"
+    assert wanted_id in store.wanted.ids_with_grab_reason(HOLD_REASONS), "the person's pick is unmet: the row is held"
+
+
+def test_the_only_release_offered_a_cost_limit_refuses_names_the_limit_never_gone(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The one release offered is picked above the ceiling: the search keeps none, the row says the limit."""
+    wanted_id = _available(store, 5, candidates=[_BEST])
+    client = _Client()
+    only = _result(_BEST, seeders=90)
+    ceiling = CostLimits(max_size_gb=(only.size.bytes - 10) / 1_000_000_000)
+
+    summary, _ = _grab(
+        store,
+        client,
+        [only],
+        release=_BEST,
+        wanted_id=wanted_id,
+        release_id=_handle_of(wanted_id, only),
+        cost_limits=ceiling,
+    )
+
+    assert client.added == []
+    assert summary.release_gone == 0, "a release still offered is not « no longer offered »"
+    assert _last_grab(store, wanted_id)[0] == "chosen_release_over_size"
+    assert wanted_id in store.wanted.ids_with_grab_reason(HOLD_REASONS)
+
+
+def test_a_cost_hold_is_kept_by_a_later_failure_and_lifted_by_a_new_pick(store: ConcreteAcquireStore) -> None:
+    """The limit's own reason holds the row as any unmet pick does: a later failure keeps it, a taken pick clears it."""
+    wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
+    store.wanted.record_grab_failure(wanted_id, "chosen_release_not_freeleech", 1)
+
+    store.wanted.record_grab_failure(wanted_id, "fetch_failed", 2)
+    assert _last_grab(store, wanted_id) == ("chosen_release_not_freeleech", 1)
+
+    client = _Client()
+    _grab(
+        store, client, [_result(_BEST, seeders=90), _result(_SECOND, seeders=40)], release=_SECOND, wanted_id=wanted_id
+    )
+    assert client.added == ["hash-bbb"]
+    assert _last_grab(store, wanted_id)[0] is None
 
 
 def test_a_named_release_that_is_gone_adds_nothing_and_records_why(store: ConcreteAcquireStore) -> None:

@@ -28,7 +28,7 @@ import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { queueActions, queueNow } from "../../lib/queue";
-import { followKeyOfTitle } from "../../lib/follow-key";
+import { followKeyOf, followKeyOfTitle } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { releases } from "./queries";
 import { baseTitle } from "../../lib/titles";
@@ -76,6 +76,43 @@ function oneAcquisitionOf(title: string): string | null | undefined {
 }
 
 /**
+ * The follow key the picker's address carries (`?key=`), which names the medium whatever its title.
+ *
+ * Returns:
+ *     The key, or null for an address that carries none (a typed address, a door that knew no identity).
+ */
+function keyOnScreen(): string | null {
+  const key = new URLSearchParams(window.location.search ?? "").get("key");
+  return key === null || key === "" ? null : key;
+}
+
+/**
+ * The one acquisition id the takeable cards of a MEDIUM serve, for the row a release numbers.
+ *
+ * Two media share a title and two episodes share a show: the card is the medium's by its key, and the
+ * episode's by the season and episode the chosen release numbers.
+ *
+ * Args:
+ *     followKey: The medium's follow key.
+ *     chosen: The release picked.
+ *
+ * Returns:
+ *     The id; null when no card answers or the one that does serves none; undefined when cards of several ids
+ *     still answer, which refuses the act.
+ */
+function acquisitionOfKey(
+  followKey: string, chosen: { season?: number | null; episode?: number | null },
+): string | null | undefined {
+  const ofMedium = queueNow().takeable.filter((one) => followKeyOf(one) === followKey);
+  const ofRow = ofMedium.filter((one) => (one.season ?? null) === (chosen.season ?? null)
+    && (one.episode ?? null) === (chosen.episode ?? null));
+  const served = new Set((ofRow.length > 0 ? ofRow : ofMedium).map((one) => one.acquisitionId ?? null));
+  if (served.size > 1) return undefined;
+  const [only] = served;
+  return only ?? null;
+}
+
+/**
  * Takes the release the tapped row names.
  *
  * THE ACT HAPPENS IN THE TAP'S OWN COMMIT. The branch this replaces popped the
@@ -93,9 +130,28 @@ function oneAcquisitionOf(title: string): string | null | undefined {
 registerVerb("pick-release", (value) => {
   const title = titleOnScreen();
   if (title === null) return;
-  const chosen = (releases?.(title) ?? [])[value as unknown as number];
+  const carried = keyOnScreen();
+  const chosen = (releases?.(title, carried ?? "") ?? [])[value as unknown as number];
   if (chosen === undefined) return;
   bridge.back();
+  // BY THE KEY ITS ADDRESS CARRIES (rows 736, 643): the take names the medium and the row's own card, and the
+  // title is never crossed again — two media of one title, or two episodes of one show, each keep their take.
+  if (carried !== null) {
+    const ofKey = acquisitionOfKey(carried, chosen);
+    if (ofKey === undefined) {
+      toast?.show({ message: i18next.t("verbs.acquisition.refused") });
+      return;
+    }
+    queueActions?.take({ followKey: carried, acquisitionId: ofKey }, chosen.id);
+    redraw();
+    toast?.show({
+      message: i18next.t("verbs.releases.taken", {
+        quality: `${chosen.resolution} ${chosen.source} ${chosen.language}`,
+        title: baseTitle(title),
+      }),
+    });
+    return;
+  }
   // THE SCREEN IS ADDRESSED BY A TITLE UNTIL ITS ROUTE IS BY ID (served-state P4): the card's acquisition id and
   // the follow's key are crossed from it HERE, at the door, once, and the take itself is by those two ids. A
   // title that two cards of different ids answer to is refused, never taken for the first of them.
@@ -128,8 +184,9 @@ registerVerb("pick-release", (value) => {
    closes the panel inside the navigation's own commit and keeps its entry, so a
    Back from the screen comes back to the panel. */
 
-// Another release: the release screen for the title the panel names.
-registerVerb("releases", (title) => screens.releases(title));
+// Another release: the release screen of the medium the act names — by the follow's key it carries beside its
+// verb (`data-follow-key`), the title only its heading.
+registerVerb("releases", (title, element) => screens.releases(title, idOn(element, "followKey") ?? undefined));
 
 // The quality profile. Both are ROUTES, and opening one STACKS wherever it is
 // asked from (§ 16 rule 1, DECIDED 2 = A): over the release screen, whose

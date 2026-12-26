@@ -21,9 +21,10 @@ The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingT
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence, next_search_at
@@ -35,8 +36,15 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.arrivals import GrabbedFor
-from personalscraper.app.tunnels.model import TunnelKind
-from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia, TrackerDown
+from personalscraper.app.tunnels.model import Tunnel, TunnelKind
+from personalscraper.app.tunnels.read_model import (
+    Acquisition,
+    CardRequester,
+    Download,
+    RequesterVia,
+    TrackerDown,
+    watch_refusal,
+)
 from personalscraper.core import ApiError
 from personalscraper.logger import get_logger
 
@@ -47,7 +55,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.conf.models.api_config import TorrentConfig
 
-__all__ = ["AcquireFacts", "AcquireTrackers", "ProvenanceGrabDates", "SharedTorrentClient"]
+__all__ = ["AcquireFacts", "AcquireTrackers", "NeverTaken", "ProvenanceGrabDates", "SharedTorrentClient"]
 
 log = get_logger("app.tunnels.facts")
 
@@ -250,6 +258,8 @@ class AcquireFacts:
             dispatched=provenance is not None and provenance.dispatched_at is not None,
             replacement_withheld=self._withheld(store, item),
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
+            last_grab_reason=store.wanted.grab_reason(item.id),
+            last_search_refusals=item.last_search_refusals,
         )
 
     @staticmethod
@@ -457,6 +467,53 @@ class ProvenanceGrabDates:
         return min((row.grabbed_at for row in rows if row is not None and row.grabbed_at is not None), default=None)
 
 
+class NeverTaken:
+    """Of some torrents, those whose download is complete and that the arrival watch will never take.
+
+    The card's own reading (``CardReads._held_download``), for an act that ends such a request: the triage
+    keeps the torrent, or the watch refuses it (taken once already, superseded).
+    """
+
+    def __init__(
+        self,
+        downloads_of: Callable[[Collection[str]], Mapping[str, Download]],
+        tunnel_of: Callable[[str], Tunnel | None],
+        ingested: Callable[[str], bool],
+    ) -> None:
+        """Bind the reader to the client, the tunnels and the ingest record.
+
+        Args:
+            downloads_of: Of some hashes, the torrents the download client holds, by lowercase hash, read
+                in ONE request (``SharedTorrentClient.downloads_of``): the act that asks waits one call of
+                the client, never one per torrent, and one failed call when the client is down.
+            tunnel_of: A torrent's tunnel, by its hash.
+            ingested: Whether the ingest record lists a hash.
+        """
+        self._downloads_of = downloads_of
+        self._tunnel_of = tunnel_of
+        self._ingested = ingested
+
+    def __call__(self, hashes: Collection[str]) -> set[str]:
+        """Read which of *hashes* will never arrive.
+
+        Args:
+            hashes: The torrents' hashes.
+
+        Returns:
+            Those, lowercase; a torrent the client does not hold or still downloads is never one.
+        """
+        held = self._downloads_of(hashes) if hashes else {}
+        stranded: set[str] = set()
+        for info_hash in hashes:
+            download = held.get(info_hash.lower())
+            if download is None or download.progress < 1.0:
+                continue
+            refused = download.kept or watch_refusal(self._tunnel_of(info_hash), partial(self._ingested, info_hash))
+            if refused is not None:
+                stranded.add(info_hash.lower())
+        return stranded
+
+
 class SharedTorrentClient:
     """The download client, borrowed from the process's one session at each call (``shared_torrent_client``).
 
@@ -504,20 +561,41 @@ class SharedTorrentClient:
         Returns:
             Its download; ``None`` when the client does not hold it or does not answer.
         """
+        return self.downloads_of({info_hash}).get(info_hash.lower())
+
+    def downloads_of(self, hashes: Collection[str]) -> dict[str, Download]:
+        """Read several torrents' progress and triage in one request to the client.
+
+        Args:
+            hashes: Their hashes.
+
+        Returns:
+            The torrents the client holds among them, by lowercase hash; none when it does not answer.
+        """
         try:
-            held = self._read_whole({info_hash})
+            held = self._read_whole(set(hashes))
         except ApiError:
-            return None
-        progress = getattr(held[0], "progress", None) if held else None
-        if not isinstance(progress, int | float):
-            return None
-        kept = triage_skip_reason(held[0], self._torrent.active_scope())  # type: ignore[arg-type]  # a client item
-        completed_at = getattr(held[0], "completion_on", None)
-        return Download(
-            progress=float(progress),
-            kept=kept,
-            completed_at=int(completed_at) if isinstance(completed_at, int | float) and completed_at > 0 else None,
-        )
+            return {}
+        scope = self._torrent.active_scope()
+        asked = {one.lower() for one in hashes}
+        read: dict[str, Download] = {}
+        for one in held:
+            progress = getattr(one, "progress", None)
+            if not isinstance(progress, int | float):
+                continue
+            key = str(getattr(one, "hash", "") or "").lower()
+            if key not in asked:
+                if len(asked) != 1:
+                    continue
+                # An item that names no hash answers the one hash asked.
+                (key,) = asked
+            completed_at = getattr(one, "completion_on", None)
+            read[key] = Download(
+                progress=float(progress),
+                kept=triage_skip_reason(one, scope),  # type: ignore[arg-type]  # a client item
+                completed_at=int(completed_at) if isinstance(completed_at, int | float) and completed_at > 0 else None,
+            )
+        return read
 
     def _read_whole(self, hashes: set[str]) -> Sequence[object]:
         """Answer the torrents among *hashes* the client holds, whoever's they are: for reading, never acting.

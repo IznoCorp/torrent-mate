@@ -458,7 +458,7 @@
       "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
       "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF (audio français, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH et FRENCH compris), VOSTFR (sous-titres français), VO (version originale).",
-      "acquire.max_release_size_gb": "Aucune release plus lourde n'est prise, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. Vide : aucune limite.",
+      "acquire.max_release_size_gb": "Aucune release plus lourde n'est prise, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées. Vide : aucune limite.",
       "acquire.freeleech_only_trackers": "Sur ces trackers, seule une release que le tracker annonce en freeleech est prise, par le moteur comme à la main. Si le tracker ne dit rien, la release est refusée. Écrivez le nom du tracker tel qu'il figure dans la configuration, par exemple c411. Vide : aucun tracker n'est limité.",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
       "tracker.providers.*.enabled": "Ce tracker est interrogé par les recherches. Activé sans sa clé, il empêche le service de démarrer.",
@@ -843,7 +843,7 @@
       "pickAlternative": "Prendre celle-ci à la place",
       "sourcesUnit": "sources",
       "freeleech": "Freeleech",
-      "goUnit": "Go",
+      "goUnit": "Gio",
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
@@ -864,6 +864,9 @@
       "seasonAiredUnknown": "Diffusion inconnue : le nombre d'épisodes diffusés de cette saison n'a pas encore été lu.",
       "acquisition": "Acquisition",
       "acquisitionInFlight": "en cours",
+      "releaseFreeleech": "Freeleech à la prise",
+      "releaseFreeleechYes": "oui, annoncé par le tracker",
+      "releaseFreeleechNo": "non",
       "seeAcquisition": "Voir l'acquisition en cours",
       "acquisitionNotFiled": "téléchargée, non rangée",
       "seeAcquisitionNotFiled": "Voir pourquoi elle n'est pas rangée",
@@ -1828,8 +1831,8 @@
           "none_other": "{{count}} conformes au profil, aucune meilleure que la version en place"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Go)",
-          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Go)"
+          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Gio)",
+          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Gio)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
@@ -1839,6 +1842,12 @@
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
+      "pickHeld": {
+        "over_size": "La release que vous avez choisie dépasse la taille maximale des réglages : elle n'a pas été prise. Choisissez-en une autre, ou relevez la limite.",
+        "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
+        "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
+        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
+      },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "asks_one": "{{count}} demande",
       "asks_other": "{{count}} demandes",
@@ -2770,6 +2779,10 @@
       "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
       "searchVerdictDue": "Cherché, rien trouvé — prochaine recherche à la prochaine passe.",
       "searchVerdictBare": "Cherché, rien trouvé.",
+      "plexChecking": "Rangé dans la médiathèque — vérification Plex en cours.",
+      "searchRefused": "Cherché : {{verdict}} — prochaine recherche le {{day}}.",
+      "searchRefusedDue": "Cherché : {{verdict}} — prochaine recherche à la prochaine passe.",
+      "searchRefusedBare": "Cherché : {{verdict}}.",
       "searchFiltered": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche le {{day}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
@@ -2874,6 +2887,8 @@
         "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
         "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque.",
         "kept_for_seeding": "Téléchargé, mais gardé pour le partage seul : il ne sera pas rangé tant que son torrent porte cette étiquette dans qBittorrent.",
+        "already_taken": "Téléchargé, mais ce torrent a déjà été pris une fois par cette instance : il ne sera pas rangé une seconde fois. Abandonnez la demande, ou choisissez une autre release.",
+        "superseded": "Téléchargé, mais une release choisie plus tard a pris sa place : celle-ci ne sera pas rangée. Abandonnez la demande si elle n'a plus lieu d'être.",
         "not_own": "Téléchargé, mais son torrent n'est pas classé pour cette instance dans qBittorrent : il ne sera pas rangé tant qu'il ne l'est pas."
       },
       "lifts": {
@@ -2906,6 +2921,8 @@
         "queued": "en attente de son tour",
         "medium_held": "dossier du média occupé par une autre saison",
         "kept_for_seeding": "torrent gardé pour le partage seul",
+        "already_taken": "torrent déjà pris une fois",
+        "superseded": "release remplacée par une autre",
         "not_own": "torrent hors de cette instance"
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
@@ -3417,6 +3434,8 @@
       },
       "requestDrop": {
         "act": "Abandonner la demande",
+        "bodyAfterLeft": " est abandonnée : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent reste dans qBittorrent et continue de partager ; rien n'est supprimé. Pour le reprendre, redemandez-le depuis sa fiche.",
+        "doneLeft": "Demande de « {{title}} » abandonnée : son torrent reste en partage, rien n'est supprimé.",
         "heading": "Abandonner la demande de « {{title}} » ?",
         "bodyBefore": "La demande de ",
         "bodyAfter": " est abandonnée : rien n'a été téléchargé et rien n'est supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",

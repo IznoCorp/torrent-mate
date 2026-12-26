@@ -16,6 +16,7 @@ import { dialog, icons, panel, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
+import { leftByTheTriage } from "../../lib/arrival-slots";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
 import { sendVerb } from "./verb-outcome";
 import type { MediumCardFoot } from "./card-markup";
@@ -23,6 +24,20 @@ import type { Action } from "../../ui/panel/contract";
 
 /** The act's verb: `data-request-drop` on a foot, `request-drop` in a panel's target. */
 export const REQUEST_DROP = "request-drop";
+
+/** The mark an act carries when the request it drops holds a complete download that is never filed. */
+const LEFT_DOWNLOAD = "left-download";
+
+/**
+ * The mark a foot carries when the request it drops holds a complete download that is never filed: the
+ * confirmation then says the torrent stays, never « rien n'a été téléchargé ».
+ *
+ * @param card The card.
+ * @returns The attribute, or none.
+ */
+function leftMark(card: RequestCard): Record<string, string> {
+  return leftByTheTriage(card) ? { [`data-${LEFT_DOWNLOAD}`]: "1" } : {};
+}
 
 /** Where a one-off asked: the contract's own `via` token. */
 const ASKED_ONCE = "request";
@@ -43,7 +58,7 @@ type RequestCard = {
   kind?: string | null;
   requester?: { via?: string | null } | null;
   requesters?: readonly { id: string; via?: string | null }[];
-  ladder?: readonly { rung: string; state: string }[];
+  ladder?: readonly { rung: string; state: string; reason?: string | null }[];
 };
 
 /**
@@ -59,10 +74,25 @@ export function droppableRequestKey(card: RequestCard, accountId: string | undef
   const requesters = card.requesters ?? [];
   // THE CALLER ALONE: a co-requester's leave keeps the request running for the others, which is not « abandoned ».
   if (requesters.length === 0 || requesters.some((one) => one.id !== accountId)) return null;
-  // ITS OWN `via` where the server serves it (row 586), else the card's first asker's, which is the same account.
-  if ((requesters[0].via ?? card.requester?.via) !== ASKED_ONCE) return null;
+  // A DOWNLOAD COMPLETE THE ARRIVAL WATCH WILL NEVER TAKE (kept for seeding only, not this instance's, taken once
+  // already, superseded): its request ends by this act too. The server closes the ask and leaves the torrent as
+  // it is in the client. A film's follow is its one ask, as a one-off is; a SHOW's follow is more than the
+  // episode on the card, and is ended from its own panel (« Ne plus suivre »), never from one episode.
+  if (leftByTheTriage(card)) return card.kind === "movie" || viaOf(card) === ASKED_ONCE ? followKeyOf(card) : null;
+  if (viaOf(card) !== ASKED_ONCE) return null;
   if ((card.ladder ?? []).some((rung) => TAKEN_RUNGS.has(rung.rung) && !UNREACHED.has(rung.state))) return null;
   return followKeyOf(card);
+}
+
+/**
+ * Where the card's one asker asked: its own `via` where the server serves it (row 586), else the card's first
+ * asker's, which is the same account.
+ *
+ * @param card The card.
+ * @returns The contract's `via` token, or undefined.
+ */
+function viaOf(card: RequestCard): string | null | undefined {
+  return (card.requesters ?? [])[0]?.via ?? card.requester?.via;
 }
 
 /**
@@ -85,7 +115,10 @@ export function requestDropLabel(): string {
 export function requestDropFoot(card: RequestCard, title: string, accountId: string | undefined): MediumCardFoot | undefined {
   const key = droppableRequestKey(card, accountId);
   return key === null ? undefined
-    : { label: requestDropLabel(), attributes: { [`data-${REQUEST_DROP}`]: title, [`data-${FOLLOW_KEY}`]: key } };
+    : {
+      label: requestDropLabel(),
+      attributes: { [`data-${REQUEST_DROP}`]: title, [`data-${FOLLOW_KEY}`]: key, ...leftMark(card) },
+    };
 }
 
 /**
@@ -99,7 +132,10 @@ export function requestDropFoot(card: RequestCard, title: string, accountId: str
 export function requestDropAction(card: RequestCard | undefined, title: string, accountId: string | undefined): Action | null {
   const key = card === undefined ? null : droppableRequestKey(card, accountId);
   return key === null ? null
-    : { text: requestDropLabel(), icone: icons.trash, ton: "danger", target: { [REQUEST_DROP]: title, [FOLLOW_KEY]: key } };
+    : {
+      text: requestDropLabel(), icone: icons.trash, ton: "danger",
+      target: { [REQUEST_DROP]: title, [FOLLOW_KEY]: key, ...(card !== undefined && leftByTheTriage(card) ? { [LEFT_DOWNLOAD]: "1" } : {}) },
+    };
 }
 
 /**
@@ -108,7 +144,7 @@ export function requestDropAction(card: RequestCard | undefined, title: string, 
  * @param title The request's medium, for the words said of it.
  * @param key The follow key the tapped act carried.
  */
-async function dropRequest(title: string, key: string | null): Promise<void> {
+async function dropRequest(title: string, key: string | null, left = false): Promise<void> {
   const say = (word: string) => i18next.t(`verbs.acquisition.requestDrop.${word}`, { title });
   // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
   if (key === null) return void toast?.show({ message: say("refused") });
@@ -127,7 +163,7 @@ async function dropRequest(title: string, key: string | null): Promise<void> {
   // THE SHEET IT WAS DROPPED FROM speaks of a card that is gone: it leaves with it.
   panel?.close();
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
-  toast?.show({ message: say("done") });
+  toast?.show({ message: say(left ? "doneLeft" : "done") });
 }
 
 /**
@@ -136,19 +172,20 @@ async function dropRequest(title: string, key: string | null): Promise<void> {
  * @param title The request's medium.
  * @param key The follow key the tapped act carried.
  */
-export function openRequestDropConfirm(title: string, key: string | null): void {
+export function openRequestDropConfirm(title: string, key: string | null, left = false): void {
   const say = (word: string) => i18next.t(`verbs.acquisition.requestDrop.${word}`, { title });
   dialog?.open({
     heading: say("heading"),
     body: [{
       type: "paragraph",
-      runs: [{ text: say("bodyBefore") }, { text: title, strong: true }, { text: say("bodyAfter") }],
+      runs: [{ text: say("bodyBefore") }, { text: title, strong: true }, { text: say(left ? "bodyAfterLeft" : "bodyAfter") }],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void dropRequest(title, key) },
+      { text: say("confirm"), tone: "danger", run: () => void dropRequest(title, key, left) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
-registerVerb(REQUEST_DROP, (title, element) => openRequestDropConfirm(title, idOn(element, "followKey")));
+registerVerb(REQUEST_DROP, (title, element) =>
+  openRequestDropConfirm(title, idOn(element, "followKey"), element?.dataset.leftDownload === "1"));

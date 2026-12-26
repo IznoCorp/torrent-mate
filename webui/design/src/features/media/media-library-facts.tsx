@@ -47,6 +47,7 @@ export function MediaLibraryFacts({
   inFlight,
   acquiring = false,
   acquisitionLeft = false,
+  releaseFreeleech = null,
   followed,
   followTitle,
   seasons,
@@ -103,6 +104,11 @@ export function MediaLibraryFacts({
    * for seeding only, or not this instance's): « en cours » would promise an arrival nothing will bring.
    */
   acquisitionLeft?: boolean;
+  /**
+   * What the tracker stated of the release taken for this film, when the download client still holds it: true
+   * freeleech, false counted, null when nothing says. The torrent's card and panel say it; the sheet says it too.
+   */
+  releaseFreeleech?: boolean | null;
   followed: boolean;
   /** Where the follow stands: read by « Informations », which prints « Suivi » once for the whole sheet. */
   standing: FollowStanding;
@@ -206,6 +212,12 @@ export function MediaLibraryFacts({
                 </span>
               </div>
             ) : null}
+            {releaseFreeleech == null ? null : (
+              <div className={keyValueRow()} data-part="key-value" data-line="release-freeleech">
+                <span>{t("screens.media.releaseFreeleech")}</span>
+                <span>{t(releaseFreeleech ? "screens.media.releaseFreeleechYes" : "screens.media.releaseFreeleechNo")}</span>
+              </div>
+            )}
             {known !== null ? (
               <div className={keyValueRow()} data-part="key-value" data-line="catalogue">
                 <span>{`${t("screens.media.catalogue")} ${isFilm ? "" : t("screens.media.catalogueKnown")}`}</span>
@@ -228,6 +240,12 @@ export function MediaLibraryFacts({
                 {fileNames(files, t) ?? <SkeletonLine width="short" />}
               </span>
             </div>
+            {releaseFreeleech == null ? null : (
+              <div className={keyValueRow()} data-part="key-value" data-line="release-freeleech">
+                <span>{t("screens.media.releaseFreeleech")}</span>
+                <span>{t(releaseFreeleech ? "screens.media.releaseFreeleechYes" : "screens.media.releaseFreeleechNo")}</span>
+              </div>
+            )}
           </>
         ) : (
           <>

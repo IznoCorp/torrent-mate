@@ -145,15 +145,39 @@ CHOSEN_RELEASE_GONE = "chosen_release_gone"
 CHOSEN_RELEASE_FAILED = "chosen_release_failed"
 #: The grab reason of a person's named release that is still offered and that the size ceiling refuses
 #: (``acquire.max_release_size_gb``): it is not gone, the configuration forbids it. The row is held as for any
-#: pick that was not taken (``chosen_release_failed`` on the row; this reason in the grab's event and log).
+#: pick that was not taken, and keeps THIS reason: the screens say which limit refused the pick.
 CHOSEN_RELEASE_OVER_SIZE = "chosen_release_over_size"
 #: The same for a release its tracker, listed freeleech-only (``acquire.freeleech_only_trackers``), does not
 #: state freeleech.
 CHOSEN_RELEASE_NOT_FREELEECH = "chosen_release_not_freeleech"
+#: The two reasons of a pick a cost limit refused: the cause is the configuration's, and it is said on screen.
+COST_HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_OVER_SIZE, CHOSEN_RELEASE_NOT_FREELEECH})
 #: The reasons that HOLD a row (DESIGN O-14: « c'est moi qui dois refaire ce choix, donc on attend »). The
 #: engine's own pick never stands in for a held row; only a person's new pick that is grabbed clears the hold
 #: (``mark_grabbed``). A claim and a later failure keep it (``claim_for_grab``, ``record_grab_failure``).
-HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED})
+HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED}) | COST_HOLD_REASONS
+
+#: What each hold says of the pick, as the reads serve it (the contract's ``HeldPick``).
+_HELD_PICK: dict[str, str] = {
+    CHOSEN_RELEASE_GONE: "gone",
+    CHOSEN_RELEASE_FAILED: "failed",
+    CHOSEN_RELEASE_OVER_SIZE: "over_size",
+    CHOSEN_RELEASE_NOT_FREELEECH: "not_freeleech",
+}
+
+
+def held_pick_of(grab_reason: str | None) -> str | None:
+    """Say why the release a person picked was not taken, from the reason its grab left on the row.
+
+    Args:
+        grab_reason: The row's ``last_grab_reason``.
+
+    Returns:
+        ``gone`` (no longer offered), ``failed`` (its grab ended another way), ``over_size`` (the size
+        ceiling refuses it) or ``not_freeleech`` (its tracker is listed freeleech-only); ``None`` when the
+        reason is no hold.
+    """
+    return None if grab_reason is None else _HELD_PICK.get(grab_reason)
 
 
 def release_handle(wanted_id: int, *, provider: str, title: str, info_hash: str | None, size_bytes: int) -> str:
@@ -973,9 +997,11 @@ __all__ = [
     "RELEASE_HANDLE_SEPARATOR",
     "CHOSEN_RELEASE_FAILED",
     "CHOSEN_RELEASE_GONE",
+    "COST_HOLD_REASONS",
     "CHOSEN_RELEASE_NOT_FREELEECH",
     "CHOSEN_RELEASE_OVER_SIZE",
     "HOLD_REASONS",
+    "held_pick_of",
     "OPEN_WANTED_STATUSES",
     "REQUESTER_FLOORS",
     "TRACKER_FAILURE_AUTH",

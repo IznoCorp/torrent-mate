@@ -122,6 +122,23 @@ export function setAsideSentence(follow: Pick<Follow, "searchSetAside">, t: TFun
   return causes.length === 0 ? null : t("screens.acquisition.setAsideByLastSearch", { causes: causes.join(", ") });
 }
 
+/** Why the release a person picked was not taken (the contract's `HeldPick`). */
+type HeldPick = components["schemas"]["HeldPick"];
+
+/**
+ * What a row held for a person's pick says: the limit that refused the release, or that it is gone or failed.
+ *
+ * ONE SENTENCE for the follow's card, its panel, the queue's card and the release picker: the limit is said on
+ * screen, never left in the log (the film journey), and a release a cost limit refuses is never said « gone ».
+ *
+ * @param pickHeld The hold the server serves, if any.
+ * @param t The translation function.
+ * @returns The sentence, or null when no pick holds the row.
+ */
+export function heldPickSentence(pickHeld: HeldPick | null | undefined, t: TFunction): string | null {
+  return pickHeld == null ? null : t(`screens.acquisition.pickHeld.${pickHeld}`);
+}
+
 /** Two digits, as a season or an episode is numbered in a release name. */
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 

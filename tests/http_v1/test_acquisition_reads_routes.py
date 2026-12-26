@@ -89,7 +89,7 @@ def _candidate(
         provider="c411",
         title=title,
         info_hash=f"hash{rank}",
-        size_bytes=1_500_000_000 * rank,
+        size_bytes=3 * 2**29 * rank,
         seeders=50 - rank,
         resolution="1080p" if rank == 1 else None,
         source="WEB" if rank == 1 else None,

@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
+import { requestDropFoot } from "./request-drop";
 import { useRights } from "../../lib/account";
 import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
@@ -138,10 +139,14 @@ export function TodoTab(): ReactElement {
     // card's own journey. ONE FOOT, as every answer of this tab (DECIDED 6): a second stacked under the reason
     // made the card taller than its poster can follow (R47); « Voir la fiche » stays in its panel. A card no
     // journey serves cannot be marked: it keeps « Voir la fiche ».
-    if (cause === "closed")
-      return idOffered(card.journeyId)
-        ? { label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } }
-        : closureFoot(card);
+    if (cause === "closed") {
+      if (idOffered(card.journeyId))
+        return { label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } };
+      // A DOWNLOAD COMPLETE THAT WILL NEVER BE FILED: the act that ends its request, where the account may end
+      // it (its own film or one-off) — the card stood here with no way out but qBittorrent.
+      const drop = requestDropFoot(card, card.title, rights.id);
+      return (drop === undefined ? undefined : offeredFeet(drop, card, rights)) ?? closureFoot(card);
+    }
     // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
     if (opensProfile(card))
       return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },

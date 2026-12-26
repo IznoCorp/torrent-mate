@@ -14,8 +14,8 @@ import { baseTitle } from "../../lib/titles";
 import { followVerbs } from "./follow-verbs";
 import { searchResults } from "./search-queries";
 import { identifying, markAdded, forgetAdded } from "./add-visit";
-import { answerMatch, heldMatch } from "./plex-verbs";
-import { resolveMedium } from "./resolution-verbs";
+import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
+import { carriedMedium, resolveMedium } from "./resolution-verbs";
 import { idQuery, type IdProvider } from "./id-examples";
 import { replacesHeld } from "./add-held";
 import { read } from "../../lib/query-client";
@@ -48,8 +48,9 @@ function identify(result: SearchResult): void {
   panel.close(true);
   bridge.rewind(entries);
   // A PLEX MATCH IS CORRECTED by the identity found here, sent with it.
-  if (heldMatch(target) !== null) {
-    void answerMatch("correct", target, { title, ids: result.ids ?? null });
+  const medium = carriedMedium();
+  if (heldMatch(target, medium) !== null) {
+    void answerMatch("correct", target, { title, ids: result.ids ?? null }, journeyOfMatch(target, medium));
     return;
   }
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.

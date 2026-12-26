@@ -16,10 +16,10 @@
 // this screen leans on, exactly as `media.tsx` and `profile.tsx`.
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Fragment } from "react";
-import { useParams } from "@tanstack/react-router";
+import { useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
-import { openItemsOf } from "./open-items";
+import { ofMedium, openItemsOf } from "./open-items";
 import type { Release } from "./types";
 import { episodeSeason } from "./season";
 import { actionButton, backAction, body, chip, emptyNote, qualityHint, resultCount, screen, screenBar, scrollport, screenBarNote } from "../../ui/variants";
@@ -33,7 +33,7 @@ import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { followKeyOf } from "../../lib/follow-key";
-import { nothingSought, refusalSentence } from "../../lib/follow-outcome";
+import { heldPickSentence, nothingSought, refusalSentence } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -77,8 +77,11 @@ export function ReleasesScreen() {
   // FROM THE CACHE (invariant 4). A SERIES IS ASKED BY THE ITEMS ITS LIVE CARDS SERVE (row 836, L11).
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
   const { data: queue, isError: queueFailed } = useAcquisitionQueue(scenario);
-  const items = openItemsOf(queue, baseTitle(title));
-  const { data: answered, isError: releasesFailed } = useReleases(baseTitle(title), items);
+  // THE MEDIUM IS THE KEY ITS ADDRESS CARRIES (rows 736, 643): the cards, the follow and the search are read by
+  // it, so two media of one title never share a picker. An address with no key reads by the title, as before.
+  const { key: followKey = "" } = useSearch({ from: "/releases/$title" });
+  const items = openItemsOf(queue, baseTitle(title), followKey);
+  const { data: answered, isError: releasesFailed } = useReleases(baseTitle(title), items, followKey);
   // THE SEARCH WAITS ON THE QUEUE'S READ: it is not asked until the queue answers, so a failed queue read leaves it
   // unasked for good, and « Recherche des releases… » would be said for ever. Either read failing is the search failing.
   const searchFailed = releasesFailed || queueFailed;
@@ -101,7 +104,7 @@ export function ReleasesScreen() {
   const allCovered = RELEASES.length > 0 && covered.every((season) => season !== null && season === covered[0]);
   // AN EMPTY LIST SAYS WHY AS « SUIVIS » DOES (row 857): nothing on the trackers, or every release refused for its
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
-  const follow = useFollowOf(baseTitle(title));
+  const follow = useFollowOf(baseTitle(title), followKey);
   const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
   // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
   // server), or its follow wants nothing — and, either way, the queue holds nothing of it. The emptiness is not
@@ -110,8 +113,9 @@ export function ReleasesScreen() {
   // THE QUEUE IS READ BEFORE THE FOLLOWS ARE BELIEVED: a one-off request is never among the follows, nor is
   // another account's follow for an account that does not see the others', while their cards are in the queue.
   const followsRead = useFollowsRead();
-  const cards = queue === undefined ? [] : liveCards(queue).filter((card) => card.title === baseTitle(title));
+  const cards = queue === undefined ? [] : liveCards(queue).filter((card) => ofMedium(card, baseTitle(title), followKey));
   const sought = follow !== undefined && !nothingSought(follow.status);
+  const held = heldPickSentence(follow?.pickHeld ?? cards.find((card) => card.pickHeld != null)?.pickHeld, t);
   // A RELEASE ALREADY TAKEN, NOTHING STILL SOUGHT: every card of the title is past « attrapé » and no standing follow
   // asks for more — a follow removed after its grab, whose candidates the server no longer lists. The profile
   // rejected nothing there; a card still searching keeps the count line, which is then the profile's own answer.
@@ -145,6 +149,10 @@ export function ReleasesScreen() {
             <em>{t("screens.releases.notePourquoi")}</em>{" "}
             {t("screens.releases.noteAfterPourquoi")}
           </div>
+          {/* THE RELEASE PICKED BEFORE WAS NOT TAKEN, AND WHY: said where another one is picked. */}
+          {held === null ? null : (
+            <p className={resultCount({ flush: true })} role="status" data-part="result/held">{held}</p>
+          )}
           {landed ? null : (
             <p className={resultCount({ flush: true })} role="status" data-part="result/pending"
               data-state={searchFailed ? "failed" : "searching"}>

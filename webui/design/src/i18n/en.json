@@ -458,7 +458,7 @@
       "library.encoding_rules": "Encoding rules for particular media, animation for instance.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
       "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF (French audio, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH and FRENCH included), VOSTFR (French subtitles), VO (original version).",
-      "acquire.max_release_size_gb": "No heavier release is taken, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. Empty: no limit.",
+      "acquire.max_release_size_gb": "No heavier release is taken, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 15 GB is 13.97 GiB, the unit sizes are shown in. Empty: no limit.",
       "acquire.freeleech_only_trackers": "On these trackers, only a release the tracker states freeleech is taken, by the engine and by hand. If the tracker says nothing, the release is refused. Write the tracker's name as the configuration holds it, c411 for instance. Empty: no tracker is limited.",
       "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
       "tracker.providers.*.enabled": "Searches ask this tracker. Switched on without its key, it keeps the service from starting.",
@@ -843,7 +843,7 @@
       "pickAlternative": "Take this one instead",
       "sourcesUnit": "sources",
       "freeleech": "Freeleech",
-      "goUnit": "GB",
+      "goUnit": "GiB",
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
@@ -864,6 +864,9 @@
       "seasonAiredUnknown": "Airing unknown: how many episodes of this season have aired has not been read yet.",
       "acquisition": "Download",
       "acquisitionInFlight": "in progress",
+      "releaseFreeleech": "Freeleech at grab",
+      "releaseFreeleechYes": "yes, stated by the tracker",
+      "releaseFreeleechNo": "no",
       "seeAcquisition": "See the acquisition in progress",
       "acquisitionNotFiled": "downloaded, not shelved",
       "seeAcquisitionNotFiled": "See why it is not shelved",
@@ -1828,8 +1831,8 @@
           "none_other": "{{count}} pass the profile, none better than the version in place"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GB)",
-          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GB)"
+          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",
+          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",
@@ -1839,6 +1842,12 @@
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
+      "pickHeld": {
+        "over_size": "The release you picked is above the maximum size of the settings: it was not taken. Pick another, or raise the limit.",
+        "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
+        "gone": "The release you picked is no longer offered by the trackers: it was not taken. Pick another.",
+        "failed": "The release you picked could not be taken. Pick another, or search again."
+      },
       "searchInconclusive": "The last search concluded nothing.",
       "asks_one": "{{count}} ask",
       "asks_other": "{{count}} asks",
@@ -2770,6 +2779,10 @@
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
+      "plexChecking": "Shelved in the library — Plex check under way.",
+      "searchRefused": "Searched: {{verdict}} — next search on {{day}}.",
+      "searchRefusedDue": "Searched: {{verdict}} — next search at the next pass.",
+      "searchRefusedBare": "Searched: {{verdict}}.",
       "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
@@ -2874,6 +2887,8 @@
         "identity_pending": "Identification is waiting for your choice: the scrape cannot decide alone.",
         "step_error": "A step failed: only a relaunch or an abandon unblocks it.",
         "kept_for_seeding": "Downloaded, but kept for seeding only: it will not be shelved while its torrent carries that tag in qBittorrent.",
+        "already_taken": "Downloaded, but this instance already took this torrent once: it will not be shelved a second time. Drop the request, or pick another release.",
+        "superseded": "Downloaded, but a release chosen later took its place: this one will not be shelved. Drop the request if it no longer stands.",
         "not_own": "Downloaded, but its torrent is not filed under this instance in qBittorrent: it will not be shelved until it is."
       },
       "lifts": {
@@ -2906,6 +2921,8 @@
         "queued": "waiting its turn",
         "medium_held": "media folder held by another season",
         "kept_for_seeding": "torrent kept for seeding only",
+        "already_taken": "torrent already taken once",
+        "superseded": "release replaced by another",
         "not_own": "torrent outside this instance"
       },
       "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
@@ -3417,6 +3434,8 @@
       },
       "requestDrop": {
         "act": "Drop the request",
+        "bodyAfterLeft": " is dropped: its download will not be shelved in the library. Its torrent stays in qBittorrent and keeps seeding; nothing is deleted. To take it up again, ask for it again from its sheet.",
+        "doneLeft": "Request for “{{title}}” dropped: its torrent keeps seeding, nothing is deleted.",
         "heading": "Drop the request for “{{title}}”?",
         "bodyBefore": "The request for ",
         "bodyAfter": " is dropped: nothing was downloaded and nothing is deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
