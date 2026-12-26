@@ -17,6 +17,13 @@ At `efddeb257` the entries of §§ 1 to 3 were each read again in the code. Thos
 again where a pull request merged on 2026-12-25 touched their module; the others stand as read that
 morning.
 
+Brought to `1bc8ed66e` on 2026-12-26. « [film journey] » marks what the journey « add a film » met on
+dev that day, played end to end under the cost limits; what the pull requests merged since already
+fixed of it is not here. Five rows of the old record noted « before the switchover » had been neither
+fixed nor carried over on 2026-12-25 ([651], [664], [665], [666], [668]): each was read again in the
+code at `1bc8ed66e`, and what is still true of it is below, under its old number ([664] was fixed
+by torrent-mate#1544).
+
 A defect the operator or a tester reports enters here the same day, in their words.
 
 ## 1. Can lose a file
@@ -37,6 +44,10 @@ Nothing known.
 | Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx` |
 | Acquisition | A download complete whose torrent the triage keeps (seeding only, or not this instance's) is said in « À traiter », but no act of the interface ends its request: only the mark lifted in qBittorrent does | code: `features/acquisition/request-drop.ts:64` refuses a grabbed request; no operation abandons a grabbed wanted row |
 | Acquisition | A download complete the arrival watch will not take for another cause than the triage (the ingest record already lists its hash, or its tunnel is done or closed « superseded ») and no open tunnel carries stays « En cours » at « arrivée » with no reason | code: `app/tunnels/arrivals.py:550` (`is_ingested`, `_free`), not seen on the application |
+| Acquisition | A film filed leaves the three tabs while its Plex check is still owed: about 50 s of « Rien en cours. » and « Aucun suivi. », with nothing saying the check is pending [film journey] | seen on dev: the engine removes the film's follow at the filing, before Plex agrees (log `tunnel.waiting` `rung=plex`, then `tunnel.plex_agrees`) |
+| Acquisition | The cost limits' refusal card and the freeleech-only filter were never seen on a real search: the one film played was taken, and every release offered was stated freeleech [film journey] | to play on dev: a search whose every release a limit refuses, and a counted release on a tracker of `acquire.freeleech_only_trackers` |
+| Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
+| Library | A library whose first read failed, or is still out, is drawn as an empty library under « 0 affichés sur 0 »: the list reads the harness's phase, always ready on a served build, not its own query [651] | code: `features/library/library-list.tsx:160-184`, `app/arrival.ts:47` |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
 | Library | The delete dialog says before the act only the seeding debts the client's entries show: a folder owed by a torrent that left the client, or one whose seeding state is not recorded, is still said kept only after the press | the exact verdict needs a dry-run deletion operation the contract does not hold; `features/library/delete-dialog.ts` (`readOwed`), `app/library/deletion.py:234` |
@@ -60,7 +71,11 @@ the sandbox purge journals and releases after the client's delete, with no inten
 lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py:1577`).
+(`acquire/orchestrator.py:1577`) · [film journey] a search that takes a release stores none of its
+refusals, so no screen says the size ceiling refused the others: `wanted.last_search_refusals_json` is
+written only when nothing was kept (`acquire/_search_pass.py:363`) · [film journey] neither the
+torrent card nor the film sheet says the release taken was freeleech, though
+`wanted_candidate.freeleech` holds it: `Download` serves no such field.
 
 Files and index: [690] an archive extraction overwrites a same-named file · [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
@@ -72,7 +87,10 @@ new, small or copied disk · [799, 800, 953, 963] unreadable NFO rewritten, jour
 `chmod` through a link, non-atomic `.bak` · [preprod reading] a scanner move whose source path is
 written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
 (2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
-a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
+a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`) ·
+[665] a pid-file lock can be held twice: a second claimant reads the file the first has just created,
+still empty, as corrupt and unlinks it; the release never checks its owner; and a lock is judged held
+by the process number alone (`lock.py:83-117`, `:167-173`; a window two system calls wide).
 
 Screens and words: [895] « À jour » beside a pending
 ask · [811, 813] two titles for one medium, no date
@@ -86,7 +104,17 @@ default, `conf/models/scraper.py:38`), the torrent card the follow's French post
 Système's « Erreurs de code » counts every failed passage, a refused configuration and a health
 check's findings included: its latest failure now says its own cause, but the block is either renamed
 (the harness rule `machine.py` finds the list by that heading) or made to count crashes alone — a
-decision.
+decision · [666] four acts say nothing, or the wrong thing: « Service redémarré » is said of a restart
+only held while the network is down (`features/settings/panel-setting.ts:343`); pause, resume and the
+automatic-processing switch say nothing on a refusal (`features/system/lever-verbs.ts:34`); nor does
+« Vu » on a broken obligation (`features/trackers/verbs.ts:139`); and the sign-in answers
+« Identifiants invalides » to a proxy's 502 with no coded body, as while the service restarts
+(`app/gate.ts:521`; a request never answered is now said as such) · [film journey] a torrent's reading
+says « 0 h partagées » after 50 minutes of seeding: the hours are rounded down
+(`features/trackers/panel-torrent.ts:114`) · [film journey] at phone width a setting's panel says
+« Fermez ce panneau » and shows no close control that can be tapped, only its handle; a tap outside
+closes it · [film journey] the « ajouté à votre liste » toast covers the add screen's search field
+and the top of its type tabs until dismissed.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
 the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
@@ -101,7 +129,12 @@ transit's subfolders and the video, audio and subtitle norms (`app/configuration
 `i18n/fr.json` `nommage.line`) · [preprod reading] a path setting is not checked where typed: an
 emptied required path waits for the save to be refused, and a relative `staging_dir` is resolved
 against the project root instead of refused (`conf/models/paths.py:40`; whether a relative path is
-refused is a decision).
+refused is a decision) · [651] « Comptes » offers a right's switch the server refuses: the offer is
+judged on that one right, the server on the role's whole list
+(`features/account/roster-panels.ts:192`, `app/accounts/roles.py:156-158`) · [668] a category rule
+holding an empty-string pattern beside its real one passes the validator, which reads it unset, and
+matches every medium, since the matcher reads it set (`conf/models/categories.py:147` against
+`conf/classifier.py:291`).
 
 ## 5. Not defects: not built
 
