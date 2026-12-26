@@ -61,7 +61,7 @@ beforeEach(async () => {
   vi.stubGlobal("history", { state: null });
 });
 
-describe("a Retour off a screen with a change unsaved", () => {
+describe("the way back off a screen with a change unsaved", () => {
   it("is stepped back onto, and asks what becomes of it", () => {
     drawn(1);
     at("/acquisition");
