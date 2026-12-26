@@ -50,6 +50,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/library/categories": ("readLibraryCategories",),
     "/api/v1/library/incomplete": ("readLibraryIncomplete",),
     "/api/v1/library/membership": ("readLibraryMembership",),
+    "/api/v1/library/duplicates": ("readLibraryDuplicates",),
     "/api/v1/media": ("readMediaSheet", "readMediaSeasons", "readMediaFiles"),
     "/api/v1/media/cross-seed": ("readMediaCrossSeed",),
     "/api/v1/maintenance/actions": ("readMaintenanceActions",),
@@ -230,7 +231,9 @@ def test_the_rights_a_few_events_ask() -> None:
     # holds: every account receives it, and only its ``kind`` leaves the server (``EVENT_FIELDS``).
     assert EVENT_RIGHTS["RunSettled"] == SignedIn()
     assert EVENT_FIELDS["RunSettled"] == ("kind",)
-    assert EVENT_RIGHTS["LibraryScanCompleted"] == AnyOf(frozenset({Right.LIBRARY_READ, Right.SYSTEM_VIEW}))
+    assert EVENT_RIGHTS["LibraryScanCompleted"] == AnyOf(
+        frozenset({Right.LIBRARY_READ, Right.LIBRARY_DELETE, Right.SYSTEM_VIEW})
+    )
     assert EVENT_RIGHTS["ConfigurationChanged"] == AnyOf(
         frozenset({Right.CONFIGURATION_VIEW, Right.TRACKERS_VIEW, Right.SYSTEM_VIEW})
     )

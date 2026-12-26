@@ -21,11 +21,16 @@ from personalscraper.http_v1.models.library import (
     DeleteLibraryItemsBody,
     DeleteLibraryItemsResult,
     IncompleteShow,
+    KeepLibraryFolderBody,
     LibraryCategory,
+    LibraryDeletion,
     LibraryDeletionPreviewResult,
     LibraryItemsPage,
     LibraryMembership,
     LibraryRow,
+    ReidentifiedFolder,
+    ReidentifyLibraryFolderBody,
+    SameIdMediumModel,
 )
 
 router = APIRouter()
@@ -272,3 +277,100 @@ def read_library_membership(
     """
     ref = parse_media_ref(provider.value, provider_id)
     return LibraryMembership.from_membership(app_services.library.read_membership(signed_in, ref))
+
+
+@router.get(
+    "/library/duplicates",
+    operation_id="readLibraryDuplicates",
+    response_model=list[SameIdMediumModel],
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_library_duplicates(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> list[SameIdMediumModel]:
+    """The provider ids several library folders hold, their folders side by side.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The media; empty when every id names one folder.
+
+    Raises:
+        AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+    """
+    return [SameIdMediumModel.from_medium(medium) for medium in app_services.same_id.read(signed_in)]
+
+
+@router.post(
+    "/library/duplicates/keep",
+    operation_id="keepLibraryFolder",
+    response_model=LibraryDeletion,
+    status_code=200,
+    responses=_DELETE_RESPONSES,
+)
+def keep_library_folder(
+    body: KeepLibraryFolderBody,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> LibraryDeletion:
+    """Keep one folder of a medium several hold: the others are deleted, all of them or none.
+
+    Args:
+        body: The medium, the folder that stays and the state the confirmation showed.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        What the deletion did, or why every folder was kept.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``keep``.
+        AppNotFound: ``media.not_found`` when the id is not held twice any more; nothing deleted.
+        AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``library.locked``; nothing deleted.
+        AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``; nothing deleted.
+    """
+    return LibraryDeletion.from_deletion(
+        app_services.same_id.keep(
+            signed_in, body.ref.provider.value, body.ref.provider_id, body.kind, keep=body.keep, seen=body.seen
+        )
+    )
+
+
+@router.post(
+    "/library/duplicates/reidentify",
+    operation_id="reidentifyLibraryFolder",
+    response_model=ReidentifiedFolder,
+    status_code=200,
+    responses=_DELETE_RESPONSES,
+)
+def reidentify_library_folder(
+    body: ReidentifyLibraryFolderBody,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> ReidentifiedFolder:
+    """Say one folder of a medium is another medium: its identity awaits a decision, no file is touched.
+
+    Args:
+        body: The medium, the folder and the state shown.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The decision that waits.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``folder``.
+        AppNotFound: ``media.not_found`` when the id is not held twice any more.
+        AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``decision.started``.
+        AppUnavailable: ``library.unavailable``.
+    """
+    waits = app_services.same_id.reidentify(
+        signed_in, body.ref.provider.value, body.ref.provider_id, body.kind, folder=body.folder, seen=body.seen
+    )
+    return ReidentifiedFolder(
+        decision_id=str(waits.decision_id), folder=waits.folder, candidates_count=waits.candidates_count
+    )

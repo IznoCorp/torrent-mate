@@ -86,6 +86,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.MEDIA_OUTSIDE_SANDBOX: "The medium's folders lie outside this environment's own roots.",
     RefusalCode.PROVIDER_UNAVAILABLE: "A metadata provider did not answer.",
     RefusalCode.PROVIDER_KEY_REFUSED: "A metadata provider refuses the key it is given.",
+    RefusalCode.LIBRARY_FOLDERS_CHANGED: "The medium's folders changed since they were shown.",
+    RefusalCode.LIBRARY_FOLDER_UNREADABLE: "A folder of the medium cannot be read whole.",
     RefusalCode.LIBRARY_LOCKED: "The pipeline holds the library.",
     RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE: "The seed obligations cannot be read.",
     RefusalCode.LIBRARY_UNAVAILABLE: "The library index cannot be read.",

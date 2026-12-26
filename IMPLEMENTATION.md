@@ -54,16 +54,16 @@ screens is not the operator's test of the preprod, which is still to come (§ 4)
 
 | Journey | State |
 | --- | --- |
-| Sign-in: password, Plex | played on dev. Left: a whole Plex sign-in played by him on the preprod, and the wording for a Plex server that is not configured [741]; the password door answers « Identifiants invalides » to a proxy's 502 [666] |
+| Sign-in: password, Plex | played on dev. Left: a whole Plex sign-in played by him on the preprod; the password door answers « Identifiants invalides » to a proxy's 502 [666] |
 | Add a film: search, download, filing, Plex | played on dev, the last time under the cost limits: searched, taken, downloaded, filed and confirmed by Plex. Left: the film's card leaves the three tabs while the Plex check is still owed; nothing on screen says the size ceiling refused other releases, nor that the release taken was freeleech; the limits' refusal card and the freeleech-only filter are not played; « Remplacer » a held film is built (torrent-mate#1537) and not played |
 | Follow a show and receive its episodes | played on dev. Left: a spin-off's release may be taken for its parent show [798]; the server still queues a search for a paused follow; the season airing rules [706] |
 | Acquisition's three tabs tell the truth | played on dev. Left: two screens still addressed by a title [736, 643]; a complete download the triage keeps is said, and no act of the interface ends its request; a complete download the arrival watch will not take stays « En cours » with no reason (code, not seen); a hand pick a cost limit refuses says nothing of the limit |
-| Library: browse, sheet, delete | played on dev. Left: a failed first read is drawn as an empty library [651]; a medium whose id sits in two folders cannot be deleted from the screen [750]; the delete dialog says before the act only the seeding debts the client shows; a rescrape refuses a title differing only in form [962] |
+| Library: browse, sheet, delete | played on dev. Left: a failed first read is drawn as an empty library [651]; the delete dialog says before the act only the seeding debts the client shows; a rescrape refuses a title differing only in form [962] |
 | Trackers, ratio, seeding obligations | played on dev. Left: the date a refused deletion names is not the deadline the card serves (`BUGS.md` § 2); the ratio margin has no figure on the tracker's panel; « 0 h partagées » under an hour of seeding |
 | Settings: quality profile, ranking, trackers | played on dev; both cost limits were set from Réglages and read back in the overlay. Left: a path setting is not checked where typed; a category rule's empty pattern [668]; the rubric « Comment ils sont nommés » |
 | Système and Maintenance | played on dev. Left: Système's figures against Réglages and the library [760]; a prime that found nothing reads « code de sortie 1 »; what « Erreurs de code » counts (a decision); the levers and the restart say nothing, or too early [666]; the token « DRY-RUN » in a command's French output |
 | Notifications | played on dev: the filing of the film of 2026-12-26 pushed to one device. Left: a scheduled job that fails pushes nothing; a push the health check sent is kept nowhere readable; a push received on his phone for a filing on the preprod (§ 5) |
-| Accounts | played on dev. Left: a password change keeps sessions open and a requester reads every requester's decisions [653]; « Comptes » offers a right's switch the server refuses [651] |
+| Accounts | played on dev. Left: a password change keeps sessions open [653]; « Comptes » offers a right's switch the server refuses [651] |
 
 ## 4. What comes next
 
@@ -155,8 +155,8 @@ of his replaced, is not here.
   — asked on 2026-06-01. Built and wired, and its journey played on dev (§ 3); missing: the same on the
   preprod, by him (follow a show, an episode airs, it is grabbed, filed, seen in Plex).
 - **Plex sign-in** — « je peux pas me connecté avec le SSO plex, c'est un bug » (2026-12-23). Missing:
-  one whole sign-in played by him on the preprod, and the wording for a Plex server that is not
-  configured (`BUGS.md` [741]).
+  one whole sign-in played by him on the preprod. (A Plex server that is not configured is said in
+  its own words since torrent-mate#1550.)
 - **A push on his phone for a real filing on the preprod** — « quand ce sera prêt, pour le test, sur
   staging, tu pourrais m envoyer une notification à travers justement l app de staging, une
   notification push » (2026-12-23). The sender is merged (torrent-mate#1445); missing: the push
@@ -181,11 +181,13 @@ of his replaced, is not here.
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
   error.** Missing: the manual run is a detection alone, so the last two figures never come.
 - **No library medium without a provider id; delete by id only; a duplicated id refused until
-  settled.** Missing: a way, from the screen, to settle an id two folders hold (`BUGS.md` [750]); the
-  repair command (`library-idless`) run on production's library, which waits for v1 there.
-- **Accounts, profiles and rights.** Missing: by default an account sees only its own cards, and a
-  requester still reads every requester's decisions (`BUGS.md` [653]); the journey played with an
-  account that is not Admin.
+  settled.** Built: the Médiathèque lists the ids several folders hold and settles each (« keep this
+  one » through the ordinary deletion, or « this is another medium »). Missing: production's one such id
+  settled by him; the repair command (`library-idless`) on production's library, which waits for v1 there
+  (its rows, read on 2026-12-26, all carry an id; its dry run on dev finds none without one).
+- **Accounts, profiles and rights.** Built: an account reads and settles its own acquisitions only, in the
+  lists, the counts, the suggestions and the pushes, an Admin all of them; an Admin deletes an account.
+  Missing: the journey played with an account that is not Admin.
 - **French-only releases** (ruling of 2026-12-23): the filter is built; missing: a VOSTFR exception
   asked from a screen for one acquisition (the default accepted audio is saved from Réglages since
   torrent-mate#1529).
@@ -316,5 +318,5 @@ are still open.
 - **Everything he reports is noted and corrected, never forgotten** (2026-09-29). The rule is
   `BUGS.md`'s (« enters here the same day, in their words »); missing: the two testers' reports left
   « taken » since October closed or entered.
-- **Not asked by him, listed by the earlier sessions:** admin impersonation, deleting an account,
+- **Not asked by him, listed by the earlier sessions:** admin impersonation,
   pausing or stopping one download from a screen.

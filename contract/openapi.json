@@ -8086,7 +8086,7 @@
         "operationId": "deleteAccount",
         "x-rights": "accounts.manage",
         "summary": "Delete an account; what it asked for stays",
-        "description": "An Admin in « Comptes » deletes an account, after a confirmation that names it. ITS SESSIONS END WITH IT: its next request answers 401 `auth.required`, and its devices, notices, push choices and Plex link go too. WHAT IT ASKED FOR STAYS (§ 17): its follows and its requests stand, with the quality and the pauses it had set on them, and every answer that names it says `removed: true` beside the name it had; « Réattribuer » (`reassignRequester`) gives them to another account. THREE ACCOUNTS ARE NEVER DELETED: the Plex server's owner, refused `account.owner_delete`; the caller's own, refused `account.own_delete`; the last on the Admin role, refused 409 `account.last_admin`. ADMIN ONLY, as `setAccountAccess`: a caller whose role is not Admin is refused `account.delete_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404). A person of the managed Plex server who signs in again is given a new account: keeping them out is `setAccountAccess`.",
+        "description": "An Admin in « Comptes » deletes an account, after a confirmation that names it. ITS SESSIONS END WITH IT: its next request answers 401 `auth.required`, and its devices, notices, push choices and Plex link go too. WHAT IT ASKED FOR STAYS (§ 17): its follows and its requests stand, with the quality and the pauses it had set on them, and every answer that names it says `removed: true` beside the name it had; « Réaffecter » (`reassignRequester`) gives them to another account. THREE ACCOUNTS ARE NEVER DELETED: the Plex server's owner, refused `account.owner_delete`; the caller's own, refused `account.own_delete`; the last on the Admin role, refused 409 `account.last_admin`. ADMIN ONLY, as `setAccountAccess`: a caller whose role is not Admin is refused `account.delete_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404). A person of the managed Plex server who signs in again is given a new account: keeping them out is `setAccountAccess`.",
         "tags": [
           "authentication"
         ],
@@ -9276,6 +9276,240 @@
           }
         },
         "x-unseeded": "invented: no account but the Plex owner exists yet (§ 17, demand D). The layer records the cut, ends the account's sessions — the maquette's one session is the identity dialled, whose next request then answers 401 — and refuses the account's sign-ins until the switch is back on"
+      }
+    },
+    "/library/duplicates": {
+      "get": {
+        "operationId": "readLibraryDuplicates",
+        "x-rights": "library.delete",
+        "summary": "The provider ids several library folders hold",
+        "description": "One id names one medium (§ 8); two folders carrying it are the same medium twice, or two media one of which was identified wrongly. NOTHING IS CHOSEN HERE: each folder is served with what tells it from the others, and whether a deletion would take it now.",
+        "tags": [
+          "library"
+        ],
+        "responses": {
+          "200": {
+            "description": "the media, by kind then id; empty when every id names one folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SameIdMedium"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the maquette seed holds no such id; the layer answers an empty list unless a dial gives it one"
+      }
+    },
+    "/library/duplicates/keep": {
+      "post": {
+        "operationId": "keepLibraryFolder",
+        "x-rights": "library.delete",
+        "summary": "Same medium: keep one folder, delete the others",
+        "description": "After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 409 `library.locked` while a run writes there, 404 `media.not_found` when the id is not held twice any more: nothing is deleted.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "$ref": "#/components/schemas/MediaRef"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show"
+                    ]
+                  },
+                  "keep": {
+                    "type": "string",
+                    "description": "the `id` of the folder that stays"
+                  },
+                  "seen": {
+                    "type": "string",
+                    "description": "the state of the folders and of their videos, given back by an act on them"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "kind",
+                  "keep",
+                  "seen"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "what was done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDeletion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer drops the medium from the list and answers `deleted`"
+      }
+    },
+    "/library/duplicates/reidentify": {
+      "post": {
+        "operationId": "reidentifyLibraryFolder",
+        "x-rights": "library.delete",
+        "summary": "This folder is another medium: ask what it is",
+        "description": "The folder's identity awaits a decision, the id it does not have left out of its candidates; `resolveDecision` scrapes the folder in place, `dismissDecision` leaves it as it was. NO FILE IS DELETED. Refused 409 `library.folders_changed`, `library.folder_unreadable`, or `decision.started` while a tunnel files into it.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "$ref": "#/components/schemas/MediaRef"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show"
+                    ]
+                  },
+                  "folder": {
+                    "type": "string",
+                    "description": "the `id` of the folder"
+                  },
+                  "seen": {
+                    "type": "string",
+                    "description": "the state of the folders and of their videos, given back by an act on them"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "kind",
+                  "folder",
+                  "seen"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the decision that waits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "decisionId": {
+                      "type": "string"
+                    },
+                    "folder": {
+                      "type": "string",
+                      "description": "the folder the decision settles"
+                    },
+                    "candidatesCount": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "decisionId",
+                    "folder",
+                    "candidatesCount"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer adds a pending decision on that folder"
       }
     }
   },
@@ -15432,6 +15666,8 @@
           "media.outside_sandbox",
           "provider.unavailable",
           "provider.key_refused",
+          "library.folders_changed",
+          "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
           "library.unavailable",
@@ -16277,6 +16513,169 @@
         "required": [
           "movies",
           "shows"
+        ]
+      },
+      "SameIdFolder": {
+        "type": "object",
+        "description": "one folder of a medium several library folders hold, with what tells it from the others (§ 8)",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "what names it in an act"
+          },
+          "disk": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string",
+            "description": "`<category>/<media folder>`"
+          },
+          "videos": {
+            "type": "integer"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "what its videos weigh together"
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "among its videos, the most files first; empty when none was read"
+          },
+          "codecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "audioLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "language codes"
+          },
+          "subtitleLanguages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the episodes it holds, `S01E02`, in order; none for a film. What one folder holds and another does not is read from the two lists"
+          },
+          "otherFiles": {
+            "type": "integer",
+            "description": "the files beside its videos a deletion would lose for good: extras, external audio…"
+          },
+          "block": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "files_differ",
+              "shared",
+              null
+            ],
+            "description": "why it cannot be acted on, null when it can: its disk is not mounted, it cannot be read whole, its videos on disk are not the index's, another entry holds files in it. One such folder refuses « keep this one » for all"
+          },
+          "kept": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "seed_rules_unwritten",
+              "seed_owed",
+              "seed_state_unrecorded",
+              "disk_unreachable",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
+          },
+          "owedUntil": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason"
+          }
+        },
+        "required": [
+          "id",
+          "disk",
+          "folder",
+          "videos",
+          "sizeBytes",
+          "resolutions",
+          "codecs",
+          "audioLanguages",
+          "subtitleLanguages",
+          "episodes",
+          "otherFiles",
+          "block",
+          "kept",
+          "owedUntil",
+          "tracker"
+        ]
+      },
+      "SameIdMedium": {
+        "type": "object",
+        "description": "a provider id several library folders, or several library entries, hold",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "emptyEntries": {
+            "type": "integer",
+            "description": "its library entries that hold no file: keeping a folder removes them"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SameIdFolder"
+            }
+          },
+          "seen": {
+            "type": "string",
+            "description": "the state of the folders and of their videos, given back by an act on them"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "title",
+          "emptyEntries",
+          "folders",
+          "seen"
         ]
       }
     },

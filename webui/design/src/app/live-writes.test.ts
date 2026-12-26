@@ -24,7 +24,7 @@ describe("what each of these events refreshes", () => {
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],
     ["LibraryItemsDeleted",
-      [...LIBRARY, "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
+      [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],
     ["CrossSeedExclusionChanged", ["/api/v1/trackers", "/api/v1/acquisition/downloads", "/api/v1/media/cross-seed"]],
   ])("%s", (type, addresses) => {

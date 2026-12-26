@@ -1,6 +1,6 @@
 // The deletion of an account, from its panel in « Comptes » (§ 17).
 //
-// WHAT IT ASKED FOR STAYS: its follows and its requests go on, said to be a removed account's, and « Réattribuer »
+// WHAT IT ASKED FOR STAYS: its follows and its requests go on, said to be a removed account's, and « Réaffecter »
 // gives them to another. The confirmation says so, and says that a person of the Plex server who signs in again is
 // given a new account — keeping them out is the access switch's.
 //

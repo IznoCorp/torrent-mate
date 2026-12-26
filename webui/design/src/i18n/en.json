@@ -1203,7 +1203,7 @@
         "below_threshold": "No candidate reached the automatic confidence threshold.",
         "mid_band": "The best candidate was at medium confidence — a human check is requested.",
         "ambiguous": "Several candidates were too close to decide automatically.",
-        "manual": "Folder sent by hand from the preparation area."
+        "manual": "Folder sent to identification by hand."
       },
       "decisionState": {
         "resolved": "Settled",
@@ -1786,7 +1786,59 @@
         "tvprog": "TV programs",
         "theater": "Theater"
       },
-      "rowLine": "{{year}} · {{kind}}"
+      "rowLine": "{{year}} · {{kind}}",
+      "sameId": {
+        "heading_one": "{{count}} identifier held by several folders",
+        "heading_other": "{{count}} identifiers held by several folders",
+        "note": "An identifier names a single medium. For each case, say whether it is the same medium twice, or whether one folder is another medium identified wrongly. Nothing is deleted without your confirmation.",
+        "emptyEntries_one": "{{count}} library entry with no file also holds this identifier: keeping a folder removes it.",
+        "emptyEntries_other": "{{count}} library entries with no file also hold this identifier: keeping a folder removes them.",
+        "videos_one": "{{count}} video",
+        "videos_other": "{{count}} videos",
+        "episodes_one": "{{count}} episode",
+        "episodes_other": "{{count}} episodes",
+        "audio": "Audio: {{languages}}",
+        "subtitles": "Subtitles: {{languages}}",
+        "onlyHere": "Only here: {{episodes}}",
+        "andOthers": "{{shown}} and {{count}} more",
+        "otherFiles_one": "{{count}} other file (extra, audio track…)",
+        "otherFiles_other": "{{count}} other files (extras, audio tracks…)",
+        "block": {
+          "disk_unreachable": "Its disk is not plugged in: nothing can be decided while it is missing.",
+          "unreadable": "This folder cannot be read whole: nothing can be decided for now.",
+          "files_differ": "Its videos on the disk are not the ones the index knows: run a library scan, then come back.",
+          "shared": "Another library entry has files in this folder: it cannot be deleted alone."
+        },
+        "kept": "This folder cannot be deleted now. {{reason}}",
+        "keep": "Same medium: keep this one",
+        "keepLast": "Keep this folder",
+        "another": "This is another medium",
+        "identifying": "Looking for what “{{folder}}” may be…",
+        "identifyRefused": "This folder could not be sent to identification: nothing changed.",
+        "confirm": {
+          "heading": "Keep this folder of “{{title}}”?",
+          "kept": "Kept: ",
+          "going": "Deleted, files included:",
+          "entriesOnly": "No file is deleted: only the empty entries leave the library.",
+          "value_one": "{{count}} video · {{size}}",
+          "value_other": "{{count}} videos · {{size}}",
+          "lostStrong": "The folder kept does not have these episodes:",
+          "lost": " {{episodes}}. They will be lost.",
+          "others_one": "{{count}} other file of these folders goes too (extra, audio track…).",
+          "others_other": "{{count}} other files of these folders go too (extras, audio tracks…).",
+          "allOrNone": "If a folder still has to be shared to a tracker, none is deleted.",
+          "act": "Delete the others",
+          "actEntries": "Remove the empty entries",
+          "cancel": "Cancel"
+        },
+        "deleting": "Deleting the other folders of “{{title}}”…",
+        "deleted": "“{{title}}” now has a single folder.",
+        "refused": "The deletion was refused: nothing was deleted.",
+        "keptHeading": "“{{title}}”: the deletion is not done",
+        "keptAll": "No file was deleted.",
+        "keptPartly": "Some of the files were deleted before the failure.",
+        "close": "Close"
+      }
     },
     "acquisition": {
       "nowNoteLead": "“In progress” view — what moves, on its own.",
@@ -3478,7 +3530,7 @@
         "blockedHeadingOne": "“{{title}}” cannot be deleted",
         "blockedHeadingMany": "{{count}} titles cannot be deleted",
         "heldByRows": "present {{count}} times, one identifier",
-        "ambiguousText": "This medium is present several times in the library under one identifier. This screen cannot delete just one of them: nothing is deleted.",
+        "ambiguousText": "This medium is present several times in the library under one identifier: nothing is deleted from here. Compare its folders at the top of the Library, under “held by several folders”.",
         "close": "Close",
         "keptHeadingOne": "“{{title}}” is kept",
         "keptHeadingMany": "{{count}} media are kept",
@@ -4104,7 +4156,9 @@
     "library": {
       "locked": "The pipeline is running: the library cannot be modified while it runs. Try again when the run ends.",
       "obligations_unreadable": "The seeding obligations cannot be read: nothing is deleted while what a tracker is still owed is unknown.",
-      "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment."
+      "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
+      "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
+      "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done."
     },
     "acquisition": {
       "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",

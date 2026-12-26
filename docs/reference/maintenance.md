@@ -209,3 +209,20 @@ worker runs `app/maintenance/execution.py`: it builds the command's argv from th
 Five read-only routes serve the maintenance panel: `GET /api/v1/maintenance/disks`, `/index-health`, `/locks`,
 `/schedulers` and `/destructive-log` (the destructive journal). The runs themselves are the engine's run history, with
 `kind = maintenance`.
+
+## An id several folders hold, settled from the Médiathèque
+
+`GET /api/v1/library/duplicates` (`app/library/same_id.py`, right `library.delete`) lists each provider id that several
+folders, or several library entries, hold. The screen draws them above the listing and offers two acts per folder:
+
+- **the same medium, keep this one**: the other folders, and the entries that hold no file, go through the ordinary
+  deletion (folder locks, seed obligations, sandbox guard, journal, index, Plex). All of them go or none does: a folder that
+  still owes its seeding keeps them all. `library-keep-best-copy` remains the hand command, which chooses by quality;
+- **another medium**: the folder's identity waits for a decision, the wrong id left out of its candidates. Choosing one
+  scrapes the folder in place and the index follows: `indexer/reidentify.py` gives the folder its own entry and removes the
+  entry it left empty. Dismissing the decision leaves the folder as it was.
+
+Both acts carry the fingerprint of the folders as they were shown (each video's name and size, on the disk and in the
+index) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
+is not mounted, that cannot be read, whose videos are not the index's, or that another entry shares, refuses « keep this
+one » (`library.folder_unreadable`).

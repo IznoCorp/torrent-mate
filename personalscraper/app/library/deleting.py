@@ -133,11 +133,13 @@ class _CopyPlan(_DeletionPlan):
         files: Each target folder's index files, ``{file id: path below the folder}``.
         kept_disk: ``disk.label`` of the copy kept.
         kept_folder: The media folder kept.
+        origin: Who the journal names: the hand command (``cli``) or a screen (``web``).
     """
 
     files: Mapping[Path, Mapping[int, str]]
     kept_disk: str
     kept_folder: Path
+    origin: str = "cli"
 
 
 def _files_gone(plan: _CopyPlan, deleted: Sequence[Path]) -> list[int]:
@@ -473,6 +475,15 @@ class LibraryDeletion:
         self._store = store
         self._sleep = sleep
         self._monotonic = monotonic
+
+    @property
+    def permit(self) -> DeletePermit | None:
+        """The deletion authority.
+
+        Returns:
+            It; ``None`` when none is wired, and then nothing is deleted.
+        """
+        return self._delete_permit
 
     @requires("deleteLibraryItems")
     def delete_media(
@@ -1058,7 +1069,7 @@ class LibraryDeletion:
             What was done, its deleted folders and the parents their deletion removed (for
             Plex).
         """
-        who = f"{'cli' if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
+        who = f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)
         deleted = vetoed = parents_removed = 0
         failed = plan.unresolved
@@ -1184,6 +1195,64 @@ class LibraryDeletion:
             tuple(folders),
             tuple(removed),
             plan.item_id,
+        )
+
+    def _delete_together(self, actor: Actor, plans: Sequence[_DeletionPlan], permit: _Decided) -> MediaDeletion:
+        """Delete several plans as one act, all of them or none, and tell Plex once.
+
+        A folder vetoed or refused by the sandbox's guard keeps every folder of every plan: the operator asked
+        for one outcome, never for part of it. A removal that fails stops the act there, the later plans kept.
+        The caller holds the folders' locks (:meth:`_hold`) and read the decisions under them.
+
+        Args:
+            actor: Who deletes.
+            plans: What goes, at least one; their first names the medium.
+            permit: The decisions read for every folder.
+
+        Returns:
+            What was done over all the plans, as one medium's deletion.
+        """
+        provider, _provider_id = ref_key(plans[0].ref)
+        vetoed = [folder for plan in plans for _root, folder in plan.targets if permit.may_delete(folder) != ALLOW]
+        judged = [self._judged_in_sandbox(plan, provider) for plan in plans]
+        refused, unjudged = sum(one[0] for one in judged), sum(one[1] for one in judged)
+        owed = [permit.owed_until(folder) for folder in vetoed]
+        known = [moment for moment in owed if moment is not None]
+        unwritten = [permit.rules_unwritten_tracker(folder) for folder in vetoed]
+        whole = MediaDeletion(
+            ref=plans[0].ref,
+            folders_deleted=0,
+            folders_vetoed=len(vetoed),
+            folders_failed=unjudged,
+            folders_unreachable=0,
+            parents_removed=0,
+            rows_removed=0,
+            plex=PlexOutcome.NOT_NEEDED,
+            owed_until=max(known) if owed and len(known) == len(owed) else None,
+            rules_unwritten_tracker=next((tracker for tracker in unwritten if tracker is not None), None),
+            folders_refused=refused,
+            state_unrecorded=bool(vetoed) and all(permit.state_unrecorded(folder) for folder in vetoed),
+        )
+        if vetoed or refused or unjudged:
+            log.info("app.library.delete_together_kept", plans=len(plans), reason=whole.kept_reason)
+            return whole
+        done: list[_Deleted] = []
+        for plan in plans:
+            done.append(self._delete_one(actor, plan, permit))
+            if done[-1].deletion.kept_reason is not None:
+                break
+        self._drain_outbox()
+        if any(one.deletion.folders_deleted or one.deletion.rows_removed for one in done):
+            self._bus.emit(LibraryItemsDeleted(media_count=1))
+        media = self._told_plex(done).media
+        return replace(
+            whole,
+            folders_deleted=sum(one.folders_deleted for one in media),
+            folders_vetoed=sum(one.folders_vetoed for one in media),
+            folders_failed=sum(one.folders_failed for one in media),
+            parents_removed=sum(one.parents_removed for one in media),
+            rows_removed=sum(one.rows_removed for one in media),
+            plex=next((one.plex for one in media if one.plex is not PlexOutcome.NOT_NEEDED), PlexOutcome.NOT_NEEDED),
         )
 
     def _drain_outbox(self) -> None:

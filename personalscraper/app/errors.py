@@ -88,6 +88,8 @@ class RefusalCode(StrEnum):
     MEDIA_OUTSIDE_SANDBOX = "media.outside_sandbox"
     PROVIDER_UNAVAILABLE = "provider.unavailable"
     PROVIDER_KEY_REFUSED = "provider.key_refused"
+    LIBRARY_FOLDERS_CHANGED = "library.folders_changed"
+    LIBRARY_FOLDER_UNREADABLE = "library.folder_unreadable"
     LIBRARY_LOCKED = "library.locked"
     LIBRARY_OBLIGATIONS_UNREADABLE = "library.obligations_unreadable"
     LIBRARY_UNAVAILABLE = "library.unavailable"

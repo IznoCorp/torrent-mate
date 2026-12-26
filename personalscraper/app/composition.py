@@ -80,6 +80,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
+    from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
@@ -676,6 +677,7 @@ def build_app_services(
     push_relay.subscribe(event_bus)
     acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus)
     trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
+    tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -683,6 +685,7 @@ def build_app_services(
         sheets=sheets,
         rescrape=rescrape,
         deletion=deletion,
+        same_id=_build_same_id(config, deletion, tunnels),
         catalogue_view=view,
         app_store=app_store,
         sessions=sessions,
@@ -697,7 +700,7 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
-        tunnels=_build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex),
+        tunnels=tunnels,
         trackers=trackers,
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
@@ -1665,6 +1668,34 @@ def _build_library_services(
             config=config,
             store=app_store,
         ),
+    )
+
+
+def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelServices) -> SameIdFolders:
+    """Build what settles a provider id several library folders hold, over the deletion and the decisions.
+
+    Args:
+        config: The configuration, naming ``library.db`` and the ranking its facts are read with.
+        deletion: The library's deletion, whose authority judges each folder.
+        tunnels: The tunnels' services, whose decisions a folder's new identity awaits.
+
+    Returns:
+        The service; nothing is opened yet.
+    """
+    from personalscraper.app.library.same_id import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        SameIdFolders,
+    )
+    from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        LibraryIndex,
+    )
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return SameIdFolders(
+        index=LibraryIndex(index_db),
+        deletion=deletion,
+        ranking=config.ranking,
+        identify=tunnels.decisions.identify_anew,
     )
 
 

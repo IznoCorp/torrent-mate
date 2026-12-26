@@ -13,11 +13,14 @@ const INCOMPLETE_KEY = ["/api/v1/library/incomplete"];
 /** Whether one title is held — every title asked about, under one prefix. */
 const MEMBERSHIP_KEY = ["/api/v1/library/membership"];
 
+/** The identifiers several folders hold. */
+const SAME_ID_KEY = ["/api/v1/library/duplicates"];
+
 /** What a server event refreshes on the library. */
 export const libraryLiveRules: readonly LiveRule[] = [
   {
     types: ["ItemDispatched", "LibraryScanCompleted"],
-    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY],
+    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     because:
       "a dispatched item and a finished scan both change WHAT IS OWNED, which "
       + "is the one thing all three reads are about: the listing gains a row, a "
@@ -31,7 +34,7 @@ export const libraryLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["LibraryItemsDeleted"],
-    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY],
+    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     because:
       "a deleted medium leaves the listing, its category's count and what is "
       + "owned, with no scan to say so",

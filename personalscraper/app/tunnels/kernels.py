@@ -731,7 +731,7 @@ class EngineKernels:
         self._follow(folder, result.media_path)
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
-            self._refresh_index(folder, result.media_path)
+            self._refresh_index(folder, result.media_path, result.media_type)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         return result.media_path
 
@@ -770,18 +770,24 @@ class EngineKernels:
         if self.decisions is not None and self._app_db() is not None:
             record_engine_decision(folder, result, self.decisions)
 
-    def _refresh_index(self, folder: Path, scraped: Path) -> None:
-        """Tell the index what a filed medium's in-place scrape changed: its folder renamed, its files rewritten.
+    def _refresh_index(self, folder: Path, scraped: Path, media_type: str) -> None:
+        """Tell the index what a filed medium's in-place scrape changed: its identity, its folder, its files.
 
         The dispatch's maintenance never runs for a correction (it climbs no rung of the staging), so
         the scoped refresh of the dispatch's toolbox runs on the folder: the new path rescanned, the
-        old one retired. Fail-soft: the next scan of the disk catches up.
+        old one retired. The refresh creates no row: the folder is given the one its new NFO names first,
+        and a row it leaves holding nothing goes. Fail-soft: the next scan of the disk catches up.
 
         Args:
             folder: The library folder before the scrape.
             scraped: The folder after it.
+            media_type: ``movie`` or ``tvshow``, as the scrape says it.
         """
         from personalscraper.dispatch.post_maintenance import run_scoped_refresh  # noqa: PLC0415 — idem
+        from personalscraper.indexer.reidentify import (  # noqa: PLC0415 — the indexer loads when a correction runs
+            retire_emptied,
+            stage_corrected_folder,
+        )
 
         disk = next(
             (
@@ -795,8 +801,18 @@ class EngineKernels:
             log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
             return
         paths = list(dict.fromkeys((scraped, folder)))
+        db_path = self.config.indexer.db_path
+        assert db_path is not None  # resolved by the config loader
+        left: list[int] = []
+        try:
+            left = stage_corrected_folder(
+                self.config, disk, folder, scraped, "show" if media_type == "tvshow" else "movie"
+            )
+        except Exception:  # its files are refreshed all the same; the next scan gives the folder its row
+            log.warning("tunnel.correction_index_stage_failed", folder=str(scraped), exc_info=True)
         try:
             run_scoped_refresh(self.config, disk.id, paths)
+            retire_emptied(db_path, left)
         except Exception:  # the disk's next scan catches the index up
             log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
 

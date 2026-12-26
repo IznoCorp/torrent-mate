@@ -9,8 +9,9 @@ import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import LIBRARY_TOTAL from "../seeds/library-total.json";
 import SYNOPSES from "../seeds/synopses.json";
 import RECENT from "../seeds/recent.json";
-import { DELETE, GET, field, route } from "./shared";
+import { DELETE, GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
+import { settledNow } from "./decisions";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { holdersOf, incompleteHolding, type MediaRef } from "./membership";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -153,6 +154,28 @@ function listing(request: MockRequest): unknown {
   };
 }
 
+/**
+ * The medium and the folder an act on an identifier several folders hold names, or its refusal.
+ *
+ * @param request The request.
+ * @param named The body's field naming the folder.
+ * @returns The medium and its folder, or the refusal: held twice no more, another state, no such folder.
+ */
+function sameIdAsked(request: MockRequest, named: "keep" | "folder"):
+  { medium: Schemas["SameIdMedium"]; folder: Schemas["SameIdFolder"] } | { refusal: unknown } {
+  const ref = field(request.body, "ref");
+  const medium = mockState().sameIdMedia.find((one) =>
+    one.ref.provider === field(ref, "provider") && one.ref.providerId === field(ref, "providerId")
+    && one.kind === field(request.body, "kind"));
+  if (medium === undefined) return { refusal: refused(404, "this id is not held twice", "media.not_found") };
+  if (medium.seen !== field(request.body, "seen"))
+    return { refusal: refused(409, "the folders changed", "library.folders_changed") };
+  const folder = medium.folders.find((one) => one.id === field(request.body, named));
+  if (folder === undefined)
+    return { refusal: refused(400, "no folder has that name", "request.invalid", { fields: [named] }) };
+  return { medium, folder };
+}
+
 /** Every route this subject answers. */
 export function libraryRoutes(): MockRoute[] {
   return [
@@ -163,6 +186,35 @@ export function libraryRoutes(): MockRoute[] {
       // A SHOW WHOSE YEAR NOTHING STATES answers null, as the contract allows: a dial.
       const yearless = mockState().yearlessIncomplete;
       return INCOMPLETE_SHOWS.map((show) => (yearless.includes(show.title) ? { ...show, year: null } : show));
+    }),
+    route("readLibraryDuplicates", GET, "/library/duplicates", () => mockState().sameIdMedia),
+    route("keepLibraryFolder", POST, "/library/duplicates/keep", (request) => {
+      const held = sameIdAsked(request, "keep");
+      if ("refusal" in held) return held.refusal;
+      const { medium, folder } = held;
+      if (medium.folders.some((one) => one.block !== null))
+        return refused(409, "a folder cannot be read whole", "library.folder_unreadable");
+      const going = medium.folders.filter((one) => one !== folder);
+      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0 };
+      // ALL OF THEM OR NONE: one that is kept keeps them all.
+      const kept = going.find((one) => one.kept !== null);
+      if (kept !== undefined)
+        return { ...none, outcome: "kept", reason: kept.kept, owedUntil: kept.owedUntil, tracker: kept.tracker };
+      mockState().sameIdMedia = mockState().sameIdMedia.filter((one) => one !== medium);
+      return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length };
+    }),
+    route("reidentifyLibraryFolder", POST, "/library/duplicates/reidentify", (request) => {
+      const held = sameIdAsked(request, "folder");
+      if ("refusal" in held) return held.refusal;
+      const { medium, folder } = held;
+      if (folder.block !== null) return refused(409, "the folder cannot be read whole", "library.folder_unreadable");
+      const state = mockState();
+      if (!state.pendingDecisions.some((one) => one.folder === folder.folder))
+        state.pendingDecisions = [
+          { folder: folder.folder, kind: medium.kind, title: medium.title, reason: "manual", at: settledNow(), year: null, candidates: [] },
+          ...state.pendingDecisions,
+        ];
+      return { decisionId: folder.folder, folder: folder.folder, candidatesCount: 0 };
     }),
     // THE VERDICT BEFORE THE ACT: what the deletion below would answer for each medium, nothing
     // deleted. It reads the same library, the same duplicates and the same dial as the deletion.

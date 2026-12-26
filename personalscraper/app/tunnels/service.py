@@ -849,6 +849,70 @@ class TunnelService:
         )
         return correction
 
+    def correct_library_folder(self, actor: Actor, folder: str, new_id: TunnelId) -> Tunnel | None:
+        """Open the tunnel that gives a library folder another identity, whoever filed it, or no tunnel at all.
+
+        :meth:`correct_in_place` starts from the tunnel that filed the medium; a folder the library held before the
+        tunnels, or found twice under one id, has none to name. The tunnel is the same: on the folder both as its
+        medium and as its filing, waiting on its scrape for the operator's choice. It carries no identity: the one
+        the folder had is the one it does not have. Every tunnel that filed into the folder and is still on its
+        rungs ends, as there. A folder already waiting so answers the tunnel that waits.
+
+        Args:
+            actor: Who corrects.
+            folder: The library folder.
+            new_id: The new tunnel's id.
+
+        Returns:
+            The tunnel, blocked on its scrape; ``None`` when a tunnel of the folder runs (nothing moved).
+
+        Raises:
+            AppForbidden: ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        now = self._clock()
+        with self._store.immediate():
+            found = {one.id: one for one in self._store.tunnels.filed_into(folder)}
+            found |= {one.id: one for one in self._store.tunnels.on_staging_path(folder)}
+            open_ones = [one for one in found.values() if one.state not in _ENDED]
+            open_requests = {one.id: self._store.runs.open_for_tunnel(one.id) for one in open_ones}
+            if any(runs(one, open_requests[one.id]) for one in open_ones):
+                return None
+            waiting = next(
+                (
+                    one
+                    for one in open_ones
+                    if one.staging_path == folder and one.block_reason is BlockReason.IDENTITY_PENDING
+                ),
+                None,
+            )
+            if waiting is not None:
+                return waiting
+            for tunnel in open_ones:
+                for request in open_requests[tunnel.id]:
+                    request.abandon(now)
+                    self._store.runs.save(request)
+                tunnel.done(int(now))
+                self._store.tunnels.save(tunnel)
+            correction = Tunnel(
+                id=new_id,
+                created_at=int(now),
+                updated_at=int(now),
+                release_name=Path(folder).name,
+                staging_path=folder,
+                filed_path=folder,
+            )
+            correction.advance(Rung.SCRAPE, int(now))
+            correction.block(BlockReason.IDENTITY_PENDING, {}, int(now))
+            self._store.tunnels.save(correction)
+        log.info("app.tunnels.correction_opened", tunnel_id=new_id, folder=folder, account_id=actor.account_id)
+        for tunnel in open_ones:
+            self._bus.emit(TunnelDone(**identity_of(tunnel)))
+        self._bus.emit(TunnelQueued(**identity_of(correction)))
+        self._bus.emit(
+            TunnelBlocked(**identity_of(correction), reason=BlockReason.IDENTITY_PENDING, resumes=Resumes.HAND)
+        )
+        return correction
+
     def _confirm_plex(self, actor: Actor, tunnel_id: TunnelId) -> None:
         """End a tunnel whose Plex match is the medium: its check passed by the operator's word.
 

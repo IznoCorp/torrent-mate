@@ -18,6 +18,7 @@ import { installPlexVerbs } from "../features/acquisition/plex-verbs";
 import { installReassignVerb } from "../features/acquisition/reassign";
 import { installAcquisitionSettingVerbs } from "../features/acquisition/acquisition-settings";
 import { installRosterVerbs } from "../features/account/roster-panels";
+import { installSameIdVerbs } from "../features/library/same-id-acts";
 import { installMaintenanceVerbs } from "../features/maintenance/action-verbs";
 import { installMediaVerbs } from "../features/media/media-verbs";
 
@@ -39,6 +40,7 @@ export function installFeatureVerbs(client: QueryClient): void {
   installReassignVerb(client);
   installAcquisitionSettingVerbs(client);
   installRosterVerbs(client);
+  installSameIdVerbs(client);
   installMaintenanceVerbs(client);
   installMediaVerbs(client);
 }

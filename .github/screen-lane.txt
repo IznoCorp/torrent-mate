@@ -18,6 +18,7 @@ webui/design/src/features/acquisition/replace-film.ts
 webui/design/src/features/acquisition/request-drop.ts
 webui/design/src/features/library/delete-dialog.ts
 webui/design/src/features/library/queries.ts
+webui/design/src/features/library/same-id-acts.ts
 webui/design/src/features/maintenance/action-verbs.ts
 webui/design/src/features/maintenance/panel-action.ts
 webui/design/src/features/media/media-verbs.ts

@@ -83,6 +83,8 @@
     "unavailable": "A metadata provider did not answer; try again later."
   },
   "library": {
+    "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+    "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
     "locked": "The pipeline holds the library: try again when the run ends; nothing was deleted.",
     "obligations_unreadable": "The seeding obligations cannot be read: nothing was deleted while what a tracker is still owed is unknown.",
     "unavailable": "The library index (library.db) is unreadable or absent; nothing was read or changed."

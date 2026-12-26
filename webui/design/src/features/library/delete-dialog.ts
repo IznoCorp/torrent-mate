@@ -155,7 +155,7 @@ function leaveTheSheetOf(gone: Doomed[]): void {
  * Returns:
  *     The reason, with the date the seeding is owed until when the store knows it.
  */
-function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" | "tracker">): string {
+export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" | "tracker">): string {
   if (medium.reason === "disk_unreachable") return say("keptDiskUnreachable");
   // Its tracker's seeding rules are not written (rows 832, 862): kept for its seeding, with no date to
   // name, so its own sentence — naming the tracker the server serves, « its tracker » when it serves none —

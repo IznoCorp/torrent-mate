@@ -30,6 +30,7 @@ import { IncompleteLens } from "./incomplete-lens";
 import { CountLine, SelectAction } from "./library-count";
 import { incompleteCount, LibraryHead } from "./library-head";
 import { LibraryList } from "./library-list";
+import { SameIdFolders } from "./same-id-folders";
 import { body, countLine, sectionCount, statusDot } from "../../ui/variants";
 
 export function LibraryPage(): ReactElement | null {
@@ -99,6 +100,8 @@ export function LibraryPage(): ReactElement | null {
           <code>{t("screens.library.mediaNoteRoute")}</code>
           {t("screens.library.mediaNoteEnd")}
         </div>
+        {/* SETTLED BY WHO MAY DELETE: the read is not asked without the right (§ 17). */}
+        {rights.holds("library.delete") ? <SameIdFolders /> : null}
         <LibraryList />
         <div className="note" data-part="note">
           <b>{t("screens.library.loadingNoteLead")}</b>
