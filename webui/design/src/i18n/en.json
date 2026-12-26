@@ -624,6 +624,7 @@
       "seenMark": "Seen",
       "alertThreshold": "Ratio alert threshold",
       "floorGuidance": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio is above the floor by a margin: whichever comes first. The exact ratio that frees it is said on each torrent's panel.",
+      "floorGuidanceFigure": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio reaches {{ratio}} (the floor plus the margin): whichever comes first.",
       "timeOnlyGuidance": "On this tracker, seed time alone frees a torrent: no ratio frees it earlier.",
       "policyUnset": "No policy set for this tracker.",
       "policyErrorSubject": "this tracker's policy",
@@ -679,6 +680,7 @@
         "rulesUnknown": "Seeding rules unknown",
         "seedTimeUnknown": "Deadline unknown"
       },
+      "freeleechTaken": "taken freeleech",
       "obligationOpen": "Obligation in progress",
       "obligationBreached": "In breach since {{date}}",
       "obligationDone": "Obligation fulfilled",
@@ -710,10 +712,8 @@
       },
       "units": {
         "b": "B",
-        "kb": "KB",
-        "mb": "MB",
-        "gb": "GB",
-        "tb": "TB",
+        "kib": "KiB",
+        "mib": "MiB",
         "gib": "GiB",
         "tib": "TiB"
       },
@@ -738,6 +738,9 @@
         "origin": "Origin",
         "state": "State",
         "size": "Size",
+        "freeleech": "Freeleech when taken",
+        "freeleechYes": "yes, stated by the tracker: this download was not counted",
+        "freeleechNo": "no: the tracker did not state it freeleech",
         "progress": "Progress",
         "transfer": "Received and sent",
         "sources": "Popularity",
@@ -773,6 +776,9 @@
         "hours": "{{hours}} h",
         "observedRatio": "{{ratio}} ratio",
         "observedSeedTime": "{{hours}} h seeded",
+        "observedSeedMinutes": "{{minutes}} min seeded",
+        "observedSeedUnderMinute": "seeded for under a minute",
+        "observedSeedNone": "not seeded yet",
         "notObserved": "not read yet",
         "obligationBroken": "breached on {{date}}",
         "obligationReleased": "released on {{date}}",
@@ -1189,9 +1195,10 @@
         "dependencies": "Redis and the providers could not be queried.",
         "errors": "The errors could not be read."
       },
-      "codeErrors": "Code errors",
-      "errorsRaised": "Code raised",
-      "errorsValue": "errors",
+      "codeErrors": "Failed runs",
+      "errorsRaised": "Runs have",
+      "errorsRaisedNone": "Failed runs",
+      "errorsValue": "failed",
       "settings": "Settings",
       "settingsSubtitle": "What the pipeline does, and how — including the time of the scheduled passes. Grouped by what you want to change, not by file.",
       "arrow": "→",
@@ -1374,14 +1381,19 @@
       "errorsNone": "none of the {{over}} runs failed",
       "errorStep": "step “{{step}}”",
       "errorCode": {
-        "step_error": "a step crashed",
+        "step_error": "a step failed",
         "health_anomalies": "the health check found anomalies",
         "config_invalid": "the providers' configuration is invalid",
         "job_failed": "the task stopped on an error",
         "engine_error": "the engine met an unexpected error",
         "queue_timeout": "the pipeline's lock stayed held too long",
         "requeue_timeout": "the pipeline's lock stayed held too long",
-        "step_timeout": "a step ran past its time limit"
+        "step_timeout": "a step ran past its time limit",
+        "search_inconclusive": "the search could conclude nothing",
+        "follow_not_active": "the follow is no longer active",
+        "release_gone": "the release chosen is no longer offered",
+        "release_not_taken": "the release chosen was not taken",
+        "no_torrent_client": "no torrent client is configured"
       },
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
@@ -1581,7 +1593,11 @@
         "job_failed": "The job stopped on an error (exit code {{code}}).",
         "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
         "engine_error": "The engine met an unexpected error.",
-        "health_anomalies": "The health check found anomalies."
+        "health_anomalies": "The health check found anomalies.",
+      "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
+      "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
+      "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
+      "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
       },
       "health": {
         "found_one": "The health check found {{count}} anomaly.",
@@ -1590,7 +1606,8 @@
         "disks": "Disk not mounted: {{disks}}.",
         "log_errors_one": "{{count}} error in the application's log.",
         "log_errors_other": "{{count}} errors in the application's log.",
-        "log_unreadable": "The application's log could not be read."
+        "log_unreadable": "The application's log could not be read.",
+      "unrecorded": "This run did not record which: it predates their keeping."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -1819,6 +1836,7 @@
         },
         "costLimits": "{{size}}, {{freeleech}}"
       },
+      "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
       "searchInconclusive": "The last search concluded nothing.",
       "asks_one": "{{count}} ask",
@@ -2042,7 +2060,7 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the Plex sign-ins to your account and, for an administrator, a refused start of the engine. A password sign-in leaves no notice here, and the notifications sent to your devices (full disk, pipeline, acquisitions) are not listed here.",
+          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. A password sign-in leaves no notice here, and the acquisition and tracker notifications are not listed here: their screens keep them.",
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -2050,6 +2068,7 @@
           "markAll": "Mark all as read",
           "marking": "Marking…",
           "markFailed": "The notices could not be marked as read.",
+          "pushLine": "{{title}}: {{body}}",
           "none": "No notice to report."
         }
       },
@@ -3267,6 +3286,20 @@
     },
     "library": {
       "sorted": "Sorted by {{way}}.",
+      "sortedWays": {
+        "recent": {
+          "normal": "recently added",
+          "inverse": "added longest ago"
+        },
+        "az": {
+          "normal": "A → Z",
+          "inverse": "Z → A"
+        },
+        "missing": {
+          "normal": "most incomplete",
+          "inverse": "most complete"
+        }
+      },
       "delete": {
         "headingMany": "Delete {{media}} titles?",
         "headingOneTitleMany": "Delete “{{title}}” — {{media}} titles?",
@@ -3277,12 +3310,19 @@
         "otherMany": "and {{count}} others",
         "exactly": "Here is exactly what would be deleted:",
         "exactlyUnlessOwed": "Here is what the folders named hold; the server may keep those still owed seeding:",
-        "owedLead": "Seeding is still owed on {{trackers}} for “{{title}}”.",
-        "owedUntil": " Known deadline: {{day}} at {{time}}.",
-        "owedUndated": " Its deadline is not known.",
-        "owedRulesUnwritten": " The seeding rules of {{tracker}} are not written.",
-        "owedServerRules": " The server decides at the deletion whether it keeps this folder, and says so.",
-        "owedUnread": "The seeding obligations could not be read. The server keeps every folder still owed seeding, and then says what it kept.",
+        "exactlySaveKept": "Here is what the folders named hold; what is kept, said above, does not go:",
+        "verdictUnread": "What the server would do with this deletion could not be read. It keeps every folder still owed seeding, and then says what it kept.",
+        "wouldKeep": " Nothing of it would be deleted.",
+        "wouldKeepHeadingOne": "“{{title}}” would be kept",
+        "wouldKeepHeadingMany": "{{count}} titles would be kept",
+        "severalFolders": "“{{title}}” is filed in {{count}} folders; all of them would be deleted:",
+        "foldersGone": "The folders of “{{title}}” are no longer on the disks: only its library row would be removed, no file would be deleted.",
+        "obligationsUnreadText": "The seeding obligations cannot be read: the server refuses the deletion until they can. Nothing is deleted.",
+        "doneRowsOnly": "“{{title}}” removed from the library: its folders were no longer on the disks, no file deleted.",
+        "doneRowsOnlyMany": "{{count}} titles removed from the library: their folders were no longer on the disks, no file deleted.",
+        "keptAfterSomeOne": " {{count}} of its folders was already deleted.",
+        "keptAfterSomeMany": " {{count}} of its folders were already deleted.",
+        "keptPartlyText": "A title kept after a failure is no longer whole: the folders said deleted are, the others stay in place.",
         "videoFiles": "Video files",
         "videoFilesValue": "{{files}} · {{size}}",
         "unread": "not measured",
@@ -3869,6 +3909,7 @@
     "plex": {
       "unreachable": "Plex is not answering: sign in with a password.",
       "server_unreachable": "TorrentMate's Plex server is not answering: sign in with a password.",
+      "not_configured": "No Plex server is configured on this installation: sign in with a password.",
       "token_refused": "Plex refused the sign-in: try again.",
       "pin_unknown": "This Plex request no longer exists: try again.",
       "pin_expired": "The Plex request expired before it was confirmed: try again."
@@ -3901,11 +3942,13 @@
       "not_requester": "This acquisition is not yours: only those who asked for it set it.",
       "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
-      "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now."
+      "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
+      "nothing_sought": "Nothing waits on a search for this title: no search was started."
     },
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
-      "ambiguous": "One identifier designates several follows: settle the duplicate before changing it."
+      "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
+      "paused": "This follow is paused: no search was started. Resume it to search for it."
     },
     "replacement": {
       "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
@@ -3998,6 +4041,20 @@
     }
   },
   "push": {
+    "jobs": {
+      "index-full": "Index the library · full analysis",
+      "index-enrich": "Index the library · enrichment",
+      "backfill-ids": "Id completion",
+      "suggestions-refresh": "Suggestions refresh",
+      "follow-detect": "Follow detection",
+      "search": "Release search",
+      "grab": "Release grab",
+      "health-check": "Health check",
+      "seed-sweep": "Seed obligations follow-up",
+      "seed-purge": "Preprod torrent purge",
+      "library-catalogue-refresh": "Refresh the aired catalogue",
+      "cross-seed-sweep": "Cross-seed catch-up"
+    },
     "generic": {
       "title": "TorrentMate",
       "body": "Something new is waiting for you in the app."
@@ -4093,7 +4150,11 @@
     "system": {
       "run_failed": {
         "title": "Pipeline step failed",
-        "body": "The {{step}} step failed. See System."
+        "body": "The {{step}} step failed. See System.",
+        "job": {
+          "title": "Scheduled job failed",
+          "body": "The job “{{job}}” failed. See System."
+        }
       },
       "disk_full": {
         "title": "Disk almost full",
@@ -4189,8 +4250,8 @@
       },
       "system": {
         "run_failed": {
-          "label": "Pipeline failed",
-          "description": "A pipeline step fails."
+          "label": "Pipeline or job failed",
+          "description": "A pipeline step or a scheduled job fails."
         },
         "disk_full": {
           "label": "Disk almost full",

@@ -93,6 +93,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readMediaFiles: "library.read",
   readMediaPoster: "library.read",
   deleteLibraryItems: "library.delete",
+  previewLibraryDeletion: "library.delete",
   rescrapeMedia: "library.rescrape",
 
   readFollows: null,

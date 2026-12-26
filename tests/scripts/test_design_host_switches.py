@@ -726,6 +726,15 @@ def test_a_sign_in_never_answered_is_not_said_bad_credentials() -> None:
     assert unanswered["shown"] == {"login": True, "splash": False}
 
 
+def test_a_server_error_with_no_coded_body_is_not_said_bad_credentials() -> None:
+    """Row 666: a proxy's 502 while the service restarts checked nothing; it said « Invalid credentials »."""
+    gateway = submit("/", 502)
+
+    assert gateway["replaced"] == []
+    assert gateway["said"] == NO_ANSWER
+    assert gateway["form"]["email"] == " a@b.c "  # type: ignore[index]
+
+
 def test_the_page_leaves_the_mark_the_first_boot_reads_only_for_a_sign_in_that_worked() -> None:
     """The install proposal comes right after a sign-in: the page leaves its mark on success, never on a refusal."""
     assert submit("/", 200)["stored"] == {"tm-signed-in": "1"}

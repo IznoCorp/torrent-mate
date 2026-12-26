@@ -398,17 +398,20 @@ export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): Fac
 }
 
 /**
- * The errors' row: how many runs failed out of how many, and the latest one.
+ * The failed passages' row: how many runs failed out of how many, and the latest one.
+ *
+ * A FAILED PASSAGE, NOT « AN ERROR OF THE CODE » (preprod reading of 2026-12-26): the tally counts every run that
+ * ended in failure, a refused configuration and a health check's findings as much as a crash, and its words fit
+ * them all.
  *
  * @param errors The tally.
  * @returns The one row, in a list.
  */
 export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
-  const label = i18next.t("screens.system.errorsRaised");
   const latest = errors.latest;
   if (latest === null) {
     return [{
-      label,
+      label: i18next.t("screens.system.errorsRaisedNone"),
       value: i18next.t("states.none"),
       tone: "success",
       secondaryLine: i18next.t("screens.system.errorsNone", { over: errors.outOf }),
@@ -430,7 +433,7 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
       }),
   ].filter(Boolean).join(", ");
   return [{
-    label,
+    label: i18next.t("screens.system.errorsRaised"),
     value: i18next.t("screens.system.errorsValue"),
     tone: "alert",
     secondaryLine: i18next.t("screens.system.errorsDetail", {

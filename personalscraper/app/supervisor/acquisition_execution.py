@@ -25,6 +25,7 @@ from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary, SearchRunSummary
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -272,6 +273,14 @@ EngineOpener = Callable[["Config", "Settings", AcquisitionJob], "AbstractContext
 NEEDS_TORRENT_CLIENT = frozenset({JobKind.GRAB, JobKind.PRIME})
 
 
+def _unnamed(code: RunErrorCode) -> None:
+    """Drop a failure's cause: the default of a caller that reads the exit code alone.
+
+    Args:
+        code: The cause.
+    """
+
+
 def run_acquisition_job(
     job: AcquisitionJob,
     engine: AcquisitionEngine,
@@ -279,6 +288,7 @@ def run_acquisition_job(
     run_uid: RunUid,
     clock: Callable[[], float] = time.time,
     record: CountsRecorder = _unrecorded,
+    on_failure: Callable[[RunErrorCode], None] = _unnamed,
 ) -> int:
     """Run the passes of *job* through *engine*, each scoped to the job's follow, and settle by what they did.
 
@@ -295,12 +305,16 @@ def run_acquisition_job(
     release is no longer offered (the wanted row records ``chosen_release_gone``, nothing was added, no other
     release stands in), ``worker.acquisition_release_not_taken`` when nothing was grabbed for another reason.
 
+    Each exit 1 this function decides names its cause to *on_failure*, as the code the run's row is closed
+    under: a bare « exit code 1 » told the reader of the run's page nothing of what had failed.
+
     Args:
         job: What is asked.
         engine: The services to call.
         run_uid: The request's uid, stamped on what a grab takes.
         clock: The epoch clock.
         record: Receives each pass's numbers.
+        on_failure: Told why the job exits 1, once per cause, in the order met.
 
     Returns:
         The exit code: 0 when every pass ran and did what was asked of it; 1 otherwise.
@@ -310,6 +324,7 @@ def run_acquisition_job(
     """
     code = 0
     if job.kind in (JobKind.DETECT, JobKind.PRIME) and not _detect(job, engine, clock, run_uid, record):
+        on_failure(RunErrorCode.FOLLOW_NOT_ACTIVE)
         return 1
     if job.kind in (JobKind.SEARCH, JobKind.PRIME):
         if engine.search is None:
@@ -323,12 +338,14 @@ def run_acquisition_job(
         record(PASS_COMMANDS[JobKind.SEARCH], search_counts(searched, reconciled), _step_status(inconclusive))
         if inconclusive:
             log.error("worker.acquisition_search_inconclusive", uid=run_uid, followed_id=job.followed_id)
+            on_failure(RunErrorCode.SEARCH_INCONCLUSIVE)
             code = 1
     if job.kind in (JobKind.GRAB, JobKind.PRIME):
         if engine.grab is None:
             if job.kind is not JobKind.PRIME:
                 raise AcquisitionUnavailable("the engine has no grab service")
             log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
+            on_failure(RunErrorCode.NO_TORRENT_CLIENT)
             return 1
         reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
         grabbed = _grab(job, engine.grab, run_uid)
@@ -348,6 +365,7 @@ def run_acquisition_job(
                 "worker.acquisition_release_gone" if grabbed.release_gone else "worker.acquisition_release_not_taken"
             )
             log.error(event, uid=run_uid, followed_id=job.followed_id, release=job.release, gone=grabbed.release_gone)
+            on_failure(RunErrorCode.RELEASE_GONE if grabbed.release_gone else RunErrorCode.RELEASE_NOT_TAKEN)
             code = 1
     return code
 

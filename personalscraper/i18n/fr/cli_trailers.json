@@ -2,7 +2,7 @@
   "app_help": "Commandes d'acquisition et de gestion des bandes-annonces.",
   "since_invalid": "Erreur : --since {{since}} doit être au format AAAA-MM-JJ.",
   "level_invalid": "Erreur : --level {{level}} n'est pas valide. Choisissez parmi : {{choices}}.",
-  "dry_run_label": "DRY-RUN :",
+  "dry_run_label": "ESSAI À BLANC :",
   "scan": {
     "help": "Essai à blanc : liste les médias sans bande-annonce.\n\nArguments :\n    ctx : contexte Typer portant AppCtx (configuration disponible via ctx.obj.config).\n    disk : filtre facultatif sur l'identifiant de disque.\n    category : filtre facultatif sur l'identifiant de catégorie.\n    since : borne basse facultative (date ISO) sur l'âge de l'élément.\n    limit : nombre maximal facultatif d'éléments.\n    no_refresh : saute le rafraîchissement du cache de la bibliothèque si True.\n    level : filtre du niveau de bande-annonce (show / season / both).\n    season : numéro de saison précis ; implique --level=season.",
     "none": "Aucun média sans bande-annonce trouvé.",

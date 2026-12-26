@@ -10,7 +10,7 @@ def test_acquire_creates_lock(tmp_path):
     lock_file = tmp_path / "item.lock"
     assert acquire_lock(lock_file)
     assert lock_file.exists()
-    assert lock_file.read_text().strip() == str(os.getpid())
+    assert lock_file.read_text().splitlines()[0] == str(os.getpid())
 
 
 def test_release_removes_lock(tmp_path):
@@ -26,7 +26,7 @@ def test_stale_lock_detected(tmp_path):
     lock_file = tmp_path / "item.lock"
     lock_file.write_text("999999999")  # Non-existent PID
     assert acquire_lock(lock_file)
-    assert lock_file.read_text().strip() == str(os.getpid())
+    assert lock_file.read_text().splitlines()[0] == str(os.getpid())
 
 
 def test_live_lock_blocks(tmp_path):
@@ -57,33 +57,25 @@ def test_invalid_pid_in_lock(tmp_path):
 
 
 def test_toctou_race_lost(tmp_path, monkeypatch):
-    """Simulate the narrow race between exists() and O_CREAT|O_EXCL.
+    """A name taken between the stale check and the link is never written over.
 
-    Pre-create the lock file after forcing exists() to report False, so
-    acquire_lock passes the stale-check path and reaches os.open(),
-    which fails with FileExistsError — the code path that keeps two
-    racing processes from both thinking they own the lock.
+    A rival that does not take the claim guard creates the lock file right before this claim links its
+    own: the link fails on the existing name, and the rival's lock stays as it wrote it.
     """
+    import personalscraper.lock as lock_module
+
     lock_file = tmp_path / "item.lock"
-    # Competitor PID owns the lock from their perspective
-    lock_file.write_text(str(os.getpid() + 1))
+    real_link = os.link
 
-    from pathlib import Path as _Path
+    def _link_after_a_rival(src, dst):
+        lock_file.write_text(str(os.getppid()))
+        return real_link(src, dst)
 
-    real_exists = _Path.exists
-
-    def _fake_exists(self, *args, **kwargs):
-        # Hide the lock from the stale-check phase only, keep default
-        # behaviour for every other path (mkdir -> exists_ok handling etc.)
-        if self == lock_file:
-            return False
-        return real_exists(self, *args, **kwargs)
-
-    monkeypatch.setattr(_Path, "exists", _fake_exists)
+    monkeypatch.setattr(lock_module.os, "link", _link_after_a_rival)
 
     assert acquire_lock(lock_file) is False
-    # Competitor's lock content is preserved — we did not overwrite it
-    assert lock_file.read_text().strip() == str(os.getpid() + 1)
+    assert lock_file.read_text() == str(os.getppid())
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [".claim.guard", "item.lock"]
 
 
 def test_acquire_lock_permission_error_other_user(tmp_path, monkeypatch):
@@ -173,3 +165,131 @@ def test_is_lock_held_oserror_read_failure_returns_false(tmp_path, monkeypatch):
     monkeypatch.setattr(_Path, "read_text", _fake_read_text)
 
     assert is_lock_held(lock_file) is False
+
+
+# ---------------------------------------------------------------------------
+# One holder at a time (row 665)
+# ---------------------------------------------------------------------------
+
+
+def test_a_claim_made_while_another_is_writing_its_file_leaves_one_holder(tmp_path, monkeypatch):
+    """Two claims interleaved at the first one's write give the lock to one of them only.
+
+    The lock file was created empty, then written: a second claimant reading it in between took the
+    empty file for a corrupt one, removed it and created its own, and both held the lock.
+    """
+    import personalscraper.lock as lock_module
+
+    lock_file = tmp_path / "item.lock"
+    real_write = os.write
+    nested: list[bool] = []
+
+    def _write_after_a_rival_claim(fd, data):
+        if not nested:
+            nested.append(False)
+            nested[0] = acquire_lock(lock_file)
+        return real_write(fd, data)
+
+    monkeypatch.setattr(lock_module.os, "write", _write_after_a_rival_claim)
+
+    first = acquire_lock(lock_file)
+
+    assert [first, nested[0]].count(True) == 1
+
+
+def test_a_lock_file_is_never_seen_empty(tmp_path, monkeypatch):
+    """The lock file appears whole: no reader can meet it before its holder is written in it."""
+    import personalscraper.lock as lock_module
+
+    lock_file = tmp_path / "item.lock"
+    real_write = os.write
+    seen: list[bool] = []
+
+    def _look_then_write(fd, data):
+        seen.append(lock_file.exists())
+        return real_write(fd, data)
+
+    monkeypatch.setattr(lock_module.os, "write", _look_then_write)
+
+    assert acquire_lock(lock_file)
+    assert seen == [False]
+
+
+def test_release_leaves_a_lock_another_process_holds(tmp_path):
+    """A release removes only the caller's own lock: another holder's file stays."""
+    lock_file = tmp_path / "item.lock"
+    lock_file.write_text(str(os.getppid()))
+
+    release_lock(lock_file)
+
+    assert lock_file.read_text() == str(os.getppid())
+
+
+def test_a_lock_naming_a_reused_pid_is_not_held(tmp_path, monkeypatch):
+    """A lock whose process number now belongs to another process, started later, is stale.
+
+    The lock was judged on the process number alone: a number the system gave again to an unrelated
+    process kept the lock of a dead holder for as long as that process lived.
+    """
+    import personalscraper.lock as lock_module
+
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+    monkeypatch.setattr(lock_module, "_process_started", lambda pid: "another start")
+
+    assert not is_lock_held(lock_file)
+    assert acquire_lock(lock_file)
+
+
+def test_a_lock_whose_holders_start_cannot_be_read_stays_held(tmp_path, monkeypatch):
+    """A live process number whose start cannot be read is a holder: unknown is never « free »."""
+    import personalscraper.lock as lock_module
+
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+    monkeypatch.setattr(lock_module, "_process_started", lambda pid: None)
+
+    assert is_lock_held(lock_file)
+    assert not acquire_lock(lock_file)
+
+
+def test_a_held_lock_reads_as_a_process_number_alone(tmp_path):
+    """The lock file holds the process number and nothing else, as every earlier reader expects.
+
+    The holder's start was written on a second line of the file: a process still running the code
+    before it (the seconds of a deploy, a hand command started earlier) read ``int(text.strip())``,
+    met a corrupt file, removed it and took a lock that was held.
+    """
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+
+    assert int(lock_file.read_text().strip()) == os.getpid()
+
+
+def test_a_start_recorded_for_another_lock_file_is_not_read(tmp_path, monkeypatch):
+    """A start left beside the name by an earlier holder says nothing of a lock written since.
+
+    A reader of the earlier code removes a stale lock and writes its own, the number alone: the
+    start still recorded beside the name is its dead predecessor's, never a reason to read the
+    live holder as gone.
+    """
+    import personalscraper.lock as lock_module
+
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+    lock_file.unlink()
+    lock_file.write_text(str(os.getpid()))
+    monkeypatch.setattr(lock_module, "_process_started", lambda pid: "another start")
+
+    assert is_lock_held(lock_file)
+    assert not acquire_lock(lock_file)
+
+
+def test_release_removes_the_recorded_start(tmp_path):
+    """A release leaves nothing beside the lock's name but the directory's claim guard."""
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+
+    release_lock(lock_file)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [".claim.guard"]

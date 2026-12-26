@@ -37,10 +37,10 @@
       "sync_force_exclusive": "Erreur : --sync et --force sont mutuellement exclusifs.",
       "canonical_not_found": "Erreur : répertoire de configuration canonique introuvable : {{output}}\nFaites pointer ${{env_var}} vers votre répertoire de configuration, ou passez --output pour viser un autre emplacement.",
       "target": "Configuration cible : {{output}}",
-      "dry_run_copy": "[DRY-RUN] Copierait {{example}} → {{output}}",
-      "dry_run_example_missing": "[DRY-RUN] ATTENTION : répertoire modèle introuvable : {{example}}",
-      "dry_run_exists": "[DRY-RUN] ATTENTION : {{output}} existe déjà ; utilisez --force pour l'écraser.",
-      "dry_run_none": "[DRY-RUN] Aucun fichier écrit."
+      "dry_run_copy": "[ESSAI À BLANC] Copierait {{example}} → {{output}}",
+      "dry_run_example_missing": "[ESSAI À BLANC] ATTENTION : répertoire modèle introuvable : {{example}}",
+      "dry_run_exists": "[ESSAI À BLANC] ATTENTION : {{output}} existe déjà ; utilisez --force pour l'écraser.",
+      "dry_run_none": "[ESSAI À BLANC] Aucun fichier écrit."
     }
   },
   "info": {
@@ -103,7 +103,7 @@
     "disks_found": "{{disks}} disque(s) trouvé(s) dans le modèle. Questions sur les disques ignorées.",
     "disks_edit": "Modifiez {{path}} directement pour configurer les disques de stockage.",
     "no_disks": "Aucun disque configuré. Ajoutez-les dans disks.json5 avant de lancer le pipeline.",
-    "sync_dry_run": "[DRY-RUN] Synchroniserait {{example}} → {{target}}",
+    "sync_dry_run": "[ESSAI À BLANC] Synchroniserait {{example}} → {{target}}",
     "syncing": "Synchronisation de {{example}} → {{target}}",
     "error": "Erreur : {{error}}",
     "up_to_date": "Aucune nouvelle clé ni aucun nouveau fichier à ajouter — la configuration est à jour.",
@@ -115,7 +115,7 @@
     "git_tip": "Astuce : la configuration canonique est un dépôt git local. Relisez les changements avec :\n  git -C {{target}} diff"
   },
   "pipeline_run": {
-    "mode_dry_run": "DRY-RUN",
+    "mode_dry_run": "ESSAI À BLANC",
     "mode_live": "RÉEL",
     "banner": "Pipeline PersonalScraper",
     "duration_minutes": "{{minutes}} min {{seconds}} s",

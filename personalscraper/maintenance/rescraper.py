@@ -48,8 +48,8 @@ from personalscraper.indexer.destructive_journal import (
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import (
+    episode_nfo_usable_or_unreadable,
     extract_nfo_metadata,
-    is_episode_nfo_usable,
     is_nfo_complete,
     parse_title_year,
 )
@@ -944,12 +944,14 @@ def _fetch_episodes(
 
 
 def _episodes_needing_nfo(show_dir: Path) -> list[Path]:
-    """List the episode videos whose sibling NFO is absent, empty or unreadable.
+    """List the episode videos whose sibling NFO is absent, empty or malformed.
 
     Only files named like an episode (``SxxEyy``, season 1 or later) are considered:
     extras, specials and unrenamed files are not episodes to repair yet (``--only episodes`` handles those).
-    "Conformant" is :func:`personalscraper.nfo_utils.is_episode_nfo_usable`,
-    the same rule the scraper applies before skipping an existing NFO.
+    "Conformant" is :func:`personalscraper.nfo_utils.episode_nfo_usable_or_unreadable`,
+    the same rule the scraper applies before skipping an existing NFO. An NFO that is there and that
+    the filesystem refuses to read is not listed: it may hold content written by hand, and a repair
+    never writes over a file it could not read.
 
     Args:
         show_dir: TV show directory.
@@ -969,8 +971,24 @@ def _episodes_needing_nfo(show_dir: Path) -> list[Path]:
         # Specials (season 0) are not fetched by _rescrape_episode_nfos, so listing them
         # would only warn on every run without ever repairing them.
         and (_extract_season_episode(f.name)[0] or 0) > 0
-        and not is_episode_nfo_usable(f.with_suffix(".nfo"))
+        and _episode_nfo_to_write(f.with_suffix(".nfo"))
     )
+
+
+def _episode_nfo_to_write(nfo_path: Path) -> bool:
+    """Tell whether an episode's NFO is to be written: absent or not usable, and never one that cannot be read.
+
+    Args:
+        nfo_path: Path of the episode's ``.nfo``.
+
+    Returns:
+        True when the NFO is absent, empty or malformed; False when it is usable, or could not be read.
+    """
+    try:
+        return not episode_nfo_usable_or_unreadable(nfo_path)
+    except OSError as exc:
+        log.warning("rescrape.episode_nfo_unreadable_kept", file=str(nfo_path), error=str(exc))
+        return False
 
 
 def _rescrape_episode_nfos(

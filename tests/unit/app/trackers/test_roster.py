@@ -308,6 +308,32 @@ def test_the_alert_threshold_is_the_trackers_rule(test_config: Config, stores: S
     assert trackers["c411"].alert_threshold is None
 
 
+def test_a_tracker_says_the_ratio_that_frees_a_torrent_on_it(test_config: Config, stores: Stores) -> None:
+    """The floor plus the judge's margin, as an obligation says it; none where no ratio frees a torrent."""
+    config = config_with(test_config)
+    config = config.model_copy(
+        update={
+            "tracker": TrackerConfig(
+                providers={
+                    "digitalcore": TrackerProviderConfig(enabled=True),
+                    "c411": TrackerProviderConfig(
+                        enabled=True, economy=TrackerEconomyConfig(target_ratio=2.0, min_seed_time=1, min_ratio=0.7)
+                    ),
+                    "lacale": TrackerProviderConfig(
+                        enabled=True,
+                        economy=TrackerEconomyConfig(target_ratio=2.0, min_seed_time=1, seed_time_only=True),
+                    ),
+                }
+            )
+        }
+    )
+
+    trackers = _read(config, stores)
+
+    assert trackers["c411"].release_ratio == 0.8
+    assert (trackers["lacale"].release_ratio, trackers["digitalcore"].release_ratio) == (None, None)
+
+
 def test_a_tracker_switched_off_by_failure_says_identifier_refused(test_config: Config, stores: Stores) -> None:
     """The engine's switch-off wins over the config flag; a config flag off alone is the operator's."""
     stores.seeding.tracker_health.record_failure("c411", NOW, "auth", answered=True)

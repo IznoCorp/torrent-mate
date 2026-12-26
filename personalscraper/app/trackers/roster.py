@@ -18,6 +18,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import TRACKER_FAILURE_AUTH, TRACKER_STATS_REFUSAL_SCOPE
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, written_rule
 from personalscraper.api.tracker import publishes_account_stats
 from personalscraper.app.trackers.entries import ClientEntries, ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS
@@ -187,6 +188,7 @@ class TrackerRoster:
             figures=figures,
             trend=trend,
             alert_threshold=alert_threshold_of(provider),
+            release_ratio=_release_ratio(provider),
             broken_obligations=_broken_obligations(store, broken),
             enabled=provider.enabled,
             disabled=disabled,
@@ -299,6 +301,24 @@ def _broken_records(store: AcquireStore, client: ClientEntries | None) -> dict[s
         if gone:
             broken.setdefault(obligation.source_tracker, []).append(record)
     return broken
+
+
+def _release_ratio(provider: TrackerProviderConfig) -> float | None:
+    """Say the ratio that frees a torrent written on a tracker today: its floor plus the judge's margin.
+
+    The figure an obligation serves as its ``required_ratio`` (``app.trackers.obligations``), said on the
+    tracker itself so its panel names it instead of « a margin » (preprod reading, 2026-12-25).
+
+    Args:
+        provider: The tracker's block.
+
+    Returns:
+        The ratio, rounded as an obligation's is; ``None`` when no ratio frees a torrent there (seed time
+        alone does, or the tracker declares no economy: its rules are not written).
+    """
+    if written_rule(provider.economy) != "time_or_ratio" or provider.economy is None:
+        return None
+    return round(provider.economy.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9)
 
 
 def _broken_obligations(store: AcquireStore, records: Sequence[ObligationRecord]) -> tuple[BrokenObligation, ...]:

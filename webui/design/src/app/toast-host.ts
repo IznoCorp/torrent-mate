@@ -164,6 +164,12 @@ function followTheLayers(): void {
   if (!layer.shown) return;
   const edge = edgeNow();
   if (edge === layer.edge) return;
+  // A MESSAGE ABOUT THE SCREEN UNDERNEATH says nothing of the layer opened over it: the sort's
+  // confirmation lay over the hero of the sheet opened right after. It leaves, it does not follow.
+  if (layer.message?.passing === true && edge === "top") {
+    hideMessage();
+    return;
+  }
   if (!drawn) {
     place({ ...layer, edge });
     return;

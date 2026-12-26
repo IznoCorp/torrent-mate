@@ -241,6 +241,18 @@ def test_a_film_is_asked_with_neither(store: ConcreteAcquireStore) -> None:
     assert _titles(store, _actor(ALICE), FILM, None, None) == ["The.Matrix.1999.1080p"]
 
 
+def test_a_show_asked_with_neither_answers_every_coordinate_of_it(store: ConcreteAcquireStore) -> None:
+    """Row 839: a show's key with no season was read as a film and answered empty, as if nothing existed."""
+    follow = _follow(store, MediaRef(tvdb_id=81189))
+    store.candidates.replace(
+        _wanted(store, follow, kind="season", season=2), [_candidate(1, "Show.S02.COMPLETE", season=2)]
+    )
+    store.candidates.replace(_wanted(store, follow, season=3, episode=1), [_candidate(1, "Show.S03E01")])
+    store.candidates.replace(_wanted(store, follow, season=1, episode=1, status="done"), [_candidate(1, "Closed")])
+
+    assert _titles(store, _actor(ALICE), SHOW, None, None) == ["Show.S02.COMPLETE", "Show.S03E01"]
+
+
 def test_the_candidates_of_another_follow_are_not_answered(store: ConcreteAcquireStore) -> None:
     """The key names the row: a second follow's S02E05 never answers the first's."""
     first = _follow(store, MediaRef(tvdb_id=81189))

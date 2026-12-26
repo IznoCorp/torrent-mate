@@ -905,6 +905,6 @@ class TestScrapeResolveLockLifecycle:
         assert result.exit_code == 0, result.output
         # The per-item scrape lock was genuinely held (live PID) mid-body.
         assert captured.get("item_lock_held") is True
-        assert captured.get("item_lock_pid") == str(_os.getpid())
+        assert str(captured.get("item_lock_pid")).splitlines()[0] == str(_os.getpid())
         # And the item lock was released once the command returned (finally).
         assert not any(is_lock_held(p) for p in (scrape_dir.glob("*.lock") if scrape_dir.is_dir() else []))

@@ -565,6 +565,10 @@ class SeedSubStore(Protocol):
         """Keep the torrent's own ratio and seed time as the sweep last read them; return the row count."""
         ...
 
+    def set_seeding_since(self, obligation_id: int, since: int) -> int:
+        """Write the instant an open row's seeding is counted from; return the row count."""
+        ...
+
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on an obligation row."""
         ...
@@ -971,6 +975,10 @@ class CandidateSubStore(Protocol):
 
     def list_for(self, wanted_id: int) -> list[WantedCandidate]:
         """Return the candidate set of one wanted row, the best rank first."""
+        ...
+
+    def record_taken(self, wanted_id: int, info_hash: str, *, freeleech: bool | None, read_at: int) -> bool:
+        """Keep what the grab's own search read of the release it took, dated of that reading."""
         ...
 
 

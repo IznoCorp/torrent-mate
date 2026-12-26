@@ -25,6 +25,7 @@ Both are idempotent and ``--dry-run`` aware.
 
 from __future__ import annotations
 
+import filecmp
 import os
 import re
 import shutil
@@ -57,12 +58,94 @@ _SAMPLE_MAX_BYTES = SAMPLE_MAX_BYTES
 _JOURNAL_ACTOR = "clean"
 #: What the destructive journal says of each removal of this step.
 _VOLUME_DETAIL = "extracted archive volume removed"
+_LANDING_DETAIL = "extraction landing removed"
 _SAMPLE_DIR_DETAIL = "sample directory stripped"
 _SAMPLE_CLIP_DETAIL = "sample clip stripped"
 
 
 class _SymlinkMemberError(Exception):
     """A RAR carries a symlink member — rejected as a filesystem-escape risk."""
+
+
+class _MemberNameTakenError(Exception):
+    """A member's name is held, in the release folder, by a file of another content: nothing is written over."""
+
+
+#: The hidden folder, beside the archives, a set is extracted into before its members take their place.
+#: Readers skip dot names; one left by a stopped run holds only that set's own, possibly half-written, members.
+_LANDING_PREFIX = ".extracting-"
+
+
+def _landed_members(landing: Path) -> list[Path]:
+    """List the files an extraction wrote in its landing, relative to it.
+
+    Args:
+        landing: The landing folder.
+
+    Returns:
+        The relative path of each file, sorted.
+    """
+    return sorted(Path(root, name).relative_to(landing) for root, _dirs, names in os.walk(landing) for name in names)
+
+
+def _clear_landing(landing: Path, journal: DestructionPort) -> None:
+    """Remove an extraction landing and what it holds: members of the set, still in their archives.
+
+    Args:
+        landing: The landing folder; absent is fine.
+        journal: The destructive journal the removal is recorded in.
+
+    Raises:
+        OSError: The landing could not be removed, or the journal does not answer.
+    """
+    if not os.path.lexists(landing):
+        return
+    if landing.is_dir() and not landing.is_symlink() and not _landed_members(landing):
+        # Folders only, every member took its place: nothing is destroyed, nothing to trace.
+        shutil.rmtree(landing)
+        return
+    journaled(
+        journal,
+        op=OP_DELETE,
+        path=landing,
+        actor=_JOURNAL_ACTOR,
+        detail=_LANDING_DETAIL,
+        act=lambda: shutil.rmtree(landing),
+    )
+
+
+def _place_landed_members(landing: Path, release_dir: Path) -> None:
+    """Move each extracted member from the landing to its place in the release folder, overwriting nothing.
+
+    A place already held by a file equal to the member, byte for byte, is what the extraction would
+    have written: the member is dropped. A place held by anything else refuses the whole set before
+    any member moves, so a refused set leaves the release folder as it was.
+
+    Args:
+        landing: The landing folder the set was extracted into.
+        release_dir: The release folder.
+
+    Raises:
+        _MemberNameTakenError: A member's place is held by something that is not its equal.
+        OSError: A member could not be compared or moved.
+    """
+    members = _landed_members(landing)
+    equal: set[Path] = set()
+    for member in members:
+        place = release_dir / member
+        if not os.path.lexists(place):
+            continue
+        if place.is_symlink() or not place.is_file() or not filecmp.cmp(landing / member, place, shallow=False):
+            raise _MemberNameTakenError(str(member))
+        equal.add(member)
+    for member in members:
+        if member in equal:
+            continue
+        place = release_dir / member
+        place.parent.mkdir(parents=True, exist_ok=True)
+        if os.path.lexists(place):  # appeared since the check: never renamed over
+            raise _MemberNameTakenError(str(member))
+        os.rename(landing / member, place)
 
 
 def _is_first_volume(name: str) -> bool:
@@ -189,6 +272,9 @@ def extract_release_archives(
     - Set-scoped removal (never deletes a sibling set's archives — BUG-1).
     - Symlink members are rejected (a malicious target can escape the release
       dir; ``rarfile`` does not sanitize symlink targets).
+    - Nothing is written over: the set is extracted in a hidden landing beside the
+      archives, and a member whose name is held by a file of another content
+      refuses the set (the file and the archives stay).
     - Archives are removed only after a real video is verified present, so a
       backend that exits 0 without producing a video keeps its source.
     Fail-soft throughout: a missing ``unrar`` backend, a corrupt/locked archive,
@@ -222,6 +308,7 @@ def extract_release_archives(
             continue
 
         base = _archive_set_base(entry.name)
+        landing = release_dir / f"{_LANDING_PREFIX}{base}"
         try:
             import rarfile
 
@@ -229,8 +316,18 @@ def extract_release_archives(
                 if any(info.is_symlink() for info in rf.infolist()):
                     raise _SymlinkMemberError(entry.name)
                 volumes = [Path(v) for v in rf.volumelist()]
-                rf.extractall(path=str(release_dir))
-        except Exception as exc:  # rarfile.Error subclasses + OSError + symlink (fail-soft)
+                # Extracted beside the archives, never over them: a member takes its place only when
+                # that place is free, or holds its equal.
+                _clear_landing(landing, journal)
+                landing.mkdir()
+                rf.extractall(path=str(landing))
+            _place_landed_members(landing, release_dir)
+            _clear_landing(landing, journal)
+        except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)
+            try:
+                _clear_landing(landing, journal)
+            except OSError as landing_exc:
+                log.warning("process_extract_landing_left", directory=release_dir.name, error=str(landing_exc))
             log.warning(
                 "process_extract_failed",
                 archive=entry.name,

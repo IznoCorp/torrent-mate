@@ -304,7 +304,7 @@ _NFO_UNREADABLE = "extra NFO {name} could not be read, kept"
 #: The warning of an orphan episode left at the root because its name is taken in its season folder.
 _EPISODE_COLLISION = "orphan episode {name} not moved: {folder}/{name} is taken"
 
-_EPISODE_SEASON_RE = re.compile(r"S(\d{1,2})E\d+", re.IGNORECASE)
+_EPISODE_SEASON_RE = re.compile(r"S(\d{1,2}|\d{4})E\d+", re.IGNORECASE)
 _VIDEO_SUFFIXES = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts"}
 
 

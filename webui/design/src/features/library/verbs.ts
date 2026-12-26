@@ -26,7 +26,7 @@ import { store } from "../../lib/store-access";
 import { mediaNamedBy, openDeleteDialog, type Doomed } from "./delete-dialog";
 import { refOfKey } from "../../lib/membership";
 import { asMediaKind } from "../../lib/held-identity";
-import { rememberSort, sortWays } from "./sorting";
+import { rememberSort } from "./sorting";
 import { closeThenApply } from "../../ui/pill-select";
 
 /** Starts the listing again from its top. */
@@ -73,8 +73,10 @@ registerVerb("setsort", (key, element) => {
     store.write({ sortKey: key, sortReversed: reversed });
     rememberSort(key, reversed);
     redraw();
-    const way = sortWays()[key][reversed ? "inverse" : "normal"];
-    toast?.show({ message: i18next.t("verbs.library.sorted", { way: way.toLowerCase() }) });
+    // THE WAY AS THE SENTENCE WRITES IT, from the catalogue: lower-casing the pill's label lower-cased
+    // the alphabet's two letters with it. The message is about this list, and leaves when a sheet opens.
+    const way = i18next.t(`verbs.library.sortedWays.${key}.${reversed ? "inverse" : "normal"}`);
+    toast?.show({ message: i18next.t("verbs.library.sorted", { way }), passing: true });
   });
 });
 

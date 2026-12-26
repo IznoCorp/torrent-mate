@@ -14,7 +14,7 @@ import { watchSubject } from "./variants";
 import { useLaunchedWatch, useWatchRun } from "./watch-run";
 import { detectionFigures, detectionWords, type DetectionCounts } from "./detection-words";
 import { useSchedulers } from "./queries";
-import { whenItRan } from "./run-list";
+import { momentItRan } from "./run-list";
 import { momentOf } from "../../lib/clock";
 import type { ReactElement } from "react";
 import type { TFunction } from "i18next";
@@ -76,11 +76,13 @@ export function figuresOf(counts: Counts, t: TFunction): string {
  * @returns The line.
  */
 function lastCheck(
-  run: Parameters<typeof whenItRan>[0] & { steps?: { counts?: unknown }[] | null },
+  run: Parameters<typeof momentItRan>[0] & { steps?: { counts?: unknown }[] | null },
   t: TFunction,
 ): string {
   const counts = (run.steps?.[0]?.counts ?? {}) as Counts;
-  return `${t("screens.system.watchLast", { when: whenItRan(run) })} ${figuresOf(counts, t)}`;
+  // THE MOMENT ALONE: « Dernière vérification : début 26/12 03 h 30 — … » carried the history's « début » into a
+  // sentence that already says what the moment is.
+  return `${t("screens.system.watchLast", { when: momentItRan(run) })} ${figuresOf(counts, t)}`;
 }
 
 /**

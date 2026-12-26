@@ -33,7 +33,13 @@ import { followedAs } from "../../lib/titles";
 
 /** A medium the reader asked to remove: the title its row reads, and the identity it was drawn with. */
 /** A medium to delete: its title, its identity, and what it is when the surface that offered it knows (a film and a show can share a number). */
-export type Doomed = { title: string; ref: MediaRef; kind?: MediaKind };
+export type Doomed = {
+  title: string;
+  ref: MediaRef;
+  kind?: MediaKind;
+  /** How many media folders the preview listed for it, when more than one: the deletion is told. */
+  folders?: number;
+};
 
 /**
  * Removes media from the library: the layer deletes, the selection ends, the
@@ -49,9 +55,10 @@ export type Doomed = { title: string; ref: MediaRef; kind?: MediaKind };
  * @param doomed The media removed, each by its identity.
  * @param went Says what went, and does what follows from it (a follow
  *     stopped), for the media that did; called only when every medium went or
- *     before the kept media are drawn.
+ *     before the kept media are drawn. Its second value counts the media whose
+ *     folders the disks no longer listed: their library row went, no file did.
  */
-async function removeMedia(doomed: Doomed[], went: (gone: Doomed[]) => void): Promise<void> {
+async function removeMedia(doomed: Doomed[], went: (gone: Doomed[], rowsOnly: number) => void): Promise<void> {
   const answer = await deleteLibraryItems?.(doomed);
   store.write({ selMode: false, selected: new Map() });
   redraw();
@@ -67,7 +74,8 @@ async function removeMedia(doomed: Doomed[], went: (gone: Doomed[]) => void): Pr
     const one = doomed.find((candidate) => named(candidate, medium.ref));
     return medium.outcome === "kept" && one !== undefined ? [{ ...one, medium }] : [];
   });
-  if (gone.length > 0) went(gone);
+  const rowsOnly = answer.filter((medium) => medium.outcome === "deleted" && medium.foldersDeleted === 0).length;
+  if (gone.length > 0) went(gone, rowsOnly);
   if (gone.length > 0) leaveTheSheetOf(gone);
   if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length);
 }
@@ -126,7 +134,7 @@ function leaveTheSheetOf(gone: Doomed[]): void {
  * Returns:
  *     The reason, with the date the seeding is owed until when the store knows it.
  */
-function keptReason(medium: LibraryDeletion): string {
+function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" | "tracker">): string {
   if (medium.reason === "disk_unreachable") return say("keptDiskUnreachable");
   // Its tracker's seeding rules are not written (rows 832, 862): kept for its seeding, with no date to
   // name, so its own sentence — naming the tracker the server serves, « its tracker » when it serves none —
@@ -173,10 +181,18 @@ function openKeptDialog(kept: (Doomed & { medium: LibraryDeletion })[], asked: n
       ...kept.map(
         (one): DialogBlock => ({
           type: "paragraph",
-          runs: [{ text: one.title, strong: true }, { text: say("keptSeparator") }, { text: keptReason(one.medium) }],
+          runs: [
+            { text: one.title, strong: true },
+            { text: say("keptSeparator") },
+            { text: keptReason(one.medium) },
+            // A FOLDER THAT WENT BEFORE ANOTHER FAILED IS SAID: this medium is no longer whole.
+            ...(one.medium.foldersDeleted > 0
+              ? [{ text: counted(one.medium.foldersDeleted, "keptAfterSomeOne", "keptAfterSomeMany") }]
+              : []),
+          ],
         }),
       ),
-      { type: "paragraph", runs: [{ text: say("keptText") }] },
+      { type: "paragraph", runs: [{ text: say(kept.some((one) => one.medium.foldersDeleted > 0) ? "keptPartlyText" : "keptText") }] },
     ],
     actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
   });
@@ -281,118 +297,73 @@ function filesOf(one: Doomed, measured: Measured): number | null {
   return wholly(files) ? files.videos.length : null;
 }
 
-/** The two reads that say what a medium's torrents still owe: the client's entries, and their obligations. */
-const DOWNLOADS = "/api/v1/acquisition/downloads";
-const OBLIGATIONS = "/api/v1/acquisition/obligations";
+/** The read that says what the deletion would do, before it is asked. */
+const PREVIEW = "/api/v1/library/deletion-preview";
 
-/** What the torrents of one medium still owe, as the two reads serve it. */
-export type Owed = {
-  /** The trackers a standing obligation is owed to. */
-  trackers: string[];
-  /** When the last of them is met by seed time, or null when one of them serves no date. */
-  until: number | null;
-  /** The tracker whose seeding rules are not written, when one is. */
-  unwritten: string | null;
-};
+/** What the server would do with one medium, as `previewLibraryDeletion` answers it. */
+export type Verdict = Schemas["LibraryDeletionPreview"];
 
-/** What the dialog knows of the seeding its media owe: each medium's debt, or that nothing could be read. */
-type OwedRead = { read: true; byMedium: Map<string, Owed> } | { read: false };
+/** What the dialog knows of the deletion's verdict: each medium's, or that it could not be read. */
+type Verdicts = { read: true; byMedium: Map<string, Verdict> } | { read: false };
 
 /**
- * Whether a client entry carries a doomed medium: the same provider identity, and the same kind when both say it.
+ * Reads what the deletion would do with each doomed medium, fresh, before the dialog opens.
  *
- * @param entry The client's entry.
- * @param one The medium.
- * @returns True when the entry is a torrent of that medium.
- */
-function carries(entry: Schemas["Download"], one: Doomed): boolean {
-  const held = entry.ids?.[one.ref.provider];
-  if (held === undefined || String(held) !== one.ref.providerId) return false;
-  return one.kind === undefined || (one.kind === "movie") === (entry.kind === "movie");
-}
-
-/**
- * Reads what the torrents of the doomed media still owe, fresh, before the dialog opens.
- *
- * THE SERVER KEEPS A FOLDER A TRACKER IS STILL OWED (`seed_owed`), and said so only after the press:
- * the dialog announced as destroyed what would stay (journeys 2026-12-25, « Yannick »). A STANDING
- * obligation is one neither met, broken nor released, FILED (its `dispatchedPath` set: the veto reads
- * the folder the dispatch filed, never a download still in the staging area). ONE WHOSE TRACKER'S RULES
- * ARE NOT WRITTEN STANDS WHATEVER ITS « MET » STAMP: the server keeps its folder all the same
- * (`seed_rules_unwritten`). The medium it belongs to is read through the client's entry of the same
- * hash, which carries the provider identity.
- *
- * THIS IS WHAT THE TWO READS KNOW, NEVER THE SERVER'S VERDICT, and the dialog words it so: the server
- * judges the FOLDER, where these reads tie a debt to a medium by its identity. A row whose filed path
- * is gone is inert there and its folder goes; an obligation whose torrent left the client is not found
- * here and its folder stays. The answer after the press says what was kept.
+ * THE SERVER'S OWN VERDICT, NEVER A GUESS OF IT. The dialog used to tie a debt to a medium from the
+ * client's entries and their obligations, and could only say « the server decides »: the permit judges
+ * the FOLDER, and those reads knew media. `previewLibraryDeletion` asks the deletion's own authority of
+ * each folder and answers what `deleteLibraryItems` would: it goes, it is kept and why, or the request
+ * naming it is refused.
  *
  * @param doomed The media a removal names.
- * @returns Each owing medium's debt by `provider:providerId`, or that the reads failed.
+ * @returns Each medium's verdict by `provider:providerId`, or that the read failed.
  */
-async function readOwed(doomed: Doomed[]): Promise<OwedRead> {
-  const fresh = <Answer>(address: string) =>
-    sharedQueryClient?.fetchQuery({ queryKey: [address], queryFn: async () => read<Answer>(address), staleTime: 0 });
-  let downloads: Schemas["Downloads"] | undefined;
-  let obligations: Schemas["Obligations"] | undefined;
+async function readVerdicts(doomed: Doomed[]): Promise<Verdicts> {
+  const asked = doomed.map((one) => keyOf(one.ref));
+  const address = `${PREVIEW}?${asked.map((one) => `media=${encodeURIComponent(one)}`).join("&")}`;
+  let answer: { media: Verdict[] } | undefined;
   try {
-    [downloads, obligations] = await Promise.all([
-      fresh<Schemas["Downloads"]>(DOWNLOADS), fresh<Schemas["Obligations"]>(OBLIGATIONS),
-    ]);
+    answer = await sharedQueryClient?.fetchQuery({
+      queryKey: [PREVIEW, ...asked],
+      queryFn: async () => read<{ media: Verdict[] }>(address),
+      staleTime: 0,
+    });
   } catch {
     return { read: false };
   }
-  if (downloads === undefined || obligations === undefined) return { read: false };
-  const standing = obligations.items.filter((one) =>
-    one.dispatchedPath !== null && one.breachedAt === null && one.releasedAt === null
-    && (one.satisfiedAt === null || one.seedRule === "unknown"));
-  const byMedium = new Map<string, Owed>();
-  for (const one of doomed) {
-    const entries = downloads.downloads.filter((entry) => carries(entry, one));
-    const owed = standing.flatMap((obligation) => {
-      const entry = entries.find((candidate) =>
-        candidate.infoHash === obligation.infoHash
-        && (candidate.tracker === null || candidate.tracker === obligation.sourceTracker));
-      return entry === undefined ? [] : [{ obligation, entry }];
-    });
-    if (owed.length === 0) continue;
-    const dates = owed.map(({ entry }) => (entry.deadlineState === "dated" ? entry.deadline : null));
-    byMedium.set(keyOf(one.ref), {
-      trackers: [...new Set(owed.map(({ obligation }) => obligation.sourceTracker))],
-      until: dates.every((date): date is number => date !== null) ? Math.max(...dates) : null,
-      unwritten: owed.find(({ obligation }) => obligation.seedRule === "unknown")?.obligation.sourceTracker ?? null,
-    });
-  }
-  return { read: true, byMedium };
+  if (answer === undefined || !Array.isArray(answer.media)) return { read: false };
+  return { read: true, byMedium: new Map(answer.media.map((one) => [keyOf(one.ref as MediaRef), one])) };
 }
 
 /**
- * What the dialog says of the seeding still owed, before anything is offered.
+ * What the dialog says of the verdict, before anything is offered.
  *
- * WHAT IS KNOWN, THEN WHO RULES: the debt, its tracker and the date the reads serve, then that the
- * server decides at the deletion whether it keeps the folder. Never « this one stays » nor « this one
- * goes »: the permit is the server's, and it may answer either.
+ * A MEDIUM THE SERVER WOULD KEEP IS NAMED WITH ITS REASON, in the words the answer after the press
+ * uses. A medium filed in several folders has each of them listed: all of them go together or none
+ * does. A medium whose folders the disks no longer list loses its library row alone, and that is said
+ * rather than « files deleted ».
  *
  * @param doomed The media a removal names.
- * @param owed What the reads answered.
- * @returns One paragraph per owing medium, or one saying the obligations were not read; none when nothing is owed.
+ * @param verdicts What the read answered.
+ * @returns The blocks, in the media's order; one saying the verdict was not read when it was not.
  */
-function owedBlocks(doomed: Doomed[], owed: OwedRead): DialogBlock[] {
-  if (!owed.read) return [{ type: "paragraph", runs: [{ text: say("owedUnread") }] }];
+function verdictBlocks(doomed: Doomed[], verdicts: Verdicts): DialogBlock[] {
+  if (!verdicts.read) return [{ type: "paragraph", runs: [{ text: say("verdictUnread") }] }];
   return doomed.flatMap((one): DialogBlock[] => {
-    const debt = owed.byMedium.get(keyOf(one.ref));
-    if (debt === undefined) return [];
-    const lead = { text: say("owedLead", { title: one.title, trackers: debt.trackers.join(", ") }), strong: true };
-    const rules = { text: say("owedServerRules") };
-    if (debt.unwritten !== null) {
-      const known = { text: say("owedRulesUnwritten", { tracker: debt.unwritten }) };
-      return [{ type: "paragraph", runs: [lead, known, rules] }];
+    const verdict = verdicts.byMedium.get(keyOf(one.ref));
+    if (verdict === undefined) return [];
+    if (verdict.verdict === "keeps") {
+      const reason = keptReason({ ...verdict, reason: verdict.reason as LibraryDeletion["reason"] });
+      const runs = [{ text: one.title, strong: true }, { text: say("keptSeparator") }, { text: reason }, { text: say("wouldKeep") }];
+      return [{ type: "paragraph", runs }];
     }
-    if (debt.until === null) return [{ type: "paragraph", runs: [lead, { text: say("owedUndated") }, rules] }];
-    const day = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" })
-      .format(new Date(debt.until * 1000));
-    const known = { text: say("owedUntil", { day, time: timeOfDay(debt.until) }) };
-    return [{ type: "paragraph", runs: [lead, known, rules] }];
+    if (verdict.verdict !== "deletes") return [];
+    if (verdict.folders.length === 0) return [{ type: "paragraph", runs: [{ text: say("foldersGone", { title: one.title }) }] }];
+    if (verdict.folders.length === 1) return [];
+    return [
+      { type: "paragraph", runs: [{ text: say("severalFolders", { title: one.title, count: verdict.folders.length }) }] },
+      { type: "manifest", entries: verdict.folders.map((folder) => ({ text: folder, value: "" })) },
+    ];
   });
 }
 
@@ -420,15 +391,15 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   // would go does not open on figures it has not read — nor at all when the
   // cache's reset cancels a read.
   let measured: Measured;
-  let owed: OwedRead;
+  let verdicts: Verdicts;
   try {
-    [, measured, owed] = await Promise.all([
+    [, measured, verdicts] = await Promise.all([
       Promise.all([
         sharedQueryClient?.ensureQueryData(libraryIncompleteQuery),
         ...doomed.map((one) => sharedQueryClient?.ensureQueryData(membershipByRefQuery(one.ref))),
       ]),
       measure(doomed),
-      readOwed(doomed),
+      readVerdicts(doomed),
     ]);
   } catch (failure) {
     quietWhenCancelled(failure);
@@ -437,16 +408,46 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   // EVERY LIBRARY ENTRY IS IDENTIFIED (the operator, 2026-10-03): an identity
   // the library answers it does not hold is one it no longer holds — said as
   // the layer would refuse it, and nothing is offered.
-  if (doomed.some((one) => membershipOf(one.ref)?.inLibrary === false)) {
+  const verdictOf = (one: Doomed): Verdict | undefined => (verdicts.read ? verdicts.byMedium.get(keyOf(one.ref)) : undefined);
+  const refusedFor = (code: string): Doomed[] =>
+    doomed.filter((one) => verdictOf(one)?.verdict === "refused" && verdictOf(one)?.reason === code);
+  if (doomed.some((one) => membershipOf(one.ref)?.inLibrary === false) || refusedFor("media.not_found").length > 0) {
     toast?.show({ message: i18next.t("refusals.media.not_found") });
     return;
   }
-  // AN IDENTITY TWO LIBRARY ROWS HOLD IS SAID BEFORE ANYTHING IS OFFERED (O-5 B).
-  const blocked = doomed.map((one) => ({ ...one, rows: mediaOf(one) })).filter((one) => one.rows > 1);
+  // AN IDENTITY TWO LIBRARY ROWS HOLD IS SAID BEFORE ANYTHING IS OFFERED (O-5 B). The verdict is the
+  // server's when it was read — one row filed in several folders is NOT refused, it goes whole — and
+  // the membership's row count stands in for it only when it was not.
+  const blocked = doomed
+    .map((one) => ({ ...one, rows: mediaOf(one) }))
+    .filter((one) => (verdicts.read ? verdictOf(one)?.reason === "media.ambiguous" : one.rows > 1));
   if (blocked.length > 0) {
-    openRefusedDialog(blocked);
+    openRefusedDialog(blocked, say("ambiguousText"));
     return;
   }
+  // SEED OBLIGATIONS THAT CANNOT BE READ REFUSE THE WHOLE REQUEST (R1): said before, nothing offered.
+  const unreadable = refusedFor("library.obligations_unreadable").map((one) => ({ ...one, rows: 1 }));
+  if (unreadable.length > 0) {
+    openRefusedDialog(unreadable, say("obligationsUnreadText"));
+    return;
+  }
+  const verdictSaid = verdictBlocks(doomed, verdicts);
+  const keeping = doomed.filter((one) => verdictOf(one)?.verdict === "keeps");
+  // EVERY MEDIUM WOULD BE KEPT: nothing would go, so nothing is offered but to close.
+  if (keeping.length === doomed.length) {
+    dialog?.open({
+      heading:
+        keeping.length > 1 ? say("wouldKeepHeadingMany", { count: keeping.length }) : say("wouldKeepHeadingOne", { title: keeping[0].title }),
+      body: [...verdictSaid, { type: "paragraph", runs: [{ text: say("keptText") }] }],
+      actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
+    });
+    return;
+  }
+  // THE DELETION IS TOLD THE FOLDERS THIS DIALOG LISTED: a medium in several goes only for that count.
+  const told = doomed.map((one) => {
+    const folders = verdictOf(one)?.folders.length ?? 0;
+    return folders > 1 ? { ...one, folders } : one;
+  });
   const followingNow = followedTitles?.() ?? [];
   // THE ONE READING of « is it followed » (`followedAs`, B-676), the sheet's own.
   // An incomplete show is NOT followed: counting it as one made the dialog say
@@ -488,11 +489,11 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
       entries.push({ text: counted(media - shown, "otherOne", "otherMany"), value: "" });
     body.push({ type: "manifest", entries });
   }
-  // WHAT IS STILL OWED TO A TRACKER IS SAID BEFORE THE ACT, and the figures under it are then what the
-  // folders hold, no longer « exactly what goes »: the server may keep an owed folder whole.
-  const owedSaid = owedBlocks(doomed, owed);
-  body.push(...owedSaid);
-  body.push({ type: "paragraph", runs: [{ text: say(owedSaid.length > 0 ? "exactlyUnlessOwed" : "exactly") }] });
+  // WHAT THE SERVER WOULD KEEP IS SAID BEFORE THE ACT, and the figures under it are then what the
+  // folders hold, no longer « exactly what goes ». A verdict that was not read promises nothing either.
+  body.push(...verdictSaid);
+  const lead = !verdicts.read ? "exactlyUnlessOwed" : keeping.length > 0 ? "exactlySaveKept" : "exactly";
+  body.push({ type: "paragraph", runs: [{ text: say(lead) }] });
   body.push({
     type: "manifest",
     entries: [
@@ -521,7 +522,7 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
      there, so a button carrying one never reached its own `onClick` and the
      removal it confirms never ran. */
   const removeSaying = (follow?: string, stop = false) => () =>
-    removeMedia(doomed, (gone) => {
+    removeMedia(told, (gone, rowsOnly) => {
       // THE FOLLOW IS STOPPED, NOT ONLY SAID STOPPED (B-689): both confirmations
       // removed the same titles and differed only in their sentence, so the
       // follow lived on everywhere. It is stopped under ITS title (« Silo »), the
@@ -532,7 +533,12 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
         if (followTitle !== undefined) stopFollow?.(followTitle);
       }
       if (gone.length < doomed.length) return;
-      const removed = titles.length > 1 ? say("doneMany", { count: titles.length }) : say("done", { title: titles[0] });
+      // NO FILE WENT WHERE NO FOLDER WAS LEFT: the sentence says the row left the library, never « deleted ».
+      const none = rowsOnly === gone.length;
+      const removed =
+        titles.length > 1
+          ? say(none ? "doneRowsOnlyMany" : "doneMany", { count: titles.length })
+          : say(none ? "doneRowsOnly" : "done", { title: titles[0] });
       toast?.show({ message: follow ? `${removed} ${follow}` : removed });
     });
   const actions: DialogDescriptor["actions"] = [];
@@ -551,14 +557,15 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
 }
 
 /**
- * The dialog a removal that cannot go draws — the ambiguous identity named, and
+ * The dialog a removal that cannot go draws — the media named, why, and
  * nothing offered but to close (operator ruling O-5 B, 2026-10-03).
  *
  * Args:
  *     blocked: The titles that cannot go, each with its identity and how many
  *         library rows hold it.
+ *     why: The sentence saying why nothing is deleted.
  */
-function openRefusedDialog(blocked: { title: string; ref: MediaRef; rows: number }[]): void {
+function openRefusedDialog(blocked: { title: string; ref: MediaRef; rows: number }[], why: string): void {
   dialog?.open({
     heading:
       blocked.length > 1 ? say("blockedHeadingMany", { count: blocked.length }) : say("blockedHeadingOne", { title: blocked[0].title }),
@@ -567,10 +574,10 @@ function openRefusedDialog(blocked: { title: string; ref: MediaRef; rows: number
         type: "manifest",
         entries: blocked.map((one) => ({
           text: one.title,
-          value: say("heldByRows", { count: one.rows }),
+          value: one.rows > 1 ? say("heldByRows", { count: one.rows }) : "",
         })),
       },
-      { type: "paragraph", runs: [{ text: say("ambiguousText") }] },
+      { type: "paragraph", runs: [{ text: why }] },
     ],
     actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
   });

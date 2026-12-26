@@ -125,7 +125,10 @@ def force_rmtree(path: Path) -> None:
                 # A read-only folder of the tree refuses its entries' removal; the folder holding the tree is
                 # never touched.
                 os.chmod(os.path.dirname(fpath), stat.S_IRWXU)
-            os.chmod(fpath, stat.S_IRWXU)
+            if not os.path.islink(fpath):
+                # ``chmod`` follows a link: unlocking one would change the mode of its TARGET, a file
+                # outside the tree. A link's own removal needs only its folder's permission.
+                os.chmod(fpath, stat.S_IRWXU)
             func(fpath)
         except OSError as e:
             errors.append((fpath, e))

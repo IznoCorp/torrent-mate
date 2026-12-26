@@ -237,6 +237,8 @@ class DownloadModel(ContractModel):
         cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.
         replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);
             ``None`` unless it still downloads and the last reswitch pass held it back.
+        freeleech: What its tracker stated of the release when the grab that took it searched again;
+            ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.
     """
 
     info_hash: str
@@ -271,6 +273,7 @@ class DownloadModel(ContractModel):
     folder: str | None
     cross_seed: TorrentCrossSeedModel | None
     replacement_withheld: ReplacementWithheldModel | None
+    freeleech: bool | None = None
 
     @classmethod
     def from_download(cls, download: Download) -> DownloadModel:
@@ -315,6 +318,7 @@ class DownloadModel(ContractModel):
             if download.cross_seed is None
             else TorrentCrossSeedModel.model_validate(download.cross_seed, from_attributes=True),
             replacement_withheld=ReplacementWithheldModel.from_record(download.replacement_withheld),
+            freeleech=download.freeleech,
         )
 
 

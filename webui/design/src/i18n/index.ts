@@ -113,4 +113,37 @@ void i18next.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+/** The variables of a sentence that hold a tracker's configuration key, or several joined by a comma. */
+const TRACKER_VARIABLES = ["tracker", "trackers", "origin"] as const;
+
+/**
+ * A tracker's configuration key as the interface says it.
+ *
+ * @param key The key (« c411 »), or anything else.
+ * @param language The language being spoken.
+ * @returns Its name among the settings' subjects (« C411 »); the value itself when none is recorded.
+ */
+function trackerNamed(key: string, language: string): string {
+  const names = i18next.getResource(language, "translation", "settings.subjects") as Record<string, string> | undefined;
+  return names?.[key] ?? key;
+}
+
+// A TRACKER IS WRITTEN ONE WAY, THE ROSTER'S (preprod reading, 2026-12-26): the roster and a tracker's panel
+// said « C411 » and « DigitalCore », while every sentence that names a tracker — the torrent's panel, the
+// removal and the deletion dialogs, the cross-seed's — interpolated the configuration key, « c411 ». The
+// variable is named where the sentence is interpolated, so no sentence can write the key: a caller hands
+// the key it holds and reads the name. A label that is the bare name goes through `lib/tracker-name.ts`.
+const interpolator = i18next.services.interpolator;
+const interpolate = interpolator.interpolate.bind(interpolator);
+interpolator.interpolate = (text, data, language, options) => {
+  let named = data;
+  for (const variable of TRACKER_VARIABLES) {
+    const value = (data as Record<string, unknown> | undefined)?.[variable];
+    if (typeof value !== "string" || value === "") continue;
+    const said = value.split(", ").map((one) => trackerNamed(one, language)).join(", ");
+    if (said !== value) named = { ...named, [variable]: said };
+  }
+  return interpolate(text, named, language, options);
+};
+
 export default i18next;

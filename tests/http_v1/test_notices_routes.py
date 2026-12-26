@@ -86,6 +86,24 @@ class TestReadNotices:
 
         assert codes == ["account.sign_in.device", "account.sign_in.unknown_device"]
 
+    def test_a_machine_alert_kept_from_its_push_is_read_under_the_push_code(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """Journeys of 2026-12-25: a full-disk push was kept nowhere readable; « Avis » now lists it."""
+        client = v1_client(role="household")
+        notices = _services(client).app_store.notices
+        caller = _caller_id(client)
+        notices.insert_notice(caller, "system.disk_full", {"disk": "Disk 2"}, now=10.0)
+        notices.insert_notice(caller, "system.run_failed.job", {"job": "search"}, now=20.0)
+
+        response = client.get("/notices")
+
+        assert response.status_code == 200
+        assert [(notice["code"], notice["params"]) for notice in response.json()["notices"]] == [
+            ("system.run_failed.job", {"job": "search"}),
+            ("system.disk_full", {"disk": "Disk 2"}),
+        ]
+
     def test_never_another_accounts_notice(self, v1_client: Callable[..., TestClient]) -> None:
         """A notice of another account in the same store is not the caller's."""
         client = v1_client(role="household")

@@ -121,6 +121,22 @@ def completion_ask(services: AppServices) -> Callable[[str], None]:
     return ask
 
 
+def cross_seed_switch(config: Config) -> Callable[[], bool]:
+    """Build the read of ``cross_seed.enabled`` as the files say it now (a switch saved shows without a restart).
+
+    Args:
+        config: The configuration the process started with.
+
+    Returns:
+        Whether the cross-seed engine is on.
+    """
+    from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — with the watcher only
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source
+
+    switches = LiveSwitches(resolve_config_path(), config).read
+    return lambda: switches().cross_seed.enabled
+
+
 def quota_spent(acquire: AcquireContext, max_per_day: int) -> Callable[[], bool]:
     """Build the supervisor's « are today's cross-seed searches spent » read over ``acquire.db``.
 
@@ -159,6 +175,7 @@ class WatchHelpers:
         *,
         event_bus: EventBus,
         ask: Callable[[str], None] | None = None,
+        cross_seed_on: Callable[[], bool] | None = None,
     ) -> None:
         """Resolve what the watch loop resolved once at boot.
 
@@ -170,8 +187,10 @@ class WatchHelpers:
                 for staging space is put on it once as a disk-full warning.
             ask: Asks the cross-seed of one completed hash (:func:`completion_ask`); ``None`` asks
                 nothing.
+            cross_seed_on: Reads ``cross_seed.enabled`` as the files say it now; ``None`` reads it on.
         """
         self._ask = ask
+        self._cross_seed_on = cross_seed_on
         self._event_bus = event_bus
         # Followed torrents already announced as waiting for staging space (once per torrent, in
         # memory: a restart announces a still-waiting one once more).
@@ -235,6 +254,13 @@ class WatchHelpers:
             until :data:`MAX_CROSS_SEED_ASKS` failures of it.
         """
         if self._ask is None:
+            return state
+        if self._cross_seed_on is not None and not self._cross_seed_on():
+            # Row 816: with the engine off each completion queued a request and a worker whose check
+            # answered « skipped: disabled ». The hashes stay dispatched (the decision would otherwise
+            # come back every cycle, before the run's trigger is read); the cross-seed sweep takes what
+            # completed meanwhile once the engine is switched on.
+            log.debug("supervisor.cross_seed_off", completions=len(out.cross_seed_hashes))
             return state
         refused: set[str] = set()
         for info_hash in out.cross_seed_hashes:
@@ -502,6 +528,7 @@ def supervise(ctx: typer.Context) -> None:
                 acquire.store if acquire is not None else None,
                 ask=completion_ask(services),
                 event_bus=app_context.event_bus,
+                cross_seed_on=cross_seed_switch(config),
             )
 
     plex = library_plex_factory(config, settings)

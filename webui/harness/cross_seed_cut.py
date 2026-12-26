@@ -92,7 +92,7 @@ async def main():
         tapped = await tap(page, f'#sheet[data-open] [data-cross-seed-cut="{ORIGIN}:draupnirr.xyz"]')
         text = await page.evaluate(DIALOG)
         journal.check("a finger on the cut asks first: without its files, the original keeps seeding, the obligation named",
-                      tapped and text is not None and "sans ses fichiers" in text and "c411" in text
+                      tapped and text is not None and "sans ses fichiers" in text and "C411" in text
                       and "President Curtis S01E10" in text and "draupnirr.xyz" in text, repr(text))
         calls = len(await page.evaluate(CALLS))
         await tap(page, CONFIRM)
@@ -126,7 +126,7 @@ async def main():
         text = await page.evaluate(DIALOG)
         journal.check("« Exclure ce titre du cross-seed » asks first, naming every running tracker, its obligations, the original",
                       text is not None and "draupnirr.xyz" in text and "v3x.club" in text and "President Curtis S01E10" in text
-                      and "c411" in text, repr(text))
+                      and "C411" in text, repr(text))
         calls = len(await page.evaluate(CALLS))
         await tap(page, CONFIRM)
         made = (await page.evaluate(CALLS))[calls:]

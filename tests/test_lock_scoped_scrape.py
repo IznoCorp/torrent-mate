@@ -117,7 +117,7 @@ def test_same_staging_path_twice_second_returns_none(tmp_path):
     # The first lock is still intact — the refused second acquire must not have
     # removed or overwritten it.
     assert first.exists()
-    assert first.read_text().strip() == str(os.getpid())
+    assert first.read_text().splitlines()[0] == str(os.getpid())
 
 
 # ---------------------------------------------------------------------------

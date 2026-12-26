@@ -31,6 +31,7 @@ from personalscraper.scraper._db_restore import (
     NoMatch,
     NoNfoAtDispatch,
     Restored,
+    StagedNfoKept,
     _restore_from_db,
 )
 
@@ -300,6 +301,64 @@ class TestBddRestore:
         assert not nfo_dest.exists(), "copied NFO should be rolled back"
 
         assert any("movie_db_restore_failed" in r.message for r in caplog.records)
+
+    def test_a_staged_file_of_the_same_name_is_never_written_over_nor_rolled_back(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A staged artwork named like the library's is kept, also when the copy fails mid-way (row 835).
+
+        The copy wrote over it, and the rollback of a failed copy then unlinked it: a staged original lost.
+        """
+        import shutil
+
+        dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
+        dispatch_dir.mkdir(parents=True)
+        (dispatch_dir / "Mikado (2024).nfo").write_text(_AGREEING_NFO)
+        (dispatch_dir / "fanart.jpg").write_bytes(b"library fanart")
+        (dispatch_dir / "poster.jpg").write_bytes(b"library poster")
+        staging_dir = tmp_path / "staging" / "Mikado (2024)"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "fanart.jpg").write_bytes(b"staged original")
+        db_path = tmp_path / "library.db"
+        conn = sqlite3.connect(str(db_path))
+        apply_migrations(conn, MIGRATIONS_DIR)
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
+        conn.close()
+        real_copy2 = shutil.copy2
+
+        def failing_on_poster(src: str, dst: str) -> str:
+            if Path(dst).name == "poster.jpg":
+                raise OSError("Simulated disk full")
+            return real_copy2(src, dst)
+
+        monkeypatch.setattr(shutil, "copy2", failing_on_poster)
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, CopyFailed)
+        assert (staging_dir / "fanart.jpg").read_bytes() == b"staged original"
+        assert sorted(entry.name for entry in staging_dir.iterdir()) == ["fanart.jpg"]
+
+    def test_a_staged_nfo_of_the_same_name_is_kept_and_nothing_is_restored(self, tmp_path: Path) -> None:
+        """A staged NFO named like the library's is not replaced: the restore is refused, files untouched."""
+        dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
+        dispatch_dir.mkdir(parents=True)
+        (dispatch_dir / "Mikado (2024).nfo").write_text(_AGREEING_NFO)
+        (dispatch_dir / "poster.jpg").write_bytes(b"library poster")
+        staging_dir = tmp_path / "staging" / "Mikado (2024)"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "Mikado (2024).nfo").write_text("staged, written by hand")
+        db_path = tmp_path / "library.db"
+        conn = sqlite3.connect(str(db_path))
+        apply_migrations(conn, MIGRATIONS_DIR)
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, StagedNfoKept)
+        assert (staging_dir / "Mikado (2024).nfo").read_text() == "staged, written by hand"
+        assert sorted(entry.name for entry in staging_dir.iterdir()) == ["Mikado (2024).nfo"]
 
     def test_restore_returns_nomatch_for_unknown_movie(self, tmp_path: Path) -> None:
         """No DB match → NoMatch outcome (type enforces caller handling)."""

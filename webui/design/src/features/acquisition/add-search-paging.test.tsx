@@ -116,6 +116,12 @@ describe("the add screen over a search's answer", () => {
     asked.addKind = "Tout";
   });
 
+  // The « ajouté à votre liste » message covered the search field and the type switch (film journey of 2026-12-26).
+  it("marks its search form as what a message stays below", async () => {
+    const html = await screenOver([page(20, 238)]);
+    expect(html).toMatch(/data-message-below=""[^>]*>.*id="addq"/s);
+  });
+
   it("offers the next page while the providers hold more", async () => {
     const html = await screenOver([page(20, 238)]);
     expect(html).toContain('data-part="result/more"');

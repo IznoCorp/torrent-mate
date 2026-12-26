@@ -62,6 +62,9 @@ export function CountLine(): ReactElement {
       ? t("screens.library.countCategory", { category: category.label })
       : "";
   const query = (state.q as string).trim();
+  // NO COUNT OF A LIBRARY THAT WAS NOT READ (row 651): a first read still out, or refused, has no
+  // figure to state, and « 0 sur 0 » is a figure. The list under it says which of the two it is.
+  if (listing.data === undefined) return <span id="libcount" />;
   return (
     <span id="libcount">
       {query === "" ? (

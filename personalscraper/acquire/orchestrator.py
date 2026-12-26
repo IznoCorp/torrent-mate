@@ -1299,13 +1299,33 @@ class GrabOrchestrator:
                 **self._cost_context(screened),
             )
 
+        # WHAT THE SEARCH LEFT BESIDE THE RELEASES IT KEPT, counted as on every other exit: a search that took
+        # the one release under the size ceiling said nothing of the others, on no screen (film journey).
+        screened = screen(
+            results,
+            profile,
+            media_ref,
+            original_language=original_language,
+            accepted_audio=self._accepted_audio,
+            cost_limits=self._cost_limits,
+        )
+        refusals = dict(screened.refusals)
+        starved = sum(1 for survivor in screened.survivors if survivor.seeders < self._ranking.min_seeders)
+        if starved:
+            refusals[RefusalCause.SEEDERS] = starved
+        if not_better:
+            refusals[RefusalCause.NOT_BETTER] = not_better
+        if chosen.identity_dropped:
+            refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
         return _SearchChainResult(
             exit_path="available",
             ranked=ranked,
             top=ranked[0],
             offered=tuple(results),
             raw_count=chosen.raw_hits,
+            refusals=refusals,
             accepted_audio=accepted_audio,
+            **self._cost_context(screened),
         )
 
     def _cost_context(self, screened: Screened) -> _CostContext:

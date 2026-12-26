@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import time
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +26,13 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppConflict, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.deleting import LibraryDeletion
-from personalscraper.app.library.deletion import DeletionReport, MediaDeletion, PlexOutcome
+from personalscraper.app.library.deletion import (
+    DeletionPreview,
+    DeletionReport,
+    MediaDeletion,
+    PlexOutcome,
+    PreviewVerdict,
+)
 from personalscraper.app.library.listing import LibrarySort
 from personalscraper.app.library.reads import (
     CategoryCount,
@@ -161,7 +167,13 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
             return Membership(in_library=True, rows=1, incomplete=True, ids=_POSTERED.ids, kind="show")
         return Membership(in_library=False, rows=0, incomplete=False, ids=None, kind=None)
 
-    def delete_media(self: LibraryDeletion, actor: object, refs: Sequence[MediaRef]) -> DeletionReport:
+    def delete_media(
+        self: LibraryDeletion,
+        actor: object,
+        refs: Sequence[MediaRef],
+        *,
+        known_folders: Mapping[tuple[str, str], int] | None = None,
+    ) -> DeletionReport:
         """Every medium deleted, but the four refused ids and the four kept ones.
 
         ``tmdb/503`` is refused as unreadable seed obligations; ``tmdb/601`` is kept for a
@@ -170,6 +182,8 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         sandbox's roots.
         """
         calls.append(("delete_media", list(refs)))
+        if known_folders:
+            calls.append(("known_folders", dict(known_folders)))
         for ref in refs:
             params = {"provider": "tmdb", "providerId": str(ref.tmdb_id)}
             if ref.tmdb_id == 404:
@@ -207,7 +221,28 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         ("read_membership", read_membership),
     ):
         monkeypatch.setattr(LibraryReads, name, fake)
+
+    def preview_deletion(self: LibraryDeletion, actor: object, refs: Sequence[MediaRef]) -> tuple[DeletionPreview, ...]:
+        """``tmdb/601`` kept for a seeding owed, ``tmdb/409`` refused ambiguous, any other going from one folder."""
+        calls.append(("preview_deletion", list(refs)))
+        verdicts = {
+            601: DeletionPreview(
+                ref=MediaRef(tmdb_id=601),
+                verdict=PreviewVerdict.KEEPS,
+                reason="seed_owed",
+                folders=("films/Owed (2021)",),
+                owed_until=_OWED_UNTIL,
+            ),
+            409: DeletionPreview(ref=MediaRef(tmdb_id=409), verdict=PreviewVerdict.REFUSED, reason="media.ambiguous"),
+        }
+        return tuple(
+            verdicts.get(ref.tmdb_id or 0)
+            or DeletionPreview(ref=ref, verdict=PreviewVerdict.DELETES, reason=None, folders=("films/One", "films/Two"))
+            for ref in refs
+        )
+
     monkeypatch.setattr(LibraryDeletion, "delete_media", delete_media)
+    monkeypatch.setattr(LibraryDeletion, "preview_deletion", preview_deletion)
     return calls
 
 
@@ -561,6 +596,7 @@ class TestDeleteLibraryItems:
                     "reason": None,
                     "owedUntil": None,
                     "tracker": None,
+                    "foldersDeleted": 1,
                 },
                 {
                     "ref": {"provider": "tvdb", "providerId": "79168"},
@@ -568,6 +604,7 @@ class TestDeleteLibraryItems:
                     "reason": None,
                     "owedUntil": None,
                     "tracker": None,
+                    "foldersDeleted": 1,
                 },
             ]
         }
@@ -678,6 +715,67 @@ class TestDeleteLibraryItems:
         assert response.status_code == 200
         assert [one["outcome"] for one in response.json()["media"]] == ["deleted"]
         assert asked != []
+
+
+class TestPreviewLibraryDeletion:
+    """``GET /library/deletion-preview``."""
+
+    def test_each_medium_is_answered_with_its_verdict(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]]
+    ) -> None:
+        """Three media, one call: one kept with its date, one whose request would be refused, one going."""
+        response = v1_client(rights=_DELETE).get(
+            "/library/deletion-preview", params={"media": ["tmdb:601", "tmdb:409", "tvdb:79168"]}
+        )
+
+        assert response.status_code == 200
+        assert [
+            (one["verdict"], one["reason"], one["owedUntil"], one["folders"]) for one in response.json()["media"]
+        ] == [
+            ("keeps", "seed_owed", _OWED_UNTIL, ["films/Owed (2021)"]),
+            ("refused", "media.ambiguous", None, []),
+            ("deletes", None, None, ["films/One", "films/Two"]),
+        ]
+        assert asked == [("preview_deletion", [MediaRef(tmdb_id=601), MediaRef(tmdb_id=409), MediaRef(tvdb_id=79168)])]
+
+    @pytest.mark.parametrize("media", ["tmdb", "nope:1", "tmdb:abc", "tmdb:"])
+    def test_a_malformed_identity_is_a_bad_request(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]], media: str
+    ) -> None:
+        """An identity that is not ``<provider>:<providerId>`` is refused before anything is read."""
+        response = v1_client(rights=_DELETE).get("/library/deletion-preview", params={"media": [media]})
+
+        assert response.status_code == 400
+        assert response.json()["code"] == "request.invalid"
+        assert asked == []
+
+    def test_without_library_delete_it_is_forbidden(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]]
+    ) -> None:
+        """The preview is the deletion's read: it asks the deletion's right."""
+        response = v1_client(rights=_READ).get("/library/deletion-preview", params={"media": ["tmdb:949"]})
+
+        assert response.status_code == 403
+        assert asked == []
+
+
+class TestTheFoldersADeletionKnows:
+    """``deleteLibraryItems`` carries the folders its asker was told of."""
+
+    def test_the_count_named_reaches_the_service(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, Any]]
+    ) -> None:
+        """``folders`` on a medium is handed to the deletion under that medium's identity."""
+        response = _delete(
+            v1_client(rights=_DELETE),
+            [{"provider": "tmdb", "providerId": "949", "folders": 2}, {"provider": "tvdb", "providerId": "79168"}],  # type: ignore[dict-item]
+        )
+
+        assert response.status_code == 200
+        assert asked == [
+            ("delete_media", [MediaRef(tmdb_id=949), MediaRef(tvdb_id=79168)]),
+            ("known_folders", {("tmdb", "949"): 2}),
+        ]
 
 
 class TestPosterOfARow:
@@ -877,6 +975,42 @@ class TestDeleteLibraryItemsEndToEnd:
                     "reason": "seed_owed",
                     "owedUntil": added_at + 86_400,
                     "tracker": None,
+                    "foldersDeleted": 0,
+                }
+            ]
+        }
+        assert (folder / "movie.mkv").is_file()
+        assert self._rows(test_config) == 1
+        # THE VERDICT BEFORE THE ACT IS THE SAME ONE: the preview reads the deletion's own authority.
+        preview = v1_client(role="admin").get("/library/deletion-preview", params={"media": ["tmdb:949"]})
+        assert preview.status_code == 200
+        [previewed] = preview.json()["media"]
+        assert (previewed["verdict"], previewed["reason"], previewed["owedUntil"]) == (
+            "keeps",
+            "seed_owed",
+            added_at + 86_400,
+        )
+        assert previewed["folders"] == [f"{folder.parent.name}/{folder.name}"]
+
+    def test_the_preview_of_a_medium_nothing_keeps_says_it_goes_and_deletes_nothing(
+        self, v1_client: Callable[..., TestClient], test_config: Config, folder: Path
+    ) -> None:
+        """A medium no tracker is owed: the preview says it would go, lists its folder, and it is still there."""
+        self._store_without_obligation(test_config)
+
+        response = v1_client(role="admin").get("/library/deletion-preview", params={"media": ["tmdb:949"]})
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "media": [
+                {
+                    "ref": {"provider": "tmdb", "providerId": "949"},
+                    "verdict": "deletes",
+                    "reason": None,
+                    "owedUntil": None,
+                    "tracker": None,
+                    "folders": [f"{folder.parent.name}/{folder.name}"],
+                    "foldersGone": 0,
                 }
             ]
         }
@@ -972,6 +1106,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "reason": "seed_rules_unwritten",
                 "owedUntil": None,
                 "tracker": "tracker-bare",
+                "foldersDeleted": 0,
             }
         ]
         assert (folder / "movie.mkv").is_file()
@@ -1003,6 +1138,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "reason": "seed_state_unrecorded",
                 "owedUntil": None,
                 "tracker": None,
+                "foldersDeleted": 0,
             }
         ]
         assert (folder / "movie.mkv").is_file()

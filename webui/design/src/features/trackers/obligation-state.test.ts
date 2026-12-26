@@ -8,7 +8,7 @@ import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import { dayOf } from "./format";
 import { messageOf } from "./obligation-outcome";
 import { standsOpen, stateOf } from "./obligation-state";
-import { factsOf, hoursSharedOf } from "./panel-torrent";
+import { factsOf, hoursSharedOf, sharedTimeOf } from "./panel-torrent";
 import { alertOf, type Download, type Obligation } from "./queries";
 import { obligationParagraphs, runningOn, switchStoppedWords } from "./cross-seed-verbs";
 import { openRemoveConfirm } from "./remove-verb";
@@ -125,6 +125,29 @@ describe("the hours a torrent has shared are floored, never rounded up", () => {
 
     expect(observed).toContain(i18next.t("screens.torrents.panel.observedSeedTime", { hours: "71" }));
     expect(observed).not.toContain("72");
+  });
+});
+
+describe("a seed time under an hour says its minutes, never « 0 h »", () => {
+  // Journeys of 2026-12-25: a torrent that had shared for forty minutes read « 0 h partagées ».
+  it.each([
+    [40 * 60, "40 min partagées"], // french-ok: the rendered line
+    [59 * 60 + 59, "59 min partagées"], // french-ok: the rendered line
+    // french-ok: the rendered line
+    [30, "moins d'une minute partagée"],
+    // A torrent that never seeded is told apart from one that has for a few seconds.
+    [0, "pas encore partagé"], // french-ok: the rendered line
+    [3600, "1 h partagées"], // french-ok: the rendered line
+  ])("%s s reads « %s »", (seconds, said) => {
+    expect(sharedTimeOf(seconds)).toBe(said);
+  });
+
+  it("is what the panel's « Relevé » says", () => {
+    const obligation = { ...running, accumulatedSeedTimeSeconds: 40 * 60 };
+    const observed = factsOf(entry, obligation).find((line) => line.c === i18next.t("screens.torrents.panel.observed"))?.v;
+
+    expect(observed).toContain("40 min");
+    expect(observed).not.toContain("0 h");
   });
 });
 

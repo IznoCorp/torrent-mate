@@ -163,3 +163,45 @@ def test_a_later_failure_does_not_close_an_earlier_abandoned_intent(tmp_path: Pa
 
     assert total == 1
     assert [r.path for r in rows] == ["/disk/Show"]
+
+
+def test_journal_unreachable_when_it_cannot_be_written(tmp_path: Path) -> None:
+    """A journal that answers a read but refuses a write could not trace a destruction (row 800).
+
+    The probe read one row and said yes; the intent row then failed in silence, and the act went on
+    untraced.
+    """
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_DELETE, path="/disk/a", actor="dispatch")
+    sidecars = [db_path, *(db_path.with_name(db_path.name + suffix) for suffix in ("-wal", "-shm"))]
+    for file in sidecars:
+        if file.exists():
+            file.chmod(0o444)
+    try:
+        assert not journal_reachable(db_path)
+    finally:
+        for file in sidecars:
+            if file.exists():
+                file.chmod(0o644)
+    assert [row["path"] for row in list_recent(db_path)] == ["/disk/a"]
+
+
+def test_the_probe_of_a_writable_journal_leaves_no_row(tmp_path: Path) -> None:
+    """The write the probe tries is taken back: the journal holds what it held."""
+    db_path = _db(tmp_path)
+
+    assert journal_reachable(db_path)
+    assert list_recent(db_path) == []
+
+
+def test_a_journal_another_writer_holds_this_instant_is_reachable(tmp_path: Path) -> None:
+    """A store busy with another writer takes writes: the probe answers reachable, never « unwritable »."""
+    db_path = _db(tmp_path)
+    holder = sqlite3.connect(db_path, timeout=0)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+
+        assert journal_reachable(db_path)
+    finally:
+        holder.rollback()
+        holder.close()

@@ -510,6 +510,9 @@ class SeedObligation:
         observed_ratio: The torrent's own ratio at the last sweep that held it (nullable).
         observed_seed_time_s: The torrent's own seed time at that sweep (nullable).
         observed_at: When that sweep read them (nullable): no read, or a row the reprise carried.
+        seeding_since: The instant its torrent's seeding is counted from (nullable): written once, by the
+            first sweep that read it seeding, as that sweep's instant minus the seed time read. The one
+            deadline is this plus the binding seed time (``acquire.obligations.deadline_of``).
     """
 
     info_hash: str
@@ -529,6 +532,7 @@ class SeedObligation:
     observed_ratio: float | None = None
     observed_seed_time_s: int | None = None
     observed_at: int | None = None
+    seeding_since: int | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.

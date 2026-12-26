@@ -258,7 +258,8 @@ export function AddScreen() {
             </SurfaceError>
           </div>
         ) : null}
-        <div className={addForm()}>
+        {/* A MESSAGE STAYS BELOW THE FORM (`app/layer-presence.ts`): « ajouté à votre liste » covered the field. */}
+        <div className={addForm()} data-message-below="">
           <div className={searchField()}>
             <Icon paths={icons.search} />
             <input

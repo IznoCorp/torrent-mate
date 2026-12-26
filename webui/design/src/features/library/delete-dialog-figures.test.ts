@@ -1,7 +1,7 @@
 // The figures of the delete confirmation are the ones the server measured (row 532, D13).
 //
 // WHAT MAKES THIS NON-VACUOUS. « Voici exactement ce qui serait supprimé » printed
-// `files * 0.41` Go and `files * 3` metadata files — a film of 9,5 Go with five side files
+// `files * 0.41` Go and `files * 3` metadata files — a film of 8,9 Gio with five side files
 // read « 0,4 Go » and « 3 fichiers ». The words are read from the descriptor the dialog is
 // handed, over what the files read answers for each medium: its videos and sizes, its side
 // files, a folder it could not measure, a read that failed.
@@ -80,7 +80,7 @@ describe("the delete confirmation's figures", () => {
       unread: 0,
     };
     await openDeleteDialog([NOSFERATU]);
-    expect(valueOf(say("videoFiles"))).toContain("9,5");
+    expect(valueOf(say("videoFiles"))).toContain("8,9 Gio");
     expect(valueOf(say("videoFiles"))).not.toContain("0,4");
     expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 5 }));
   });
@@ -96,7 +96,7 @@ describe("the delete confirmation's figures", () => {
     answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 9_000_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
     answers["tmdb:53565"] = { videos: [{ name: "W.mkv", sizeBytes: 336_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
     await openDeleteDialog([NOSFERATU, WILLIE]);
-    expect(valueOf(say("videoFiles"))).toContain("9,3");
+    expect(valueOf(say("videoFiles"))).toContain("8,7 Gio");
     expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 10 }));
   });
 

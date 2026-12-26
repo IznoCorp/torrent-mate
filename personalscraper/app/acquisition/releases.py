@@ -184,7 +184,8 @@ class ReleaseReads:
     ) -> tuple[ReleaseOffer, ...]:
         """Read the candidates a reader is offered, each with the wanted row it belongs to.
 
-        With a key, the one item the key and the coordinates name, as :meth:`read` answers it. With
+        With a key, the one item the key and the coordinates name, as :meth:`read` answers it; a show's
+        key with neither a season nor an episode names the whole show, every open coordinate of it. With
         none, every item the reader may see: the latest open row of each coordinate of every
         standing follow it may read, what the quality profile counts against. A season or an
         episode asked then keeps the rows at those coordinates.
@@ -209,6 +210,15 @@ class ReleaseReads:
         if follow is None or follow.removed_at is not None or not follow.readable_by(actor, self._owner):
             return ()
         row = _governing(self._store.wanted.list_for_followed(follow.id, kind=kind), season, episode)
+        if row is None and kind == "movie":
+            # Row 839: a show's key sent with neither a season nor an episode was read as a film and
+            # answered empty, which reads « nothing exists ». It names the whole show: every coordinate's
+            # governing row answers, as the keyless read answers every follow's.
+            offers: list[ReleaseOffer] = []
+            for show_kind in ("season", "episode"):
+                for one in _governing_each(self._store.wanted.list_for_followed(follow.id, kind=show_kind)):
+                    offers.extend(self._offers_of_row(one))
+            return tuple(offers)
         return self._offers_of_row(row)
 
     def _offers_of_row(self, row: WantedItem | None) -> tuple[ReleaseOffer, ...]:

@@ -137,6 +137,11 @@ _CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_mat
 #: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
 _REFUSAL_OUTCOMES = _CONCLUDED_OUTCOMES | {"no_seeders"}
 
+#: The verdict of a search that kept a release, and the statuses of a row whose release is offered or taken and
+#: not yet filed: what such a search refused beside its release is said while the release is on its way.
+_KEPT_OUTCOME = "available"
+_RELEASE_KEPT = frozenset({"available", "grabbed", "fallback_episodes"})
+
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
 _ACQUIRING = frozenset({"acquiring", "absorbed"})
 
@@ -230,6 +235,8 @@ class FollowView:
         own_paused: Whether the reader paused its own ask.
         paused: Whether the follow is paused in force.
         replacing: A film follow carries a replacement asked and not yet ended (row 1012).
+        search_set_aside: What the latest search that KEPT a release refused beside it, for a row whose release
+            is offered or taken and not yet filed; ``None`` when no such search refused a release.
     """
 
     key: str
@@ -256,6 +263,7 @@ class FollowView:
     own_paused: bool
     paused: bool
     replacing: bool = False
+    search_set_aside: RefusedSearch | None = None
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -1228,6 +1236,7 @@ class FollowService:
             own_paused=own.paused if own is not None else False,
             paused=in_force.paused,
             replacing=row.kind == "movie" and row.replace_owned,
+            search_set_aside=self._search_set_aside(store, row),
         )
 
     def _film_year(self, key: AcquisitionKey, title: str) -> int | None:
@@ -1385,6 +1394,39 @@ class FollowService:
             if item.status == _WAITING_ON_SEARCH
             and item.last_search_outcome in _REFUSAL_OUTCOMES
             and item.last_search_refusals is not None
+        ]
+        latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
+        if latest is None or latest.last_search_refusals is None:
+            return None
+        return RefusedSearch(
+            refusals=latest.last_search_refusals,
+            season=latest.season,
+            episode=latest.episode,
+            searched_at=latest.last_search_at,
+        )
+
+    def _search_set_aside(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
+        """What the latest search that kept a release refused beside it.
+
+        A search that takes the one release under the size ceiling leaves the others unsaid: the row no longer
+        waits, so :meth:`_search_refusals` is silent. Only a row whose release is offered or taken speaks, and
+        only when a filter named a cause; of several, the one searched last.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The search with its row and hour, ``None`` when no such row's search refused a release.
+        """
+        stored = [
+            item
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status in _RELEASE_KEPT
+            and item.last_search_outcome == _KEPT_OUTCOME
+            and item.last_search_refusals is not None
+            and item.last_search_refusals.causes
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
         if latest is None or latest.last_search_refusals is None:
