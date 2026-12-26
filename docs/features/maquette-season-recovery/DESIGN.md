@@ -108,7 +108,7 @@ Each read on `b63a45438`. Paths under `frontend/maquette/design/src/` are writte
 | Landed | Read as |
 | --- | --- |
 | R125 — « Récupérer la saison N » on both sheets (`season-list.tsx:378`, `panel-seasons.tsx:215–218`), `askForSeason` (`season-grab.ts:219–231`) | the act, unchanged; its answer now moves the world for a followed series too |
-| R138 — « En file — pipeline en cours » (`queued-seasons.ts`) | kept; its order against « Demandée » is OPEN 4 |
+| R138 — « En file — pipeline en cours » (the served `searchQueued`) | kept; its order against « Demandée » is OPEN 4 |
 | R158 — the one-off season card, via `request` | kept; it becomes one case of the general season card |
 | L22 — the acquisition card (`ui/card-markup.ts`, `features/acquisition/card-markup.ts`) | the season's card, unchanged in anatomy |
 | L15 — the bottom panel and its generic blocks (`note`, `faits`, `actions`) | the journey's pointer |

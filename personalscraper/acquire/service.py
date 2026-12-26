@@ -408,7 +408,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 # goes back to the queue and the warning names it for repair.
                 log.warning("acquire.service.item_bad_criteria_json", wanted_id=wanted_id, error=str(exc))
                 try:
-                    self._store.wanted.set_status(wanted_id, "pending")
+                    self._store.wanted.set_status_from(wanted_id, "pending", expected="searching")
                 except sqlite3.OperationalError as set_exc:
                     # The write lost the lock — leave it for the stale sweep.
                     log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(set_exc))
@@ -653,7 +653,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 # goes back to the queue and the warning names it for repair.
                 log.warning("acquire.service.item_bad_criteria_json", wanted_id=wanted_id, error=str(exc))
                 try:
-                    self._store.wanted.set_status(wanted_id, "pending")
+                    self._store.wanted.set_status_from(wanted_id, "pending", expected="searching")
                 except sqlite3.OperationalError as set_exc:
                     # The write lost the lock — leave it for the stale sweep.
                     log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(set_exc))

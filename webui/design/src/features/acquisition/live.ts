@@ -86,6 +86,16 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "event, and the card kept « Vérification en cours » until the page was loaded again",
   },
   {
+    types: ["RunQueued", "RunAdmitted"],
+    keys: [QUEUE_KEY],
+    when: (data) => data.kind === "acquisition",
+    sample: { kind: "acquisition" },
+    because:
+      "a pass asked for a follow waits in the supervisor's queue, then starts: the card of the season it "
+      + "was asked for says « in the queue » while it waits (`searchQueued`), and stops saying it the moment "
+      + "the pass is admitted — a mark kept until the pass ended would say a search under way is waiting",
+  },
+  {
     types: ["AcquisitionChanged"],
     keys: [FOLLOWED_KEY, QUEUE_KEY],
     because:

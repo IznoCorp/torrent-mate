@@ -286,6 +286,8 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
             return t("cli_acquisition.grab.reswitch_withheld_transfer_unreadable", downloads=downloads)
         case "pass_gap":
             return t("cli_acquisition.grab.reswitch_withheld_pass_gap", downloads=downloads)
+        case "connection_recent":
+            return t("cli_acquisition.grab.reswitch_withheld_connection_recent", downloads=downloads)
 
 
 def _kept_words(reason: KeptBecause) -> str:

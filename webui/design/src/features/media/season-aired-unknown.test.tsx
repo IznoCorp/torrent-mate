@@ -11,7 +11,6 @@ import i18next from "i18next";
 import "../../i18n";
 import fr from "../../i18n/fr.json";
 
-vi.mock("./queued-seasons", () => ({ useQueuedSeasons: () => [] }));
 vi.mock("./asked-seasons", () => ({ useAskedSeasons: () => new Map() }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));

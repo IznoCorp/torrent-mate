@@ -33,7 +33,7 @@ from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
-from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode, provider_refusal
+from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode, provider_refusal, refuses_key
 from personalscraper.app.library.facts import refuse_not_found
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
@@ -159,6 +159,20 @@ class SearchedMedium:
 
 
 @dataclass(frozen=True)
+class DegradedProvider:
+    """One provider a served lot is missing, and why.
+
+    Attributes:
+        provider: ``"tvdb"`` or ``"tmdb"``.
+        cause: ``"key_refused"`` when it refused the key it was given (401 or 403), ``"unavailable"``
+            for any other failure.
+    """
+
+    provider: str
+    cause: Literal["key_refused", "unavailable"]
+
+
+@dataclass(frozen=True)
 class SearchPage:
     """One page of a search.
 
@@ -167,12 +181,15 @@ class SearchPage:
         total: How many ranked candidates the search holds, not how many the page carries.
         offset: The zero-based index of the page's first row.
         limit: The most rows the page may carry.
+        degraded: The providers whose television search failed while the lot was served from the
+            others: the page is then partial, and says of whom.
     """
 
     results: tuple[SearchedMedium, ...]
     total: int
     offset: int
     limit: int
+    degraded: tuple[DegradedProvider, ...] = ()
 
 
 @contextmanager
@@ -277,13 +294,19 @@ class ProviderSearch:
                 or the movie chain fails.
         """
         cached = self._cache.get(query, kind)
+        degraded: tuple[DegradedProvider, ...] = ()
         if cached is not None:
             ranked = cached
         else:
-            ranked = self._ranked(query, kind)
-            self._cache.put(query, kind, ranked)
+            ranked, degraded = self._ranked(query, kind)
+            # A LOT A PROVIDER DID NOT CONTRIBUTE TO IS NEVER KEPT ([947]): kept, its later pages would
+            # serve it as whole, and the provider's return would not show until the cache let go.
+            if not degraded:
+                self._cache.put(query, kind, ranked)
         page = [_medium_of(item) for item in ranked[offset : offset + limit]]
-        return SearchPage(results=tuple(self._flag_facts(page)), total=len(ranked), offset=offset, limit=limit)
+        return SearchPage(
+            results=tuple(self._flag_facts(page)), total=len(ranked), offset=offset, limit=limit, degraded=degraded
+        )
 
     @requires("searchProviderById")
     def by_id(self, actor: Actor, provider: str, id: int, kind: SearchKind) -> SearchedMedium:
@@ -427,7 +450,7 @@ class ProviderSearch:
             score=1.0,
         )
 
-    def _ranked(self, query: str, kind: SearchKind | None) -> list[RankedResult]:
+    def _ranked(self, query: str, kind: SearchKind | None) -> tuple[list[RankedResult], tuple[DegradedProvider, ...]]:
         """Gather the candidates of the asked kinds and rank them in ONE pass.
 
         Args:
@@ -435,13 +458,15 @@ class ProviderSearch:
             kind: The kind restriction, or ``None`` for both.
 
         Returns:
-            The ranked candidates, best first.
+            The ranked candidates, best first, and the television providers that failed while the lot
+            was served from the others.
 
         Raises:
             AppUnavailable: ``provider.unavailable`` when the registry cannot be built or the
                 movie chain fails; ``provider.key_refused`` when the provider refused its key.
         """
         candidates: list[SearchResult] = []
+        failed: list[tuple[str, BaseException]] = []
         with self._clients() as (tmdb_client, tvdb_client):
             if kind in (None, "movie"):
                 try:
@@ -454,7 +479,9 @@ class ProviderSearch:
                 # and the scrape rule « TMDB only when TVDB is silent » hid the right answer
                 # whenever TVDB returned any row at all.
                 try:
-                    candidates.extend(gather_tv_candidates(tvdb_client, tmdb_client, query, raise_when_all_fail=True))
+                    candidates.extend(
+                        gather_tv_candidates(tvdb_client, tmdb_client, query, raise_when_all_fail=True, failed=failed)
+                    )
                 except TvProvidersFailed as exc:
                     # Nobody answered for shows. A lot that is films only is partial, served (and
                     # cached, v0's rule); a lot with nothing at all is a failure, never an empty answer.
@@ -467,7 +494,12 @@ class ProviderSearch:
         # production 2026-08-05: 'monarch' put « Monarch City » (popularity 2.19, merely the best
         # of a weak film lot) ahead of « Monarch: Legacy of Monsters » (popularity 34.45), a 16x
         # gap erased, with recency then breaking the tie the wrong way.
-        return rank_search_results(query, candidates, kind=kind or "all", now_year=datetime.now(tz=UTC).year)
+        ranked = rank_search_results(query, candidates, kind=kind or "all", now_year=datetime.now(tz=UTC).year)
+        degraded = tuple(
+            DegradedProvider(provider, "key_refused" if refuses_key(failure) else "unavailable")
+            for provider, failure in failed
+        )
+        return ranked, degraded
 
     def _flag_facts(self, media: list[SearchedMedium]) -> list[SearchedMedium]:
         """Flag what the library and the follows already hold, by provider id.

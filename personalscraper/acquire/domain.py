@@ -12,6 +12,7 @@ indexer/, scraper/, or any triage package).
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from enum import IntEnum
@@ -178,6 +179,23 @@ def held_pick_of(grab_reason: str | None) -> str | None:
         reason is no hold.
     """
     return None if grab_reason is None else _HELD_PICK.get(grab_reason)
+
+
+def unhashable_token(provider: str, tracker_id: str) -> str:
+    """Name a release with no hash at all in a row's ``tried_hashes`` ([reading of torrent-mate#1527]).
+
+    A release whose tracker publishes no hash and whose payload yields none was answered
+    ``hash_underivable`` at every pass, its payload fetched again each time: there was no hash
+    to remember it by. Its tracker and the tracker's own id name it instead.
+
+    Args:
+        provider: The tracker offering the release.
+        tracker_id: The tracker's own id of the release.
+
+    Returns:
+        The token, lower-case as ``tried_hashes`` stores its entries; never a hash's shape.
+    """
+    return f"nohash:{provider}:{tracker_id}".lower()
 
 
 def release_handle(wanted_id: int, *, provider: str, title: str, info_hash: str | None, size_bytes: int) -> str:
@@ -348,6 +366,8 @@ class SeriesCatalog:
         unread_seasons: The seasons of the poll that could not be read, empty for a whole poll.
             The episodes are then a part of the show, and a show is read whole or not at all:
             detect withholds a partial catalogue from the cache, the enqueue and the season mint.
+        undated_seasons: The seasons the provider lists an episode of with no air date: a season on
+            a break, or announced, whose end is not known. It is not finished (row 706).
     """
 
     followed_id: int | None
@@ -355,6 +375,7 @@ class SeriesCatalog:
     series_status: str | None
     episodes: list[AiredEpisode]
     unread_seasons: tuple[int, ...] = ()
+    undated_seasons: tuple[int, ...] = ()
 
     @property
     def complete(self) -> bool:
@@ -659,6 +680,26 @@ def aired_cache_admits(season: int, air_date: date | None) -> bool:
         True when the episode is part of the aired catalogue (aired or announced).
     """
     return season >= 1 and air_date is not None
+
+
+def aired_of_season(rows: Iterable[AiredEpisodeRow], season: int, today: date | None = None) -> list[AiredEpisodeRow]:
+    """Return the episodes of *season* that have AIRED, from a follow's cached catalogue (row 706).
+
+    The cache holds the announced episodes beside the aired ones (the completeness shows them). The one
+    rule of « the aired episodes of a season », for every reader that counts them, covers a pack by them
+    or queues them: the air date is on or before today. A date that does not parse orders as text and is
+    left out when it sorts after today's.
+
+    Args:
+        rows: The follow's cached catalogue (every season).
+        season: The season.
+        today: The day « aired » is judged against; the machine's day when ``None``.
+
+    Returns:
+        The aired rows of the season, in the order given.
+    """
+    day = (today or date.today()).isoformat()  # ISO dates order as text
+    return [row for row in rows if row.season == season and str(row.air_date) <= day]
 
 
 @dataclass(frozen=True)

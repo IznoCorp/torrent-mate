@@ -36,6 +36,7 @@ from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import date
 
     from personalscraper.acquire._ports import AcquireStore
@@ -316,6 +317,8 @@ class DetectService:
         # A show whose poll lost a season is read whole or not at all: it feeds neither the cache, nor
         # the enqueue, nor the season mint this pass, and is read again at the next.
         partial = {c.media_ref: c for c in catalogs if not c.complete}
+        # The seasons a provider lists an undated episode of: on a break or announced, not finished (row 706).
+        undated = {c.media_ref: c.undated_seasons for c in catalogs if c.undated_seasons}
         known = [
             ep
             for catalog in catalogs
@@ -331,8 +334,8 @@ class DetectService:
         if not dry_run:
             # The cache stores EVERY known episode — the future ones are what the
             # completeness matrix reads as ``announced``.
-            self._persist_aired_cache(known, by_ref, now=now, today=today)
-            self._persist_aired_cache(request_known, request_by_ref, now=now, today=today)
+            self._persist_aired_cache(known, by_ref, now=now, today=today, undated=undated)
+            self._persist_aired_cache(request_known, request_by_ref, now=now, today=today, undated=undated)
             self._persist_series_status(catalogs)
 
         closed_owned = 0
@@ -413,6 +416,7 @@ class DetectService:
             dry_run=dry_run,
             now=now,
             today=today,
+            undated=undated,
         )
 
         summary = DetectSummary(
@@ -750,7 +754,13 @@ class DetectService:
             )
 
     def _persist_aired_cache(
-        self, aired: list[AiredEpisode], by_ref: dict[MediaRef, FollowedSeries], *, now: int, today: date
+        self,
+        aired: list[AiredEpisode],
+        by_ref: dict[MediaRef, FollowedSeries],
+        *,
+        now: int,
+        today: date,
+        undated: Mapping[MediaRef, tuple[int, ...]] | None = None,
     ) -> None:
         """P0-B.1 — persist the polled aired catalog per followed series (best-effort).
 
@@ -762,19 +772,22 @@ class DetectService:
             by_ref: The polled series by media reference.
             now: Unix epoch seconds.
             today: The pass's day (what « aired » is judged against).
+            undated: The seasons of each show with an undated episode, written with its catalogue.
         """
         aired_by_id: dict[int, list[tuple[int, int, str | None, str]]] = {}
+        undated_by_id: dict[int, tuple[int, ...]] = {}
         for ep in aired:
             fs = by_ref.get(ep.media_ref)
             if fs is not None and fs.id is not None:
                 aired_by_id.setdefault(fs.id, []).append(
                     (ep.season, ep.episode, ep.title or None, ep.air_date.isoformat())
                 )
+                undated_by_id[fs.id] = (undated or {}).get(ep.media_ref, ())
         for fid, episodes in aired_by_id.items():
             try:
                 if self._shorter_reading_kept(fid, episodes, now=now, today=today):
                     continue
-                self._store.aired.replace_for_followed(fid, episodes, now=now)
+                self._store.aired.replace_for_followed(fid, episodes, now=now, undated_seasons=undated_by_id[fid])
             except Exception as exc:  # noqa: BLE001 — cache is best-effort enrichment
                 log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
 
@@ -1235,6 +1248,7 @@ class DetectService:
         dry_run: bool,
         now: int,
         today: date,
+        undated: Mapping[MediaRef, tuple[int, ...]] | None = None,
     ) -> None:
         """Post-pass: group KNOWN episodes by season and enqueue season wanteds (R1).
 
@@ -1255,6 +1269,8 @@ class DetectService:
             dry_run: When True, no writes or events happen.
             now: Unix epoch seconds (stamps enqueued_at).
             today: The reference date (for the all-aired + 7-day gates).
+            undated: The seasons of each show the provider lists an undated episode of: not
+                finished, whatever the dated ones say (row 706).
         """
         from datetime import timedelta
 
@@ -1274,6 +1290,10 @@ class DetectService:
             # the season is still running (mid-season break included): never
             # mint a season wanted, never absorb the live episode wanteds.
             if any(ep.air_date > today for ep in eps):
+                continue
+            # (a') An episode listed with no date is one too (row 706): the cache holds the dated
+            # episodes alone, and a season on a break read as a season whose every episode aired.
+            if undated and season_num in undated.get(eps[0].media_ref, ()):
                 continue
 
             # A season holding an episode a person stopped waiting for is never asked whole: its pack

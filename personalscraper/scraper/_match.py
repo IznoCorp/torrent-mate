@@ -135,6 +135,7 @@ def run_chain(
                     provider=RegistryProviderName(provider_name),
                     reason="network",
                     detail=type(exc).__name__,
+                    http_status=getattr(exc, "http_status", None),
                 )
             )
             log.warning(

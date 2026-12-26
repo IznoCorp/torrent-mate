@@ -41,6 +41,7 @@ _EXPECTED_TABLES = {
     "cross_seed_quota",
     "watch_state",
     "aired_episode",
+    "aired_season_undated",
     "episode_set_aside",
     "staging_provenance",
     "download_marks",
@@ -186,6 +187,7 @@ class TestAcquireMigrations:
                 48,
                 49,
                 50,
+                51,
                 52,
             )
         ]

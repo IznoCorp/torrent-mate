@@ -7,7 +7,7 @@ import { withheldChip, withheldSentences, withheldSince, type ReplacementWithhel
 const CAUSES = [
   "all_broken", "all_stalled", "marks_unreadable", "download_root_absent", "download_root_unknown",
   "download_root_unmounted", "free_space_unreadable", "disk_full", "client_disconnected", "connection_unreadable",
-  "connection_unknown", "client_idle", "transfer_unreadable", "pass_gap",
+  "connection_unknown", "client_idle", "transfer_unreadable", "pass_gap", "connection_recent", "size_unknown", "download_path_unknown",
 ] as const;
 const DATE = (epoch: number) => `jour ${epoch}, 14 h 46`;
 const held = (reason: string): ReplacementWithheld => ({ reason, since: 100, readAt: 300 }) as ReplacementWithheld;

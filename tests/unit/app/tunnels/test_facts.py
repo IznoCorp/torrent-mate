@@ -18,12 +18,14 @@ from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind, RunRequest, RunTrigger
 from personalscraper.app.tunnels.facts import (
     AcquireFacts,
     AcquireTrackers,
     NeverTaken,
     ProvenanceGrabDates,
     SharedTorrentClient,
+    queued_follow_passes,
 )
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
@@ -213,6 +215,87 @@ class TestNextSearch:
         facts = _facts(test_config, cadence=_CADENCE, clock=lambda: 200)
 
         assert [facts.acquisition(wanted).next_search_at for wanted in (fresh, grabbed)] == [None, None]  # type: ignore[union-attr]
+
+
+class TestSearchQueued:
+    """``AcquireFacts``: a row whose ask waits in the supervisor's queue says so ([551])."""
+
+    def test_a_pending_row_whose_follow_a_queued_pass_names_is_queued(self, test_config: Config) -> None:
+        """The season asked while the machine works: its prime is queued, the row says so; another follow's does not."""
+        with _store(test_config) as store:
+            asked = TestNextSearch._waiting(store, last_search_at=None)
+            item = store.wanted.get(asked)
+            assert item is not None
+            other = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=75978), title="Dark", added_at=10))
+            beside = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=75978),
+                    kind="season",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=other,
+                    season=1,
+                )
+            )
+
+        facts = _facts(test_config, queued_follows=lambda: {item.followed_id})
+
+        assert [facts.acquisition(wanted).search_queued for wanted in (asked, beside)] == [True, False]  # type: ignore[union-attr]
+        assert {one.wanted_id: one.search_queued for one in facts.open_acquisitions()} == {asked: True, beside: False}
+
+    def test_a_row_past_its_search_or_with_no_queue_wired_is_not_queued(self, test_config: Config) -> None:
+        """A grabbed row waits on no search; without the queue wired no row is said queued."""
+        with _store(test_config) as store:
+            grabbed = TestNextSearch._waiting(store, status="grabbed", grabbed_hash=_HASH)
+            item = store.wanted.get(grabbed)
+            assert item is not None
+            pending = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="season",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=item.followed_id,
+                    season=2,
+                )
+            )
+
+        queued = _facts(test_config, queued_follows=lambda: {item.followed_id})
+
+        assert queued.acquisition(grabbed).search_queued is False  # type: ignore[union-attr]
+        assert _facts(test_config).acquisition(pending).search_queued is False  # type: ignore[union-attr]
+
+    def test_the_queued_follows_are_those_a_waiting_prime_search_or_grab_names(self) -> None:
+        """A whole pass names no follow, a detect searches nothing, and a run of another kind is not a pass."""
+        asked_lanes: list[Lane] = []
+
+        def ask(kind: RunKind, options: object) -> RunRequest:
+            return RunRequest.ask(kind, RunTrigger.WEB, options, _OWNER, 100.0)  # type: ignore[arg-type]
+
+        waiting = (
+            ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.PRIME, followed_id=7)),
+            ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.GRAB, followed_id=8)),
+            ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.SEARCH)),
+            ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.DETECT, followed_id=9)),
+        )
+
+        def queued(lane: Lane) -> tuple[RunRequest, ...]:
+            asked_lanes.append(lane)
+            return waiting
+
+        assert queued_follow_passes(SimpleNamespace(queued=queued)) == frozenset({7, 8})  # type: ignore[arg-type]
+        assert asked_lanes == [Lane.ACQUISITION]
+
+    def test_an_unreadable_queue_says_nothing_and_keeps_the_rows(self, test_config: Config) -> None:
+        """A queue that cannot be read is no reason to lose the cards: no row is said queued."""
+        with _store(test_config) as store:
+            asked = TestNextSearch._waiting(store, last_search_at=None)
+
+        def broken() -> set[int]:
+            raise OSError("app.db unreadable")
+
+        assert [one.search_queued for one in _facts(test_config, queued_follows=broken).open_acquisitions()] == [False]
+        assert asked
 
 
 class TestAcquisition:

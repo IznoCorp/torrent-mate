@@ -401,6 +401,7 @@ def gather_tv_candidates(
     *,
     year: int | None = None,
     raise_when_all_fail: bool = False,
+    failed: list[tuple[str, BaseException]] | None = None,
 ) -> list[SearchResult]:
     """Query both TV providers and merge, degrading when one of them fails.
 
@@ -418,6 +419,8 @@ def gather_tv_candidates(
         raise_when_all_fail: When ``True``, both providers raising is a :class:`TvProvidersFailed`
             instead of an empty list, for a caller that must tell « unreachable » from « no
             match » (v1's search). ``False`` keeps the degrade-to-empty every other caller relies on.
+        failed: Where each provider that raised is noted with what it raised, for a caller that
+            says which side a degraded lot is missing; nothing is noted when ``None``.
 
     Returns:
         Merged candidates; empty only when BOTH providers yielded nothing.
@@ -439,11 +442,15 @@ def gather_tv_candidates(
                 tvdb_rows = _exact_title_hits(list(tvdb_client.search_series(restored, year)), query)
     except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
         failures.append(exc)
+        if failed is not None:
+            failed.append(("tvdb", exc))
         log.warning("search_tv_provider_degraded", provider="tvdb", query=query, error=str(exc))
     try:
         tmdb_rows = list(tmdb_client.search_tv(query, year))
     except Exception as exc:  # noqa: BLE001 — same contract
         failures.append(exc)
+        if failed is not None:
+            failed.append(("tmdb", exc))
         log.warning("search_tv_provider_degraded", provider="tmdb", query=query, error=str(exc))
     if raise_when_all_fail and len(failures) == _TV_PROVIDERS:
         raise TvProvidersFailed(query, tuple(failures))

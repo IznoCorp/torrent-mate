@@ -60,26 +60,37 @@ _SHOW_ORDER: Final[tuple[Provider, ...]] = (Provider.TVDB, Provider.TMDB, Provid
 
 
 def poster_of_medium(
-    kind: Literal["movie", "show"], ids: Mapping[str, int | str], folder_poster: bool, provider_url: str | None
+    kind: Literal["movie", "show"],
+    ids: Mapping[str, int | str],
+    folder_poster: bool,
+    provider_url: str | None,
+    language_poster: str | None = None,
 ) -> str | None:
     """The poster of a held medium: the ONE derivation the library's tile and the media sheet share.
 
-    A held medium has two sources for one image, the poster file of its library folder and the
-    provider's URL. The folder's wins: it is the library's own and is served from the page's origin,
-    while a provider host the page's policy does not list (``www.thetvdb.com``, ``static.tvmaze.com``)
-    is blocked by the browser. The folder's address is asked at the id the interface names the medium
-    by, so the tile and the sheet ask one address and the browser keeps one copy.
+    A held medium has up to three sources for one image. The poster a follow of it holds comes first:
+    it was resolved in the metadata language and is the one the medium's torrent card draws, so a film
+    is drawn with one poster on both screens (the folder's file is taken in the artwork language, which
+    may be another). Without one, the folder's own poster file wins over the provider's URL the NFO
+    names: it is the library's own and is served from the page's origin, while a provider host the page's
+    policy does not list (``www.thetvdb.com``, ``static.tvmaze.com``) is blocked by the browser. The
+    folder's address is asked at the id the interface names the medium by, so the tile and the sheet ask
+    one address and the browser keeps one copy.
 
     Args:
         kind: What the medium is.
         ids: The ids of the row holding it, at least one when ``folder_poster``.
         folder_poster: Whether the library folder holds a poster file for it.
         provider_url: The provider's poster URL, or ``None``.
+        language_poster: The poster a follow of the medium holds, or ``None``.
 
     Returns:
-        ``readMediaPoster``'s URL when the folder holds a poster (a film's id TMDB first, then TVDB; a
-        show's TVDB first, then TMDB; IMDb last); else the provider URL, or ``None``.
+        The follow's poster when one is held; else ``readMediaPoster``'s URL when the folder holds a
+        poster (a film's id TMDB first, then TVDB; a show's TVDB first, then TMDB; IMDb last); else the
+        provider URL, or ``None``.
     """
+    if language_poster is not None:
+        return language_poster
     if not folder_poster:
         return provider_url
     provider = next(known for known in (_MOVIE_ORDER if kind == "movie" else _SHOW_ORDER) if known.value in ids)
@@ -286,7 +297,13 @@ class MediaSheet(ContractModel):
             ids=dict(facts.ids),
             status=facts.status,
             owned=facts.owned,
-            poster=poster_of_medium(facts.kind, facts.held_ids or facts.ids, facts.local_poster, facts.poster_url),
+            poster=poster_of_medium(
+                facts.kind,
+                facts.held_ids or facts.ids,
+                facts.local_poster,
+                facts.poster_url,
+                facts.language_poster_url,
+            ),
             poster_high_definition=facts.poster_high_definition_url,
             hero=facts.hero_url,
             metadata_refreshed_at=facts.metadata_refreshed_at,

@@ -6,8 +6,8 @@
 // cannot count. The message says it once and is gone; the row goes on saying why
 // the ask took nothing, until the season is asked again.
 //
-// HELD IN THE CACHE, as `queued-seasons.ts` holds its mark: a client-only key,
-// what this interface was told by an answer it already has.
+// HELD IN THE CACHE: a client-only key, what this interface was told by an
+// answer it already has.
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";

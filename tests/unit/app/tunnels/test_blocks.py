@@ -34,6 +34,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.scraper.scraper import ScrapeResult
@@ -475,6 +476,56 @@ def test_an_answered_http_error_is_never_unreachable(
     with pytest.raises(RungRefused) as raised:
         _kernels(config, event_bus=bus).scrape(_tunnel(), medium)
     assert not isinstance(raised.value, RungBlocked)
+
+
+def test_a_scrape_whose_providers_refuse_their_key_says_so_by_code(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every provider answered 401 or 403: the refusal names the refused key, never the provider's own text ([947])."""
+    bus = EventBus()
+    medium = _medium(config)
+    attempted = (
+        AttemptOutcome(provider="tmdb", reason="network", detail="ApiError", http_status=401),  # type: ignore[arg-type]
+        AttemptOutcome(provider="tvdb", reason="network", detail="ApiError", http_status=403),  # type: ignore[arg-type]
+    )
+
+    def _scrape_item(path: Path, ctx: object) -> ScrapeResult:
+        bus.emit(ProviderExhaustedEvent(capability="Searchable", attempted=attempted, item={}))
+        return ScrapeResult(media_path=path, media_type="movie", action="error", error="Invalid API key")
+
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)
+
+    with pytest.raises(RungRefused) as raised:
+        _kernels(config, event_bus=bus).scrape(_tunnel(), medium)
+
+    assert not isinstance(raised.value, RungBlocked)
+    assert raised.value.code is RunErrorCode.PROVIDER_KEY_REFUSED
+    assert raised.value.params == {"provider": "tmdb"}
+
+
+def test_a_refused_key_beside_another_failure_stays_a_failed_scrape(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One provider refuses its key, the other fails otherwise: not a refused key of the whole."""
+    bus = EventBus()
+    medium = _medium(config)
+    attempted = (
+        AttemptOutcome(provider="tmdb", reason="network", detail="ApiError", http_status=401),  # type: ignore[arg-type]
+        AttemptOutcome(provider="tvdb", reason="empty_result"),  # type: ignore[arg-type]
+    )
+
+    def _scrape_item(path: Path, ctx: object) -> ScrapeResult:
+        bus.emit(ProviderExhaustedEvent(capability="Searchable", attempted=attempted, item={}))
+        return ScrapeResult(media_path=path, media_type="movie", action="error", error="No match")
+
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)
+
+    with pytest.raises(RungRefused) as raised:
+        _kernels(config, event_bus=bus).scrape(_tunnel(), medium)
+
+    assert raised.value.code is RunErrorCode.SCRAPE_FAILED
 
 
 def test_a_scrape_failing_otherwise_is_no_block(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

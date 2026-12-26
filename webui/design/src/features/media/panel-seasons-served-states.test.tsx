@@ -14,7 +14,6 @@ import { completenessQuery, type FollowCompleteness } from "../../lib/season-row
 import { queueKey } from "../../lib/queue";
 import { rendererFor } from "../../ui/panel/contract";
 
-vi.mock("./queued-seasons", () => ({ useQueuedSeasons: () => [] }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));

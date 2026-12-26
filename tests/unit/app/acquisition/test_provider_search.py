@@ -744,3 +744,69 @@ class _Named:
         self.year = None
         self.overview = None
         self.images: list[object] = []
+
+
+class _RefusingTvdb:
+    """A TVDB client whose key is refused."""
+
+    def __init__(self, status: int = 401) -> None:
+        self.status = status
+        self.calls = 0
+
+    def search_series(self, query: str, year: object = None, **_kw: object) -> list[SearchResult]:
+        from personalscraper.core._contracts import ApiError
+
+        self.calls += 1
+        raise ApiError(provider="tvdb", http_status=self.status, message="Unauthorized")
+
+
+class TestDegradedLot:
+    """A lot one provider did not contribute to says which, and why ([947])."""
+
+    def test_tvdb_alone_refusing_its_key_is_said_on_the_page(self) -> None:
+        """TMDB's shows are served, and the page names TVDB with its refused key: it was silent."""
+        service = _service(_Tmdb([], [_show("7", "Dune: Prophecy", 2024, 9.0)]), _RefusingTvdb())
+
+        page = service.search(_ACTOR, "dune-degraded", "tv")
+
+        assert [r.title for r in page.results] == ["Dune: Prophecy"]
+        assert [(d.provider, d.cause) for d in page.degraded] == [("tvdb", "key_refused")]
+
+    def test_a_provider_that_fails_otherwise_is_said_unavailable(self) -> None:
+        """An outage of TVDB alone is named as one, never as a refused key."""
+        service = _service(_Tmdb([], [_show("7", "Dune: Prophecy", 2024, 9.0)]), _RefusingTvdb(status=503))
+
+        page = service.search(_ACTOR, "dune-degraded-503", "tv")
+
+        assert [(d.provider, d.cause) for d in page.degraded] == [("tvdb", "unavailable")]
+
+    def test_a_whole_lot_says_nothing(self) -> None:
+        """Every provider answered: nothing is degraded."""
+        service = _service(_Tmdb(_dunes(1, top=1.0), []), _Tvdb())
+
+        assert service.search(_ACTOR, "dune-whole", None).degraded == ()
+
+    def test_a_degraded_lot_is_asked_again_and_a_whole_one_heals_it(self) -> None:
+        """A lot a provider did not contribute to is never kept: the next page asks, and says what holds then."""
+        tvdb = _RefusingTvdb()
+        service = _service(_Tmdb([], [_show("7", "Dune: Prophecy", 2024, 9.0)]), tvdb)
+
+        first = service.search(_ACTOR, "dune-degraded-again", "tv")
+        second = service.search(_ACTOR, "dune-degraded-again", "tv")
+
+        assert tvdb.calls == 2
+        assert [(d.provider, d.cause) for d in first.degraded] == [("tvdb", "key_refused")]
+        assert [(d.provider, d.cause) for d in second.degraded] == [("tvdb", "key_refused")]
+
+    def test_the_body_names_the_provider_and_the_cause(self) -> None:
+        """The wire names the provider and the cause; a whole lot carries an empty list."""
+        from personalscraper.http_v1.models.acquisition_reads import SearchResults
+
+        degraded = _service(_Tmdb([], [_show("7", "Dune: Prophecy", 2024, 9.0)]), _RefusingTvdb())
+        whole = _service(_Tmdb(_dunes(1, top=1.0), []), _Tvdb())
+
+        said = SearchResults.from_page(degraded.search(_ACTOR, "dune-body", "tv"))
+        unsaid = SearchResults.from_page(whole.search(_ACTOR, "dune-body-whole", None))
+
+        assert said.model_dump(by_alias=True)["degraded"] == [{"provider": "tvdb", "cause": "key_refused"}]
+        assert unsaid.model_dump(by_alias=True)["degraded"] == []

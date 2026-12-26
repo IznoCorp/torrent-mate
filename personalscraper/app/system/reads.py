@@ -24,7 +24,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -218,6 +218,8 @@ class ComponentFact:
             :data:`SIGN_IN_ONLY` for Plex under ``web.plex_sign_in_only`` (it serves the sign-in and
             nothing asks it), :data:`DISABLED` for the active torrent client the configuration switches
             off (nothing asks it either); ``None`` otherwise.
+        key_refused: Whether an offline dependency refuses the key it is given: it answers, and no wait
+            repairs it.
     """
 
     id: str
@@ -225,6 +227,7 @@ class ComponentFact:
     since: float | None
     checked_at: float | None
     restriction: str | None = None
+    key_refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -289,7 +292,8 @@ class IndexFact:
         count: The figure; ``None`` for the last scan.
         state: Whether it is an anomaly, or how the last scan ended; ``None`` for a quantity and a running scan.
         parts: What the figure is made of.
-        at: When the last scan started, epoch seconds.
+        at: When the last scan started, epoch seconds; for the outbox, when the oldest write still waiting
+            was published; ``None`` for every other figure, and for an outbox where none waits.
         mode: The last scan's mode.
         frozen_disk: The disk whose walk the bulk-change guard froze, for a last scan that failed on it
             (row 804); ``None`` otherwise.
@@ -887,7 +891,8 @@ class SystemReads:
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, row.checked_at))
             else:
                 state = ServiceState(row.state.value)
-                facts.append(ComponentFact(component_id, state, row.since, row.checked_at))
+                refused = state is ServiceState.OFFLINE and row.key_refused
+                facts.append(ComponentFact(component_id, state, row.since, row.checked_at, key_refused=refused))
         return tuple(facts)
 
     @contextmanager
@@ -1006,7 +1011,9 @@ class SystemReads:
             )
         facts += [
             _counted("repair_queue", figures.repair_pending),
-            _counted("outbox", figures.outbox_pending),
+            # SINCE WHEN A WRITE WAITS (preprod reading): a count alone said « 1 en attente » of a write
+            # published three days before as of one published a second ago.
+            replace(_counted("outbox", figures.outbox_pending), at=figures.outbox_oldest_at),
             _counted(
                 "nfo",
                 figures.nfo_invalid + figures.nfo_missing,

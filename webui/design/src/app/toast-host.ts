@@ -108,6 +108,11 @@ function place(next: Layer): void {
 /** Starts the message's life clock: it is taken off screen once `duration` has run. */
 function startTheClock(duration: number): void {
   window.clearTimeout(timer);
+  // A STANDING MESSAGE HAS NO CLOCK: it says an act is in progress, and leaves when its outcome is said.
+  if (!Number.isFinite(duration)) {
+    deadline = Number.POSITIVE_INFINITY;
+    return;
+  }
   deadline = window.performance.now() + duration;
   timer = window.setTimeout(hideMessage, duration);
 }
@@ -132,7 +137,7 @@ export function showMessage(descriptor: Message): void {
   window.clearTimeout(exitTimer);
   window.clearTimeout(moveTimer);
   moving = false;
-  startTheClock(descriptor.undo ? MESSAGE_WITH_UNDO_MS : MESSAGE_MS);
+  startTheClock(descriptor.standing ? Number.POSITIVE_INFINITY : descriptor.undo ? MESSAGE_WITH_UNDO_MS : MESSAGE_MS);
   place({ message: descriptor, shown: true, edge: edgeNow() });
 }
 

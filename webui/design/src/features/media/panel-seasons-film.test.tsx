@@ -18,7 +18,6 @@ const seasonsAsked: unknown[][] = [];
 const out = () =>
   ({ isError: false, isPending: true, isFetching: true, isPlaceholderData: false, data: undefined, error: null, refetch: vi.fn() }) as unknown as UseQueryResult;
 
-vi.mock("./queued-seasons", () => ({ useQueuedSeasons: () => [] }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, holdsAny: () => true }) }));

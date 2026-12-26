@@ -36,6 +36,7 @@ from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.supervisor.model import JobKind, Lane, RunKind
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.arrivals import GrabbedFor
 from personalscraper.app.tunnels.model import Tunnel, TunnelKind
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.app.library.one_title import OneTitle
+    from personalscraper.app.supervisor.queue_repository import QueueRepository
     from personalscraper.conf.models.api_config import TorrentConfig
 
 __all__ = ["AcquireFacts", "AcquireTrackers", "NeverTaken", "ProvenanceGrabDates", "SharedTorrentClient"]
@@ -85,6 +87,33 @@ def _owns(store: AcquireStore, ownership: OwnershipReader, item: WantedItem) -> 
     return False
 
 
+#: The status of a wanted row no pass has taken yet.
+_PENDING_ROW: Final = "pending"
+
+
+def queued_follow_passes(runs: QueueRepository) -> frozenset[int]:
+    """The follows a pass waiting in the supervisor's queue is scoped to.
+
+    A prime, a search or a grab asked of one follow (a season asked, a film taken) and not started yet:
+    what « in the queue » means on that follow's waiting rows. A whole pass (the scheduled ones) names
+    no follow, and a detect searches nothing.
+
+    Args:
+        runs: The supervisor's queue.
+
+    Returns:
+        Their ``followed_series`` ids.
+    """
+    found: set[int] = set()
+    for request in runs.queued(Lane.ACQUISITION):
+        if request.kind is not RunKind.ACQUISITION:
+            continue
+        job = request.job
+        if job.kind is not JobKind.DETECT and job.followed_id is not None:
+            found.add(job.followed_id)
+    return frozenset(found)
+
+
 class AcquireFacts:
     """K3's acquisitions as the card reads them (an ``AcquisitionFacts``), the store opened per call."""
 
@@ -97,6 +126,7 @@ class AcquireFacts:
         cadence: Cadence | None = None,
         clock: Callable[[], float] = time.time,
         open_ownership: Callable[[], OwnershipReader] | None = None,
+        queued_follows: Callable[[], Collection[int]] | None = None,
         titles: OneTitle | None = None,
         today: Callable[[], date] = date.today,
     ) -> None:
@@ -112,6 +142,9 @@ class AcquireFacts:
             open_ownership: Opens the library's ownership reader for one read (closed after it): an open row's
                 film or episode the library holds reads owned, as « Suivis » reads it (row 891). Without it no
                 row reads owned.
+            queued_follows: The follows a pass waiting in the supervisor's queue is scoped to
+                (:func:`queued_follow_passes`): a ``pending`` row of one of them says its ask is in the
+                queue. Without it no row says so.
             titles: The titles the library says (row 811): a card whose medium the library holds reads the
                 library's title. Without it every card reads its follow's.
             today: Today's date, which a film's release date is read against (row 813).
@@ -124,6 +157,7 @@ class AcquireFacts:
         self._owner = owner
         self._cadence = cadence
         self._clock = clock
+        self._queued_follows = queued_follows
 
     def acquisition(self, wanted_id: int) -> Acquisition | None:
         """Read one acquisition by its wanted row, whatever its status.
@@ -136,7 +170,7 @@ class AcquireFacts:
         """
         with closing(self._open_store()) as store:
             item = store.wanted.get(wanted_id)
-            return None if item is None else self._of(store, item)
+            return None if item is None else self._of(store, item, self._queued())
 
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
@@ -172,7 +206,8 @@ class AcquireFacts:
                 if item.grabbed_hash is not None or item.followed_id not in stopped
             ]
             owned = self._owned(store, kept)
-            return [replace(self._of(store, item), owned=item.id in owned) for item in kept]
+            queued = self._queued()
+            return [replace(self._of(store, item, queued), owned=item.id in owned) for item in kept]
 
     def _owned(self, store: AcquireStore, items: Sequence[WantedItem]) -> set[int]:
         """The wanted rows whose film or episode the library holds a live file of (row 891).
@@ -228,12 +263,29 @@ class AcquireFacts:
             holding = store.wanted.list_by_grabbed_hashes([info_hash])
             return self._of(store, holding[0]) if holding else None
 
-    def _of(self, store: AcquireStore, item: WantedItem) -> Acquisition:
+    def _queued(self) -> Collection[int]:
+        """The follows a queued pass names, read once per call.
+
+        An unreadable queue says nothing, logged: never an empty set of cards nor a failed read.
+
+        Returns:
+            Their ``followed_series`` ids; none when no queue is wired or it cannot be read.
+        """
+        if self._queued_follows is None:
+            return ()
+        try:
+            return frozenset(self._queued_follows())
+        except Exception:  # an unreadable queue is no reason to lose the cards: no row reads queued
+            log.warning("app.tunnels.facts.queue_unreadable", exc_info=True)
+            return ()
+
+    def _of(self, store: AcquireStore, item: WantedItem, queued: Collection[int] = ()) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 
         Args:
             store: The open store.
             item: The wanted row, read from the store (its ``id`` set).
+            queued: The follows a pass waiting in the supervisor's queue names.
 
         Returns:
             The acquisition; a row whose follow holds no title (a follow settled by migration 038) or cannot be read
@@ -283,6 +335,7 @@ class AcquireFacts:
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
             last_grab_reason=store.wanted.grab_reason(item.id),
             last_search_refusals=item.last_search_refusals,
+            search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
         )
 
     @staticmethod

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.configuration.restart import BootProcess, ConfigurationRestart, record_boot
-from personalscraper.app.configuration.switches import LiveSwitches
+from personalscraper.app.configuration.switches import LiveEconomies, LiveSwitches
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.config import Config
@@ -164,3 +164,39 @@ def test_a_tracker_taken_out_of_the_files_accepts_no_upload(config_dir: Path, lo
     (config_dir / "tracker.json5").write_text("{ tracker: { providers: {}, priority: [] } }", encoding="utf-8")
 
     assert live.read().tracker.providers["c411"].accepts_uploads is False
+
+
+_NO_BLOCK = "        // economy: {                 // fill from the site's rules, signed in"
+_A_BLOCK = '        economy: { target_ratio: 1.5, min_seed_time: "72h" },\n' + _NO_BLOCK
+
+
+def test_an_economy_written_after_the_start_is_read_without_a_restart(config_dir: Path, loaded: Config) -> None:
+    """Row 868: the delete permit's rules are the files' now, not the map of the process's start."""
+    economies = LiveEconomies(config_dir, loaded)
+    assert "draupnirr" not in economies.read()
+
+    _edit(config_dir / "tracker.json5", _NO_BLOCK, _A_BLOCK)
+
+    rule = economies.read()["draupnirr"]
+    assert (rule.target_ratio, rule.min_seed_time) == (1.5, 72 * 3_600)
+
+
+def test_an_economy_removed_after_the_start_is_no_longer_a_rule(config_dir: Path) -> None:
+    """A block the files no longer hold stops freeing a deletion: its tracker's rules are unknown again."""
+    _edit(config_dir / "tracker.json5", _NO_BLOCK, _A_BLOCK)
+    economies = LiveEconomies(config_dir, load_config_dir(config_dir))
+    assert "draupnirr" in economies.read()
+
+    _edit(config_dir / "tracker.json5", _A_BLOCK, _NO_BLOCK)
+
+    assert "draupnirr" not in economies.read()
+
+
+def test_files_that_cannot_be_read_give_no_rule_at_all(config_dir: Path) -> None:
+    """A refused file is not the past's rules: no rule is known, so the permit refuses what may be owed."""
+    _edit(config_dir / "tracker.json5", _NO_BLOCK, _A_BLOCK)
+    economies = LiveEconomies(config_dir, load_config_dir(config_dir))
+
+    (config_dir / "tracker.json5").write_text("{ tracker: ", encoding="utf-8")
+
+    assert economies.read() == {}

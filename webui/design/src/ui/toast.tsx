@@ -32,6 +32,11 @@ export type Message = {
    * opens over that screen, where any other message follows the layer to the top edge.
    */
   passing?: boolean;
+  /**
+   * True for a message saying an act was taken and is in progress: it stays until the act's outcome
+   * replaces it, or it is closed, where any other message leaves after its few seconds.
+   */
+  standing?: boolean;
 };
 
 /** Which edge of the screen the message is placed along — its host decides. */

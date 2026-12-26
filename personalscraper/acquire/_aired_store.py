@@ -52,6 +52,7 @@ class _AiredSubStore:
         episodes: Sequence[tuple[int, int, str | None, str]],
         *,
         now: int,
+        undated_seasons: Sequence[int] = (),
     ) -> int:
         """Replace the whole cached catalog of one followed series.
 
@@ -66,6 +67,8 @@ class _AiredSubStore:
             episodes: ``(season, episode, title, air_date)`` tuples. Duplicate
                 ``(season, episode)`` pairs collapse (first wins).
             now: Unix epoch seconds stamped on every row.
+            undated_seasons: The seasons the provider lists an undated episode of (row 706),
+                replaced with the catalogue, in the same transaction.
 
         Returns:
             The number of rows written.
@@ -80,7 +83,27 @@ class _AiredSubStore:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 [(followed_id, s, e, t, d, now) for (s, e, t, d) in deduped.values()],
             )
+            self._conn.execute("DELETE FROM aired_season_undated WHERE followed_id = ?", (followed_id,))
+            self._conn.executemany(
+                "INSERT INTO aired_season_undated (followed_id, season) VALUES (?, ?)",
+                [(followed_id, season) for season in sorted(set(undated_seasons))],
+            )
         return len(deduped)
+
+    def undated_seasons(self, followed_id: int) -> frozenset[int]:
+        """Return the seasons of a follow the provider lists an undated episode of (row 706).
+
+        Args:
+            followed_id: FK to the ``followed_series`` row.
+
+        Returns:
+            The seasons whose end is not known; empty when every listed episode is dated, or
+            when the follow was never cached.
+        """
+        rows = self._conn.execute(
+            "SELECT season FROM aired_season_undated WHERE followed_id = ?", (followed_id,)
+        ).fetchall()
+        return frozenset(int(row[0]) for row in rows)
 
     def list_for_followed(self, followed_id: int) -> list[AiredEpisodeRow]:
         """Return the cached aired catalog of one followed series.

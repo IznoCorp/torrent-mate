@@ -12,7 +12,6 @@ import "../../i18n";
 import { servedEpisodeStates } from "./episode-states";
 import type { FollowCompleteness } from "../../lib/season-rows";
 
-vi.mock("./queued-seasons", () => ({ useQueuedSeasons: () => [] }));
 vi.mock("./asked-seasons", () => ({ useAskedSeasons: () => new Map() }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));

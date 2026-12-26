@@ -15,6 +15,11 @@ import { useQuery } from "@tanstack/react-query";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { toast } from "../../lib/shell-doors";
+import { sayWriteHeld } from "../../lib/say-write-failure";
+import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
+
+/** « Vérifier maintenant »'s act: in flight from the tap until the server names the run or refuses. */
+export const WATCH_NOW = "watch-now";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { components } from "../../contract/types";
 
@@ -41,7 +46,12 @@ type Launched = { runUid?: string; failed?: boolean };
 async function launchTheWatch(): Promise<boolean> {
   try {
     const answer = await send<{ runUid: string }>("POST", "/api/v1/acquisition/detect");
-    if (answer === undefined || answer === HELD) return false;
+    // KEPT BY THE OUTBOX ([850]): no veille started, and a press answered by nothing read as one not taken.
+    if (answer === HELD) {
+      sayWriteHeld();
+      return false;
+    }
+    if (answer === undefined) return false;
     sharedQueryClient?.setQueryData(LAUNCHED, { runUid: answer.runUid } satisfies Launched);
   } catch {
     sharedQueryClient?.setQueryData(LAUNCHED, { failed: true } satisfies Launched);
@@ -63,8 +73,9 @@ async function launchTheWatch(): Promise<boolean> {
 // the message is the verb's, so it says the same from either emitter. A named
 // state launching a veille goes through `watchNow` and raises none.
 registerVerb("watch-now", () => {
-  void launchTheWatch().then((launched) => {
-    if (launched) toast?.show({ message: i18next.t("verbs.system.watchLaunched") });
+  // ONE ASK AT A TIME, drawn busy by the block while it is out: a second press launched a second veille.
+  void fly(WATCH_NOW, "", launchTheWatch).then((launched) => {
+    if (launched !== IN_FLIGHT && launched) toast?.show({ message: i18next.t("verbs.system.watchLaunched") });
   });
 });
 

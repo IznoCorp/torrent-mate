@@ -267,6 +267,7 @@ def poll_catalog(
 
         seen_pairs: set[tuple[int, int]] = set()
         unread_seasons: list[int] = []
+        undated_seasons: list[int] = []
         for season_info in seasons:
             season_num = season_info.season_number
             try:
@@ -284,6 +285,9 @@ def poll_catalog(
 
             for ep in episodes:
                 parsed = _parse_date(ep.air_date)
+                if parsed is None and season_num not in undated_seasons:
+                    # An episode the provider lists with no date: the season's end is not known (row 706).
+                    undated_seasons.append(season_num)
                 # Widened predicate (D1): keep every episode with a KNOWN date,
                 # future included. The <= today filter now lives in poll_aired,
                 # applied to this result — one poll, two views. The admission is the
@@ -312,6 +316,7 @@ def poll_catalog(
                 series_status=details.series_status,
                 episodes=result,
                 unread_seasons=tuple(unread_seasons),
+                undated_seasons=tuple(undated_seasons),
             )
         )
         if unread_seasons:

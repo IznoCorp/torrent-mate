@@ -18,6 +18,8 @@ import { accountQuery, heldRights } from "../../lib/account";
 import { maintenanceActionsQuery } from "./queries";
 import { riskLabel, riskPip } from "./risks";
 import { actionWords } from "./compose";
+import { flightOf } from "../../lib/acts-in-flight";
+import { runAct } from "./action-verbs";
 import type { MaintenanceAction } from "./types";
 import "./panel-run-for-real";
 import "./panel-outcome";
@@ -74,9 +76,13 @@ function maintenancePanel(
   // THE DRY-NESS TRAVELS BESIDE THE IDENTIFIER because it is decided HERE, and a verb that
   // recomputed it would be a second reading of one question, free to disagree with the
   // button the operator actually read.
+  // THE ASK IS OUT (`action-verbs.ts`): the button pressed says so, and both wait for its answer.
+  const flight = flightOf(runAct(action.id));
   const runButton = (blank: boolean) => {
     const text = translate(blank ? "panels.maintenance.runDry" : "panels.maintenance.run");
     if (refused !== undefined) return { text, desactive: true, infobulle: refused };
+    if (flight !== undefined)
+      return { text: flight === (blank ? "dry" : "real") ? translate("panels.maintenance.asked") : text, desactive: true };
     return {
       text,
       ton: blank && !deletes ? "plain" : "solid",

@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from personalscraper.app.errors import AppRefusal, RefusalCode
+from personalscraper.app.errors import AcquireStoreQuarantined, AppRefusal, RefusalCode
 from personalscraper.http_v1.contract import Problem
 from personalscraper.logger import get_logger
 
@@ -92,6 +92,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACQUISITION_RELEASE_UNAVAILABLE: "The picked release's row cannot take it now.",
     RefusalCode.ACQUISITION_SEASON_UNKNOWN: "The episode list of that show is not known yet.",
     RefusalCode.ACQUISITION_NOTHING_SOUGHT: "No ask of this follow waits on a search.",
+    RefusalCode.ACQUISITION_STORE_QUARANTINED: "The acquisition store was set aside as damaged.",
+    RefusalCode.ACQUISITION_STORE_UNREADABLE: "The acquisition store cannot be read.",
     RefusalCode.FOLLOW_NOT_RESTORABLE: "Nothing removed under this acquisition key can be put back.",
     RefusalCode.FOLLOW_AMBIGUOUS: "Several follow rows hold this provider identity.",
     RefusalCode.FOLLOW_PAUSED: "The follow is paused: no search takes its asks.",
@@ -215,6 +217,36 @@ def install_problem_handlers(app: FastAPI) -> None:
             log.error("v1_codeless_refusal", refusal=type(exc).__name__, path=request.url.path)
             return _internal()
         return problem_response(exc.status, exc.code, exc.detail, exc.params)
+
+    @app.exception_handler(AcquireStoreQuarantined)
+    async def _acquire_store_quarantined(request: Request, exc: AcquireStoreQuarantined) -> JSONResponse:
+        """Answer a request that met ``acquire.db`` set aside as damaged, or unreadable (rows 994-998).
+
+        The store refuses to open while a quarantined copy lies beside it: every screen reading the
+        acquisitions answered a 500 that said nothing of it. The same error is raised by a read-only
+        reader that met the file malformed and moved nothing, and for a folder that cannot be listed:
+        those say the store cannot be read, never a quarantine that did not happen.
+
+        Args:
+            request: The refused request.
+            exc: The store's refusal; its text names paths and stays in the log.
+
+        Returns:
+            503 ``acquisition.store_quarantined`` when a copy was set aside, else 503
+            ``acquisition.store_unreadable``; no param.
+        """
+        log.error("v1_acquire_store_quarantined", path=request.url.path, set_aside=exc.set_aside, error=str(exc))
+        if not exc.set_aside:
+            return problem_response(
+                503,
+                RefusalCode.ACQUISITION_STORE_UNREADABLE,
+                "The acquisition store cannot be read; nothing is read or written until it is repaired.",
+            )
+        return problem_response(
+            503,
+            RefusalCode.ACQUISITION_STORE_QUARANTINED,
+            "The acquisition store was set aside as damaged; nothing is read or written until it is restored.",
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _request_invalid(_: Request, exc: RequestValidationError) -> JSONResponse:

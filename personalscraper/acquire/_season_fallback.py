@@ -26,9 +26,10 @@ Import direction: acquire/ inward only — ports and domain, never a pass.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, aired_of_season
 from personalscraper.acquire.events import SeasonFellBackToEpisodes
 from personalscraper.logger import get_logger
 
@@ -121,7 +122,10 @@ def fall_back_to_episodes(
 
     if episodes is None:
         aired_rows = store.aired.list_for_followed(followed_id)
-        episode_numbers = sorted(int(r.episode) for r in aired_rows if r.season == season_number)
+        # Aired by the pass's day (row 706): an announced episode is not searchable, and gets no row.
+        episode_numbers = sorted(
+            int(r.episode) for r in aired_of_season(aired_rows, season_number, date.fromtimestamp(now))
+        )
     else:
         episode_numbers = sorted(set(episodes))
 

@@ -229,7 +229,7 @@ class TestRecleanFoldersBranches:
 
         # Patch the cleaner so the clean_name comes back identical to the source.
         with patch(
-            "personalscraper.process.reclean.sanitize_filename",
+            "personalscraper.process.reclean.canonical_name",
             return_value=polluted_name,
         ):
             report = reclean_folders(category_dir, journal=RecordingJournal(), media_type="movie")

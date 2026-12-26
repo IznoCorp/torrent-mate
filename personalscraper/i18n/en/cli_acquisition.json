@@ -181,6 +181,7 @@
     "reswitch_withheld_client_idle": "the torrent client transfers nothing at all, so a stall proves nothing. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_transfer_unreadable": "what the torrent client transfers could not be read, so a stall proves nothing. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_pass_gap": "no pass has read the torrent client for longer than the grab cadence allows, so the time since is no stall. {{downloads}} download(s) left untouched, no release replaced, the clock restarts now.",
+    "reswitch_withheld_connection_recent": "the torrent client's network connection has not been seen up for one whole stall delay, so a stall may be the outage's. {{downloads}} download(s) left untouched, no release replaced, the clock restarts now.",
     "reswitch_withheld_client_unavailable": "the torrent client could not be read. Nothing replaced, no release judged.",
     "reswitch_withheld_client_disconnected": "the torrent client reports its network connection as disconnected, so a stall proves nothing. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_connection_unreadable": "the torrent client's network connection could not be read, so a stall proves nothing. {{downloads}} download(s) left untouched, no release replaced.",

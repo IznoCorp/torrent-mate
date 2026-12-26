@@ -88,6 +88,7 @@ class TrackerRegistry:
         priority_by_media_type: dict[str, list[str]] | None = None,
         on_outcome: OutcomeCallback | None = None,
         health: Callable[[str], bool] | None = None,
+        unbuilt_for_failure: Collection[str] = (),
     ) -> None:
         """Initialize the registry.
 
@@ -110,7 +111,12 @@ class TrackerRegistry:
                 (``TrackerHealth.disabled``); asked at every search, so a process that built the registry once
                 sees a later switch-off and a lift without a restart. Such a tracker is not queried, not counted
                 as queried and reports no outcome. ``None`` (the default) skips nothing.
+            unbuilt_for_failure: Names of the enabled trackers the factory built no client for because the
+                engine had switched them off for a failure when this process started. A search cannot ask
+                them, and names them held off like a tracker switched off since: what they hold is not known,
+                so the search is read in part and concludes no miss.
         """
+        self._unbuilt_for_failure = frozenset(unbuilt_for_failure)
         self._health = health
         self._on_outcome = on_outcome
         self._trackers = trackers
@@ -305,6 +311,7 @@ class TrackerRegistry:
         queried = 0
         errored_names: list[str] = []
         queried_names: list[str] = []
+        held_off_names: list[str] = []
         errors: dict[str, str] = {}
 
         def _record_failure(tracker: str, taxon: str) -> None:
@@ -326,8 +333,13 @@ class TrackerRegistry:
             client = self._trackers.get(name)
             if client is None:
                 log.warning("tracker_unavailable", tracker=name)
+                if name in self._unbuilt_for_failure:
+                    # Switched off before this process started: the factory built no client, so it cannot
+                    # be asked, lifted since or not. It is an enabled tracker left unread, never a miss.
+                    held_off_names.append(name)
                 continue
             if self._held_off(name):
+                held_off_names.append(name)
                 continue
             queried += 1
             queried_names.append(name)
@@ -368,6 +380,7 @@ class TrackerRegistry:
             errored_names=errored_names,
             queried_names=queried_names,
             errors=errors,
+            held_off_names=held_off_names,
         )
 
     def transports(self) -> dict[str, HttpTransport]:

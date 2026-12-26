@@ -5,6 +5,7 @@
 // it was drawn and a second tap sent the act a second time; a rejection must give the control back as a success
 // does. A synchronous act (a panel opened, a filter applied) is never held.
 import { describe, expect, it } from "vitest";
+import { takeAct } from "./act-taken";
 import { runVerb } from "./verbs";
 
 /**
@@ -76,6 +77,27 @@ describe("a control whose act is out", () => {
     await settled();
 
     expect([control.getAttribute("aria-busy"), control.disabled]).toEqual([null, false]);
+  });
+
+  it("is held once by an act said taken inside its verb, and given back when the last of the two ends", async () => {
+    const control = button();
+    const act = open();
+    let endTaken: (() => void) | null = null;
+
+    // THE VERB TAKES ITS ACT ON THE CONTROL (`lib/act-taken.ts`) AND HANDS ITS PROMISE BACK: two holds, one control.
+    runVerb(() => {
+      endTaken = takeAct("verbs-held-both", null, control);
+      return act.promise;
+    }, "value", control);
+
+    expect([control.getAttribute("aria-busy"), control.disabled]).toEqual(["true", true]);
+    act.land();
+    await settled();
+    // The registry's hold has ended, the taken act has not: the control is still held, not given back disabled-less.
+    expect([control.getAttribute("aria-busy"), control.disabled]).toEqual(["true", true]);
+    (endTaken as (() => void) | null)?.();
+    expect([control.getAttribute("aria-busy"), control.disabled, control.getAttribute("data-act-taken")])
+      .toEqual([null, false, null]);
   });
 
   it("is never held by an act that answers at once", () => {

@@ -542,7 +542,7 @@ class TestSearchProviders:
         """The add screen asks on opening, before a letter: an empty page on a 200, nothing asked."""
         response = v1_client(rights=_REQUEST).get("/acquisition/search", params=params)
 
-        assert (response.status_code, response.json()) == (200, {"total": 0, "shown": 0, "results": []})
+        assert (response.status_code, response.json()) == (200, {"total": 0, "shown": 0, "results": [], "degraded": []})
         assert tmdb.asked == []
 
     def test_a_provider_that_cannot_answer_is_unavailable_not_an_empty_page(
@@ -590,7 +590,7 @@ class TestSearchProviderById:
         """« Or no result »: a 200 with an empty page, never a 404 the contract does not declare."""
         response = v1_client(rights=_REQUEST).get("/acquisition/search/by-id", params={"provider": "tmdb", "id": "999"})
 
-        assert (response.status_code, response.json()) == (200, {"total": 0, "shown": 0, "results": []})
+        assert (response.status_code, response.json()) == (200, {"total": 0, "shown": 0, "results": [], "degraded": []})
 
     def test_an_imdb_identifier_is_resolved_at_tmdb_not_handed_to_it(
         self, v1_client: Callable[..., TestClient], tmdb: _Tmdb

@@ -45,6 +45,18 @@ afterEach(() => {
 });
 
 describe("signOut", () => {
+  it("is in flight from its tap, and a second tap ends nothing twice", async () => {
+    const { signOut } = await import("./entry");
+    const { flightOf } = await import("../lib/acts-in-flight");
+
+    const first = signOut();
+    expect(flightOf("signout")).toBeDefined();
+    await Promise.all([first, signOut()]);
+
+    expect(sent).toEqual([{ path: "/api/v1/auth/logout", method: "POST" }]);
+    expect(flightOf("signout")).toBeUndefined();
+  });
+
   it("asks v1 to end the session, and the host for no route of its own", async () => {
     const { signOut } = await import("./entry");
     await signOut();

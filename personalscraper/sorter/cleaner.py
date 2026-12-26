@@ -219,7 +219,9 @@ class NameCleaner:
             Cleaned folder name.
         """
         r = _guess_cached(name)
-        title = r.get("title", name)
+        # NEVER A LEADING DOT (row 789): a hidden folder is skipped by every later step without a word.
+        # A title of dots alone keeps the raw name's own characters, so the item is still sorted and seen.
+        title = str(r.get("title", name)).lstrip(". ") or name.lstrip(". ") or name
         year = r.get("year")
         return f"{title} ({year})" if year else title
 

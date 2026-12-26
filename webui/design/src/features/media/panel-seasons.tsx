@@ -30,7 +30,6 @@ import { runVerb } from "../../lib/verbs";
 import { seasonAskKey } from "./season-ask-key";
 import { followKeyOf } from "../../lib/follow-key";
 import { episodeStateLabel } from "./format";
-import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
 import { useSettlingSeasons } from "./season-settling";
@@ -135,9 +134,6 @@ function SeasonDetails({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  // WHICH SEASONS ARE WAITING on the pipeline, read from the cache so the row
-  // redraws the moment one is answered « queued ».
-  const waiting = useQueuedSeasons(follow.title);
   const askedInFlight = useAskedInFlight();
   // WHETHER THE SEASON'S WHOLE RECOVERY IS LIVE, followed or not (Q5), and
   // whether the engine launched it (Q19) — undefined when nothing recovers it. A
@@ -146,6 +142,8 @@ function SeasonDetails({
   const ids = follow.ids ?? heldIdentity(follow.title)?.ids ?? undefined;
   const recovery = useAskedSeasons(follow.title, ids).get(season[0]);
   const askedOnce = recovery !== undefined;
+  // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
+  const waiting = recovery?.queued === true ? [season[0]] : [];
   // THE GRAB IS ADDRESSED BY THE FOLLOW'S OWN KEY (served-state P1), and not offered where the follow serves no identity.
   const followKey = followKeyOf({ ids, kind: follow.kind });
   // PILOTING, ON ONE'S OWN FOLLOW (§ 17) — absent otherwise, never refused.

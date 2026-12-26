@@ -34,6 +34,9 @@ const SHAPES: [string, Partial<Obligation>, ReturnType<typeof stateOf>, string][
   // ROW 1005: met by the seed time NOW, the old stamp dating a looser rule — served with no `satisfiedAt`.
   ["met by seed time, undated", { satisfiedBy: "seedTime" }, "met", "obligationMetNowBy.seedTime"],
   ["met by ratio, undated", { satisfiedBy: "ratio" }, "met", "obligationMetNowBy.ratio"],
+  // ROW 976: no sweep ever read the torrent and the floor has elapsed since the writing — what the delete
+  // permit frees it on. Met, with no stamp and by no observed arm.
+  ["met by the time elapsed, never read", { satisfiedBy: "elapsed" }, "met", "obligationMetNowBy.elapsed"],
   ["met by seed time, dated", { satisfiedAt: 1790900000, satisfiedBy: "seedTime" }, "met", "obligationMetBy.seedTime"],
   ["met, arm unknown, dated", { satisfiedAt: 1790900000 }, "met", "obligationMet"],
   ["met earlier, owed again", { metEarlierAt: 1790700000 }, "running", "obligationMetEarlier"],

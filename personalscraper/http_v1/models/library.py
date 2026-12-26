@@ -48,9 +48,10 @@ def _poster(entry: LibraryEntry) -> str | None:
         entry: The service's entry.
 
     Returns:
-        The folder's poster through ``readMediaPoster`` when it holds one, else the provider URL, or ``None``.
+        The poster a follow of it holds; else the folder's through ``readMediaPoster`` when it holds one;
+        else the provider URL, or ``None``.
     """
-    return poster_of_medium(entry.kind, entry.ids, entry.local_poster, entry.poster_url)
+    return poster_of_medium(entry.kind, entry.ids, entry.local_poster, entry.poster_url, entry.language_poster_url)
 
 
 def _ids(ids: Mapping[str, int | str]) -> dict[str, int | str]:

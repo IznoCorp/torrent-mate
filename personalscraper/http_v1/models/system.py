@@ -74,6 +74,8 @@ class DependencyFact(ContractModel):
         restriction: ``"sign_in_only"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),
             ``"disabled"`` for the torrent client the configuration switches off: the interface says so instead of
             a state; absent otherwise.
+        key_refused: ``True`` for an offline dependency that refuses the key it is given (a metadata
+            provider answering 401 or 403): it answers, and only a new key repairs it; absent otherwise.
     """
 
     id: Literal["redis", "qbittorrent", "plex", "tmdb", "tvdb"]
@@ -81,6 +83,7 @@ class DependencyFact(ContractModel):
     since: float | None
     checked_at: float | None
     restriction: Literal["sign_in_only", "disabled"] | None = None
+    key_refused: bool | None = None
 
     @classmethod
     def from_fact(cls, fact: ComponentFact) -> DependencyFact:
@@ -96,6 +99,8 @@ class DependencyFact(ContractModel):
         if fact.restriction is not None:
             # Set only when there is one: the route leaves an unset field out (``response_model_exclude_unset``).
             body["restriction"] = fact.restriction
+        if fact.key_refused:
+            body["key_refused"] = True
         return cls.model_validate(body)
 
 

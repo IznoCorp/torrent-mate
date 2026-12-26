@@ -10,6 +10,7 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { journeyAddress } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
@@ -54,7 +55,7 @@ async function markSeen(subject: string, journeyId: string | null): Promise<void
   try {
     if (journeyId === null) throw new Error("no journey answers to that act");
     const outcome = await send("POST", journeyAddress(journeyId, "closure/seen"));
-    if (outcome === HELD) return;
+    if (outcome === HELD) return sayWriteHeld();
     // THE MARK IS CONFIRMED ONCE THE SERVER HAS TAKEN IT (row 869, § 8): the card left at once, and a card that
     // vanishes with no word read as lost. A held mark is not said done — the outbox says it has not left.
     await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE });

@@ -17,7 +17,10 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (subject: string) => void) => world.verbs.set(name, act),
 }));
 vi.mock("../../lib/shell-doors", () => ({
-  toast: { show: ({ message }: { message: string }) => world.said.push(message) },
+  toast: {
+    // THE OUTCOMES: the standing sentence saying an act is in progress is read by `lib/act-taken.test.ts`.
+    show: ({ message, standing }: { message: string; standing?: boolean }) => void (standing || world.said.push(message)),
+  },
   panel: { redraw: () => undefined }, screens: undefined,
 }));
 vi.mock("../../app/popover-host", () => ({ popover: undefined }));

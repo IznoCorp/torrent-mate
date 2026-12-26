@@ -23,6 +23,7 @@ import { CATALOGUE_KEY, gesture, originOf, refresh, say } from "./cross-seed-ges
 import { isPublished } from "./publication-verbs";
 import { standsOpen, stateOf } from "./obligation-state";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
+import { actIsTaken, whileTaken } from "../../lib/act-taken";
 
 // The file the trackers' settings are kept in.
 const TRACKER_FILE = "tracker";
@@ -178,8 +179,22 @@ export function switchStoppedWords(tracker: string, kept: Schemas["CrossSeedsKep
  * @param tracker The tracker's configured name.
  * @param on Whether the switch is turned on.
  * @param stopRunning Whether the running pairs stop too.
+ * @param control The switch tapped, when the write leaves at the tap.
  */
-async function writeSwitch(tracker: string, on: boolean, stopRunning: boolean): Promise<void> {
+async function writeSwitch(tracker: string, on: boolean, stopRunning: boolean, control?: Element | null): Promise<void> {
+  // TAKEN AT THE TAP: the switch is busy and the change said in progress until the file is written.
+  await whileTaken(`cross-seed-switch:${tracker}`, say("switchGoing", { tracker }), control,
+    () => writeSwitchTaken(tracker, on, stopRunning));
+}
+
+/**
+ * Writes a cross-seed switch already taken, and says what the write did.
+ *
+ * @param tracker The tracker's configured name.
+ * @param on Whether the switch is turned on.
+ * @param stopRunning Whether the running pairs stop too.
+ */
+async function writeSwitchTaken(tracker: string, on: boolean, stopRunning: boolean): Promise<void> {
   const query = stopRunning ? "?stopRunningCrossSeeds=true" : "";
   const answered = await writeTrackerSetting(`tracker.providers.${tracker}.cross_seed`, on, query);
   if (!answered) return;
@@ -253,11 +268,13 @@ export function openSwitchConfirm(tracker: string): void {
 }
 
 /* THE SWITCH ON A TRACKER'S PANEL: off asks first, on writes at once. */
-registerVerb("cross-seed-switch", (tracker) => {
+registerVerb("cross-seed-switch", (tracker, element) => {
   const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
   if (summary === undefined) return;
+  // A WRITE OF THIS SWITCH IN PROGRESS: the read still says the value before it, and a tap now would ask the reverse.
+  if (actIsTaken(`cross-seed-switch:${tracker}`)) return;
   if (summary.crossSeed.enabled) openSwitchConfirm(tracker);
-  else void writeSwitch(tracker, true, false);
+  else void writeSwitch(tracker, true, false, element);
 });
 
 /**
@@ -423,15 +440,20 @@ registerVerb("cross-seed-search-all", (infoHash) => search(infoHash, null));
  *
  * @param tracker The tracker's configured name.
  * @param on Whether the tracker accepts uploads.
+ * @param control The switch tapped.
  */
-async function writeUploads(tracker: string, on: boolean): Promise<void> {
-  if (!await writeTrackerSetting(`tracker.providers.${tracker}.accepts_uploads`, on)) return;
-  await refresh();
-  toast?.show({ message: say(on ? "uploadsOnDone" : "uploadsOffDone", { tracker }) });
+async function writeUploads(tracker: string, on: boolean, control?: Element | null): Promise<void> {
+  // TAKEN AT THE TAP: a second tap while the write is out would write the same value again.
+  // The switch says it by itself: flipped back at the read, held busy meanwhile; no standing words.
+  await whileTaken(`uploads-switch:${tracker}`, null, control, async () => {
+    if (!await writeTrackerSetting(`tracker.providers.${tracker}.accepts_uploads`, on)) return;
+    await refresh();
+    toast?.show({ message: say(on ? "uploadsOnDone" : "uploadsOffDone", { tracker }) });
+  });
 }
 
 /* « ACCEPTE LES UPLOADS » ON A TRACKER'S PANEL: written at once, both ways. */
-registerVerb("uploads-switch", (tracker) => {
+registerVerb("uploads-switch", (tracker, element) => {
   const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
-  if (summary !== undefined) void writeUploads(tracker, !summary.crossSeed.acceptsUploads);
+  if (summary !== undefined) void writeUploads(tracker, !summary.crossSeed.acceptsUploads, element);
 });

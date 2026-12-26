@@ -15,7 +15,6 @@ import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
 import { queueKey } from "../../lib/queue";
 
-vi.mock("./queued-seasons", () => ({ useQueuedSeasons: () => [] }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));
 // THE ACCOUNT MAY TAKE A SEASON: only what the season carries can withhold the act.

@@ -75,6 +75,23 @@ def sanitize_filename(name: str) -> str:
     return _MULTI_SPACE.sub(" ", name).strip()
 
 
+def canonical_name(name: str) -> str:
+    """Sanitize a name the pipeline GIVES to a media folder or to a file named after its medium.
+
+    On top of :func:`sanitize_filename`, the name loses its leading dots (row 789): a folder named after
+    a title that starts with one (a film titled with a calibre) is hidden, and the scraper, the enforcer
+    and the dispatch all skip a hidden folder without a word. Not for a name read from a disk: a hidden
+    file there (a sidecar, a parked copy) keeps its dot.
+
+    Args:
+        name: The name built from a title.
+
+    Returns:
+        The sanitized name, never starting with a dot; empty when nothing but dots and spaces was given.
+    """
+    return sanitize_filename(name).lstrip(". ")
+
+
 def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French title as its example
     """Normalize a media title for fuzzy matching.
 

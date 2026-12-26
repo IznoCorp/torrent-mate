@@ -75,6 +75,11 @@ Show Name (Year)/
 - In `NamingPatterns.format()` — all artwork and NFO filenames
 - In scraper `clean_name` — folder renames
 
+A name the pipeline gives to a media folder, or to a file named after its medium, never starts with a
+dot (`canonical_name()`, same module): « .45 » (2006) is filed as `45 (2006)/45.nfo`. A hidden folder is
+skipped by the scraper, the enforcer and the dispatch. A title made of dots alone is refused by the
+canonical rename, which says so in the item's error; a hidden file read from a disk keeps its dot.
+
 TMDB titles often contain `:` (e.g. "Spirale : L'Héritage de Saw") and non-breaking spaces (French typography convention before `:`) — sanitization is mandatory for NTFS compatibility.
 
 ## Trailer File Naming

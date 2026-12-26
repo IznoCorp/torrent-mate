@@ -261,6 +261,9 @@ class MediaSheetFacts:
         held_ids: The ids of the library row holding the medium, as the library's listing names it
             (empty when the library does not hold it): the identity the folder's poster is asked at,
             so the sheet and the tile ask the same address. ``ids`` also carries what the provider filled.
+        language_poster_url: The poster a follow of the held medium holds, resolved in the metadata language:
+            the one the library's tile and the torrent card draw, shown before the folder's file; ``None``
+            when the library does not hold the medium or no follow holds a poster for it.
     """
 
     title: str
@@ -290,6 +293,7 @@ class MediaSheetFacts:
     metadata_refreshed_at: date | None
     trailer_filed: bool = False
     held_ids: Mapping[str, int | str] = field(default_factory=dict)
+    language_poster_url: str | None = None
 
 
 @dataclass(frozen=True)

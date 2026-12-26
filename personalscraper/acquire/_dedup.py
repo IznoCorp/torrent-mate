@@ -71,6 +71,9 @@ class SearchOutcome:
             override, or its client was ``None`` at query time. Callers
             use this to avoid recording search history for never-queried
             trackers (which would produce a false 3-day lockout).
+        held_off_names: Names of the trackers the engine holds off for a failure and so did not
+            ask (row 709). What they hold is unread: a search that found nothing to take beside
+            one of them did not conclude.
     """
 
     results: list[TrackerResult] = field(default_factory=list)
@@ -79,6 +82,12 @@ class SearchOutcome:
     errored_names: list[str] = field(default_factory=list)
     queried_names: list[str] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
+    held_off_names: list[str] = field(default_factory=list)
+
+    @property
+    def partly_unread(self) -> bool:
+        """Whether a tracker of the search could not be read: it errored, or it is held off (row 709)."""
+        return self.trackers_errored > 0 or bool(self.held_off_names)
 
     @property
     def all_errored(self) -> bool:
