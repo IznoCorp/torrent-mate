@@ -260,6 +260,10 @@ async def main():
         )
         if seen["mark"]:
             await page.evaluate(WATCH_MARK)
+            # SCROLLED FIRST, THEN TAPPED: a script's scroll puts another control under the last tap's place, and a
+            # tap there waits for it to settle; a finger's own scroll would have ended that watch.
+            await page.locator('[data-part="profile/notices-mark"]').first.scroll_into_view_if_needed()
+            await page.wait_for_timeout(520)
             await page.click('[data-part="profile/notices-mark"]')
             await page.wait_for_timeout(ANSWERED)
             await settle(page)

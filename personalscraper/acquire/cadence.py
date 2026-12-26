@@ -153,7 +153,8 @@ def is_due_by_cadence(
         # Never searched → due now (within the window).
         return True
 
-    return (now - last_search_at) >= _interval_s(cadence, now - enqueued_at, last_outcome, outage_streak)
+    tier = _tier_index_for_age(cadence, now - enqueued_at)
+    return (now - last_search_at) >= _interval_s(cadence, tier, last_outcome, outage_streak)
 
 
 #: Human temperature names for tier positions (Hot → Warm → Cold); any tier
@@ -180,24 +181,22 @@ def _tier_index_for_age(cadence: Cadence, age: int) -> int:
     return len(cadence.tiers) - 1
 
 
-def _interval_s(cadence: Cadence, age: int, last_outcome: str | None, outage_streak: int) -> int:
-    """Return the gap to keep after the last search of an item of the given age.
+def _interval_s(cadence: Cadence, tier: int, last_outcome: str | None, outage_streak: int) -> int:
+    """Return the gap to keep after the last search of an item a tier governs.
 
-    The governing tier's interval (the last, slowest tier beyond every
-    ``max_age_s``, cutoff included: a request is searched for as long as its
-    follow is active), or the hot tier's when the last search met an outage,
+    The tier's own interval, or the hot tier's when the last search met an outage,
     that is shorter and the outage retries in a row are not spent.
 
     Args:
         cadence: The effective cadence policy.
-        age: The item's age in seconds (``now - enqueued_at``).
+        tier: The governing tier's index (:func:`_tier_index_for_age`).
         last_outcome: The named outcome of the last search, or ``None``.
         outage_streak: How many searches in a row an outage ended, the last one included.
 
     Returns:
         The gap in seconds.
     """
-    interval = cadence.tiers[_tier_index_for_age(cadence, age)].interval_s
+    interval = cadence.tiers[tier].interval_s
     # The streak counts searches: the first outage is streak 1 and earns retry 1, so the retries are
     # spent once the streak passes the bound. A row written before the column reads 0 and is retried.
     if last_outcome in OUTAGE_OUTCOMES and outage_streak <= MAX_OUTAGE_RETRIES:
@@ -232,13 +231,13 @@ def next_search_at(
     last_outcome: str | None = None,
     outage_streak: int = 0,
 ) -> int:
-    """Return the unix epoch at which an item next becomes due.
+    """Return the first unix epoch, from ``now`` on, at which :func:`is_due_by_cadence` says yes.
 
-    A never-searched item is due immediately (``now``). Otherwise the next-due is
-    ``last_search_at + interval`` for the current tier (which may already be in
-    the past, meaning "due now"), or one hot-tier interval when the last search
-    met an outage whose retries are not spent: the same gap
-    :func:`is_due_by_cadence` keeps.
+    A never-searched item is due immediately (``now``). Otherwise it is due
+    ``last_search_at + interval`` (which may already be in the past, meaning
+    "due now"), the interval being that of the tier the item will be in THEN:
+    an item that leaves its tier before that tier's gap has passed waits the
+    next tier's gap.
 
     Args:
         cadence: The effective cadence policy.
@@ -253,7 +252,13 @@ def next_search_at(
     """
     if last_search_at is None:
         return now
-    return last_search_at + _interval_s(cadence, now - enqueued_at, last_outcome, outage_streak)
+    tier = _tier_index_for_age(cadence, now - enqueued_at)
+    due = last_search_at + _interval_s(cadence, tier, last_outcome, outage_streak)
+    while due > now and tier < len(cadence.tiers) - 1 and due >= enqueued_at + cadence.tiers[tier].max_age_s:
+        entered = enqueued_at + cadence.tiers[tier].max_age_s
+        tier += 1
+        due = max(entered, last_search_at + _interval_s(cadence, tier, last_outcome, outage_streak))
+    return due
 
 
 def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:

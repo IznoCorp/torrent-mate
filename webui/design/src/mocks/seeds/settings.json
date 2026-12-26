@@ -436,6 +436,18 @@
       },
       {
         "file": "acquire",
+        "key": "acquire.max_release_size_gb",
+        "type": "number",
+        "raw": null
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.freeleech_only_trackers",
+        "type": "list",
+        "raw": []
+      },
+      {
+        "file": "acquire",
         "key": "acquire.cadence.tiers",
         "type": "structure",
         "raw": [
@@ -1208,7 +1220,7 @@
         "file": "schedules",
         "key": "schedules.jobs.suggestions-refresh.cron",
         "type": "schedule",
-        "raw": "30 5 * * 0"
+        "raw": "30 5 * * *"
       },
       {
         "file": "schedules",

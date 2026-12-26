@@ -68,7 +68,7 @@ async def open_the_panel(page, title):
         title: The medium the panel is produced for.
     """
     await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
-    await page.wait_for_timeout(420)
+    await page.wait_for_timeout(520)
 
 
 async def main():
@@ -86,7 +86,7 @@ async def main():
         for opener in OPENERS:
             await page.evaluate("()=>window.__reset?.()")
             await page.evaluate("(s)=>window.__go(s)", STATE)
-            await page.wait_for_timeout(420)
+            await page.wait_for_timeout(520)
             # THE SUBJECT IS CHOSEN FOR THE OPENER, not taken as read. The
             # panel draws what a follow's own state allows — a pending one
             # offers no take, a film no journey — so the list is walked until
@@ -118,7 +118,7 @@ async def main():
             # while the same four failed on a clean one.
             await page.evaluate("()=>window.__reset?.()")
             await page.evaluate("(s)=>window.__go(s)", STATE)
-            await page.wait_for_timeout(420)
+            await page.wait_for_timeout(520)
             await open_the_panel(page, title)
 
             before = await page.evaluate(READ)

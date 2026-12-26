@@ -232,7 +232,8 @@ class MediaSheetFacts:
         rating: The provider's average (0–10), or ``None``.
         genres: Genre tokens in the provider's order; genres no token names are left out.
         runtime: Minutes, or ``None``.
-        overview: The synopsis the library's NFO holds, else the provider's; ``None`` when none.
+        overview: The provider's synopsis in the configured language, else the library's NFO's, else the
+            provider's default-language one; ``None`` when none.
         director: The director's name, or ``None``.
         creator: A show's creator, or ``None``.
         cast: The provider's cast in its order (TMDB ``order``, TVDB ``sort``); empty when

@@ -22,6 +22,7 @@ import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
+import { followStaleReads } from "./panel-stale-read";
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
 import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
 
@@ -211,6 +212,7 @@ function producePanel(kind: string, subject = ""): void {
     openKind = kind;
     openSubject = subject;
     openPanel(descriptor, { kind, subject });
+    readStaleNeeds(kind, subject);
     return;
   }
   /* NOTHING IN THE CACHE YET — so it is asked for, and the panel opens when the
@@ -282,6 +284,12 @@ function producePanel(kind: string, subject = ""): void {
     else openPanel(landed, { kind, subject });
   });
 }
+
+/* A READ AN EVENT MADE STALE is asked again, and the open panel put back on it (`panel-stale-read.ts`). */
+const readStaleNeeds = followStaleReads(queryClient, {
+  open: () => (openKind === null || !isPanelOpen() ? null : { kind: openKind, subject: openSubject }),
+  redraw: redrawPanel,
+});
 
 /* WHAT A PRODUCER SEES OF THE CACHE, and all it sees. `getQueryData` answers
    what has landed and `undefined` where nothing has — synchronously, which is

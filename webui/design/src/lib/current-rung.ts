@@ -35,10 +35,14 @@ export function currentRung(
  * is done (« identifié »). Operator, 2026-12-12, ruling A of row 415. The journey sheet names every rung in
  * the past, whatever its state, and reads `surfaces.ladder.rungs` itself.
  *
+ * A SEARCH NOT STARTED IS WAITED FOR, never named as one under way: « recherche sur les trackers » stood over a film
+ * just asked for, whose first search the next pass runs.
+ *
  * @param rung The rung's key.
  * @param state The rung's state.
  * @returns The rung's name.
  */
 export function rungName(rung: string, state: string): string {
+  if (rung === "searched" && state === "pending") return i18next.t("surfaces.ladder.searchAwaited");
   return i18next.t(`surfaces.ladder.${state === "done" ? "rungs" : "rungsInProgress"}.${rung}`);
 }

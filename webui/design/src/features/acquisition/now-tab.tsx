@@ -4,7 +4,7 @@ import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
 import { mediumCardMarkup } from "./card-markup";
-import { inFlightCards } from "../../lib/arrival-slots";
+import { awaitsRelease, inFlightCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import { followOffered } from "./follow-offer";
 import { requestDropFoot } from "./request-drop";
@@ -18,8 +18,8 @@ import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { NOW_SEARCH_KEY, NowFilters, nowFilterInForce, nowSortInForce } from "./now-filters";
 import { orderNow } from "./now-order";
 
-// « En cours » — what moves, and nothing else: ONE section, « En vol », and
-// « rien en cours » when nothing does. What waits to be taken is taken from the
+// « En cours » — what moves, « En vol », then the films asked for that are not released yet, and
+// « rien en cours » when there is neither. What waits to be taken is taken from the
 // follow's sheet; what reached the library reads in the Médiathèque's
 // « Récents »; what was not found reads on the follow; what waits for the
 // operator's hand is « À traiter ».
@@ -74,7 +74,9 @@ export function NowTab(): ReactElement {
   const onTheirWay = queue ? inFlightCards(queue) : [];
   // THE ONE DERIVATION of the list, the pill's count and its panel's: the filter and the sort in force, the search applied.
   const inflight = orderNow(onTheirWay, nowFilterInForce(state), nowSortInForce(state), String(state[NOW_SEARCH_KEY] ?? ""));
-  const { flying, waiting } = splitOnTrigger(inflight, off);
+  // A FILM NOT RELEASED YET IS NOT « EN VOL »: it stands in its own section, after what moves.
+  const upcoming = inflight.filter(awaitsRelease);
+  const { flying, waiting } = splitOnTrigger(inflight.filter((card) => !awaitsRelease(card)), off);
   // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1). A card that waits says why.
   // « Abandonner la demande » on a one-off its asker may still drop, nothing grabbed (row 1016).
   const cardOf = (card: QueueCard, reason?: string) => {
@@ -133,6 +135,15 @@ export function NowTab(): ReactElement {
             data-part="section/trigger-waiting"
             html={sectionInnerMarkup("waiting", t("screens.acquisition.triggerWaiting"), String(waiting.length),
               waiting.map((card) => cardOf(card, t(`screens.acquisition.triggerWaitingReason.${off}`))).join(""))}
+          />
+        ) : null}
+        {upcoming.length > 0 ? (
+          <Markup
+            tag="section"
+            className={sectionClass()}
+            data-part="section/upcoming"
+            html={sectionInnerMarkup("upcoming", t("screens.acquisition.notReleasedYet"), String(upcoming.length),
+              upcoming.map((card) => cardOf(card)).join(""))}
           />
         ) : null}
       </div>

@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import pytest
 
 from personalscraper.app.acquisition.completeness import FollowCompleteness
-from personalscraper.app.acquisition.follows import FollowService, FollowView
+from personalscraper.app.acquisition.follows import PAUSED_STATUS, FollowService, FollowView
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest, AppForbidden
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle
@@ -235,6 +235,17 @@ class TestFilmRelease:
         assert (card.release_date, card.unreleased) == (AHEAD, True)
         assert (read.status, read.release_date, read.release_undated) == ("announced", AHEAD, False)
         assert read.next_search_at is None
+
+    def test_a_paused_film_keeps_its_date(self, world: FollowWorld) -> None:
+        """Paused, it lost its date and announced a next search: the date is the film's, not the follow's."""
+        follows = _service(world, tmdb=_Tmdb(AHEAD, "Post Production"))
+        follows.create(actor(ALICE), FILM, title="Invented Sequel", kind="movie", year=None)
+        world.settle_all()
+
+        follows.set_pause(actor(ALICE), FILM, PAUSED_STATUS)
+        read = _only(follows.read_follows(actor(ALICE)))
+
+        assert (read.status, read.release_date, read.next_search_at) == (PAUSED_STATUS, AHEAD, None)
 
     def test_a_film_announced_with_no_date_says_so(self, world: FollowWorld) -> None:
         """The provider names no date and says the film is not released: « annoncé, date inconnue »."""
