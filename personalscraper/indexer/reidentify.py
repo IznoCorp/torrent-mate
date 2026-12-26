@@ -23,7 +23,12 @@ from personalscraper.indexer.deletion import forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import item_copies
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.release_linker import relink_after_rename
-from personalscraper.indexer.repos.item_repo import find_id_by_dispatch_path
+from personalscraper.indexer.repos.item_repo import (
+    _ATTR_DISPATCH_PATH,
+    dispatch_path_key,
+    find_id_by_dispatch_path,
+    get_attr,
+)
 from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk, scan_and_stage_dir
 from personalscraper.logger import get_logger
 
@@ -125,13 +130,17 @@ def stage_corrected_folder(
     with closing(_connected(db_path)) as conn:
         owners = _owners(conn, list(dict.fromkeys((folder, scraped))))
         own = {str(folder), str(scraped)}
+        own_keys = {dispatch_path_key(one) for one in own}
         for owner in owners:
             others = [
                 (copy.disk_label, Path(copy.mount_path) / copy.spellings[0])
                 for copy in item_copies(conn, owner)
                 if copy.mount_path is not None and str(Path(copy.mount_path) / copy.spellings[0]) not in own
             ]
-            if others:
+            recorded = get_attr(conn, owner, _ATTR_DISPATCH_PATH)
+            leaves = recorded is None or not recorded.value or dispatch_path_key(recorded.value) in own_keys
+            # A ROW WHOSE OWN FOLDER IS ANOTHER ONE KEEPS IT: it only leaves the folder being corrected.
+            if others and leaves:
                 label, stays = others[0]
                 # NO FILE IS FORGOTTEN: the row only stops naming the folder it is about to leave.
                 forget_copy_files(db_path, ItemId(owner), [], kept_disk=label, kept_folder=stays)

@@ -36,6 +36,7 @@ from personalscraper.indexer.merkle import (
     guard_disk_mounted,
     verify_disk_mounted,
 )
+from personalscraper.indexer.release_linker import link_recorded_folders
 from personalscraper.indexer.scanner import _scan_orchestrator as _orch
 from personalscraper.indexer.scanner._checkpoint import _check_crash_resume
 from personalscraper.indexer.scanner._concurrency import (
@@ -540,6 +541,11 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
                 ctx,
                 _orch._finalize_disk_after_walk,
             )
+
+        # The files the walk stored are attached to the medium whose folder the stage recorded: without it a
+        # new folder's files stayed no one's until an enrich pass, and an id held by two folders was not said.
+        if mode == ScanMode.full and config is not None:
+            link_recorded_folders(conn)
 
         # All disks processed (or budget exhausted) — mark scan_run ok and
         # build the result tuple.

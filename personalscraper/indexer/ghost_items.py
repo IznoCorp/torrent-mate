@@ -207,7 +207,7 @@ def unlinked_live_files_under(conn: sqlite3.Connection, disk_id: int, mount_path
     return bool(row[0])
 
 
-def _folder_gone(path: str, mount: str) -> bool:
+def folder_gone(path: str, mount: str) -> bool:
     """Return whether the folder at *path* is gone.
 
     ``os.path.exists`` answers ``False`` on any ``OSError`` — an I/O error or a
@@ -308,7 +308,7 @@ def _judge(conn: sqlite3.Connection, disk: DiskRow, dispatch_path: str, item_id:
     Raises:
         OSError: When the folder cannot be examined.
     """
-    if not _folder_gone(dispatch_path, str(disk.mount_path)):
+    if not folder_gone(dispatch_path, str(disk.mount_path)):
         return None
     if _has_live_files(conn, item_id, disk, dispatch_path):
         return "live_files"

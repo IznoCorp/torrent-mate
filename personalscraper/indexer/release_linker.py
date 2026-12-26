@@ -24,7 +24,13 @@ import re
 import sqlite3
 from pathlib import Path
 
-from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH, _canonical_title
+from personalscraper.indexer.repos.item_repo import (
+    _ATTR_DISPATCH_PATH,
+    _canonical_title,
+    dispatch_path_key,
+    find_id_by_second_folder,
+    second_folders,
+)
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.release_linker")
@@ -134,6 +140,11 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
        from the folder name — catches items registered via the
        library scanner (``parse_title_year`` strips the year suffix).
 
+    A folder recorded as a second folder of an item
+    (:func:`~personalscraper.indexer.repos.item_repo.record_second_folder`)
+    is that item's as surely as its ``dispatch_path``: it is read right after
+    the first strategy, before any title.
+
     Args:
         conn: Open SQLite connection.
         abs_dir: Absolute path of the directory containing the file.
@@ -169,6 +180,11 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
         ).fetchone()
         if row is not None:
             return int(row[0]), str(row[1]), season_num
+
+        second = find_id_by_second_folder(conn, str(current))
+        if second is not None:
+            kind_row = conn.execute("SELECT kind FROM media_item WHERE id = ?", (second,)).fetchone()
+            return second, str(kind_row[0]), season_num
 
         # Strategy 2: title equals the folder name (dispatch-style title).
         # Case-insensitive: a re-scrape may have rewritten the canonical
@@ -404,6 +420,52 @@ def link_file_to_release(conn: sqlite3.Connection, file_id: int, abs_path: str) 
         (release_id, file_id),
     )
     return release_id
+
+
+# How many files are linked before the write lock is given back.
+_LINK_BATCH = 500
+
+
+def link_recorded_folders(conn: sqlite3.Connection) -> int:
+    """Attach to their medium the live files of every recorded folder that no release holds yet.
+
+    The full scan's last step. It reads the index alone (no disk is touched, no stream is read): the walk stored the
+    files, the item stage recorded whose folder each is. Only a folder an item records, as its own or as a second one,
+    is attached here; a title never decides. The enrich pass still reads the files' streams afterwards.
+
+    Args:
+        conn: Open SQLite connection.
+
+    Returns:
+        How many files were attached.
+    """
+    own = conn.execute("SELECT value FROM item_attribute WHERE key = ?", (_ATTR_DISPATCH_PATH,)).fetchall()
+    recorded = {dispatch_path_key(str(row[0])) for row in own if row[0]}
+    recorded.update(dispatch_path_key(folder) for _item_id, folder in second_folders(conn))
+    waiting = conn.execute(
+        "SELECT f.id, f.filename, d.mount_path, p.rel_path FROM media_file f"
+        " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+        " WHERE f.release_id IS NULL AND f.deleted_at IS NULL AND d.mount_path IS NOT NULL ORDER BY p.id"
+    ).fetchall()
+    known: dict[Path, bool] = {}
+    files: list[tuple[int, str]] = []
+    for file_id, filename, mount, rel_path in waiting:
+        directory = Path(mount) / rel_path
+        if directory not in known:
+            known[directory] = any(dispatch_path_key(str(one)) in recorded for one in (directory, *directory.parents))
+        if known[directory]:
+            files.append((int(file_id), str(directory / filename)))
+    linked = 0
+    for start in range(0, len(files), _LINK_BATCH):
+        conn.execute("SAVEPOINT link_recorded_folders")
+        for file_id, abs_path in files[start : start + _LINK_BATCH]:
+            try:
+                linked += link_file_to_release(conn, file_id, abs_path) is not None
+            except sqlite3.IntegrityError as exc:
+                log.warning("indexer.release_linker.link_refused", file_id=file_id, path=abs_path, error=str(exc))
+        conn.execute("RELEASE SAVEPOINT link_recorded_folders")
+    log.info("indexer.release_linker.recorded_folders_linked", linked=linked, unlinked_files=len(waiting))
+    return linked
 
 
 _Identity = tuple[int, int | None, int | None, int | None]
