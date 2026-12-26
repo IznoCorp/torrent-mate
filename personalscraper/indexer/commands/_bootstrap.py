@@ -6,9 +6,12 @@ import sqlite3
 import time
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
+from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.indexer.merkle import _resolve_volume_root
+from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.cli")
@@ -109,6 +112,30 @@ def _register_newly_listed_disks(
     return _bootstrap_disks_from_config(conn, missing) if missing else 0
 
 
+def _rows_outside_sandbox(disks: Sequence[DiskRow], roots: Sequence[Path]) -> list[DiskRow]:
+    """Name the disk rows a sandbox must not walk: those mounted outside every root of its own.
+
+    An index copied from another environment keeps that environment's disk rows (row 815): matched by
+    label, they point at ITS roots, so a sandbox's scan walked production's disk and never saw the medium
+    it had just filed. A row with no mount path is walked by nobody and is not named here.
+
+    Args:
+        disks: The disk rows read from the index.
+        roots: The roots the sandbox may write under (:func:`~personalscraper.conf.sandbox_guard.sandbox_roots`).
+
+    Returns:
+        The rows whose mount path is neither a root nor under one.
+    """
+    outside = []
+    for row in disks:
+        if row.mount_path is None:
+            continue
+        mount = Path(row.mount_path)
+        if not any(mount == root or root in mount.parents for root in roots):
+            outside.append(row)
+    return outside
+
+
 def _restore_disk_mounts(
     conn: sqlite3.Connection,
     cfg_disks: Sequence[DiskConfig],
@@ -138,6 +165,13 @@ def _restore_disk_mounts(
         row = disk_repo.get_by_label(conn, disk_cfg.id)
         if row is None or row.is_mounted == 1:
             continue
+        if is_sandboxed() and _holds_files(conn, row.id):
+            # A COPIED ROW IS NOT REPOINTED (row 815): an unmounted row that already holds files was filled
+            # elsewhere. Pointed at the sandbox's own root, a full scan finds none of them there and
+            # retires them all. A sandbox's own row that went unmounted holds its files too: it stays
+            # unmounted until an operator's act, which is the reading that retires nothing.
+            log.warning("indexer.disk.mount_not_restored_in_sandbox", disk_id=disk_cfg.id)
+            continue
         candidate = replace(row, mount_path=str(disk_cfg.path))
         if merkle.verify_disk_mounted(candidate) is not merkle.DiskMountStatus.MOUNTED_AND_VERIFIED:
             continue
@@ -145,6 +179,24 @@ def _restore_disk_mounts(
         log.info("indexer.disk.mount_restored", disk_id=disk_cfg.id, mount_path=str(disk_cfg.path))
         restored += 1
     return restored
+
+
+def _holds_files(conn: sqlite3.Connection, disk_id: int) -> bool:
+    """Whether the index holds a live file on a disk.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: The disk row.
+
+    Returns:
+        ``True`` when at least one file row not retired sits under a path of the disk.
+    """
+    row = conn.execute(
+        "SELECT 1 FROM media_file f JOIN path p ON p.id = f.path_id"
+        " WHERE p.disk_id = ? AND f.deleted_at IS NULL LIMIT 1",
+        (disk_id,),
+    ).fetchone()
+    return row is not None
 
 
 def build_fs_type_overrides(cfg_disks: Sequence[DiskConfig]) -> dict[str, str]:
