@@ -985,7 +985,7 @@ def _build_tunnel_services(
         SharedTorrentClient,
         queued_follow_passes,
     )
-    from personalscraper.app.tunnels.film_ending import FilmFollowEnding  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.staging import folder_names_of  # noqa: PLC0415 — idem
@@ -999,7 +999,11 @@ def _build_tunnel_services(
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
     tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
     # A match the operator confirms ends its journey here: its film's follow ends with it (2026-09-15).
-    FilmFollowEnding(app_store.tunnels, lambda: build_acquire_store(config.acquire)).subscribe(event_bus)
+    FilmFollowEnding(
+        app_store.tunnels,
+        lambda: build_acquire_store(config.acquire),
+        FilmJourneys(config.app_db_path).on_their_way,
+    ).subscribe(event_bus)
     search = v1_candidate_search(config, settings, providers)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None

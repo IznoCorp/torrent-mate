@@ -488,6 +488,8 @@ class _FollowSubStore:
               media_ref_json = COALESCE(?, media_ref_json),
               active = 1,
               scope = 'follow',
+              -- A removed row that comes back is followed from the date of this add, not of its first.
+              added_at = CASE WHEN removed_at IS NULL THEN added_at ELSE ? END,
               removed_at = NULL,
               -- A row that stands holds no ask of the removal it comes back from (migration 048).
               left_ask_json = NULL,
@@ -499,6 +501,7 @@ class _FollowSubStore:
             """,
             (
                 widened_json,
+                series.added_at,
                 series.title,
                 1 if series.replace_owned else 0,
                 series.original_title,
@@ -806,16 +809,17 @@ class _FollowSubStore:
 
         The row keeps its id, its wanted rows and its history. Used by ``follow add`` on a
         medium whose row is inactive, a one-off request or removed. The ask a removal kept
-        (``left_ask_json``) goes: a standing row holds none.
+        (``left_ask_json``) goes: a standing row holds none. A removed row is followed from now
+        (``added_at``): what was filed under its first follow is not what this one asks.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
         """
         with _write_tx(self._conn):
             self._conn.execute(
-                "UPDATE followed_series SET active = 1, scope = 'follow', removed_at = NULL, left_ask_json = NULL "
-                "WHERE id = ?",
-                (followed_id,),
+                "UPDATE followed_series SET active = 1, scope = 'follow', removed_at = NULL, left_ask_json = NULL, "
+                "added_at = CASE WHEN removed_at IS NULL THEN added_at ELSE ? END WHERE id = ?",
+                (int(time.time()), followed_id),
             )
 
     def set_active(self, followed_id: int, active: bool) -> None:

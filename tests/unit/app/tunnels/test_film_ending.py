@@ -15,13 +15,20 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.detect import DetectOutcome, DetectService
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.events import FilmAcquired
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.follow_repository import FollowRepository
+from personalscraper.app.acquisition.model import FollowId, InForce
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.events import TunnelDone, identity_of
-from personalscraper.app.tunnels.film_ending import FilmFollowEnding, films_on_their_way
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -30,11 +37,16 @@ from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_r
 
 _HASH = "c" * 40
 _REF = MediaRef(tmdb_id=10_001)
+#: When the journey of these tests filed its film.
+_FILED_AT = 2
 _SCANNED = LibraryScanCompleted(mode="enrich", scanned=1, errors=0, elapsed_s=0.1)
 
 
 class _OwnsAll:
-    """The library's ownership port: it holds everything."""
+    """The library's ownership port: it holds everything, until its films are deleted."""
+
+    #: Whether the library holds what it is asked about.
+    holds = True
 
     def owns(self, media_ref: MediaRef, *, kind: str, season: int | None = None, episode: int | None = None) -> bool:
         """Answer the lookup.
@@ -46,9 +58,9 @@ class _OwnsAll:
             episode: Its episode.
 
         Returns:
-            Always ``True``.
+            Whether the library holds everything.
         """
-        return True
+        return self.holds
 
 
 @pytest.fixture
@@ -115,10 +127,27 @@ def _at_plex(app: AppStore, *, film: tuple[int, int] | None) -> Tunnel:
     tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1, updated_at=1, info_hash=_HASH, media_key="tmdb:10001")
     if film is not None:
         tunnel.followed_id, tunnel.wanted_id = film
+    tunnel.advance(Rung.DISPATCH, _FILED_AT)
     tunnel.filed_path = "/library/Nebula One (2026)"
-    tunnel.advance(Rung.PLEX, 2)
+    tunnel.advance(Rung.PLEX, _FILED_AT)
     app.tunnels.save(tunnel)
     return tunnel
+
+
+def _ending(app: AppStore, tmp_path: Path) -> FilmFollowEnding:
+    """What ends a film's follow with its journey, as the composition roots build it.
+
+    Args:
+        app: The app store.
+        tmp_path: The test's directory.
+
+    Returns:
+        The subscriber.
+    """
+    config = AcquireConfig(db_path=tmp_path / "acquire.db")
+    return FilmFollowEnding(
+        app.tunnels, lambda: build_acquire_store(config), FilmJourneys(tmp_path / "app.db").on_their_way
+    )
 
 
 def _end(app: AppStore, tunnel: Tunnel, bus: EventBus) -> None:
@@ -148,7 +177,7 @@ def test_a_filed_film_keeps_its_follow_until_plex_agrees(
     build_post_dispatch_reconcile_subscriber(
         bus,
         lobe,  # type: ignore[arg-type]
-        on_their_way=films_on_their_way(tmp_path / "app.db"),
+        on_their_way=FilmJourneys(tmp_path / "app.db").on_their_way,
     )
 
     bus.emit(_SCANNED)
@@ -158,13 +187,61 @@ def test_a_filed_film_keeps_its_follow_until_plex_agrees(
     assert follow is not None and follow.removed_at is None and follow.active
     assert said == []
 
-    config = AcquireConfig(db_path=tmp_path / "acquire.db")
-    FilmFollowEnding(app.tunnels, lambda: build_acquire_store(config)).subscribe(bus)
+    _ending(app, tmp_path).subscribe(bus)
     _end(app, tunnel, bus)
 
     ended = acquire.follow.get(followed)
     assert ended is not None and ended.removed_at is not None
     assert [event.followed_id for event in said] == [followed]
+
+
+def _detection(acquire: ConcreteAcquireStore, ownership: _OwnsAll, tmp_path: Path) -> DetectService:
+    """The detection over the test's stores, reading the journeys as its composition roots do.
+
+    Args:
+        acquire: The acquire store.
+        ownership: The library's answer.
+        tmp_path: The test's directory.
+
+    Returns:
+        The service.
+    """
+    return DetectService(
+        store=acquire,
+        ownership=ownership,
+        registry=MagicMock(),
+        event_bus=EventBus(),
+        config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
+        journeys=FilmJourneys(tmp_path / "app.db"),
+    )
+
+
+def _detected(service: DetectService, *, dry_run: bool = False) -> list[DetectOutcome]:
+    """Run one detection.
+
+    Args:
+        service: The service.
+        dry_run: Whether it writes nothing.
+
+    Returns:
+        What it decided, item by item.
+    """
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        result = service.run(series=None, dry_run=dry_run, today=date(2026, 1, 1), now=100)
+    return [action.outcome for action in result.actions]
+
+
+def _requests(acquire: ConcreteAcquireStore, followed: int) -> list[str]:
+    """Read the statuses of a film's requests.
+
+    Args:
+        acquire: The acquire store.
+        followed: The film's follow.
+
+    Returns:
+        One status per request.
+    """
+    return [row.status for row in acquire.wanted.list_for_followed(followed, kind="movie")]
 
 
 def test_the_detection_leaves_a_film_whose_plex_check_is_owed(
@@ -173,26 +250,14 @@ def test_the_detection_leaves_a_film_whose_plex_check_is_owed(
     """An owned film still at its Plex check is no acquired film yet; once its journey ended, it is."""
     followed, wanted = _grabbed_film(acquire)
     tunnel = _at_plex(app, film=(followed, wanted))
-    service = DetectService(
-        store=acquire,
-        ownership=_OwnsAll(),
-        registry=MagicMock(),
-        event_bus=EventBus(),
-        config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
-        on_their_way=films_on_their_way(tmp_path / "app.db"),
-    )
+    service = _detection(acquire, _OwnsAll(), tmp_path)
 
-    def outcomes() -> list[DetectOutcome]:
-        with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
-            result = service.run(series=None, dry_run=False, today=date(2026, 1, 1), now=100)
-        return [action.outcome for action in result.actions]
-
-    assert outcomes() == [DetectOutcome.SKIPPED_OWNED]
+    assert _detected(service) == [DetectOutcome.SKIPPED_OWNED]
     kept = acquire.follow.get(followed)
     assert kept is not None and kept.removed_at is None
 
     _end(app, tunnel, EventBus())
-    assert outcomes() == [DetectOutcome.FILM_ACQUIRED]
+    assert _detected(service) == [DetectOutcome.FILM_ACQUIRED]
 
 
 def test_the_end_of_a_journey_leaves_a_film_still_wanted(
@@ -202,10 +267,99 @@ def test_the_end_of_a_journey_leaves_a_film_still_wanted(
     followed, wanted = _grabbed_film(acquire)
     tunnel = _at_plex(app, film=(followed, wanted))
     bus = EventBus()
-    config = AcquireConfig(db_path=tmp_path / "acquire.db")
-    FilmFollowEnding(app.tunnels, lambda: build_acquire_store(config)).subscribe(bus)
+    _ending(app, tmp_path).subscribe(bus)
 
     _end(app, tunnel, bus)
 
     follow = acquire.follow.get(followed)
     assert follow is not None and follow.removed_at is None
+
+
+def test_a_film_deleted_while_it_awaits_plex_is_not_asked_again(
+    app: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The library no longer holds the film a journey filed: nothing is searched, and its follow ends with it."""
+    followed, wanted = _grabbed_film(acquire)
+    tunnel = _at_plex(app, film=(followed, wanted))
+    acquire.wanted.mark_done(wanted)
+    library = _OwnsAll()
+    library.holds = False
+    service = _detection(acquire, library, tmp_path)
+
+    assert _detected(service) == [DetectOutcome.SKIPPED_DUP]
+    assert _requests(acquire, followed) == ["done"]
+    kept = acquire.follow.get(followed)
+    assert kept is not None and kept.removed_at is None
+
+    tunnel.close(ClosureReason.FILES_ABSENT, None, 3)
+    app.tunnels.save(tunnel)
+    assert _detected(service, dry_run=True) == [DetectOutcome.SKIPPED_DUP]
+    assert _detected(service) == [DetectOutcome.SKIPPED_DUP]
+    assert _requests(acquire, followed) == ["done"]
+    ended = acquire.follow.get(followed)
+    assert ended is not None and ended.removed_at is not None
+
+
+@pytest.mark.parametrize("by", ["add", "refollow", "account"])
+def test_a_film_followed_again_after_its_deletion_is_asked_again(
+    app: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path, by: str
+) -> None:
+    """A film a person follows again once its follow ended is wanted again, its earlier filing notwithstanding."""
+    followed, wanted = _grabbed_film(acquire)
+    acquire.requesters.upsert(FollowRequester(followed, "account-1", "follow", floor=None, paused=False, since=1))
+    _end(app, _at_plex(app, film=(followed, wanted)), EventBus())
+    acquire.wanted.mark_done(wanted)
+    acquire.follow.delete(followed)
+    if by == "add":
+        acquire.follow.add(FollowedSeries(media_ref=_REF, title="Nebula One", added_at=50, kind="movie"))
+    elif by == "refollow":
+        acquire.follow.refollow(followed)
+    else:
+        follows = FollowRepository(acquire)
+        removed = follows.get_by_id(FollowId(followed))
+        assert removed is not None
+        again = removed.followed_by(AccountId("account-1"), 50, owner=AccountId("account-1"))
+        follows.save(again, InForce(floor=None, paused=False))
+    library = _OwnsAll()
+    library.holds = False
+
+    assert _detected(_detection(acquire, library, tmp_path)) == [DetectOutcome.ENQUEUED]
+    assert sorted(_requests(acquire, followed)) == ["done", "pending"]
+
+
+def test_a_corrected_film_keeps_its_follow_until_its_correction_passes_plex(
+    app: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The journey a correction ends hands its Plex check over: the follow ends with the correction, not before."""
+    followed, wanted = _grabbed_film(acquire)
+    tunnel = _at_plex(app, film=(followed, wanted))
+    tunnel.block(BlockReason.PLEX_MATCH, {}, 3)
+    app.tunnels.save(tunnel)
+    acquire.wanted.mark_done(wanted)
+    bus = EventBus()
+    said: list[FilmAcquired] = []
+    bus.subscribe(FilmAcquired, said.append)
+    _ending(app, tmp_path).subscribe(bus)
+    service = TunnelService(store=app, event_bus=bus, requesters=MagicMock(), plex=None)
+
+    actor = Actor(
+        account_id=AccountId("account-1"),
+        name="account-1",
+        role_id=RoleId("household"),
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset(Right),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+    correction = service.correct_in_place(actor, tunnel.id, TunnelId("tunnel-2"))
+
+    assert correction is not None
+    kept = acquire.follow.get(followed)
+    assert kept is not None and kept.removed_at is None
+    assert said == []
+
+    correction.resume(4)
+    correction.advance(Rung.PLEX, 5)
+    _end(app, correction, bus)
+    ended = acquire.follow.get(followed)
+    assert ended is not None and ended.removed_at is not None
+    assert [event.followed_id for event in said] == [followed]

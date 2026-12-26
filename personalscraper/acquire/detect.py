@@ -22,10 +22,9 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
@@ -234,6 +233,32 @@ class _Asked:
     films: set[int] = field(default_factory=set)
 
 
+class FilmJourneys(Protocol):
+    """What the journeys say of a followed film (``app/tunnels/film_ending.py``); a question unread raises."""
+
+    def on_their_way(self, film: FollowedSeries) -> bool:
+        """Say whether an open journey still carries a film to its Plex check.
+
+        Args:
+            film: The film's follow.
+
+        Returns:
+            Whether one does.
+        """
+        ...
+
+    def filed_at(self, film: FollowedSeries) -> int | None:
+        """Say when a journey last filed a film into the library.
+
+        Args:
+            film: The film's follow.
+
+        Returns:
+            Epoch seconds; ``None`` when none did.
+        """
+        ...
+
+
 class DetectService:
     """Detect aired episodes / followed films and enqueue them as wanted items.
 
@@ -254,7 +279,7 @@ class DetectService:
         registry: ProviderRegistry,
         event_bus: EventBus,
         config: Config,
-        on_their_way: Callable[[FollowedSeries], bool] | None = None,
+        journeys: FilmJourneys | None = None,
     ) -> None:
         """Store the injected collaborators.
 
@@ -264,10 +289,11 @@ class DetectService:
             registry: The metadata provider registry ``poll_known`` polls.
             event_bus: The bus on which ``WantedEnqueued`` / ``FilmAcquired`` fire.
             config: The validated config (read for the cadence default).
-            on_their_way: Whether an open journey still carries a film to its Plex check: an owned film's
-                follow is then left to that journey's end. ``None`` for a caller that knows no journey.
+            journeys: What the journeys say of a film: one on its way to its Plex check keeps its follow to
+                that journey's end, and one filed then deleted is not asked again. ``None`` for a caller that
+                knows no journey.
         """
-        self._on_their_way = on_their_way
+        self._journeys = journeys
         self._store = store
         self._ownership = ownership
         self._registry = registry
@@ -981,13 +1007,40 @@ class DetectService:
             Whether it is; ``True`` too when the journeys cannot be read, which proves no confirmation: the follow
             is left as it is, and the next detection asks again.
         """
-        if self._on_their_way is None:
+        if self._journeys is None:
             return False
         try:
-            return self._on_their_way(film)
+            return self._journeys.on_their_way(film)
         except Exception as exc:  # noqa: BLE001 — fail-soft: one unread journey never stops the pass
             log.warning("acquire.detect.film_journey_unread", series=film.title, error=str(exc))
             return True
+
+    def _filed_since_asked(self, film: FollowedSeries) -> bool:
+        """Whether a journey filed a film since its follow was asked: the film was brought, then deleted.
+
+        Read of a film the library does not hold and no request seeks. Its follow stands only because its
+        journey had not passed its Plex check when it was deleted: what it asked was done, and nothing asks
+        it again but a person. A follow removed then taken again is asked from that day, and is not this.
+
+        Args:
+            film: The film's follow.
+
+        Returns:
+            Whether one did; ``True`` too when the journeys cannot be read: a film is not downloaded a second
+            time on a guess, and the next detection asks again.
+        """
+        if self._journeys is None or film.id is None:
+            return False
+        try:
+            filed_at = self._journeys.filed_at(film)
+        except Exception as exc:  # noqa: BLE001 — fail-soft: one unread journey never stops the pass
+            log.warning("acquire.detect.film_journey_unread", series=film.title, error=str(exc))
+            return True
+        if filed_at is None:
+            return False
+        # The first of its requesters: a follow taken again has only those of its return.
+        asks = self._store.requesters.list_for(film.id)
+        return filed_at >= max([film.added_at, *(ask.since for ask in asks[:1])])
 
     def _detect_movie(
         self, mf: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts, *, dry_run: bool, now: int
@@ -1068,6 +1121,18 @@ class DetectService:
         if existing is not None:
             actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
             counts.skipped_dup += 1
+            return
+
+        if not mf.replace_owned and self._filed_since_asked(mf):
+            actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_DUP))
+            counts.skipped_dup += 1
+            if not dry_run and not self._awaits_plex(mf):
+                try:
+                    # What it asked was done, and its journey is over: the follow ends, as its filing's end has it.
+                    self._store.follow.delete(mf.id)
+                    log.info("acquire.detect.deleted_film_unfollowed", series=mf.title)
+                except Exception as exc:  # noqa: BLE001 — fail-soft; retried next run
+                    log.warning("acquire.detect.film_unfollow_failed", error=str(exc))
             return
 
         actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.ENQUEUED))

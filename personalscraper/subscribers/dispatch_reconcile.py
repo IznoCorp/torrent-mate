@@ -208,7 +208,7 @@ def build_post_dispatch_reconcile_subscriber(
         acquire: The :class:`AcquireContext` carrying ``store`` + ``ownership``,
             or ``None`` when the caller has no acquire lobe.
         on_their_way: Whether an open journey still carries a film
-            (:func:`~personalscraper.app.tunnels.film_ending.films_on_their_way`);
+            (:meth:`~personalscraper.app.tunnels.film_ending.FilmJourneys.on_their_way`);
             ``None`` for a caller that knows no journey.
 
     Returns:

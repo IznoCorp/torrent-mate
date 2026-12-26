@@ -937,7 +937,7 @@ class EngineKernels:
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
         from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
-        from personalscraper.app.tunnels.film_ending import films_on_their_way  # noqa: PLC0415
+        from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
         from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
@@ -959,7 +959,7 @@ class EngineKernels:
             )
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(
-            self.event_bus, self.acquire, on_their_way=films_on_their_way(self.config.app_db_path)
+            self.event_bus, self.acquire, on_their_way=FilmJourneys(self.config.app_db_path).on_their_way
         )
         try:
             result = dispatch_one(

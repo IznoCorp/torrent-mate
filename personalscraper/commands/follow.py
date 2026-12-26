@@ -34,7 +34,7 @@ from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectSe
 from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.title_resolver import resolve_series_title
 from personalscraper.app.supervisor.acquisition_execution import detect_counts
-from personalscraper.app.tunnels.film_ending import films_on_their_way
+from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
@@ -313,7 +313,7 @@ def follow_detect(
                 registry=app_context.provider_registry,
                 event_bus=app_context.event_bus,
                 config=config,
-                on_their_way=films_on_their_way(config.app_db_path),
+                journeys=FilmJourneys(config.app_db_path),
             )
             result = service.run(
                 series=series,

@@ -4,15 +4,17 @@ The dispatch that files a film closes its request, yet the film is not confirmed
 Plex check to pass (``plex.py``), and a check that finds another title waits for the operator. The follow, and
 the card it draws, stay until that journey ends:
 
-- :func:`films_on_their_way` says whether an open journey still carries a film; the reconciliation that follows a
+- :class:`FilmJourneys` says whether an open journey still carries a film; the reconciliation that follows a
   dispatch (:mod:`personalscraper.subscribers.dispatch_reconcile`) and the detection
-  (:mod:`personalscraper.acquire.detect`) keep the follow while it does;
+  (:mod:`personalscraper.acquire.detect`) keep the follow while one does;
 - :class:`FilmFollowEnding` hears the journey's end (:class:`~personalscraper.app.tunnels.events.TunnelDone`) and
   removes the follow there, in whichever process the journey ended: the worker that ran the check, or the web
-  when the operator confirmed the match.
+  when the operator confirmed the match. A journey ended by a correction hands its Plex check to the
+  correction's journey, which carries the film from then on: the follow waits for that one.
 
 A journey that ends closed (its filed folder was deleted), or one whose end no process heard, is caught by the
-next detection: no open journey carries the film any more, and the library says whether it is held.
+next detection: no open journey carries the film any more. A film the library holds is acquired; one it no longer
+holds was filed (:meth:`FilmJourneys.filed_at`) then deleted, and its follow ends without asking it again.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.events import FilmAcquired
 from personalscraper.app.tunnels.events import TunnelDone
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
@@ -34,7 +36,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["FilmFollowEnding", "films_on_their_way"]
+__all__ = ["FilmFollowEnding", "FilmJourneys"]
 
 log = get_logger("app.tunnels.film_ending")
 
@@ -71,19 +73,24 @@ def _keys(film: FollowedSeries) -> frozenset[str]:
     return frozenset(f"{provider}:{value}" for provider, value in ids if value is not None)
 
 
-def films_on_their_way(app_db: Path) -> Callable[[FollowedSeries], bool]:
-    """Say, film by film, whether an open journey still carries it to its Plex check.
+class FilmJourneys:
+    """What the journeys say of a followed film: whether one still carries it, and when one last filed it.
 
-    Args:
-        app_db: ``app.db``, read only and at each question: the journeys move while a pass runs.
-
-    Returns:
-        The predicate. ``app.db`` absent holds no journey; one that cannot be read raises, and its caller
-        keeps the follow: an unread journey is no proof that Plex shows the film.
+    ``app.db`` is read only, and at each question: the journeys move while a pass runs. Absent, it holds no
+    journey; one that cannot be read raises, and its caller leaves the follow as it is: an unread journey is no
+    proof of anything.
     """
 
-    def carried(film: FollowedSeries) -> bool:
-        """Whether an open journey carries a film: by its follow, or by its medium's key.
+    def __init__(self, app_db: Path) -> None:
+        """Hold where the journeys are.
+
+        Args:
+            app_db: ``app.db``.
+        """
+        self._app_db = app_db
+
+    def on_their_way(self, film: FollowedSeries) -> bool:
+        """Say whether an open journey still carries a film to its Plex check.
 
         Args:
             film: The film's follow.
@@ -91,35 +98,76 @@ def films_on_their_way(app_db: Path) -> Callable[[FollowedSeries], bool]:
         Returns:
             Whether one does.
         """
-        if not app_db.is_file():
-            return False
-        with closing(connect_read_only(app_db)) as conn:
-            marks = ", ".join("?" for _ in _OPEN)
-            rows = conn.execute(
-                f"SELECT followed_id, media_key, kind FROM tunnel WHERE state IN ({marks})",  # noqa: S608 — marks only
-                tuple(state.value for state in _OPEN),
-            ).fetchall()
-        keys = _keys(film)
-        return any(
-            followed_id == film.id
-            if followed_id is not None
-            else media_key in keys and kind in (None, TunnelKind.MOVIE)
-            for followed_id, media_key, kind in rows
-        )
+        marks = ", ".join("?" for _ in _OPEN)
+        query = f"SELECT followed_id, media_key, kind, 1 FROM tunnel WHERE state IN ({marks})"  # noqa: S608 — marks only
+        return bool(self._of(film, query, tuple(state.value for state in _OPEN)))
 
-    return carried
+    def filed_at(self, film: FollowedSeries) -> int | None:
+        """Say when a journey last filed a film into the library.
+
+        Its dispatch is what files it. The journey of a correction files nothing: it takes over a folder the
+        library already holds, and never counts.
+
+        Args:
+            film: The film's follow.
+
+        Returns:
+            Epoch seconds; ``None`` when no journey filed it.
+        """
+        query = (
+            "SELECT t.followed_id, t.media_key, t.kind, MAX(COALESCE(r.left_at, r.entered_at))"
+            " FROM tunnel t JOIN tunnel_rung r ON r.tunnel_id = t.id"
+            " WHERE t.filed_path IS NOT NULL AND r.rung = ? GROUP BY t.id"
+        )
+        return max(self._of(film, query, (Rung.DISPATCH.value,)), default=None)
+
+    def _of(self, film: FollowedSeries, query: str, values: tuple[str, ...]) -> list[int]:
+        """Read one figure of each journey a query finds, for those of one film.
+
+        A journey is a film's by the follow it carries, else by its medium's key.
+
+        Args:
+            film: The film's follow.
+            query: Selects ``followed_id, media_key, kind`` and the figure.
+            values: What the query binds.
+
+        Returns:
+            The figures of the film's journeys.
+        """
+        if not self._app_db.is_file():
+            return []
+        with closing(connect_read_only(self._app_db)) as conn:
+            rows = conn.execute(query, values).fetchall()
+        keys = _keys(film)
+        return [
+            int(figure)
+            for followed_id, media_key, kind, figure in rows
+            if (
+                followed_id == film.id
+                if followed_id is not None
+                else media_key in keys and kind in (None, TunnelKind.MOVIE)
+            )
+        ]
 
 
 class FilmFollowEnding:
     """Ends the follow of the film whose journey ended, its medium filed and its request closed."""
 
-    def __init__(self, tunnels: ReadsTunnels, open_store: Callable[[], AcquireStore]) -> None:
+    def __init__(
+        self,
+        tunnels: ReadsTunnels,
+        open_store: Callable[[], AcquireStore],
+        on_their_way: Callable[[FollowedSeries], bool],
+    ) -> None:
         """Hold where the journey and the follow are read.
 
         Args:
             tunnels: The journeys.
             open_store: Opens the acquire store; it is closed after each journey.
+            on_their_way: Whether an open journey still carries a film (:meth:`FilmJourneys.on_their_way`): its
+                follow then ends with that one.
         """
+        self._on_their_way = on_their_way
         self._tunnels = tunnels
         self._open_store = open_store
 
@@ -147,6 +195,10 @@ class FilmFollowEnding:
             with closing(self._open_store()) as store:
                 film = _film_of(store, tunnel)
                 if film is None or film.id is None:
+                    return
+                if self._on_their_way(film):
+                    # A correction ended this journey and took its Plex check over.
+                    log.info("tunnel.film_still_on_its_way", tunnel_id=event.tunnel_id, followed_id=film.id)
                     return
                 store.follow.delete(film.id)
         except Exception:
