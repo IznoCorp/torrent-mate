@@ -187,9 +187,10 @@ of his replaced, is not here.
   the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the
   same wait is still to be seen on the real application.
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
-  error.** Built: the figures follow what the scheduled search and grab did for the very requests the
-  check opened; the check itself launches neither. Missing: his choice, whether « Vérifier maintenant »
-  launches them at once.
+  error.** Built: a tap detects, then searches and takes at once what it has just detected and nothing
+  else (his ruling of 2026-12-26), under the scheduled passes' own limits; the figures fill in while it
+  goes and its end says why something was not taken. The scheduled detection only detects. Missing: a tap
+  played on the running application.
 - **No library medium without a provider id; delete by id only; a duplicated id refused until
   settled.** Built: the Médiathèque lists the ids several folders hold and settles each (« keep this
   one » through the ordinary deletion, or « this is another medium »). Missing: production's one such id

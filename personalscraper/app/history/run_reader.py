@@ -17,14 +17,18 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.history.uncoded import HEALTH_COMMAND, uncoded_failure
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
+if TYPE_CHECKING:
+    from personalscraper.acquire.refusals import SearchRefusals
+
 __all__ = [
+    "NotTaken",
     "PipelineRunRecord",
     "PipelineStepRecord",
     "RunHistoryIndex",
@@ -39,6 +43,25 @@ _BUSY_TIMEOUT_MS: Final[int] = 5000
 _RUN_COLUMNS: Final[str] = (
     "id, run_uid, trigger, dry_run, started_at, ended_at, outcome, kind, command, options_json, steps_json"
 )
+
+
+@dataclass(frozen=True)
+class NotTaken:
+    """Why some of what a detection opened was searched and is not taken: one cause, and how many it holds back.
+
+    One of the three says why; all three are empty for a search that found nothing it can explain.
+
+    Attributes:
+        count: How many media.
+        refusals: What the search refused, summed over them.
+        grab_failure: Why their grab took nothing (:func:`~personalscraper.acquire.domain.grab_failure_of`).
+        inconclusive: Their search concluded nothing: the trackers did not answer.
+    """
+
+    count: int
+    refusals: SearchRefusals | None = None
+    grab_failure: str | None = None
+    inconclusive: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,6 +82,8 @@ class PipelineStepRecord:
         ended_after_run: The step ended after its run was recorded as ended (a passage's Plex check that
             settled later, read from its tunnel); never stored.
         wanted_ids: The wanted rows a detection opened, in the order it did; empty for any other step.
+        not_taken: Why media the detection opened were searched and are not taken, read with one run only;
+            never stored.
     """
 
     name: str
@@ -73,6 +98,7 @@ class PipelineStepRecord:
     reasons: tuple[StepReason, ...] | None = None
     ended_after_run: bool = False
     wanted_ids: tuple[int, ...] = ()
+    not_taken: tuple[NotTaken, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -484,7 +510,8 @@ class RunHistoryReader:
     def last_run_of(self, command: str) -> RunRow | None:
         """The newest run of a command that wrote for real, over the whole of what it works on.
 
-        A dry run is not one, nor is a run whose options name a follow: it passed over that follow alone.
+        A dry run is not one, nor is a run whose options name a follow or a scope: it passed over that follow
+        alone, or over one account's.
 
         Args:
             command: The command, exactly as recorded.
@@ -495,7 +522,8 @@ class RunHistoryReader:
         row = self._conn.execute(
             f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE command = ? AND dry_run = 0"  # noqa: S608 — fixed column names
             # ``json_extract`` raises on a malformed text, hence the ``CASE``.
-            " AND (CASE WHEN json_valid(options_json) THEN json_extract(options_json, '$.followed_id') END) IS NULL"
+            " AND (CASE WHEN json_valid(options_json) THEN"
+            " COALESCE(json_extract(options_json, '$.followed_id'), json_extract(options_json, '$.scope')) END) IS NULL"
             " ORDER BY started_at DESC, id DESC LIMIT 1",
             (command,),
         ).fetchone()

@@ -44,6 +44,13 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "job's last pass and a new row of the history",
   },
   {
+    types: ["RunProgressed"],
+    keys: [HISTORY_KEY],
+    because:
+      "« Vérifier maintenant » searches and takes what it detects in one run: between its admission and its end, "
+      + "what it detected, found and took moves with each item, and the block reads those figures off its run",
+  },
+  {
     types: [
       "PipelineStarted",
       "PipelineEnded",

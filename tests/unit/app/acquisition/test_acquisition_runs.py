@@ -9,6 +9,7 @@ the stored sets is refused, never swapped for another release.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import WantedCandidate
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow
@@ -141,11 +143,11 @@ def _queued(world: FollowWorld) -> list[tuple[str, AcquisitionJob]]:
 # ── detect ───────────────────────────────────────────────────────────────────
 
 
-def test_a_detection_queues_a_whole_detect_and_answers_its_uid(world: FollowWorld) -> None:
-    """One request of kind ``acquisition``, a detect of every follow, under the answered uid."""
+def test_a_detection_asked_by_hand_queues_a_check_of_every_follow_and_answers_its_uid(world: FollowWorld) -> None:
+    """One request of kind ``acquisition``: it detects, then searches and takes what it detected."""
     uid = _triggers(world).detect(SYSTEM)
 
-    assert _queued(world) == [(uid, AcquisitionJob(JobKind.DETECT))]
+    assert _queued(world) == [(uid, AcquisitionJob(JobKind.CHECK))]
     request = world.app_store.runs.get(uid)  # type: ignore[arg-type]
     assert request is not None and request.kind is RunKind.ACQUISITION
 
@@ -166,6 +168,39 @@ def test_a_detection_without_pipeline_control_is_refused_and_queues_nothing(worl
         _triggers(world).detect(actor(ALICE))
 
     assert refused.value.code is RefusalCode.RIGHT_MISSING
+    assert _queued(world) == []
+
+
+@pytest.mark.parametrize(
+    ("pilot", "job"),
+    [
+        ({Right.ACQUISITION_PILOT_ANY}, AcquisitionJob(JobKind.CHECK)),
+        ({Right.ACQUISITION_PILOT_OWN}, AcquisitionJob(JobKind.CHECK, account=ALICE)),
+        (set(), AcquisitionJob(JobKind.DETECT)),
+    ],
+    ids=["any", "own", "neither"],
+)
+def test_the_search_of_a_check_needs_the_right_of_a_manual_search(
+    world: FollowWorld, pilot: set[Right], job: AcquisitionJob
+) -> None:
+    """Every follow with ``pilot.any``, its own with ``pilot.own``, and the detection alone with neither."""
+    who = dataclasses.replace(actor(ALICE), role_rights=frozenset({Right.PIPELINE_CONTROL, *pilot}))
+
+    uid = _triggers(world).detect(who)
+
+    assert _queued(world) == [(uid, job)]
+
+
+def test_a_second_tap_while_the_check_runs_answers_the_running_one(world: FollowWorld) -> None:
+    """One tap is one check: a retry never starts a second search beside the first."""
+    triggers = _triggers(world)
+    first = triggers.detect(SYSTEM)
+    request = world.app_store.runs.get(first)  # type: ignore[arg-type]
+    assert request is not None
+    request.admit(4000, 1.0)
+    world.app_store.runs.save(request)
+
+    assert triggers.detect(SYSTEM) == first
     assert _queued(world) == []
 
 

@@ -788,7 +788,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look now for everything that could be taken */
+        /**
+         * Look now for everything new, and search and take it at once
+         * @description Detects what the follows have new, then searches and takes, in the same run, the media it has just detected and no other: what waits from an earlier detection stays with the scheduled passes. The search and the grab are the scheduled ones, under the same limits (size ceiling, freeleech-only trackers, quality profile, language), so a tap can start downloads. They need what a manual search needs: `acquisition.pilot.any` checks every follow, `acquisition.pilot.own` the follows the account asked for and has not paused; an account with neither asks the detection alone. A second ask while the same check waits or runs answers the same run.
+         */
         post: operations["runDetection"];
         delete?: never;
         options?: never;
@@ -3130,7 +3133,7 @@ export interface components {
             skipCount?: number | null;
             errorCount?: number | null;
             unmatchedCount?: number | null;
-            /** @description a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three */
+            /** @description a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the search and the grab (the check's own when `runDetection` asked it, else the scheduled ones) have done with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three */
             counts?: ({
                 detected?: number;
                 available?: number;
@@ -3154,7 +3157,7 @@ export interface components {
             skipCount?: number | null;
             errorCount?: number | null;
             unmatchedCount?: number | null;
-            /** @description a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three */
+            /** @description a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the search and the grab (the check's own when `runDetection` asked it, else the scheduled ones) have done with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three */
             counts?: ({
                 detected?: number;
                 available?: number;
@@ -3165,6 +3168,19 @@ export interface components {
             }) | null;
             /** @description null for a run recorded before reasons were codes: the interface says the detail was not kept */
             reasons?: components["schemas"]["StepReason"][] | null;
+            /** @description on a detection's step, why media it opened were searched and are not taken, one entry per cause, the most frequent first; read at each reading of the run. Left out when nothing is held back */
+            notTaken?: components["schemas"]["NotTaken"][];
+        };
+        /** @description Why some of what a detection opened was searched and is not taken. At most one of `refusals`, `grabFailed` and `inconclusive` says it; with none, the search found nothing and kept no detail. */
+        NotTaken: {
+            /** @description how many media this cause holds back */
+            count: number;
+            /** @description what their searches found and refused, summed over them; no season, episode nor hour is named */
+            refusals?: components["schemas"]["SearchRefusals"];
+            /** @description why their grab took nothing */
+            grabFailed?: components["schemas"]["GrabFailure"];
+            /** @description true when their search concluded nothing, the trackers did not answer */
+            inconclusive?: boolean;
         };
         /** @description One passage, as the history lists it. */
         RunSummary: {

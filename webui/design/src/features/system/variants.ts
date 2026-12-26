@@ -7,6 +7,9 @@ import { cva } from "../../ui/cva";
 /** The name of what the watch block checks, above its sentences. */
 export const watchSubject = cva("wsubject m-0 text-3 font-bold");
 
+/** What a tap on the watch block's button does, above it. */
+export const watchEffect = cva("weffect mx-0 mt-3 mb-0 text-3 leading-[1.45] text-muted-foreground");
+
 /** A passage's head: how it ended, what started it, how long it took. */
 export const runSummary = cva("flex flex-wrap items-baseline gap-3 text-3 text-muted-foreground");
 
