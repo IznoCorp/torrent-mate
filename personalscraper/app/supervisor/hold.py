@@ -207,6 +207,18 @@ def writer(
     )
 
 
+def pipeline_paused(data_dir: Path) -> bool:
+    """Whether the pipeline is paused: nothing of the pipeline and tunnel lanes starts until it is lifted.
+
+    Args:
+        data_dir: The configured data directory.
+
+    Returns:
+        ``True`` while ``pipeline.pause`` is there.
+    """
+    return (data_dir / "pipeline.pause").exists()
+
+
 def held_item(data_dir: Path) -> str | None:
     """Which kind of item a live lock holds, if any: what a pipeline-lane writer must not start beside.
 

@@ -173,10 +173,14 @@ class RestartStatus:
     Attributes:
         restart_required: A process holds something else than what is on disk.
         processes: Those processes, by name.
+        files: The files they have not loaded as they are now, sorted.
+        restart_available: This server can be restarted from here: its environment names its two PM2 apps.
     """
 
     restart_required: bool
     processes: tuple[str, ...]
+    files: tuple[str, ...]
+    restart_available: bool
 
 
 class ConfigurationRestart:
@@ -229,9 +233,10 @@ class ConfigurationRestart:
         Raises:
             AppConflict: ``restart.not_configured`` — one of the two names is not set.
         """
-        supervisor, web = self._environ.get(SUPERVISOR_APP_VAR), self._environ.get(WEB_APP_VAR)
-        if not supervisor or not web:
+        apps = self._apps()
+        if apps is None:
             raise AppConflict("No restart is configured for this instance.", code=RefusalCode.RESTART_NOT_CONFIGURED)
+        supervisor, web = apps
         with self._asking:
             if self._asked is not None and self._asked.poll() is None:
                 return
@@ -243,7 +248,7 @@ class ConfigurationRestart:
 
     @requires("readConfigurationStatus")
     def status(self, actor: Actor) -> RestartStatus:
-        """Answer which processes owe a restart.
+        """Answer which processes owe a restart, for which files, and whether it can be asked here.
 
         Args:
             actor: Who reads.
@@ -251,8 +256,22 @@ class ConfigurationRestart:
         Returns:
             The status; a process that recorded no start owes nothing.
         """
-        processes = tuple(self._stale())
-        return RestartStatus(restart_required=bool(processes), processes=processes)
+        stale = self._stale()
+        return RestartStatus(
+            restart_required=bool(stale),
+            processes=tuple(stale),
+            files=tuple(sorted(frozenset().union(*stale.values()))),
+            restart_available=self._apps() is not None,
+        )
+
+    def _apps(self) -> tuple[str, str] | None:
+        """Name the two PM2 apps a restart takes.
+
+        Returns:
+            The supervisor's and the web's; ``None`` when the environment does not name both.
+        """
+        supervisor, web = self._environ.get(SUPERVISOR_APP_VAR), self._environ.get(WEB_APP_VAR)
+        return (supervisor, web) if supervisor and web else None
 
     def stale_files(self) -> frozenset[str]:
         """Name the files some process has not loaded as they are now.

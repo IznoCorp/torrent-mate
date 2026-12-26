@@ -40,6 +40,9 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
+- On dev the interface cannot restart the server: `torrentmate-v1-dev` runs without `PERSONALSCRAPER_PM2_NAME` and
+  `PERSONALSCRAPER_PM2_SUPERVISOR`, and no committed PM2 declaration holds that app. The interface now says so and offers
+  no button; the two variables are set by hand on the machine (`docs/reference/operations.md`).
 - **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
   page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
   which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.

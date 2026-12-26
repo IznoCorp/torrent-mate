@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -452,7 +453,12 @@ def _is_no_episode_video(video: Path, show_dir: Path) -> bool:
 def _write_nfo_journaled(
     nfo_gen: NFOGenerator, xml: str, path: Path, journal: DestructionPort | None, run_uid: str | None = None
 ) -> None:
-    """Write an NFO; when it replaces a previous one, journal the overwrite around the act.
+    """Write an NFO; when it replaces a previous one, keep what that one held and journal the overwrite.
+
+    WHAT THE PREVIOUS NFO HELD AND THE NEW ONE DOES NOT SAY IS CARRIED INTO IT
+    (:func:`~personalscraper.scraper.nfo_carry_over.keep_what_nfo_held`): the generator rebuilds neither
+    the trailer's address, nor the category the medium is filed under, nor anything the provider does not
+    answer, and a rescrape never removes information.
 
     The intent row goes BEFORE the write, the act's own row once written, a failed row when the write
     raised: an intent no row closes is an overwrite the process stopped in the middle of. A new NFO
@@ -466,9 +472,12 @@ def _write_nfo_journaled(
         run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
 
     Raises:
-        OSError: The NFO replaces a previous one and the journal does not answer (the write is not
-            done), or the write itself failed.
+        OSError: The NFO replaces a previous one that cannot be read, or the journal does not answer
+            (the write is not done in either case), or the write itself failed.
     """
+    from personalscraper.scraper.nfo_carry_over import keep_what_nfo_held  # noqa: PLC0415
+
+    xml = keep_what_nfo_held(xml, path)
     if journal is None or not path.exists():
         nfo_gen.write_nfo(xml, path)
         return
@@ -494,6 +503,34 @@ def _write_nfo_journaled(
         )
         raise
     journal.record(op=OP_METADATA_REFRESH, path=path, actor=_JOURNAL_ACTOR, detail=_NFO_REFRESH_DETAIL, run_uid=run_uid)
+
+
+def _keep_episode_sidecars(source: Path, dest: Path) -> None:
+    """Copy an episode's NFO and thumbnail under the name it is about to take, before anything of it moves.
+
+    The rename deletes the sidecars left at the old name, and the NFO written after it holds no synopsis,
+    air date nor watched state: what the old one held is there for the new one to keep
+    (:func:`_write_nfo_journaled`). A sidecar already at the new name is never written over, and a copy that
+    fails leaves nothing there: a cut one would be taken for the episode's own at the next rescrape.
+
+    Args:
+        source: The episode's path before the rename.
+        dest: Its path after.
+
+    Raises:
+        OSError: A sidecar could not be copied: the episode is not to be renamed, its old sidecars would go.
+    """
+    made: list[Path] = []
+    try:
+        for suffix in (".nfo", "-thumb.jpg"):
+            held, kept = source.with_name(f"{source.stem}{suffix}"), dest.with_name(f"{dest.stem}{suffix}")
+            if held.is_file() and not kept.exists():
+                made.append(kept)
+                shutil.copyfile(held, kept)
+    except OSError:
+        for copy in made:
+            copy.unlink(missing_ok=True)
+        raise
 
 
 def _inject_db_external_ids(
@@ -741,6 +778,7 @@ def _rescrape_item(
     actions: list[str] = []
     errors: list[str] = []
     episodes_kept: list[Path] = []
+    episodes_renamed: list[Path] = []
 
     # Fix NFO
     if needs_nfo:
@@ -789,6 +827,8 @@ def _rescrape_item(
                 doomed=doomed,
                 unread=unread,
                 kept=episodes_kept,
+                renamed=episodes_renamed,
+                errors=errors,
             )
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
@@ -801,9 +841,9 @@ def _rescrape_item(
     # the episode NFOs are listed again from the disk as it now is, so each is
     # written beside the renamed file and nothing deletes it afterwards.
     if needs_episodes and media_type == "tvshow" and only in (None, "nfo") and not dry_run:
-        episode_nfo_videos = _episodes_needing_nfo(media_dir)
+        episode_nfo_videos = sorted({*_episodes_needing_nfo(media_dir), *episodes_renamed})
 
-    # Fix episode NFOs (absent, empty or unreadable), TV shows only
+    # Fix episode NFOs (absent, empty, unreadable, or of a renamed episode), TV shows only
     if episode_nfo_videos:
         _rescrape_episode_nfos(
             episode_nfo_videos,
@@ -1109,6 +1149,8 @@ def _rescrape_episodes(
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
     kept: list[Path] | None = None,
+    renamed: list[Path] | None = None,
+    errors: list[str] | None = None,
 ) -> None:
     """Rescrape TV show episodes from the MATCHED provider, then rename.
 
@@ -1133,6 +1175,10 @@ def _rescrape_episodes(
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
         kept: When given, receives each video left as it is because the catalogue read has no
             episode for it (not listed, a special, no episode marker, unknown coverage).
+        renamed: When given, receives the new path of each episode renamed: its NFO is written again
+            under its new name, from what the old one held.
+        errors: When given, receives one message per episode left under its name because its NFO or its
+            thumbnail could not be copied under the new one.
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -1202,7 +1248,19 @@ def _rescrape_episodes(
                     run_uid=run_uid,
                 )
 
-        def journal_move(source: Path, dest: Path) -> None:
+        def keep_sidecars(source: Path, dest: Path) -> bool:
+            try:
+                _keep_episode_sidecars(source, dest)
+            except OSError as exc:
+                log.error("library_rescrape_sidecar_not_kept", path=str(source), exc_info=True, error=str(exc))
+                if errors is not None:
+                    errors.append(t("cli_maintenance.rescrape.episode_rename_failed", error=str(exc)))
+                if unread is not None:
+                    unread.append(Unread(str(source), UnreadReason.FAILED))
+                return False
+            return True
+
+        def on_moved(source: Path, dest: Path) -> None:
             if journal is not None:
                 journal.record(
                     op=OP_MOVE,
@@ -1211,6 +1269,8 @@ def _rescrape_episodes(
                     detail=f"library-rescrape: {source} -> {dest}",
                     run_uid=run_uid,
                 )
+            if source in matched and renamed is not None:
+                renamed.append(dest)
 
         rename_episodes(
             matched,
@@ -1218,8 +1278,9 @@ def _rescrape_episodes(
             patterns,
             dry_run,
             on_sibling_deleted=journal_deletion,
-            on_moved=journal_move,
+            on_moved=on_moved,
             doomed=doomed,
+            before_move=keep_sidecars,
         )
 
 

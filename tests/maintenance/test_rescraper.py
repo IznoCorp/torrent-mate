@@ -1,5 +1,6 @@
 """Tests for personalscraper.maintenance.rescraper — targeted API repairs."""
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -2231,6 +2232,7 @@ class TestRescrapeLibraryItemIdThreading:
             patch("personalscraper.scraper.artwork.ArtworkDownloader"),
             patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
         ):
+            nfo_cls.return_value.generate_movie_nfo.return_value = "<movie/>"
             result = rescrape_library(
                 self._config(tmp_path),
                 item_id=item_id,
@@ -2549,6 +2551,122 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
         assert result.errors == []
         assert (season / "S01E01 - Pilot.mkv").exists()
         assert (season / "S01E01 - Pilot.nfo").read_text() == "<episodedetails><title>Pilot</title></episodedetails>"
+
+    def test_renamed_episode_keeps_what_its_nfo_held(self, tmp_path: Path) -> None:
+        """The rename deleted the old sidecars, and the new NFO knew no synopsis, air date nor watched state."""
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.scraper.nfo_generator import NFOGenerator
+        from tests._destruction_journal import RecordingJournal
+
+        show = tmp_path / "Show (2024)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        (season / "Show.S01E01.1080p.mkv").write_bytes(b"\x00" * 1000)
+        (season / "Show.S01E01.1080p.nfo").write_text(
+            "<episodedetails><title>Old</title><season>1</season><episode>1</episode><plot>Held.</plot>"
+            "<aired>2024-01-05</aired><watched>true</watched></episodedetails>"
+        )
+        (season / "Show.S01E01.1080p-thumb.jpg").write_bytes(b"still")
+        (season / "Show.Bonus.mkv").write_bytes(b"\x00" * 500)
+        (show / "tvshow.nfo").write_text("<tvshow/>")
+        (show / "poster.jpg").write_bytes(b"jpg")
+        journal = RecordingJournal()
+
+        with (
+            patch("personalscraper.maintenance.rescraper._resolve_tmdb_id", return_value=("42", "nfo", 1.0, "tmdb")),
+            patch(
+                "personalscraper.scraper._tvdb_convert.fetch_show_data",
+                return_value=({"name": "Show", "first_air_date": "2024-01-01", "networks": []}, None),
+            ),
+            patch(
+                "personalscraper.maintenance.rescraper._fetch_episodes",
+                return_value={(1, 1): {"title": "Pilot", "still_path": ""}},
+            ),
+            patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
+        ):
+            result = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Show",
+                year=2024,
+                registry=_mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+                nfo_gen=NFOGenerator(),
+                artwork_dl=MagicMock(),
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+                journal=journal,
+            )
+
+        assert result is not None
+        assert result.errors == []
+        written = ET.parse(season / "S01E01 - Pilot.nfo").getroot()
+        said = {tag: written.findtext(tag) for tag in ("title", "plot", "aired", "watched")}
+        assert said == {"title": "Pilot", "plot": "Held.", "aired": "2024-01-05", "watched": "true"}
+        assert (season / "S01E01 - Pilot-thumb.jpg").read_bytes() == b"still"
+        assert not (season / "Show.S01E01.1080p.nfo").exists()
+
+    def test_an_episode_whose_nfo_cannot_be_copied_stays_whole(self, tmp_path: Path) -> None:
+        """The video moved first: its subtitles and its NFO were left behind, and the next episode was not renamed."""
+        from personalscraper.core.unread import Unread, UnreadReason
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Show (2024)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        for number in (1, 2):
+            (season / f"Show.S01E0{number}.mkv").write_bytes(b"\x00" * 1000)
+            (season / f"Show.S01E0{number}.fr.srt").write_text("subtitles")
+            (season / f"Show.S01E0{number}.nfo").write_text(f"<episodedetails><plot>{number}</plot></episodedetails>")
+        (season / "Show.S01E01-thumb.jpg").write_bytes(b"still")
+
+        def copy(source: Path, dest: Path) -> None:
+            """Copy as ``shutil`` does; the first episode's thumbnail is cut on the way."""
+            dest.write_bytes(source.read_bytes()[:2])
+            if source.name == "Show.S01E01-thumb.jpg":
+                raise OSError(5, "Input/output error", str(source))
+            dest.write_bytes(source.read_bytes())
+
+        errors: list[str] = []
+        unread: list[Unread] = []
+        renamed: list[Path] = []
+        with (
+            patch("personalscraper.maintenance.rescraper.shutil.copyfile", side_effect=copy),
+            patch(
+                "personalscraper.maintenance.rescraper._fetch_episodes",
+                return_value={(1, 1): {"title": "One"}, (1, 2): {"title": "Two"}},
+            ),
+        ):
+            _rescrape_episodes(
+                show,
+                {"name": "Show"},
+                "tvdb",
+                42,
+                _mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+                NamingPatterns(),
+                False,
+                unread=unread,
+                renamed=renamed,
+                errors=errors,
+            )
+
+        assert sorted(p.name for p in season.iterdir()) == [
+            "S01E02 - Two.fr.srt",
+            "S01E02 - Two.mkv",
+            "S01E02 - Two.nfo",
+            "Show.S01E01-thumb.jpg",
+            "Show.S01E01.fr.srt",
+            "Show.S01E01.mkv",
+            "Show.S01E01.nfo",
+        ]
+        assert renamed == [season / "S01E02 - Two.mkv"]
+        assert len(errors) == 1
+        assert unread == [Unread(str(season / "Show.S01E01.mkv"), UnreadReason.FAILED)]
 
 
 def _tvdb_seasons(empty: frozenset[int] = frozenset()) -> MagicMock:

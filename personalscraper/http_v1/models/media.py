@@ -460,7 +460,8 @@ class RescrapeQueued(ContractModel):
     Attributes:
         provider: The provider the medium was named at.
         provider_id: Its id there.
-        queued: Whether the ask waits on the pipeline rather than running now.
+        queued: Whether the ask waits for something (another run, a tunnel, a command that writes, the
+            pipeline's pause, a supervisor that does not answer).
         run_uid: The uid of the request answering the ask (the run to follow once admitted); always set.
     """
 

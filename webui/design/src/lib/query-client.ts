@@ -20,7 +20,7 @@
 // proved, and all of it is code somebody else has.
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { amend, departAll, holdBack, matching, outboxDepth, setDeparture, subscribeToOutbox } from "../app/outbox";
+import { amend, departAll, departureStoppedBy, holdBack, matching, outboxDepth, setDeparture, subscribeToOutbox } from "../app/outbox";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
@@ -256,6 +256,24 @@ export function heldWrites(): number {
   return outboxDepth();
 }
 
+/**
+ * Sends the writes the outbox holds, for an act that asks the server again.
+ *
+ * @returns When they have been answered, or the server did not take them.
+ */
+export function sendHeld(): Promise<void> {
+  return departAll();
+}
+
+/**
+ * Why the outbox still holds a write: what its last departure met.
+ *
+ * @returns The server's failure, or what the network threw; undefined when nothing waits or none was tried.
+ */
+export function heldBecause(): unknown {
+  return departureStoppedBy();
+}
+
 // The address one configuration file is written at.
 const FILE_ADDRESS = `${SERVER_BASE}/config/files/`;
 
@@ -417,6 +435,36 @@ export function isRequestFailure(error: unknown): error is RequestFailure {
 }
 
 /**
+ * The failure of an answer this layer cannot read: its status is all there is to say of it.
+ *
+ * @param answer What came back.
+ * @param request The request, for the log.
+ * @returns The failure, under the answer's own status.
+ */
+function unreadable(answer: Response, request: string): RequestFailure {
+  return {
+    status: answer.status, title: UNREADABLE,
+    detail: `${request} answered ${answer.status} with a body that is no problem of the contract`,
+  };
+}
+
+/**
+ * The failure a refused request is thrown as: the layer's own problem, else the status alone.
+ *
+ * AN ANSWER IS NEVER AN OUTAGE, WHATEVER ITS BODY. A proxy's 502 may be HTML, empty, or JSON of a shape of its
+ * own (`{"error": …}`): thrown as it came, that last one carried no `status`, so a save read it as « no network »,
+ * said « Hors connexion » beside a green dot and kept the write in the outbox (played on dev, 2026-12-26).
+ *
+ * @param answer What came back, not ok.
+ * @param request The request, for the log.
+ * @returns What to throw.
+ */
+async function failureOf(answer: Response, request: string): Promise<RequestFailure> {
+  const body: unknown = await answer.json().catch(() => undefined);
+  return isRequestFailure(body) ? body : unreadable(answer, request);
+}
+
+/**
  * Reads one address the contract declares, and throws its named failure.
  *
  * THE PATH IS TYPED AGAINST THE CONTRACT, so an address the contract does not
@@ -437,9 +485,8 @@ export async function read<Result>(
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
   const answer = await globalThis.fetch(address);
   noticeSession(answer);
-  const body = await answer.json();
-  if (!answer.ok) throw body as RequestFailure;
-  return body as Result;
+  if (!answer.ok) throw await failureOf(answer, `GET ${path}`);
+  return await answer.json() as Result;
 }
 
 /**
@@ -458,9 +505,8 @@ export async function readByPost<Result>(path: ContractPath | (string & {}), que
   const answer = await globalThis.fetch(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(question) });
   noticeSession(answer);
-  const body = await answer.json();
-  if (!answer.ok) throw body as RequestFailure;
-  return body as Result;
+  if (!answer.ok) throw await failureOf(answer, `POST ${path}`);
+  return await answer.json() as Result;
 }
 
 /**
@@ -588,25 +634,18 @@ async function dispatch<Result>(
   if (answer.status === 204 || answer.status === 205 || answer.status === 304) {
     return undefined;
   }
+  if (!answer.ok) throw await failureOf(answer, `${method} ${path}`);
   // A BODY THAT IS NOT JSON IS STILL AN ANSWER. `answer.json()` throws on an
   // HTML 502 from a proxy, on an auth redirect page, on an empty 200 — and a
   // `SyntaxError` carries no `status`, so the caller would read it as an
   // OUTAGE and queue a request the layer has already decided about, which jams
   // the queue behind it. The layer answered; what it answered is unreadable,
   // and that is what gets said.
-  let parsed: unknown;
   try {
-    parsed = await answer.json();
-  } catch (unreadable) {
-    const failure: RequestFailure = {
-      status: answer.status,
-      title: UNREADABLE,
-      detail: `${method} ${path} answered ${answer.status} with a body that is not JSON`,
-    };
-    throw failure;
+    return await answer.json() as Result;
+  } catch {
+    throw unreadable(answer, `${method} ${path}`);
   }
-  if (!answer.ok) throw parsed as RequestFailure;
-  return parsed as Result;
 }
 
 /**

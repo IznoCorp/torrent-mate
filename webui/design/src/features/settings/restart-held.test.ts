@@ -26,12 +26,17 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 const { settingsVerbs } = await import("./panel-setting");
 const { HELD } = await import("../../lib/query-client");
 const { RESTART_ASK_EVERY } = await import("./restart");
+const { onEditsWritten } = await import("../../lib/pending-edits-door");
+// WHAT A PAGE GOVERNED BY A SETTING HEARS: the trackers' page reads its rows again on it.
+let heard = 0;
+onEditsWritten(() => { heard += 1; });
 
 describe("a restart asked of the service", () => {
   beforeEach(async () => {
     await i18next.changeLanguage("fr");
     shown.toasts.length = 0;
     shown.marked = 0;
+    heard = 0;
   });
 
   it("is said held, not done, when the network kept it", async () => {
@@ -43,6 +48,7 @@ describe("a restart asked of the service", () => {
     expect(shown.toasts[0]).not.toBe(i18next.t("screens.settings.restartDone"));
     // THE RESTART STAYS OWED: the status is not asked again as though the service had answered.
     expect(shown.marked).toBe(0);
+    expect(heard).toBe(0);
   });
 
   it("is said done once the service answered that it owes no restart", async () => {
@@ -56,5 +62,7 @@ describe("a restart asked of the service", () => {
 
     expect(shown.toasts).toEqual([i18next.t("screens.settings.restartDone")]);
     expect(shown.marked).toBe(1);
+    // A TRACKER'S ROW said « it takes effect at the restart » after the restart: read from the old process, never again.
+    expect(heard).toBe(1);
   });
 });

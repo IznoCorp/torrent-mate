@@ -5,6 +5,8 @@
 // whether each is defined.
 import { useQuery } from "@tanstack/react-query";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
+import { useRights } from "../../lib/account";
+import type { operations } from "../../contract/types";
 import { digestOf, flattenSettings } from "./catalog";
 import { SETTINGS_STATE, fileStem } from "./state";
 import type { Secret, Setting, SettingsTopic } from "./types";
@@ -68,8 +70,9 @@ export const configurationStatusQuery = {
   queryFn: async () => (await read("/api/v1/config/status")) as ConfigurationStatus,
 };
 
-/** What the layer says about the configuration itself. */
-export type ConfigurationStatus = { restartRequired: boolean };
+/** What the layer says about the configuration itself: the restart owed, for which files, and whether it can be asked. */
+export type ConfigurationStatus =
+  operations["readConfigurationStatus"]["responses"][200]["content"]["application/json"];
 
 /**
  * Whether this instance may write, and whether a restart is owed.
@@ -80,9 +83,23 @@ export type ConfigurationStatus = { restartRequired: boolean };
  * something else happened to cause, or never at all. Read as a query, it
  * re-renders every reader the moment the answer moves, which is the ordinary
  * shape every other banner here already has.
+ *
+ * @param enabled Whether to read at all.
+ * @returns The query.
  */
-export function useConfigurationStatus() {
-  return useQuery(configurationStatusQuery);
+export function useConfigurationStatus(enabled = true) {
+  return useQuery({ ...configurationStatusQuery, enabled });
+}
+
+/**
+ * The restart owed, as the frame's bar says it: read only by who could ask it (`configuration.write`), so a page
+ * open to others asks nothing it would be refused.
+ *
+ * @returns The status while a restart is owed, else null.
+ */
+export function useRestartOwed(): ConfigurationStatus | null {
+  const { data: status } = useConfigurationStatus(useRights().holds("configuration.write"));
+  return status?.restartRequired === true ? status : null;
 }
 
 /**

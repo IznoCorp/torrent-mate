@@ -120,6 +120,7 @@
       "timeout_per_tracker": "Timeout per tracker",
       "search_query_format": "Shape of the YouTube search query",
       "tiers": "Tracker tiers",
+      "acquire.cadence.tiers": "Search frequency",
       "preferred_resolution": "Preferred resolution",
       "preferred_codec": "Preferred codec",
       "fallback_codecs": "Codecs accepted as a fallback",
@@ -637,6 +638,8 @@
         "other": "Down"
       },
       "switchLabel": "Activation of {{tracker}}",
+      "savedOn": "Activation saved: it will take effect at the restart.",
+      "savedOff": "Deactivation saved: it will take effect at the restart.",
       "byHand": "Its activation is set by hand, in {{file}}.",
       "refusedLead": "Reactivation refused",
       "legendAlert": "Below its alert threshold",
@@ -740,6 +743,7 @@
       "published": "Published by you",
       "draft": "Draft",
       "deadline": "Deadline on {{date}}",
+      "deadlineReached": "Deadline reached, check at the next reading",
       "deadlineStates": {
         "owedUndated": "Seeding owed, deadline not recorded",
         "rulesUnwritten": "{{tracker}} seeding rules not set",
@@ -814,6 +818,7 @@
         "ratio": "Torrent ratio",
         "obligation": "Obligation",
         "deadline": "Deadline",
+        "deadlineReached": "Reached, check at the next reading",
         "unknown": "unknown",
         "obligationRunning": "in progress",
         "obligationMet": "fulfilled on {{date}}",
@@ -2644,7 +2649,11 @@
       "restarting": "Restarting…",
       "restartUnderWay": " are being taken into account: the service stops and starts again, and this page updates as soon as it answers.",
       "restartStillOwed": "The restart was asked for, but after {{seconds}} s the service answers without having restarted. Try again in a moment.",
-      "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back."
+      "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back.",
+      "restartUnavailable": "The restart cannot be asked from here: it is done on the machine.",
+      "restartBar": "Restart needed",
+      "restartBarFiles": "To take {{files}} into account.",
+      "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here."
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -3276,7 +3285,11 @@
     "refusedOnSending_other": "{{count}} actions were refused by the server when sent.",
     "unsent_one": "Action not sent, abandoned: {{gesture}}. Do it again if you still want it.",
     "unsent_other": "{{count}} actions not sent, abandoned: {{gestures}}. Do them again if you still want them.",
-    "acknowledge": "Got it"
+    "acknowledge": "Got it",
+    "sending": "Sending…",
+    "sentNow": "Sent to the server.",
+    "stillWaiting": "The server still does not answer: the action is still waiting.",
+    "sendFailed": "The action is still waiting. {{reason}}"
   },
   "navigation": {
     "pages": {
@@ -3432,7 +3445,11 @@
       "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
       "choices": "This list takes these names only: {{names}}.",
       "noChoices": "This list can take nothing for now: nothing of what it names is configured.",
-      "close": "Close"
+      "close": "Close",
+      "notSavedToast": "Not saved — {{files}}. {{reason}}",
+      "conflictToast": "Not saved — {{files}} changed on disk while you were editing it.",
+      "restartToast": "A restart is needed for it to apply.",
+      "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending."
     },
     "sort": {
       "title": "Sort the library",
@@ -3590,6 +3607,7 @@
       },
       "delete": {
         "headingMany": "Delete {{media}} titles?",
+        "headingSome": "Delete {{media}} of the {{asked}} selected titles?",
         "headingOneTitleMany": "Delete “{{title}}” — {{media}} titles?",
         "headingOne": "Delete “{{title}}”?",
         "fileOne": "{{count}} file",
@@ -3598,8 +3616,9 @@
         "otherMany": "and {{count}} others",
         "exactly": "Here is exactly what would be deleted:",
         "exactlyUnlessOwed": "Here is what the folders named hold; the server may keep those still owed seeding:",
-        "exactlySaveKept": "Here is what the folders named hold; what is kept, said above, does not go:",
         "verdictUnread": "What the server would do with this deletion could not be read. It keeps every folder still owed seeding, and then says what it kept.",
+        "keptLeadOne": "{{count}} title kept:",
+        "keptLeadMany": "{{count}} titles kept:",
         "wouldKeep": " Nothing of it would be deleted.",
         "wouldKeepHeadingOne": "“{{title}}” would be kept",
         "wouldKeepHeadingMany": "{{count}} titles would be kept",
@@ -3642,14 +3661,15 @@
         "keptHeadingOne": "“{{title}}” is kept",
         "keptHeadingMany": "{{count}} media are kept",
         "partlyHeading": "Deleted: {{deleted}} of {{asked}}",
-        "keptSeedOwed": "Seeding owed to the tracker until {{day}} at {{time}}",
-        "keptSeedOwedUndated": "Seeding still owed to the tracker",
+        "keptSeedOwed": "Seeding owed to the tracker until {{day}} at {{time}}.",
+        "keptSeedReached": "Seeding owed to the tracker: deadline reached, check at the next reading.",
+        "keptSeedOwedUndated": "Seeding still owed to the tracker.",
         "keptRulesUnwritten": "The seeding rules of {{tracker}} are not set: its files are kept until they are.",
         "keptRulesTrackerUnnamed": "its tracker",
         "keptSeedStateUnrecorded": "Its seeding state is not recorded: it is read again at every seed-obligation pass.",
-        "keptDiskUnreachable": "Its disk is not plugged in",
-        "keptFailed": "Removing one of its folders failed",
-        "keptOutsideSandbox": "Deletion refused: this title is outside this environment's folders",
+        "keptDiskUnreachable": "Its disk is not plugged in.",
+        "keptFailed": "Removing one of its folders failed.",
+        "keptOutsideSandbox": "Deletion refused: this title is outside this environment's folders.",
         "keptSeparator": " — ",
         "keptText": "What is kept stays whole: its files, its library row and its Plex entry."
       },
@@ -3766,7 +3786,7 @@
       "seasonHeld": "Season {{season}} of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "seasonRefused": "Season {{season}} of “{{title}}”: the request did not go through.",
       "rescrapeAsked": "Metadata for “{{title}}” requested again from the providers.",
-      "rescrapeQueued": "Rescrape of “{{title}}” queued — pipeline running.",
+      "rescrapeQueued": "Rescrape of “{{title}}” queued: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "rescrapeRefused": "The rescrape of “{{title}}” did not go through.",
       "rescrapeTaken": "Rescrape of “{{title}}” taken: the request is leaving.",
@@ -3841,6 +3861,7 @@
         "shared": "The same files are shared on {{trackers}}: that sharing ends too.",
         "obligation": "Obligation in progress on {{tracker}}.",
         "obligationBody": " Removing it now closes it before it is fulfilled.",
+        "obligationReachedBody": " Deadline reached, check at the next reading: removing it now closes it without that check.",
         "obligationUnwritten": "{{tracker}} seeding rules not set.",
         "obligationUnwrittenBody": " TorrentMate therefore does not know whether this torrent must still be shared. Removing it stops its sharing, without being able to say whether the obligation was fulfilled.",
         "confirm": "Remove",

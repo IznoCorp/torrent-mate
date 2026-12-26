@@ -10,7 +10,7 @@
 // across five files.
 //
 // IT HOLDS TWO OCCUPANTS: the library's selection bar, and the settings' save
-// bar (C1) — drawn over every page that holds pending edits (`holdsEdits` in
+// bar (C1), whose place the restart a save left owed takes once nothing waits — drawn over every page that holds pending edits (`holdsEdits` in
 // `app/navigation.ts`: Réglages, Trackers and Système), never over another, because the
 // operator refused a bar on every page. The frame names each feature ONCE, here, which is the same species as `app/router-tree.tsx`'s
 // one import per page — the exception invariant 10 blesses by name.
@@ -23,7 +23,8 @@
 import { useLayoutEffect, type ReactElement } from "react";
 
 import { SelectionBar } from "../features/library/selection-bar";
-import { SaveBar } from "../features/settings/banners";
+import { RestartBar, SaveBar } from "../features/settings/banners";
+import { useRestartOwed } from "../features/settings/queries";
 import { pendingEdits } from "../lib/pending-edits-door";
 import { useStoreContent } from "../lib/store-access";
 import { publishSaveBarHeight } from "./bar-height";
@@ -47,7 +48,22 @@ export function BottomSlot(): ReactElement {
   return (
     <>
       <SelectionBar />
-      {holdsEdits ? <SaveBar /> : null}
+      {holdsEdits ? <EditsBar saving={saveBarShown} /> : null}
     </>
   );
+}
+
+/**
+ * The settings' bar, and the reserve that follows it: the save bar while edits wait, the restart owed otherwise.
+ *
+ * A COMPONENT OF ITS OWN so the restart's read is made on the pages that hold edits alone.
+ *
+ * @param props.saving Whether edits wait.
+ * @returns The bar, or nothing.
+ */
+function EditsBar({ saving }: { saving: boolean }): ReactElement | null {
+  const owed = useRestartOwed();
+  useLayoutEffect(() => publishSaveBarHeight(), [saving, owed]);
+  if (saving) return <SaveBar />;
+  return owed === null ? null : <RestartBar status={owed} />;
 }

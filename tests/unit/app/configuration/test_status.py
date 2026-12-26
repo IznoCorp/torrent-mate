@@ -102,6 +102,10 @@ def _touch(path: Path) -> None:
     path.write_text(f"{held}\n", encoding="utf-8")
 
 
+#: What the status answers while nothing is owed, on an instance that names no app.
+_NOTHING_OWED = RestartStatus(restart_required=False, processes=(), files=(), restart_available=False)
+
+
 def test_files_as_loaded_ask_for_nothing(
     restart: ConfigurationRestart, boot: Callable[[BootProcess], None], actor_with: Callable[..., Actor]
 ) -> None:
@@ -109,7 +113,7 @@ def test_files_as_loaded_ask_for_nothing(
     boot(BootProcess.WEB)
     boot(BootProcess.SUPERVISOR)
 
-    assert restart.status(actor_with(Right.CONFIGURATION_VIEW)) == RestartStatus(restart_required=False, processes=())
+    assert restart.status(actor_with(Right.CONFIGURATION_VIEW)) == _NOTHING_OWED
 
 
 def test_a_changed_pipeline_file_asks_a_restart_of_the_supervisor(
@@ -123,7 +127,7 @@ def test_a_changed_pipeline_file_asks_a_restart_of_the_supervisor(
     _touch(config_dir / "pipeline.json5")
 
     assert restart.status(actor_with(Right.SYSTEM_VIEW)) == RestartStatus(
-        restart_required=True, processes=("supervisor",)
+        restart_required=True, processes=("supervisor",), files=("pipeline",), restart_available=False
     )
     assert restart.stale_files() == {"pipeline"}
 
@@ -138,7 +142,7 @@ def test_a_changed_schedules_file_asks_for_none(
     boot(BootProcess.SUPERVISOR)
     _touch(config_dir / "schedules.json5")
 
-    assert restart.status(actor_with(Right.CONFIGURATION_VIEW)) == RestartStatus(restart_required=False, processes=())
+    assert restart.status(actor_with(Right.CONFIGURATION_VIEW)) == _NOTHING_OWED
     assert restart.stale_files() == frozenset()
 
 

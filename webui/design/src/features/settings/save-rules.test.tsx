@@ -76,6 +76,10 @@ let engine: {
   invalid: { keys: string[]; codes: string[] } | null;
   /** While set, a write is refused with this code and these params. */
   refusal: { code: string; params?: Record<string, string> } | null;
+  /** While set, a write is answered with this body under this status: a proxy's own page, or JSON of its own shape. */
+  broken: { status: number; body: string } | null;
+  /** Whether a write taken answers that a restart is owed. */
+  restart: boolean;
   /** While set, the catalogue cannot be read. */
   unread: boolean;
   /** What each key already applied was answered: a re-send gets the first answer. */
@@ -114,6 +118,7 @@ async function fakeFetch(path: string, options: RequestInit = {}): Promise<Respo
   const body = JSON.parse(options.body as string) as { edits: Record<string, unknown>; digest: string };
   engine.writes.push({ file, body });
   await engine.gate;
+  if (engine.broken !== null) return new Response(engine.broken.body, { status: engine.broken.status });
   if (engine.invalid !== null) {
     return answer(
       { status: 422, title: "invalid", detail: "invalid", code: "configuration.invalid", params: engine.invalid }, 422);
@@ -122,7 +127,7 @@ async function fakeFetch(path: string, options: RequestInit = {}): Promise<Respo
   if (body.digest !== digest(file)) return answer({ restartRequired: false, conflict: true });
   Object.assign(engine.files[file].values, body.edits);
   writtenElsewhere(file);
-  engine.applied.set(key, { restartRequired: false, conflict: false });
+  engine.applied.set(key, { restartRequired: engine.restart, conflict: false });
   return answer(engine.applied.get(key));
 }
 
@@ -163,7 +168,7 @@ beforeEach(async () => {
         },
       },
     },
-    writes: [], offline: false, gate: null, invalid: null, refusal: null, unread: false, applied: new Map(),
+    writes: [], offline: false, gate: null, invalid: null, refusal: null, broken: null, restart: false, unread: false, applied: new Map(),
   };
   vi.stubGlobal("fetch", fakeFetch);
   await forgetOutbox();
@@ -607,6 +612,103 @@ describe("a conflict, wherever the save bar stands", () => {
     await settingsVerbs.save();
 
     expect(textOf(SaveBar)).not.toContain("a changé sur le disque"); // french-ok: the rendered words
+  });
+});
+
+// SAID WHERE THE PERSON IS. The page's notice stands at its top; the save bar is tapped from anywhere on it
+// (played on dev, 2026-12-26: a refused save returned the button to its word and said nothing on screen).
+describe("a save that failed", () => {
+  it("is said at the tap's own place, naming the file and why, and can be asked again", async () => {
+    engine.refusal = { code: "tracker.still_failing", params: { tracker: "a", reason: "key_refused" } };
+    changeSetting(ACTIVE, true);
+    await settingsVerbs.save();
+
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("tracker.json5");
+    expect(said[0]).toContain(i18next.t("settings.trackerReasons.key_refused"));
+  });
+
+  // A PROXY ANSWERS IN ITS OWN SHAPE: HTML, nothing at all, or a JSON of its own, which carries no `status`.
+  it.each([["an HTML page", "<html>502</html>"], ["nothing", ""], ["a JSON of its own", '{"error":"boom"}']])(
+    "is a server's error when the answer is %s, never a network that is gone", async (_case, body) => {
+      engine.broken = { status: 502, body };
+      changeSetting(FREE, 41);
+      await settingsVerbs.save();
+
+      expect(said).toEqual([i18next.t("panels.setting.notSavedToast", {
+        files: "thresholds.json5", reason: i18next.t("refusals.internal") })]);
+      expect(said[0]).not.toContain("Hors connexion"); // french-ok: the defect's words
+      expect(held.size).toBe(0);
+      expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+
+      // TAPPED AGAIN, the server back: it is asked again, and the value is written.
+      engine.broken = null;
+      await settingsVerbs.save();
+      expect(engine.writes).toHaveLength(2);
+      expect(engine.files.thresholds.values["thresholds.free"]).toBe(41);
+      expect(said.at(-1)).toBe(savedWords());
+    });
+
+  it("says a file that moved is not written", async () => {
+    changeSetting(FREE, 41);
+    writtenElsewhere("thresholds");
+    await settingsVerbs.save();
+
+    expect(said).toEqual([i18next.t("panels.setting.conflictToast", { files: "thresholds.json5" })]);
+  });
+
+  it("leaves no notice behind once the edit is cancelled", async () => {
+    engine.broken = { status: 503, body: "" };
+    changeSetting(FREE, 41);
+    await settingsVerbs.save();
+    expect(SETTINGS_STATE.refused.size).toBe(1);
+
+    settingsVerbs.cancelEdit(FREE);
+
+    expect(SETTINGS_STATE.refused.size).toBe(0);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+});
+
+describe("a save after one the network kept", () => {
+  it("asks the server again, and says it saved once it answers", async () => {
+    engine.offline = true;
+    changeSetting(FREE, 41);
+    await settingsVerbs.save();
+    expect(said).toEqual([i18next.t("panels.setting.heldToast", { files: "thresholds.json5" })]);
+
+    engine.offline = false;
+    await settingsVerbs.save();
+
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(41);
+    expect(said.at(-1)).toBe(savedWords());
+    expect(said).toHaveLength(2);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("says the server's error when it is the server that answers one, not the network", async () => {
+    engine.offline = true;
+    changeSetting(FREE, 41);
+    await settingsVerbs.save();
+    engine.offline = false;
+    engine.broken = { status: 502, body: '{"error":"boom"}' };
+
+    await settingsVerbs.save();
+
+    expect(engine.writes).toHaveLength(1);
+    expect(said.at(-1)).toBe(i18next.t("panels.setting.keptByServerToast", {
+      files: "thresholds.json5", reason: i18next.t("refusals.internal") }));
+    expect(SETTINGS_STATE.modifs.get(FREE)).toBe(41);
+  });
+});
+
+describe("a save that leaves a restart owed", () => {
+  it("says so with the file saved", async () => {
+    engine.restart = true;
+    changeSetting(FREE, 41);
+    await settingsVerbs.save();
+
+    expect(said).toEqual([`${savedWords()} ${i18next.t("panels.setting.restartToast")}`]);
   });
 });
 

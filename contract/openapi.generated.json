@@ -654,14 +654,25 @@
       },
       "ConfigurationStatus": {
         "additionalProperties": false,
-        "description": "Whether a restart is owed.\n\nAttributes:\n    restart_required: A process holds something else than what is on disk.\n    processes: Those processes.",
+        "description": "Whether a restart is owed.\n\nAttributes:\n    restart_required: A process holds something else than what is on disk.\n    processes: Those processes.\n    files: The files they have not loaded as they are now, as the catalogue names them; ``.env`` for\n        the secrets.\n    restart_available: A restart can be asked of this server; without it the interface offers none.",
         "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "processes": {
             "items": {
               "$ref": "#/components/schemas/BootProcess"
             },
             "title": "Processes",
             "type": "array"
+          },
+          "restartAvailable": {
+            "title": "Restartavailable",
+            "type": "boolean"
           },
           "restartRequired": {
             "title": "Restartrequired",
@@ -670,7 +681,9 @@
         },
         "required": [
           "restartRequired",
-          "processes"
+          "processes",
+          "files",
+          "restartAvailable"
         ],
         "title": "ConfigurationStatus",
         "type": "object"
@@ -7751,7 +7764,7 @@
       },
       "RescrapeQueued": {
         "additionalProperties": false,
-        "description": "``rescrapeMedia``'s 202: the ask accepted, running or visibly in file.\n\nAttributes:\n    provider: The provider the medium was named at.\n    provider_id: Its id there.\n    queued: Whether the ask waits on the pipeline rather than running now.\n    run_uid: The uid of the request answering the ask (the run to follow once admitted); always set.",
+        "description": "``rescrapeMedia``'s 202: the ask accepted, running or visibly in file.\n\nAttributes:\n    provider: The provider the medium was named at.\n    provider_id: Its id there.\n    queued: Whether the ask waits for something (another run, a tunnel, a command that writes, the\n        pipeline's pause, a supervisor that does not answer).\n    run_uid: The uid of the request answering the ask (the run to follow once admitted); always set.",
         "properties": {
           "provider": {
             "title": "Provider",

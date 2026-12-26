@@ -120,6 +120,7 @@
       "timeout_per_tracker": "Délai d'attente par tracker",
       "search_query_format": "Forme de la requête YouTube",
       "tiers": "Paliers de trackers",
+      "acquire.cadence.tiers": "Fréquence des recherches",
       "preferred_resolution": "Résolution préférée",
       "preferred_codec": "Codec préféré",
       "fallback_codecs": "Codecs acceptés à défaut",
@@ -637,6 +638,8 @@
         "other": "En panne"
       },
       "switchLabel": "Activation de {{tracker}}",
+      "savedOn": "Activation enregistrée : elle prendra effet au redémarrage.",
+      "savedOff": "Désactivation enregistrée : elle prendra effet au redémarrage.",
       "byHand": "Son activation se règle à la main, dans {{file}}.",
       "refusedLead": "Réactivation refusée",
       "legendAlert": "Sous son seuil d'alerte",
@@ -740,6 +743,7 @@
       "published": "Publié par vous",
       "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
+      "deadlineReached": "Échéance atteinte, vérification au prochain relevé",
       "deadlineStates": {
         "owedUndated": "Partage dû, échéance non enregistrée",
         "rulesUnwritten": "Règles de partage de {{tracker}} non renseignées",
@@ -814,6 +818,7 @@
         "ratio": "Ratio du torrent",
         "obligation": "Obligation",
         "deadline": "Échéance",
+        "deadlineReached": "Atteinte, vérification au prochain relevé",
         "unknown": "inconnu",
         "obligationRunning": "en cours",
         "obligationMet": "terminée le {{date}}",
@@ -2644,7 +2649,11 @@
       "restarting": "Redémarrage en cours…",
       "restartUnderWay": " sont en cours de prise en compte : le service s'arrête et repart, et cette page se met à jour dès qu'il répond de nouveau.",
       "restartStillOwed": "Le redémarrage a été demandé, mais après {{seconds}} s le service répond sans avoir redémarré. Réessayez dans un instant.",
-      "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu."
+      "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu.",
+      "restartUnavailable": "Le redémarrage ne peut pas être demandé d'ici : il se fait sur la machine.",
+      "restartBar": "Redémarrage nécessaire",
+      "restartBarFiles": "Pour prendre en compte {{files}}.",
+      "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -3276,7 +3285,11 @@
     "refusedOnSending_other": "{{count}} actions ont été refusées par le serveur à l'envoi.",
     "unsent_one": "Action non envoyée, abandonnée : {{gesture}}. Refaites-la si vous la voulez toujours.",
     "unsent_other": "{{count}} actions non envoyées, abandonnées : {{gestures}}. Refaites-les si vous les voulez toujours.",
-    "acknowledge": "J'ai compris"
+    "acknowledge": "J'ai compris",
+    "sending": "Envoi…",
+    "sentNow": "Envoyé au serveur.",
+    "stillWaiting": "Le serveur ne répond toujours pas : l'action attend encore.",
+    "sendFailed": "L'action attend encore. {{reason}}"
   },
   "navigation": {
     "pages": {
@@ -3432,7 +3445,11 @@
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
       "choices": "Cette liste ne prend que ces noms : {{names}}.",
       "noChoices": "Cette liste ne peut rien recevoir pour l'instant : rien de ce qu'elle nomme n'est configuré.",
-      "close": "Fermer"
+      "close": "Fermer",
+      "notSavedToast": "Non enregistré — {{files}}. {{reason}}",
+      "conflictToast": "Non enregistré — {{files}} a changé sur le disque pendant que vous l'éditiez.",
+      "restartToast": "Redémarrage nécessaire pour en tenir compte.",
+      "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente."
     },
     "sort": {
       "title": "Trier la médiathèque",
@@ -3590,6 +3607,7 @@
       },
       "delete": {
         "headingMany": "Supprimer {{media}} médias ?",
+        "headingSome": "Supprimer {{media}} des {{asked}} médias sélectionnés ?",
         "headingOneTitleMany": "Supprimer « {{title}} » — {{media}} médias ?",
         "headingOne": "Supprimer « {{title}} » ?",
         "fileOne": "{{count}} fichier",
@@ -3598,8 +3616,9 @@
         "otherMany": "et {{count}} autres",
         "exactly": "Voici exactement ce qui serait supprimé :",
         "exactlyUnlessOwed": "Voici ce que contiennent les dossiers visés ; le serveur peut garder ceux dont le partage est encore dû :",
-        "exactlySaveKept": "Voici ce que contiennent les dossiers visés ; ce qui est gardé, dit ci-dessus, ne part pas :",
         "verdictUnread": "Ce que le serveur ferait de cette suppression n'a pas pu être lu. Il garde tout dossier dont le partage est encore dû, et dit ensuite ce qu'il a gardé.",
+        "keptLeadOne": "{{count}} média gardé :",
+        "keptLeadMany": "{{count}} médias gardés :",
         "wouldKeep": " Rien n'en serait supprimé.",
         "wouldKeepHeadingOne": "« {{title}} » serait gardé",
         "wouldKeepHeadingMany": "{{count}} médias seraient gardés",
@@ -3642,14 +3661,15 @@
         "keptHeadingOne": "« {{title}} » est gardé",
         "keptHeadingMany": "{{count}} médias sont gardés",
         "partlyHeading": "Supprimés : {{deleted}} sur {{asked}}",
-        "keptSeedOwed": "Partage dû au tracker jusqu'au {{day}} à {{time}}",
-        "keptSeedOwedUndated": "Partage encore dû au tracker",
+        "keptSeedOwed": "Partage dû au tracker jusqu'au {{day}} à {{time}}.",
+        "keptSeedReached": "Partage dû au tracker : échéance atteinte, vérification au prochain relevé.",
+        "keptSeedOwedUndated": "Partage encore dû au tracker.",
         "keptRulesUnwritten": "Les règles de partage de {{tracker}} ne sont pas renseignées : ses fichiers sont gardés tant qu'elles ne le sont pas.",
         "keptRulesTrackerUnnamed": "son tracker",
         "keptSeedStateUnrecorded": "L'état de son partage n'est pas enregistré : il est relu à chaque suivi des obligations de partage.",
-        "keptDiskUnreachable": "Son disque n'est pas branché",
-        "keptFailed": "La suppression d'un de ses dossiers a échoué",
-        "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement",
+        "keptDiskUnreachable": "Son disque n'est pas branché.",
+        "keptFailed": "La suppression d'un de ses dossiers a échoué.",
+        "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement.",
         "keptSeparator": " — ",
         "keptText": "Ce qui est gardé reste entier : ses fichiers, sa ligne de la médiathèque et son entrée Plex."
       },
@@ -3766,7 +3786,7 @@
       "seasonHeld": "Saison {{season}} de « {{title}} » demandée — en attente du réseau, elle partira au retour.",
       "seasonRefused": "Saison {{season}} de « {{title}} » : la demande n'a pas abouti.",
       "rescrapeAsked": "Métadonnées de « {{title}} » re-demandées aux fournisseurs.",
-      "rescrapeQueued": "Re-scrape de « {{title}} » en file — pipeline en cours.",
+      "rescrapeQueued": "Re-scrape de « {{title}} » en file : il partira dès que le pipeline sera disponible.",
       "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
       "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
       "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
@@ -3841,6 +3861,7 @@
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
         "obligation": "Obligation en cours sur {{tracker}}.",
         "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
+        "obligationReachedBody": " Échéance atteinte, vérification au prochain relevé : la retirer maintenant la clôt sans cette vérification.",
         "obligationUnwritten": "Règles de partage de {{tracker}} non renseignées.",
         "obligationUnwrittenBody": " TorrentMate ne sait donc pas si ce torrent doit encore être partagé. Le retirer arrête son partage, sans pouvoir dire si l'obligation était remplie.",
         "confirm": "Retirer",

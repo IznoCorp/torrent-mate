@@ -50,11 +50,18 @@ function confirmingKept(
   doomed: Doomed[],
   keep: Record<string, [NonNullable<Schemas["LibraryDeletion"]["reason"]>, number | null]>,
 ): void {
-  for (const one of doomed) {
-    const kept = keep[one.title];
-    if (kept !== undefined) window.__mocks?.setDeletionKept(one.ref, kept[0], kept[1]);
-  }
+  const settleWhatStays = () => {
+    for (const one of doomed) {
+      const kept = keep[one.title];
+      if (kept !== undefined) window.__mocks?.setDeletionKept(one.ref, kept[0], kept[1]);
+    }
+  };
+  // SOME OF SEVERAL KEPT: the dialog asks for what the preview says goes and for it alone, so a deletion that keeps
+  // one of what it was asked is one whose reason came between the reading and the act.
+  const all = doomed.every((one) => keep[one.title] !== undefined);
+  if (all) settleWhatStays();
   void openDeleteDialog(doomed).then(() => {
+    if (!all) settleWhatStays();
     let framesLeft = 60;
     const confirm = () => {
       const buttons = document.querySelectorAll<HTMLElement>('[data-part="dialog/button"]');

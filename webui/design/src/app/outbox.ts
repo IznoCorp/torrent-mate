@@ -83,13 +83,16 @@ let depart: Departure | null = null;
 let isFinal: IsFinal = () => false;
 let isUnsent: Unsent = () => null;
 let refreshFor: Refresh = () => undefined;
-let departing = false;
+let running: Promise<void> | null = null;
 // A DEPARTURE ASKED FOR WHILE ONE IS RUNNING is not dropped, it is remembered.
 // A mutation held DURING a run is not in that run's snapshot, and the event
 // that would have sent it was swallowed by the guard — so it would wait for a
 // page reload. Found by adversarial review.
 let departureWanted = false;
 let pendingCount = 0;
+// WHY THE LAST RUN STOPPED, while something still waits: a server that answered an error is not a network that is
+// gone, and whoever says that a write waits has to say which of the two it is.
+let stoppedBy: unknown;
 const listeners = new Set<() => void>();
 
 /** Tells every subscriber that what is waiting has changed. */
@@ -250,68 +253,100 @@ export function unsentDepartures(): readonly UnsentDeparture[] {
  * send one envelope twice before either had forgotten it — which the key would
  * absorb, but a queue that relies on the deduplicator for ordinary operation is
  * a queue with no ordering at all.
+ *
+ * @returns When the run is over — the one under way, for a caller that asks during it: « Envoyer maintenant » is
+ *     busy until then, whichever of the two sends its write.
  */
-export async function departAll(): Promise<void> {
-  if (!depart) return;
-  if (departing) {
+export function departAll(): Promise<void> {
+  if (!depart) return Promise.resolve();
+  if (running !== null) {
     // Remembered, not dropped: whatever asked for this run has a reason the
     // run in progress may already have walked past.
     departureWanted = true;
-    return;
+    return running;
   }
-  departing = true;
-  try {
-    do {
-      departureWanted = false;
-      for (const { key } of await waiting()) {
-        // READ AGAIN: a departure before this one may have amended what it carries.
-        const envelope = (await waiting()).find((one) => one.key === key);
-        if (envelope === undefined) continue;
-        // A DESTROYING WRITE LEAVES NOW OR NOT AT ALL, and this one did not: it is dropped, never
-        // sent, and REMEMBERED, because a delete that silently vanished is the same defect, seen
-        // from the other side, as one that silently ran days later.
-        const unsent = isUnsent(envelope);
-        if (unsent !== null) {
-          // FORGOTTEN BEFORE IT IS SAID: the notice shows once, and a reload — or a crash between the
-          // two — finds nothing left to say it about again.
-          await forget(envelope.key);
-          unsentOnReplay.push({ key: envelope.key, address: `${envelope.method} ${envelope.path}`, ...unsent });
-          pendingCount = Math.max(0, pendingCount - 1);
-          announce();
-          continue;
-        }
-        try {
-          await depart(envelope);
-        } catch (failure) {
-          if (!isFinal(failure)) {
-            // UNREACHABLE, OR AN ANSWER THAT WILL CHANGE — a 503 from a
-            // restarting backend, a 429, a body that could not be read. The run
-            // stops and the envelope stays: going on would send later envelopes
-            // before an earlier one, and the operator's actions have an order
-            // they were made in.
-            departureWanted = false;
-            return;
-          }
-          // FINAL — a 409, a 404, a 422. Sending it again produces the same
-          // answer forever, so left in the queue it would jam every envelope
-          // behind it and the interface would go on showing the operator's
-          // action as applied. It leaves the queue, and it is REMEMBERED,
-          // because a mutation that silently disappeared is the same defect as
-          // one that silently stayed.
-          refusedOnReplay.push(envelope);
-        }
+  running = sendWaiting(depart).finally(() => {
+    running = null;
+    announce();
+  });
+  announce();
+  return running;
+}
+
+/**
+ * Whether a run is sending what waits, now.
+ *
+ * @returns True from the ask to the last answer.
+ */
+export function departing(): boolean {
+  return running !== null;
+}
+
+/**
+ * What stopped the last run with something still waiting.
+ *
+ * @returns The failure the departure was answered with, or what the network threw; undefined once a run got through.
+ */
+export function departureStoppedBy(): unknown {
+  return pendingCount === 0 ? undefined : stoppedBy;
+}
+
+/**
+ * One run: sends everything that waits, oldest first, and again while a run was asked for meanwhile.
+ *
+ * @param send What re-issues an envelope.
+ */
+async function sendWaiting(send: Departure): Promise<void> {
+  stoppedBy = undefined;
+  do {
+    departureWanted = false;
+    for (const { key } of await waiting()) {
+      // READ AGAIN: a departure before this one may have amended what it carries.
+      const envelope = (await waiting()).find((one) => one.key === key);
+      if (envelope === undefined) continue;
+      // A DESTROYING WRITE LEAVES NOW OR NOT AT ALL, and this one did not: it is dropped, never
+      // sent, and REMEMBERED, because a delete that silently vanished is the same defect, seen
+      // from the other side, as one that silently ran days later.
+      const unsent = isUnsent(envelope);
+      if (unsent !== null) {
+        // FORGOTTEN BEFORE IT IS SAID: the notice shows once, and a reload — or a crash between the
+        // two — finds nothing left to say it about again.
         await forget(envelope.key);
+        unsentOnReplay.push({ key: envelope.key, address: `${envelope.method} ${envelope.path}`, ...unsent });
         pendingCount = Math.max(0, pendingCount - 1);
-        // WHAT THE ENVELOPE CHANGED IS NOW STALE IN THE CACHE, and nothing else
-        // will notice: the optimistic write died with the previous document.
-        refreshFor(envelope.path);
         announce();
+        continue;
       }
-      // Anything held DURING the run above is not in the snapshot it read.
-    } while (departureWanted);
-  } finally {
-    departing = false;
-  }
+      try {
+        await send(envelope);
+      } catch (failure) {
+        if (!isFinal(failure)) {
+          // UNREACHABLE, OR AN ANSWER THAT WILL CHANGE — a 503 from a
+          // restarting backend, a 429, a body that could not be read. The run
+          // stops and the envelope stays: going on would send later envelopes
+          // before an earlier one, and the operator's actions have an order
+          // they were made in.
+          departureWanted = false;
+          stoppedBy = failure;
+          return;
+        }
+        // FINAL — a 409, a 404, a 422. Sending it again produces the same
+        // answer forever, so left in the queue it would jam every envelope
+        // behind it and the interface would go on showing the operator's
+        // action as applied. It leaves the queue, and it is REMEMBERED,
+        // because a mutation that silently disappeared is the same defect as
+        // one that silently stayed.
+        refusedOnReplay.push(envelope);
+      }
+      await forget(envelope.key);
+      pendingCount = Math.max(0, pendingCount - 1);
+      // WHAT THE ENVELOPE CHANGED IS NOW STALE IN THE CACHE, and nothing else
+      // will notice: the optimistic write died with the previous document.
+      refreshFor(envelope.path);
+      announce();
+    }
+    // Anything held DURING the run above is not in the snapshot it read.
+  } while (departureWanted);
 }
 
 /**

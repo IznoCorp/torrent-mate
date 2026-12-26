@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import "../../i18n";
 import TRACKERS from "../../mocks/seeds/trackers.json";
-import { activationSetting } from "./activation";
+import { activationSetting, switchEdit } from "./activation";
 import { TrackersTab } from "./trackers-tab";
 import type { Setting, Tracker } from "./queries";
 
@@ -71,6 +71,25 @@ describe("a tracker's activation switch, by the file that holds its setting", ()
     expect(html).toContain(i18next.t("screens.trackers.byHand", { file: "local.json5" }));
     // The row still says its state.
     expect(html).toContain('data-part="trackers/entry"');
+  });
+
+  // PLAYED ON DEV, 2026-12-26: « off » saved, the switch went back to « on » — the running value — and a tap on it
+  // filed « off », which the file already held, so nothing could be saved nor undone from the page.
+  it("shows the value saved while the server runs the other one, says it waits for the restart, and undoes it", () => {
+    const [setting] = inTrackerFile;
+    const savedOff: Setting[] = [{ ...setting, raw: false } as Setting];
+    const running = { ...seeded, enabled: true, disabled: null } as Tracker;
+
+    const html = roster(savedOff);
+    expect(html).toMatch(/aria-checked="false"[^>]*data-part="trackers\/switch"|data-part="trackers\/switch"[^>]*aria-checked="false"/);
+    expect(html).toContain(i18next.t("screens.trackers.savedOff"));
+    expect(i18next.t("screens.trackers.savedOff")).toContain("prendra effet au redémarrage"); // french-ok: the operator's words
+    expect(switchEdit(running, undefined, savedOff[0])).toEqual({ value: true, kept: false });
+    expect(switchEdit(running, { value: true }, savedOff[0])).toEqual({ value: false, kept: false });
+  });
+
+  it("says nothing of a restart when the server runs what the file holds", () => {
+    expect(roster(inTrackerFile)).not.toContain('data-part="trackers/awaits-restart"');
   });
 
   it("draws no switch while the catalogue is unread", () => {

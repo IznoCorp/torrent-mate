@@ -15,6 +15,8 @@ const toasts: string[] = [];
 const sent: unknown[] = [];
 /** What the preview answers; undefined is a read that failed. */
 let preview: unknown[] | undefined = [];
+/** How many rows the membership says each identity names. */
+let rows = 2;
 /** What the delete answers. */
 let deleted: unknown[] = [];
 
@@ -33,7 +35,7 @@ vi.mock("../../lib/query-client", () => ({
       return { media: preview };
     },
     // THE MEMBERSHIP SAYS TWO ROWS: the server's verdict rules, never that count.
-    getQueryData: () => ({ rows: 2, inLibrary: true }),
+    getQueryData: () => ({ rows, inLibrary: true }),
   },
 }));
 vi.mock("../../lib/membership", () => ({
@@ -72,7 +74,8 @@ const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the 
 const OWED_UNTIL = "Partage dû au tracker jusqu'au "; // french-ok: the kept reason, as rendered
 const NOTHING_GOES = "en serait supprimé."; // french-ok: the verdict of a kept medium
 const WOULD_BE_KEPT = "« Yannick » serait gardé"; // french-ok: the heading when nothing would go
-const SAVE_KEPT = "ce qui est gardé, dit ci-dessus, ne part pas"; // french-ok: the lead over a part kept
+const ONE_OF_TWO = "Supprimer 1 des 2 médias sélectionnés ?"; // french-ok: the title counts what goes
+const ONE_KEPT = "1 média gardé :"; // french-ok: what stays, apart
 const IN_TWO = "« Yannick » est rangé dans 2 dossiers ; tous seraient supprimés :"; // french-ok: several folders
 const GONE = "ne sont plus sur les disques"; // french-ok: folders the disks no longer list
 const ROW_ONLY = "« Yannick » retiré de la médiathèque"; // french-ok: the toast when no file went
@@ -102,6 +105,7 @@ describe("the delete dialog over the server's verdict", () => {
     toasts.length = 0;
     sent.length = 0;
     deleted = [];
+    rows = 2;
     preview = [verdict(YANNICK)];
   });
 
@@ -113,7 +117,7 @@ describe("the delete dialog over the server's verdict", () => {
   });
 
   it("names a medium the server would keep with its reason and date, and offers no deletion", async () => {
-    preview = [verdict(YANNICK, { verdict: "keeps", reason: "seed_owed", owedUntil: 1_798_300_000 })];
+    preview = [verdict(YANNICK, { verdict: "keeps", reason: "seed_owed", owedUntil: 4_102_444_800 })];
 
     await openDeleteDialog([YANNICK]);
 
@@ -123,14 +127,27 @@ describe("the delete dialog over the server's verdict", () => {
     expect(buttons()).not.toContain(DELETE);
   });
 
-  it("no longer says « exactly what goes » over a selection of which one would be kept", async () => {
-    preview = [verdict(SAMBRE), verdict(YANNICK, { verdict: "keeps", reason: "disk_unreachable" })];
+  // PLAYED ON DEV, 2026-12-26: titled by both, the kept one listed first, and files that would stay summed.
+  it("is about what goes: its title, its first list, its totals and its request; what stays is said apart", async () => {
+    rows = 1;
+    preview = [verdict(YANNICK, { verdict: "keeps", reason: "disk_unreachable" }), verdict(SAMBRE)];
+    deleted = [{ ref: SAMBRE.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1 }];
 
-    await openDeleteDialog([SAMBRE, YANNICK]);
+    await openDeleteDialog([YANNICK, SAMBRE]);
 
-    expect(body()).toContain(SAVE_KEPT);
-    expect(body()).not.toContain(EXACTLY);
-    expect(buttons()).toContain(DELETE);
+    expect(opened[0].heading).toBe(ONE_OF_TWO);
+    const [first, ...rest] = opened[0].body;
+    expect(first.type === "manifest" && first.entries.map((entry) => entry.text)).toEqual(["Sambre"]);
+    const totals = rest.flatMap((block) => (block.type === "manifest" ? block.entries.map((entry) => entry.value) : []));
+    expect(totals[0]).toMatch(/^1 · 3,7/);
+    expect(totals[2]).toMatch(/^1 /);
+    const said = body();
+    expect(said).toContain(EXACTLY);
+    expect(said.indexOf(ONE_KEPT)).toBeGreaterThan(said.indexOf(EXACTLY));
+    expect(said.indexOf("Yannick")).toBeGreaterThan(said.indexOf(ONE_KEPT));
+    await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
+    // ONE SAID KEPT IS NOT ASKED FOR: its debt met meanwhile, the server would have deleted it.
+    expect(sent).toEqual([SAMBRE]);
   });
 
   it("lists each folder of a medium filed in several, and tells the deletion their count", async () => {
