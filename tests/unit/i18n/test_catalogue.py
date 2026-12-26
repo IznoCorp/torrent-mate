@@ -324,7 +324,6 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
     "cli_core": frozenset(
         {
             "info.providers.line",
-            "pipeline_run.mode_dry_run",
             "pipeline_run.column_ok",
             "pipeline_run.column_err",
             "pipeline_run.status_ok",
@@ -337,10 +336,9 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
             "pipeline.check_row",
         }
     ),
-    # Mode labels kept verbatim (``DRY-RUN``, ``LIVE``, ``APPLY``) and lines made of placeholders and identifiers only.
+    # Mode labels kept verbatim (``LIVE``, ``APPLY``) and lines made of placeholders and identifiers only.
     "cli_library": frozenset(
         {
-            "analyze.mode_dry_run",
             "analyze.mode_live",
             "analyze.rescrape_summary",
             "audit.relink_applied",
@@ -351,7 +349,6 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
             "doctor.schema_version.table_missing_detail",
             "doctor.status_ok",
             "maintenance.mode_apply",
-            "maintenance.mode_dry_run",
             "maintenance.validation_summary",
             "query.attributes_heading",
             "query.deleted_line",
@@ -361,14 +358,12 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
             "reporter.overview",
         }
     ),
-    # Acronyms and column ids, the ``dry-run`` flag word, and the format lines made of placeholders
+    # Acronyms and column ids, and the format lines made of placeholders
     # and the English words the interface keeps (``seeders``) read the same in both languages.
     "cli_acquisition": frozenset(
         {
-            "plex_guard.mode_dry_run",
             "seed.list.col_hash",
             "seed.purge.decision",
-            "spine.dry_run_tag",
             "grab.top_line",
             "follow.list.col_id",
             "follow.list.col_tvdb",
@@ -376,9 +371,7 @@ _IDENTICAL_IN_BOTH_LANGUAGES: dict[str, frozenset[str]] = {
             "follow.list.col_imdb",
             "follow.list.col_active",
             "follow.detect.col_action",
-            "follow.detect.cell_dry_run",
             "follow.series_line",
-            "follow.dry_run_tag",
         }
     ),
     "cli_trailers": frozenset({"column.type"}),
@@ -415,3 +408,21 @@ def test_cli_catalogues_are_translated_not_copied() -> None:
             if fr.get(key) != en.get(key) or key not in fr
         ]
     assert not problems, "\n".join(problems)
+
+
+def test_no_french_value_keeps_the_dry_run_token() -> None:
+    """Journeys of 2026-12-25: a Maintenance command's French output read « DRY-RUN ».
+
+    A French line says « essai à blanc » (« à blanc » as a tag). The option's own name, ``--dry-run``, is what
+    a person types and stays as it is.
+    """
+    import re
+
+    token = re.compile(r"dry[- ]run", re.IGNORECASE)
+    kept = [
+        f"{namespace}.{key}: {french!r}"
+        for namespace in sorted(_namespaces("fr"))
+        for key, french in _catalogue.flatten(_read("fr", namespace)).items()
+        if token.search(french.replace("--dry-run", ""))
+    ]
+    assert not kept, "\n".join(kept)

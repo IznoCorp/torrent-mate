@@ -1,12 +1,12 @@
 {
   "plex_guard": {
-    "help": "Vérifie que Plex a associé chaque élément distribué aux identifiants du pipeline.\n\nL'exécution par défaut est en LECTURE SEULE : elle compare, pour chaque film/série distribué,\nles guids de fournisseur que Plex a résolus aux identifiants canoniques de l'indexeur\n(tmdb pour les films, tvdb pour les séries) et signale chaque désalignement — le dry-run\nn'écrit rien, pas même dans le répertoire de données local. Avec ``--repair``, un\nélément désaligné est ré-associé via l'API Plex (``matches`` → ``match``) ;\nle système de fichiers local et la base de l'indexeur ne sont jamais modifiés.\n\nTolérant aux pannes : Plex hors service, jeton erroné ou dossier que Plex n'a pas encore\nanalysé se dégradent en une ligne de rapport par élément. La vérification ne fait jamais\néchouer l'exécution. Un dry-run n'écrit RIEN (rapport compris — c'est le mode réparation\nqui conserve ``library_plex_guard.json``) ; il émet en revanche des requêtes en lecture\nseule, dont une sonde de résolution par élément désaligné, pour que le rapport puisse\ndistinguer « l'identifiant ne résout rien » de « Plex était hors service ».\n\nExemples :\n    personalscraper plex-guard\n    personalscraper plex-guard --item-id 1600\n    personalscraper plex-guard --repair --item-id 1600",
-    "repair_help": "Applique l'association via l'API Plex (par défaut : dry-run)",
+    "help": "Vérifie que Plex a associé chaque élément distribué aux identifiants du pipeline.\n\nL'exécution par défaut est en LECTURE SEULE : elle compare, pour chaque film/série distribué,\nles guids de fournisseur que Plex a résolus aux identifiants canoniques de l'indexeur\n(tmdb pour les films, tvdb pour les séries) et signale chaque désalignement — l'essai à blanc\nn'écrit rien, pas même dans le répertoire de données local. Avec ``--repair``, un\nélément désaligné est ré-associé via l'API Plex (``matches`` → ``match``) ;\nle système de fichiers local et la base de l'indexeur ne sont jamais modifiés.\n\nTolérant aux pannes : Plex hors service, jeton erroné ou dossier que Plex n'a pas encore\nanalysé se dégradent en une ligne de rapport par élément. La vérification ne fait jamais\néchouer l'exécution. Un essai à blanc n'écrit RIEN (rapport compris — c'est le mode réparation\nqui conserve ``library_plex_guard.json``) ; il émet en revanche des requêtes en lecture\nseule, dont une sonde de résolution par élément désaligné, pour que le rapport puisse\ndistinguer « l'identifiant ne résout rien » de « Plex était hors service ».\n\nExemples :\n    personalscraper plex-guard\n    personalscraper plex-guard --item-id 1600\n    personalscraper plex-guard --repair --item-id 1600",
+    "repair_help": "Applique l'association via l'API Plex (par défaut : essai à blanc)",
     "item_id_help": "Ne vérifie que cet élément, par identifiant en base (répétable), sans passer par le balayage.",
     "no_indexer_db": "Base de l'indexeur introuvable ; lancez d'abord `library-index`.",
     "no_token": "Aucun jeton Plex configuré — rien à comparer.",
     "sign_in_only": "Plex est réservé à la connexion (web.plex_sign_in_only) — rien à comparer.",
-    "mode_dry_run": "DRY-RUN",
+    "mode_dry_run": "ESSAI À BLANC",
     "mode_repair": "RÉPARATION",
     "heading": "Cohérence des associations Plex ({{mode}})...",
     "finding_item": "élément {{item_id}} « {{title}} »",
@@ -105,7 +105,7 @@
       "dry_run_would": "remettrait en file {{rows}} ligne(s) wanted.",
       "done": "{{rows}} ligne(s) wanted remise(s) en file."
     },
-    "dry_run_tag": "dry-run",
+    "dry_run_tag": "à blanc",
     "requeue_no_provenance": "Aucune ligne de provenance pour la capture {{info_hash}}."
   },
   "scrape_resolve": {
@@ -147,12 +147,12 @@
     "reconcile_blind": "ownership_unknown ({{reason}}) : cette passe de recherche n'ouvre ni ne cherche rien.",
     "dry_run_no_store": "Aucun magasin d'acquisition — rien à simuler.",
     "dry_run_empty": "Aucun élément wanted en attente.",
-    "dry_run_title": "Recherche en dry-run :",
+    "dry_run_title": "Recherche à blanc :",
     "dry_run_queue": "{{items}} élément(s) dans la file",
     "dry_run_would_search": "Serait cherché :",
     "dry_run_skipped": "Ignoré par la cadence :",
     "dry_run_would_fall_back": "Passerait aux épisodes (seuil) :",
-    "dry_run_complete": "Dry-run terminé — aucun tracker contacté, aucune écriture effectuée."
+    "dry_run_complete": "Essai à blanc terminé — aucun tracker contacté, aucune écriture effectuée."
   },
   "grab": {
     "help": "Lance la boucle de capture — cherche sur les trackers et ajoute les torrents les mieux classés.",
@@ -270,9 +270,9 @@
       "cell_skipped_dup": "ignoré (doublon)",
       "cell_skipped_covered": "ignoré (saison en cours)",
       "cell_skipped_partial": "ignoré (lecture partielle, saisons non lues : {{seasons}})",
-      "cell_resurrect_dry": "ressusciterait (dry-run)",
+      "cell_resurrect_dry": "ressusciterait (à blanc)",
       "cell_resurrected": "ressuscité",
-      "cell_dry_run": "dry-run",
+      "cell_dry_run": "à blanc",
       "cell_enqueued": "mis en file",
       "cell_ownership_unknown": "propriété inconnue (médiathèque illisible)",
       "ownership_unknown": "{{items}} élément(s) laissé(s) intact(s) (ownership_unknown : {{reason}}) : rien n'a été mis en file, ressuscité ni absorbé."
@@ -283,7 +283,7 @@
     },
     "no_store": "AcquireContext/magasin indisponible.",
     "series_line": "{{title}} (id={{id}})",
-    "dry_run_tag": "(dry-run)",
+    "dry_run_tag": "(à blanc)",
     "backfill": {
       "no_db": "Aucune base d'acquisition configurée.",
       "no_columns": "followed_series n'a pas encore de colonnes poster_url/overview/year (migration d'acquisition 005 non appliquée) — rien à compléter.",
