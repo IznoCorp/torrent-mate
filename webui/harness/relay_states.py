@@ -61,7 +61,7 @@ WHAT IT DOES NOT READ, said before what it does:
     output; a hold asserting a KEY would pass over a resource serving nothing.
   - It does not read the transport. A drop, a backoff, a replay and a refusal
     walked for real are R93's.
-  - It does not read WHAT an event refreshes. That is R91's.
+  - It does not read WHAT an event refreshes.
 """
 import asyncio
 import pathlib

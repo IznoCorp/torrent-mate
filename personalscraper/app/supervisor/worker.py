@@ -604,15 +604,16 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
         # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
         with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]) as recorder:
 
-            def _record(command: str, counts: dict[str, int]) -> None:
+            def _record(command: str, counts: dict[str, int], status: str = "success") -> None:
                 """Append one pass's numbers to the row, when there is one.
 
                 Args:
                     command: The pass's command, the entry's name.
                     counts: Its numbers.
+                    status: What became of the pass.
                 """
                 if recorder is not None:
-                    recorder.record_counts(counts, step=command)
+                    recorder.record_counts(counts, step=command, status=status)
 
             with opener(config, settings, job) as engine:
                 code = run_acquisition_job(job, engine, run_uid=request.uid, record=_record)

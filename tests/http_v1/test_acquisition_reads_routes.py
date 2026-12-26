@@ -156,6 +156,9 @@ class TestReadReleases:
             "seeders": 49,
             "sizeGigabytes": 1.5,
             "score": 99,
+            # The tracker that offers it: a criterion of the score the picker shows, and the account a grab
+            # spends. It was held on the candidate and served nowhere (journeys of 2026-12-25).
+            "tracker": "c411",
             "season": 2,
             "episode": 5,
         }

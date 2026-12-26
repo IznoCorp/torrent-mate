@@ -37,19 +37,21 @@ def test_the_empty_follows_say_how_to_add_one_on_one_line(app_server: AppServer,
     assert_the_app_document(page)
 
 
-def test_the_releases_count_dates_no_search(app_server: AppServer, signed_in_page: Page) -> None:
-    """No server says when it last searched: behind v1 the count states no time."""
+def test_the_releases_of_a_title_nothing_seeks_blame_no_profile(app_server: AppServer, signed_in_page: Page) -> None:
+    """A library film no follow carries: nothing is being acquired, and the screen says that, with no search age.
+
+    It said « 0 candidates kept by the quality profile » and offered to widen the profile, blaming it for an
+    emptiness that is « nothing is sought » (journeys of 2026-12-25).
+    """
     page = signed_in_page
     page.goto(app_server.origin + "/releases/" + app_server.library.movie)
     count = page.locator('[data-part="result/count"]')
-    count.get_by_text("kept by the quality profile").wait_for()
+    count.get_by_text("Nothing is being acquired for this title").wait_for()
 
     assert "min ago" not in count.inner_text()
-    # No candidate: the note heading the end of the screen says so, and asks nothing about « them ».
-    # The page under the screen has its own empty note: this one is the note offering the profile.
-    note = page.locator('[data-part="empty-state"]').filter(has=page.locator("[data-profile]"))
-    note.get_by_text("No release matching the profile.").wait_for()
-    assert "None of them fits?" not in note.inner_text()
+    assert "kept by the quality profile" not in count.inner_text()
+    # The note offering the profile is not drawn: the profile turned nothing down.
+    assert page.locator('[data-part="empty-state"]').filter(has=page.locator("[data-profile]")).count() == 0
 
 
 @pytest.mark.usefixtures("a_recommender")

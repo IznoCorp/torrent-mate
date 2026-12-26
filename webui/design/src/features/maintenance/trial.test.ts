@@ -20,7 +20,7 @@ function rights(carried: string[], forbiddenWrites: string[] = []) {
 }
 
 const MAY = rights(["pipeline.control", "library.delete"]);
-const TRIAL: TrialRead = { degraded: false, trial: { endedAt: ENDED, output: "would delete 2 folders" } };
+const TRIAL: TrialRead = { degraded: false, trial: { runUid: "trial", endedAt: ENDED, output: "would delete 2 folders" } };
 const FACTS = { rights: MAY, unavailable: false, read: TRIAL, failed: false, now: NOW };
 
 describe("« Lancer pour de vrai »", () => {
@@ -63,7 +63,7 @@ describe("the trial read", () => {
 
   it("is the newest successful dry run of the SAME command, with what it wrote", async () => {
     answers([run({ runUid: "old", endedAt: "2026-12-08T13:00:00Z" }), run({ runUid: "new" })]);
-    expect(await asked()).toEqual({ degraded: false, trial: { endedAt: ENDED, output: "two folders" } });
+    expect(await asked()).toEqual({ degraded: false, trial: { runUid: "new", endedAt: ENDED, output: "two folders" } });
     expect(read).toHaveBeenLastCalledWith("/api/v1/pipeline/history/new");
   });
 

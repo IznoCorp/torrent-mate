@@ -18,12 +18,13 @@ import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, ruleNote, runLog, sheetActions } from "../../ui/variants";
 import type { components } from "../../contract/types";
+import { trialDrawnAbove, trialQuery } from "./trial";
 
 type RunDetail = components["schemas"]["RunDetail"];
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
-    commandOutcome: { action: string };
+    commandOutcome: { action: string; underTrial?: boolean };
   }
 }
 
@@ -96,10 +97,12 @@ export function writtenBy(output: string | null): string | null {
  * @param props.uid The run the last ask named, or null when none was asked.
  * @param props.run The run as the server describes it, once read.
  * @param props.failure Why the run could not be read, when its read failed.
+ * @param props.outputAbove Whether the run's output is already drawn above, as the open trial's.
  * @returns The block; nothing before an ask.
  */
 export function CommandOutcomeView(
-  { uid, run, failure }: { uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null },
+  { uid, run, failure, outputAbove = false }:
+  { uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null; outputAbove?: boolean },
 ): ReactElement | null {
   if (uid === null) return null;
   const say = (key: string) => i18next.t(`panels.maintenance.outcome.${key}`);
@@ -125,7 +128,8 @@ export function CommandOutcomeView(
     <div data-part="maintenance/outcome" data-state={run?.outcome ?? "asked"}>
       <p className={ruleNote()} data-part="maintenance/outcome-said">{say(stateKey(run))}</p>
       {run?.error ? <SurfaceError tone="danger" part="maintenance/outcome-error">{run.error}</SurfaceError> : null}
-      {!settled ? null : output ? (
+      {/* ONE RUN'S OUTPUT IS DRAWN ONCE: the open trial's stands above, under « Lancer pour de vrai ». */}
+      {!settled || outputAbove ? null : output ? (
         <pre className={runLog({ inPanel: true })} data-part="maintenance/outcome-output" tabIndex={0}>{output}</pre>
       ) : (
         <p className={ruleNote()} data-part="maintenance/outcome-output">{say("wroteNothing")}</p>
@@ -157,7 +161,10 @@ function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"]
     queryFn: async () => (await read(`${HISTORY}/${uid}`)) as RunDetail,
     enabled: uid !== null,
   });
-  return <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} />;
+  // THE TRIAL THE PANEL HOLDS, read from the cache alone: the block above asks for it.
+  const { data: trial } = useQuery({ ...trialQuery(block.action), enabled: false });
+  const outputAbove = block.underTrial === true && trialDrawnAbove(trial, uid, Date.now());
+  return <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} outputAbove={outputAbove} />;
 }
 
 // KEYED BY THE COMMAND: another command's panel is another block, never this one's outcome.

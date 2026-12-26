@@ -85,26 +85,32 @@ describe("a disk", () => {
   it("says a library disk's free space of its size, against the library disks' floor (row 905)", () => {
     const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12, floorBytes: 400 * GIB });
     expect(row).toMatchObject({ label: "Disk2", value: "bientôt plein", tone: "warning" }); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("335 Go libres sur 4,1 To · seuil 400 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("312 Go libres sur 3,7 To · seuil 400 Go"); // french-ok: the rendered line
   });
 
   it("says the staging's own floor, not the library disks' (row 905)", () => {
     const row = diskRow({ id: "staging", state: "room", freeBytes: 34e9, totalBytes: 1e12, floorBytes: 20 * GIB });
     expect(row.value).toBe("de la place"); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("34 Go libres sur 1,0 To · seuil 20 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("31,7 Go libres sur 931 Go · seuil 20 Go"); // french-ok: the rendered line
   });
 
   it("says the free space and the floor alone when the size is not served", () => {
     const row = diskRow({ id: "Disk1", state: "room", freeBytes: 34e9, totalBytes: null, floorBytes: 20 * GIB });
-    expect(flat(row.secondaryLine)).toBe("34 Go libres · seuil 20 Go"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("31,7 Go libres · seuil 20 Go"); // french-ok: the rendered line
   });
 
   it("prints the floor as the person set it, never the engine's unit rewritten (« seuil 107 Go » for 100)", () => {
     const set = (gigabytes: number) =>
       flat(diskRow({ id: "Disk1", state: "room", freeBytes: 500e9, totalBytes: null, floorBytes: Math.round(gigabytes * GIB) }).secondaryLine);
-    expect(set(100)).toBe("500 Go libres · seuil 100 Go"); // french-ok: the rendered line
-    expect(set(20)).toBe("500 Go libres · seuil 20 Go"); // french-ok: the rendered line
-    expect(set(2.5)).toBe("500 Go libres · seuil 2,5 Go"); // french-ok: the rendered line
+    expect(set(100)).toBe("466 Go libres · seuil 100 Go"); // french-ok: the rendered line
+    expect(set(20)).toBe("466 Go libres · seuil 20 Go"); // french-ok: the rendered line
+    expect(set(2.5)).toBe("466 Go libres · seuil 2,5 Go"); // french-ok: the rendered line
+  });
+
+  it("writes the free space in the floor's unit: under the floor, it reads under it", () => {
+    // 21 decimal gigabytes are under a floor of 20 binary ones: « 21 Go libres · seuil 20 Go » read above it.
+    const row = diskRow({ id: "Disk1", state: "nearly_full", freeBytes: 21e9, totalBytes: null, floorBytes: 20 * GIB });
+    expect(flat(row.secondaryLine)).toBe("19,6 Go libres · seuil 20 Go"); // french-ok: the rendered line
   });
 
   it("says a volume that is not mounted, and invents no figure for it", () => {
@@ -198,7 +204,7 @@ describe("the errors", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ value: "des erreurs", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
-      `14 exécutions sur 425 · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
+      `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
       + "étape « Récupération », une étape a planté"); // french-ok: the rendered line
   });
 

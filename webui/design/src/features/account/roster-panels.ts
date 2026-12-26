@@ -283,6 +283,25 @@ async function setAccess(client: QueryClient, id: string, allowed: boolean): Pro
 }
 
 /**
+ * Asks before an account's access is cut, naming it: the cut closes its sessions at once.
+ *
+ * @param client The cache.
+ * @param id The account.
+ */
+function askToCut(client: QueryClient, id: string): void {
+  const translate = i18next.t.bind(i18next);
+  const name = client.getQueryData<Roster>(accountsQuery.queryKey)?.accounts.find((one) => one.id === id)?.name ?? id;
+  dialog?.open({
+    heading: translate("screens.accounts.access.cutHeading", { name }),
+    body: [{ type: "paragraph", runs: [{ text: translate("screens.accounts.access.cutBody") }] }],
+    actions: [
+      { text: translate("screens.accounts.access.cutConfirm"), tone: "danger", run: () => void setAccess(client, id, false) },
+      { text: translate("screens.accounts.access.cutCancel"), tone: "ghost", dismiss: true },
+    ],
+  });
+}
+
+/**
  * Declares « Comptes »' acts to the tap registry.
  *
  * @param client The cache the roster and the account are read from again.
@@ -294,7 +313,9 @@ export function installRosterVerbs(client: QueryClient): void {
   });
   registerVerb("account-access", (value) => {
     const [id, allowed] = value.split(PART);
-    void setAccess(client, id, allowed === "true");
+    // GIVING ACCESS BACK IS SENT ON THE TAP; cutting it closes every session of the account, and asks first.
+    if (allowed === "true") void setAccess(client, id, true);
+    else askToCut(client, id);
   });
   registerVerb("role-right", (value) => {
     const [id, right, on] = value.split(PART);

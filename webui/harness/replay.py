@@ -32,7 +32,7 @@ WHAT IT HOLDS:
 
 WHAT IT DOES NOT READ, said before what it does:
 
-  - It does not read WHAT an event refreshes. That is R91's, and this rule is
+  - It does not read WHAT an event refreshes, and this rule is
     green with an empty rule table on purpose: the two questions are « did the
     gap heal » and « did the right thing move », and a rule answering both
     answers neither clearly.

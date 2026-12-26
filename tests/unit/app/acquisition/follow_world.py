@@ -8,7 +8,9 @@ The library is a fake: what it holds is set by the test.
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -401,6 +403,16 @@ class FollowWorld:
                 trigger="automatic",
             )
         )
+
+    def attempts(self, wanted_id: int, count: int) -> None:
+        """Write how many searches a wanted row was given.
+
+        Args:
+            wanted_id: The row.
+            count: Its attempts.
+        """
+        with closing(sqlite3.connect(self.acquire_db)) as conn, conn:
+            conn.execute("UPDATE wanted SET attempts = ? WHERE id = ?", (count, wanted_id))
 
     def status(self, wanted_id: int) -> str:
         """A wanted row's status.

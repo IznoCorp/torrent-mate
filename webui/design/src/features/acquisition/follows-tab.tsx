@@ -167,7 +167,7 @@ export function FollowsTab(): ReactElement {
       mediumCardMarkup(descriptorOf(follow, showStatus), follow.status === "pending" && refusedByProfile(follow)
         ? offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } }, follow, rights)
         : undefined),
-      keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.x)}${t(pauseLabel)}</button>`)
+      keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.pause)}${t(pauseLabel)}</button>`)
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"
         ? offered("search-again", `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="resume" data-swipeact="${SEARCH_AGAIN}" data-search-again="${title}">${svgIcon(icons.refresh)}${t("screens.acquisition.swipeSearch")}</button>`)
@@ -219,7 +219,8 @@ export function FollowsTab(): ReactElement {
     content = (
       <SurfaceError subject={t("screens.acquisition.errorFollows")} failure={followsError ?? undefined} />
     );
-  } else if (state.phase === "loading") {
+  } else if (state.phase === "loading" || followsRead === undefined) {
+    // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the loading face, never « Aucun suivi. ».
     content = (
       <div className={sectionClass()} data-part="section"><Skeletons count={5} shape="card" /></div>
     );

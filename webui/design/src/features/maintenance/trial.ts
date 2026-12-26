@@ -17,8 +17,8 @@ const RUNS_SEARCHED = "100";
 /** The options a run asked from here records: none. A trial narrowed by one opens nothing. */
 const NO_OPTIONS = "{}";
 
-/** A successful trial: when it ended (epoch ms), and what it wrote. */
-export type Trial = { endedAt: number; output: string | null };
+/** A successful trial: its run, when it ended (epoch ms), and what it wrote. */
+export type Trial = { runUid: string; endedAt: number; output: string | null };
 
 /** What the history answers of one command's trial; `degraded` when it could not be read. */
 export type TrialRead = { degraded: boolean; trial: Trial | null };
@@ -50,7 +50,7 @@ export function trialQuery(action: string) {
       for (const { runUid, endedAt } of succeeded) {
         const run = await read<Schemas["RunDetail"]>(`/api/v1/pipeline/history/${runUid}`);
         if (run.optionsJson !== NO_OPTIONS) continue;
-        return { degraded: false, trial: { endedAt, output: run.outputTail ?? null } };
+        return { degraded: false, trial: { runUid, endedAt, output: run.outputTail ?? null } };
       }
       return { degraded: false, trial: null };
     },
@@ -90,4 +90,17 @@ export function realRunOf(facts: {
   if (trial === null) return { kind: "noTrial" };
   const closesAt = trial.endedAt + TRIAL_VALID_MS;
   return facts.now < closesAt ? { kind: "open", trial, closesAt } : { kind: "expired", trial };
+}
+
+/**
+ * Whether the block « Lancer pour de vrai » is drawing a run's output above the outcome block.
+ *
+ * @param read The trial read the panel holds, undefined before it lands.
+ * @param uid The run the outcome block is about.
+ * @param now The instant (epoch ms).
+ * @returns True when that run is the open trial, whose output the real-run block prints.
+ */
+export function trialDrawnAbove(read: TrialRead | undefined, uid: string | null, now: number): boolean {
+  const trial = read?.trial;
+  return trial != null && uid !== null && trial.runUid === uid && now < trial.endedAt + TRIAL_VALID_MS;
 }

@@ -107,7 +107,7 @@
       "aliases": "Autres noms acceptés",
       "episode_default_name": "Nom donné à un épisode sans titre",
       "folder_name": "Motif du nom de dossier",
-      "encoding_rules": "Règles d'encodage des noms",
+      "encoding_rules": "Règles d'encodage par genre",
       "allow_synthetic_rename_on_unmatched": "Renommer même sans correspondance",
       "long_title_threshold": "Score de ressemblance exigé pour un titre long (0 à 100)",
       "short_title_length": "Longueur jusqu'à laquelle un titre compte comme court",
@@ -330,7 +330,10 @@
       "newItemAria": "Nouvelle valeur",
       "newItemPlaceholder": "Saisir la valeur à ajouter",
       "undefinedPlaceholder": "non défini",
-      "durationFormat": "format 72h"
+      "durationFormat": "format 72h",
+      "scheduleFormat": "minute heure jour mois jour-de-semaine",
+      "scheduleRefused": "Ce passage n'est pas lisible : il s'écrit en cinq champs, minute, heure, jour du mois, mois et jour de la semaine (« 40 3 * * * » pour tous les jours à 3 h 40). Rien n'a été retenu.",
+      "emptyRow": "Saisissez une valeur avant de valider : une ligne vide n'ajoute rien."
     },
     "topics": {
       "rangement": {
@@ -338,8 +341,8 @@
         "line": "Les disques, les dossiers, et la catégorie dans laquelle chaque média atterrit."
       },
       "nommage": {
-        "title": "Comment ils sont nommés",
-        "line": "Les motifs de renommage et l'encodage des noms de fichiers."
+        "title": "Qualité des fichiers et dossiers de tri",
+        "line": "Les codecs, la résolution, les tailles et les pistes voulus dans la médiathèque, et les sous-dossiers de la zone de tri."
       },
       "acquisition": {
         "title": "Ce qu'on va chercher",
@@ -755,7 +758,8 @@
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
-      "openProfile": "Ouvrir le profil de qualité →"
+      "openProfile": "Ouvrir le profil de qualité →",
+      "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -1311,8 +1315,8 @@
         "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed"
       },
-      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière : {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière : {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "command": {
         "prime": "Amorce d'un suivi",
         "dispatch": "Rangement sur les disques",
@@ -1923,7 +1927,7 @@
         },
         "notices": {
           "heading": "Avis",
-          "holds": "Cette liste garde les connexions à votre compte et, pour un administrateur, un démarrage refusé du moteur. Les notifications envoyées sur vos appareils (disque plein, pipeline, acquisitions) n'y sont pas listées.",
+          "holds": "Cette liste garde les connexions par Plex à votre compte et, pour un administrateur, un démarrage refusé du moteur. Une connexion par mot de passe n'y laisse pas d'avis, et les notifications envoyées sur vos appareils (disque plein, pipeline, acquisitions) n'y sont pas listées.",
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
@@ -2035,9 +2039,9 @@
       "bodyBefore": "Rien n'est servi à ",
       "bodyFallback": "/inconnu",
       "bodyAfter": " — un lien a vieilli, ou l'adresse a été retapée. Rien n'est cassé pour autant.",
-      "toAcquisition": "Aller à Acquisition",
       "allPages": "Voir toutes les pages ",
-      "menuLink": "Menu →"
+      "menuLink": "Menu →",
+      "toPage": "Aller à {{page}}"
     },
     "maintenance": {
       "errorSubject": "les commandes de maintenance",
@@ -2378,7 +2382,11 @@
         "lockedOwn": "Votre propre compte : son accès ne se coupe pas d'ici.",
         "cutDone": "Accès de {{name}} coupé : ses sessions sont fermées.",
         "restored": "Accès de {{name}} rétabli : il peut se connecter de nouveau.",
-        "refused": "Le changement d'accès a été refusé."
+        "refused": "Le changement d'accès a été refusé.",
+        "cutHeading": "Couper l'accès de {{name}} ?",
+        "cutBody": "Ses sessions seront fermées à l'instant et ce compte ne pourra plus se connecter. Le même interrupteur rétablit l'accès.",
+        "cutConfirm": "Couper l'accès",
+        "cutCancel": "Annuler"
       },
       "back": "Comptes",
       "required": "obligatoire",
@@ -3580,29 +3588,29 @@
     },
     "holders": {
       "library": {
-        "read": "Par défaut : Admin, Membre du foyer et Invité Plex.",
+        "read": "Par défaut, tous les rôles le détiennent.",
         "delete": "Par défaut, seul le rôle Admin le détient.",
         "rescrape": "Par défaut, seul le rôle Admin le détient."
       },
       "acquisition": {
-        "request": "Par défaut : Admin, Membre du foyer et Invité Plex.",
-        "follow": "Par défaut : Admin, Membre du foyer et Invité Plex.",
+        "request": "Par défaut : Admin, Membre du foyer et Demandeur.",
+        "follow": "Par défaut : Admin, Membre du foyer et Demandeur.",
         "pilot": {
-          "own": "Par défaut : Admin, Membre du foyer et Invité Plex.",
+          "own": "Par défaut : Admin, Membre du foyer et Demandeur.",
           "any": "Par défaut, seul le rôle Admin le détient."
         },
         "see": {
           "others": "Par défaut, seul le rôle Admin le détient."
         },
         "quality": {
-          "own": "Par défaut : Admin et Membre du foyer."
+          "own": "Par défaut, seul le rôle Admin le détient."
         },
         "pause": {
-          "own": "Par défaut : Admin et Membre du foyer."
+          "own": "Par défaut : Admin, Membre du foyer et Demandeur."
         },
         "reassign": "Par défaut, seul le rôle Admin le détient.",
         "todo": {
-          "view": "Par défaut : Admin et Membre du foyer."
+          "view": "Par défaut : Admin, Membre du foyer et Demandeur."
         }
       },
       "pipeline": {

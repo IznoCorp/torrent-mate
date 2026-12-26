@@ -116,7 +116,7 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     _sample(
         "s6",
         "draupnirr",
-        "Sample.2024.MULTi.2160p.BluRay.x265 — draupnirr (low seed)",
+        "Sample.2024.MULTi.2160p.BluRay.x265 — draupnirr",
         16,
         3,
         0,
@@ -153,7 +153,7 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     _sample(
         "s9",
         "c411",
-        "Demo.2025.VOSTFR.1080p.WEB-DL.x265 — c411 (leech trap)",
+        "Demo.2025.VOSTFR.1080p.WEB-DL.x265 — c411",
         5,
         2,
         15,
@@ -179,7 +179,7 @@ _SAMPLES: tuple[TrackerResult, ...] = (
     _sample(
         "s12",
         "c411",
-        "Demo.2025.VOSTFR.2160p.BluRay.x265 — c411 (FL low seed)",
+        "Demo.2025.VOSTFR.2160p.BluRay.x265 — c411",
         18,
         5,
         0,

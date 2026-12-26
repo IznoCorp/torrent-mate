@@ -43,7 +43,44 @@ PASS_COMMANDS: Final[dict[JobKind, str]] = {
 }
 
 #: Records one pass's numbers on the job's row: the pass's command, then its counts.
-CountsRecorder = Callable[[str, dict[str, int]], None]
+#: The outcome a pass's step is recorded with when the pass is what fails its job.
+STEP_FAILED = "error"
+
+
+class CountsRecorder(Protocol):
+    """Receives one pass's numbers, and what became of the pass."""
+
+    def __call__(self, command: str, counts: dict[str, int], status: str = "success") -> None:
+        """Record one pass.
+
+        Args:
+            command: The pass's command, the step's name.
+            counts: Its numbers.
+            status: The step's outcome: ``success``, or ``error`` when the pass fails the job.
+        """
+        ...
+
+
+def _step_status(failed: bool) -> str:
+    """The outcome a pass's step is recorded with.
+
+    Args:
+        failed: Whether the pass fails its job.
+
+    Returns:
+        ``error`` for a pass that fails the job, ``success`` otherwise.
+    """
+    return STEP_FAILED if failed else "success"
+
+
+def _unrecorded(command: str, counts: dict[str, int], status: str = "success") -> None:
+    """Record nothing: the recorder of a job run with no row.
+
+    Args:
+        command: The pass's command.
+        counts: Its numbers.
+        status: The step's outcome.
+    """
 
 
 def detect_counts(summary: DetectSummary) -> dict[str, int]:
@@ -241,7 +278,7 @@ def run_acquisition_job(
     *,
     run_uid: RunUid,
     clock: Callable[[], float] = time.time,
-    record: CountsRecorder = lambda _command, _counts: None,
+    record: CountsRecorder = _unrecorded,
 ) -> int:
     """Run the passes of *job* through *engine*, each scoped to the job's follow, and settle by what they did.
 
@@ -280,8 +317,11 @@ def run_acquisition_job(
         reconciled = _reconciled_or_blind(engine.before_search, "search", run_uid)
         searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
         _log_pass("search", job, run_uid, asdict(searched))
-        record(PASS_COMMANDS[JobKind.SEARCH], search_counts(searched, reconciled))
-        if searched.unverified and not (searched.available or searched.waiting or searched.abandoned):
+        inconclusive = bool(searched.unverified) and not (searched.available or searched.waiting or searched.abandoned)
+        # The step says what the job says: recorded « success », the run's page read « échoué » over
+        # steps all « faite », and the search that concluded nothing was the one step not to look at.
+        record(PASS_COMMANDS[JobKind.SEARCH], search_counts(searched, reconciled), _step_status(inconclusive))
+        if inconclusive:
             log.error("worker.acquisition_search_inconclusive", uid=run_uid, followed_id=job.followed_id)
             code = 1
     if job.kind in (JobKind.GRAB, JobKind.PRIME):
@@ -293,14 +333,16 @@ def run_acquisition_job(
         reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
         grabbed = _grab(job, engine.grab, run_uid)
         _log_pass("grab", job, run_uid, asdict(grabbed))
-        record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled))
+        not_taken = job.release is not None and not grabbed.grabbed
+        failed = grabbed.refused is not None or not_taken
+        record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(failed))
         if grabbed.refused is not None:
             # No pass ran: zero counts are no « nothing to grab ». The row closes ``error`` and names why.
             log.error(
                 "worker.acquisition_pass_refused", uid=run_uid, followed_id=job.followed_id, reason=grabbed.refused
             )
             raise AcquisitionUnavailable(refused_error(grabbed.refused))
-        if job.release is not None and not grabbed.grabbed:
+        if not_taken:
             # What a person chose was not taken, and no other release stands in for it (DESIGN O-14).
             event = (
                 "worker.acquisition_release_gone" if grabbed.release_gone else "worker.acquisition_release_not_taken"

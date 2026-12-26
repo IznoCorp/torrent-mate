@@ -482,8 +482,12 @@ class FollowService:
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
+            leaver = follow.ask_of(actor.account_id, owner=self._owner())
             left = follow.without_requester(actor.account_id, now, owner=self._owner())
-            self._save(repository, left)
+            # The last leaver's ask stays on the removed row: its floor and its date are what « Annuler »
+            # hands back. Deleted with the requester row, the restore rebuilt a blank ask.
+            in_force = left.in_force(account_rights(self._app_store))
+            repository.save(left, in_force, left_ask=leaver if left.removed_at is not None else None)
             # In the removal's own transaction: a removed follow never stands with an ask no pass takes.
             closed = store.wanted.abandon_untaken(follow.id) if left.removed_at is not None else []
             row = repository.row(follow.id)
@@ -508,7 +512,8 @@ class FollowService:
     def restore(self, actor: Actor, key: AcquisitionKey) -> FollowView:
         """Put back a removed follow as it was, the actor its requester; or take the actor back into a standing one.
 
-        Same row, year, ``addedAt``, search count and open wanted rows; primed when it starts
+        Same row, year, search count and open wanted rows, and — for the account that removed it —
+        the ask it left with: its quality floor, its pause and its ``addedAt``; primed when it starts
         taking work again. Only a FOLLOW is restored: a one-off request, ended or standing, is
         not (it ends with its season, § 2.7). A standing follow takes back an actor that could
         ask for it (``acquisition.request``, ``createFollow``'s own right): no leave is recorded,
@@ -541,9 +546,15 @@ class FollowService:
                 raise refuse_not_restorable(key)
             back = follow.with_requester(actor.account_id, Via.FOLLOW, now, owner=owner)
             if follow.removed_at is not None:
-                # « As it was »: the follow put back keeps its date, which is the restorer's own again.
+                kept = repository.left_ask(follow.id)
                 dated = repository.row(follow.id)
-                if dated is not None:
+                if kept is not None and kept.account_id == actor.account_id:
+                    # « As it was »: the account that left takes back the ask it left with — its floor,
+                    # its pause and the date it asked, which a re-created follow's row no longer says.
+                    back = replace(back, requesters=(kept,))
+                elif dated is not None:
+                    # No ask kept for this account (a follow removed before the ask was kept, or
+                    # restored by another account): the follow put back keeps the row's date.
                     aged = tuple(replace(one, since=dated.added_at) for one in back.requesters)
                     back = replace(back, requesters=aged)
             started = self._save(repository, back)
@@ -976,6 +987,7 @@ class FollowService:
         in_force: InForce = follow.in_force(holds)
         card = self._card(store, row)
         status, aired, owned, next_air = self._status(store, ownership, row, card)
+        added_at = own.since if own is not None and own.since > 0 else row.added_at
         return FollowView(
             key=follow.key.wire,
             title=row.title,
@@ -985,9 +997,16 @@ class FollowService:
             # prime still queued for it verifies nothing, and « Vérification en cours » would hide the pause.
             status=VERIFYING if follow.id in priming and status != PAUSED_STATUS else status,
             show_status=card.series_status if card is not None and row.kind == "show" else None,
-            added_at=own.since if own is not None and own.since > 0 else row.added_at,
+            added_at=added_at,
             next_air_date=next_air,
-            searches=sum(item.attempts for kind in _ROW_KINDS for item in self._rows(store, row, kind)),
+            # Counted since the date it is read beside: a follow removed and followed again keeps the
+            # rows of its first life, and their searches read as made since the new date.
+            searches=sum(
+                item.attempts
+                for kind in _ROW_KINDS
+                for item in self._rows(store, row, kind)
+                if item.last_search_at is not None and item.last_search_at >= added_at
+            ),
             next_search_at=self._next_search_at(store, row),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),

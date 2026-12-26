@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -734,10 +734,27 @@ def _last_pass(
     return row.started_at, outcome_of(row.outcome), row.run_uid
 
 
+def _is_boundary(cron: str, at: float) -> bool:
+    """Whether *at* is a boundary of *cron*: a time the cadence fires at, not an instant between two.
+
+    Args:
+        cron: The cadence.
+        at: The epoch.
+
+    Returns:
+        Whether the cadence fires at that instant.
+    """
+    instant = datetime.fromtimestamp(at)
+    if instant.second or instant.microsecond:
+        return False
+    return next_fire(cron, instant - timedelta(minutes=1)) == instant
+
+
 def _late(cron: str, last_at: float | None, state: ScheduleState | None, now: float) -> bool:
     """Whether the first boundary since the last pass asked or run is over fifteen minutes old.
 
-    A job never run and never watched has nothing to be late against.
+    A job never run and never watched has nothing to be late against. A boundary of the cadence the
+    scheduler wrote as passed without asking (skipped, or its ask refused) does not count as a pass.
 
     Args:
         cron: Its cadence.
@@ -750,9 +767,12 @@ def _late(cron: str, last_at: float | None, state: ScheduleState | None, now: fl
     """
     asked_at = None if state is None else state.last_asked_at
     since = max((at for at in (asked_at, last_at) if at is not None), default=None)
-    if state is not None and asked_at is None:
-        # Never asked: the scheduler owes nothing before the boundary it stands at (it only remembers a job
-        # it meets for the first time), so a last pass from before it watched is no lateness (row 413).
+    if state is not None and (asked_at is None or not _is_boundary(cron, state.last_boundary)):
+        # The scheduler owes nothing before the boundary it stands at, for a job never asked (it only
+        # remembers a job it meets for the first time, row 413) and for a job whose boundary it MOVED: one
+        # switched back on or given another cadence stands at an instant that is no boundary of its cron.
+        # A boundary of the cron written as passed after the last ask is another fact: the scheduler
+        # skipped it or the instance refused its ask, a due pass did not run, and the job reads late.
         since = state.last_boundary if since is None else max(since, state.last_boundary)
     if since is None:
         return False

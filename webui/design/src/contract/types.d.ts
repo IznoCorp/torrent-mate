@@ -2378,6 +2378,8 @@ export interface components {
             sizeGigabytes: number;
             /** @description the ranking score */
             score: number;
+            /** @description the tracker that offers the release, by its configured name: a criterion of the score, and the account whose ratio a grab spends */
+            tracker: string;
             /** @description the season the release is of, 1-based; null for a film (demand SR6) */
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */

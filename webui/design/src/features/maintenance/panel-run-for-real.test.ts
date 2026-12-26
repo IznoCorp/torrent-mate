@@ -14,12 +14,12 @@ import type { RealRun } from "./trial";
 
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
-  heldRights: () => ({ holds: () => true }),
+  heldRights: () => ({ forbidden: [], holds: () => true }),
 }));
 vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state: {} }) }, useUiState: () => ({}) }));
 vi.mock("../../lib/engine-drawing", () => ({ posterArtwork: () => null, useEngineDrawing: () => ({ icons: {} }) }));
 
-const TRIAL = { endedAt: Date.parse("2026-12-08T13:00:00Z"), output: "would delete: Old Movie (1999)" };
+const TRIAL = { runUid: "trial", endedAt: Date.parse("2026-12-08T13:00:00Z"), output: "would delete: Old Movie (1999)" };
 const OPEN: RealRun = { kind: "open", trial: TRIAL, closesAt: TRIAL.endedAt + 30 * 60 * 1000 };
 
 /** The block as markup, over one state. */

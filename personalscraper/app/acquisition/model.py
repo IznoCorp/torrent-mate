@@ -272,6 +272,18 @@ class Follow:
         """
         return self._members(owner)
 
+    def ask_of(self, account: AccountId, *, owner: AccountId) -> Requester | None:
+        """The ask one account holds on the follow, the owner's implied one included.
+
+        Args:
+            account: The account.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            Its ask with its floor, pause and date, or ``None`` when it does not ask.
+        """
+        return self._members(owner)._find(account)
+
     def _find(self, account: AccountId) -> Requester | None:
         """The requester of one account.
 
