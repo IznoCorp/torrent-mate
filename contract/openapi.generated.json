@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "AccountDeleted": {
+        "additionalProperties": false,
+        "description": "``deleteAccount``'s acknowledgement.\n\nAttributes:\n    ok: Always true: the account is gone.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "AccountDeleted",
+        "type": "object"
+      },
       "AccountModel": {
         "additionalProperties": false,
         "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.",
@@ -59,7 +74,7 @@
       },
       "AccountRefModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AccountRef``: an account named by another answer, a requester.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.",
+        "description": "The contract's ``AccountRef``: an account named by another answer, a requester.\n\nAttributes:\n    id: The account's key.\n    name: Its display name; the one it had, once deleted.\n    removed: True for a deleted account; left out for any other.",
         "properties": {
           "id": {
             "title": "Id",
@@ -68,6 +83,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
           }
         },
         "required": [
@@ -404,7 +430,7 @@
       },
       "CardAccountModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CardAccount``: an account a card's ``requesters`` names, with where it asked.\n\nEach requester carries its OWN ``via``: a series one account requested and another follows says\nboth, where the card's single ``requester`` can only name the first asker's (row 586).\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.",
+        "description": "The contract's ``CardAccount``: an account a card's ``requesters`` names, with where it asked.\n\nEach requester carries its OWN ``via``: a series one account requested and another follows says\nboth, where the card's single ``requester`` can only name the first asker's (row 586).\n\nAttributes:\n    id: The account's key.\n    name: Its display name; the one it had, once deleted.\n    removed: True for a deleted account; left out for any other.\n    via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.",
         "properties": {
           "id": {
             "title": "Id",
@@ -413,6 +439,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
           },
           "via": {
             "anyOf": [
@@ -6955,6 +6992,9 @@
           "account.access_admin_only",
           "account.owner_access",
           "account.own_access",
+          "account.delete_admin_only",
+          "account.owner_delete",
+          "account.own_delete",
           "account.admin_owner_only",
           "account.owner_admin",
           "role.unknown",
@@ -7301,7 +7341,7 @@
       },
       "RequesterModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Requester``: who asked for a card's medium, and where.\n\nAttributes:\n    name: The account's display name.\n    via: Where it asked.",
+        "description": "The contract's ``Requester``: who asked for a card's medium, and where.\n\nAttributes:\n    name: The account's display name; the one it had, once deleted.\n    via: Where it asked.",
         "properties": {
           "name": {
             "title": "Name",
@@ -11058,6 +11098,127 @@
       }
     },
     "/accounts/{accountId}": {
+      "delete": {
+        "description": "Delete an account: its sessions end, what it asked for stays.\n\nArgs:\n    account_id: The account.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``{\"ok\": true}``.",
+        "operationId": "deleteAccount",
+        "parameters": [
+          {
+            "description": "the account",
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": {
+              "description": "the account",
+              "title": "Accountid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Delete Account"
+      },
       "patch": {
         "description": "Put an account on its one role.\n\nArgs:\n    account_id: The account.\n    body: The role.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The account, on its new role.",
         "operationId": "updateAccount",
@@ -13645,7 +13806,7 @@
     },
     "/acquisition/journeys/{journeyId}/closure/seen": {
       "post": {
-        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.not_closed``.",
+        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not\n        read too: the answer tells nothing of it.\n    AppConflict: ``journey.not_closed``.",
         "operationId": "dismissClosure",
         "parameters": [
           {
@@ -22522,7 +22683,7 @@
     },
     "/staging/media/{mediaId}/copies": {
       "get": {
-        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``.",
+        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
         "operationId": "readStagedMediaCopies",
         "parameters": [
           {

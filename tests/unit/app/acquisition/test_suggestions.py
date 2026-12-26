@@ -234,12 +234,12 @@ class TestRead:
         )
         service, _ = _service(tmp_path, _Library(movie_tmdb={27205}))
 
-        assert _titles(service.read(_actor(), None).items) == ["the-wire", "no-ids"]
+        assert _titles(service.read(_actor("account-owner"), None).items) == ["the-wire", "no-ids"]
 
     def test_a_followed_show_and_a_followed_film_are_excluded(
         self, store: ConcreteAcquireStore, tmp_path: Path
     ) -> None:
-        """A standing follow holds the id: by TVDB for a show, by TMDB for a film."""
+        """A standing follow of the reader's holds the id: by TVDB for a show, by TMDB for a film."""
         store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Breaking Bad", added_at=1))
         store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=27205), title="Inception", added_at=1, kind="movie"))
         store.suggestions.replace_deck(
@@ -248,7 +248,21 @@ class TestRead:
         service, _ = _service(tmp_path)
 
         # The show row of TMDB 27205 is another medium than the followed film of that number.
-        assert _titles(service.read(_actor(), None).items) == ["27205", "5"]
+        assert _titles(service.read(_actor("account-owner"), None).items) == ["27205", "5"]
+
+    def test_a_follow_the_reader_does_not_read_leaves_the_title_suggested(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Another account's follow hides nothing from an own-only reader, total included; a reader of all is told."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Breaking Bad", added_at=1))
+        store.suggestions.replace_deck([_row("tvdb", "81189"), _row("tvdb", "5")])
+        service, _ = _service(tmp_path)
+
+        page = service.read(_actor(), None)
+        assert _titles(page.items) == ["81189", "5"]
+        assert page.totals is not None and page.totals["show"] == 2
+        everyone = _actor("account-admin", frozenset({Right.ACQUISITION_REQUEST, Right.ACQUISITION_SEE_OTHERS}))
+        assert _titles(service.read(everyone, None).items) == ["5"]
 
     def test_a_removed_follow_and_a_request_row_do_not_exclude(
         self, store: ConcreteAcquireStore, tmp_path: Path
@@ -264,7 +278,7 @@ class TestRead:
         store.suggestions.replace_deck([_row("tvdb", "1"), _row("tvdb", "2"), _row("tvdb", "3")])
         service, _ = _service(tmp_path)
 
-        assert _titles(service.read(_actor(), None).items) == ["1", "2"]
+        assert _titles(service.read(_actor("account-owner"), None).items) == ["1", "2"]
 
 
 class TestTotals:
@@ -289,16 +303,17 @@ class TestTotals:
         """Same filters as the cards, by kind: owned, followed and rejected rows left out of both alike."""
         store.suggestions.replace_deck([_row("tmdb", str(i), "movie" if i % 3 else "show") for i in range(130)])
         store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=4), title="Followed", added_at=1, kind="movie"))
-        rejections = _Rejections({"account-requester": {("tmdb", "9", "show"), ("tmdb", "10", "movie")}})
+        rejections = _Rejections({"account-owner": {("tmdb", "9", "show"), ("tmdb", "10", "movie")}})
         service, _ = _service(tmp_path, _Library(movie_tmdb={1, 2}, show_tmdb={3}), rejections=rejections)
+        reader = _actor("account-owner")
 
-        page = service.read(_actor(), None, limit=7)
+        page = service.read(reader, None, limit=7)
         served = list(page.items)
         while page.after is not None:
-            page = service.read(_actor(), page.after, limit=7)
+            page = service.read(reader, page.after, limit=7)
             served.extend(page.items)
 
-        first = service.read(_actor(), None, limit=7)
+        first = service.read(reader, None, limit=7)
         assert first.totals == {
             "movie": sum(1 for card in served if card.kind == "movie"),
             "show": sum(1 for card in served if card.kind == "show"),

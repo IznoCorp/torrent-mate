@@ -77,6 +77,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // An account's access, cut or given back by an Admin (the operator,
   // 2026-10-04); the caller's role kind is the handler's check, as the reset's.
   setAccountAccess: "accounts.manage",
+  // An account deleted by an Admin (§ 17); its role kind, the owner and the caller are the handler's checks.
+  deleteAccount: "accounts.manage",
   createRole: "accounts.manage",
   updateRole: "accounts.manage",
   // A role nobody holds and nobody starts on (the operator, 2026-10-04; ruling A);

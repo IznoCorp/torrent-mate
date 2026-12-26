@@ -2635,6 +2635,18 @@
         "roleRequired": "Choose the account’s starting role.",
         "chooseRole": "Choose a role…"
       },
+      "accountDelete": {
+        "act": "Delete the account",
+        "deleting": "Deleting…",
+        "heading": "Delete {{name}}'s account?",
+        "body": "Its sessions close at once and the account is gone for good.",
+        "kept": "What it asked for stays and goes on, marked “account deleted”. “Reassign”, on a follow's sheet, gives it to another account.",
+        "plex": "If they sign in with Plex again, a new account is created. To keep them out, cut their access instead.",
+        "confirm": "Delete the account",
+        "cancel": "Cancel",
+        "done": "{{name}}'s account deleted: its requests stay.",
+        "refused": "The account's deletion was refused."
+      },
       "roleDelete": {
         "act": "Delete the role",
         "deleting": "Deleting…",
@@ -2879,6 +2891,7 @@
         "asked": "requested by {{name}}",
         "request": "requested by {{name}}, for this season",
         "requestOfSeason": "requested by {{name}}, for season {{season}}",
+        "removedAccount": "{{name}} (account deleted)",
         "unknown": "unknown origin"
       },
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
@@ -4046,6 +4059,9 @@
       "access_admin_only": "Only an Admin cuts or restores an account's access.",
       "owner_access": "The Plex server owner's access is never cut.",
       "own_access": "Your own access is not cut from here.",
+      "delete_admin_only": "Only an Admin deletes an account.",
+      "owner_delete": "The Plex server owner's account is never deleted.",
+      "own_delete": "Your own account is not deleted from here.",
       "admin_owner_only": "Only the Plex server's owner gives the Admin role.",
       "owner_admin": "The Plex server owner's account never leaves the Admin role."
     },

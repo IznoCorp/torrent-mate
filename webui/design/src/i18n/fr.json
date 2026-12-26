@@ -2635,6 +2635,18 @@
         "roleRequired": "Choisissez le rôle de départ du compte.",
         "chooseRole": "Choisir un rôle…"
       },
+      "accountDelete": {
+        "act": "Supprimer le compte",
+        "deleting": "Suppression…",
+        "heading": "Supprimer le compte de {{name}} ?",
+        "body": "Ses sessions seront fermées à l'instant et le compte disparaîtra pour de bon.",
+        "kept": "Ce qu'il a demandé reste et continue, marqué « compte supprimé ». « Réattribuer », sur la fiche d'un suivi, le confie à un autre compte.",
+        "plex": "S'il se connecte de nouveau avec Plex, un nouveau compte sera créé. Pour l'empêcher d'entrer, coupez plutôt son accès.",
+        "confirm": "Supprimer le compte",
+        "cancel": "Annuler",
+        "done": "Compte de {{name}} supprimé : ses demandes restent.",
+        "refused": "La suppression du compte a été refusée."
+      },
       "roleDelete": {
         "act": "Supprimer le rôle",
         "deleting": "Suppression…",
@@ -2879,6 +2891,7 @@
         "asked": "demandé par {{name}}",
         "request": "demandé par {{name}}, pour cette saison",
         "requestOfSeason": "demandé par {{name}}, pour la saison {{season}}",
+        "removedAccount": "{{name}} (compte supprimé)",
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
@@ -4046,6 +4059,9 @@
       "access_admin_only": "Seul un Admin coupe ou rétablit l'accès d'un compte.",
       "owner_access": "L'accès du propriétaire du serveur Plex ne se coupe jamais.",
       "own_access": "Votre propre accès ne se coupe pas d'ici.",
+      "delete_admin_only": "Seul un Admin supprime un compte.",
+      "owner_delete": "Le compte du propriétaire du serveur Plex ne se supprime jamais.",
+      "own_delete": "Votre propre compte ne se supprime pas d'ici.",
       "admin_owner_only": "Seul le propriétaire du serveur Plex donne le rôle Admin.",
       "owner_admin": "Le compte du propriétaire du serveur Plex ne quitte jamais le rôle Admin."
     },

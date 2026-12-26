@@ -29,6 +29,7 @@ DESTROYING = frozenset(
         "askReplacement",
         "continueStagedMedia",
         "cutCrossSeed",
+        "deleteAccount",
         "deleteFollow",
         "deleteLibraryItems",
         "deleteRole",

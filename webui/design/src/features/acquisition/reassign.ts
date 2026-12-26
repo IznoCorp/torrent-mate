@@ -22,6 +22,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { rightsOf } from "../../lib/rights";
 import { accountsQuery, roleLabel } from "../../lib/account";
 import { heldAcquisition } from "./act-rights";
+import { requesterName } from "./card-markup";
 import { followsQuery } from "./queries";
 import { queueKey } from "../../lib/queue";
 
@@ -46,14 +47,24 @@ export function eligibleAccounts(
 }
 
 /**
+ * Whose request moves: a removed account's first — nobody is left to act on it —, else the first to have asked.
+ *
+ * @param requesters Who asked for the acquisition.
+ * @returns The requester, or undefined when nobody asked.
+ */
+function movedOff<Asker extends { removed?: boolean }>(requesters: readonly Asker[]): Asker | undefined {
+  return requesters.find((one) => one.removed) ?? requesters[0];
+}
+
+/**
  * The accounts an acquisition could be handed to: those that see it, but for the one that asked.
  *
  * @param roster Every account.
- * @param requesters Who asked for the acquisition, the first being whose request moves.
+ * @param requesters Who asked for the acquisition.
  * @returns The accounts the chooser lists; none when nobody asked.
  */
-function receivers(roster: Schemas["Roster"], requesters: readonly { id: string }[]): Schemas["AccountSummary"][] {
-  const from = requesters[0];
+function receivers(roster: Schemas["Roster"], requesters: readonly { id: string; removed?: boolean }[]): Schemas["AccountSummary"][] {
+  const from = movedOff(requesters);
   return from === undefined ? [] : eligibleAccounts(roster, requesters).filter((one) => one.id !== from.id);
 }
 
@@ -87,14 +98,14 @@ function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | nu
   if (roster === undefined) return null;
   const [kind, title, key = ""] = subject.split(PART);
   const requesters = heldAcquisition(title).requesters ?? [];
-  const from = requesters[0];
+  const from = movedOff(requesters);
   const translate = i18next.t.bind(i18next);
   const choices = receivers(roster, requesters);
   return {
     address: "reassign:" + subject,
     title: translate("panels.reassign.title", { title }),
     blocs: [
-      { type: "note", text: from ? translate("panels.reassign.note", { name: from.name }) : translate("panels.reassign.empty") },
+      { type: "note", text: from ? translate("panels.reassign.note", { name: requesterName(from) }) : translate("panels.reassign.empty") },
       choices.length
         ? {
             type: "actions",

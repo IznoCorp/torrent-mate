@@ -15,6 +15,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.accounts import (
+    AccountDeleted,
     AccountSummaryModel,
     CreateAccountBody,
     CreateRoleBody,
@@ -175,6 +176,32 @@ def set_account_access(
     return AccountSummaryModel.from_view(
         app_services.accounts.set_account_access(signed_in, account_id, allowed=body.sign_in_allowed)
     )
+
+
+@router.delete(
+    "/accounts/{accountId}",
+    operation_id="deleteAccount",
+    response_model=AccountDeleted,
+    status_code=200,
+    responses=_NAMED_RESPONSES,
+)
+def delete_account(
+    account_id: Annotated[str, Path(alias="accountId", description="the account")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> AccountDeleted:
+    """Delete an account: its sessions end, what it asked for stays.
+
+    Args:
+        account_id: The account.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        ``{"ok": true}``.
+    """
+    app_services.accounts.delete_account(signed_in, account_id)
+    return AccountDeleted(ok=True)
 
 
 @router.post(

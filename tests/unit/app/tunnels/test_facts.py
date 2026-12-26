@@ -55,7 +55,7 @@ def _facts(config: Config, **extra: Any) -> AcquireFacts:
     """
     return AcquireFacts(
         open_store=lambda: build_acquire_store(config.acquire),
-        name_of=lambda account: f"name of {account}",
+        name_of=lambda account: (f"name of {account}", False),
         owner=lambda: _OWNER,
         **extra,
     )

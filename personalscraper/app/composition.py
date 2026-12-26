@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
@@ -959,6 +960,7 @@ def _build_tunnel_services(
     """
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
@@ -988,17 +990,7 @@ def _build_tunnel_services(
     # ONE TITLE PER MEDIUM (row 811): built once, so the cards of one read share one read of the library.
     titles = _one_title(index_db)
 
-    def name_of(account: AccountId) -> str:
-        """An account's display name.
-
-        Args:
-            account: Its key.
-
-        Returns:
-            Its name; its key when the account is gone.
-        """
-        found = app_store.accounts.account(account)
-        return found.name if found is not None else account
+    name_of = partial(requester_name, app_store)
 
     def owner() -> AccountId:
         """The account unattended acts are attributed to: the system actor's (ruling 9).
@@ -1030,7 +1022,7 @@ def _build_tunnel_services(
             ),
             client if client is not None else _NoDownloads(),
             StagingTree(config),
-            owner=CardRequester(owner_id, name_of(owner_id), RequesterVia.QBITTORRENT),
+            owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
             trackers=AcquireTrackers(
                 open_store=lambda: build_acquire_store(config.acquire),
@@ -1285,8 +1277,10 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.completeness import (  # noqa: PLC0415 — idem
         FollowCompleteness,
     )
+    from personalscraper.app.acquisition.follow_repository import FollowRepository  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.model import FollowId  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.owned_copy import OwnedCopyReader, filing_authority  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.ranking import RankingPreview  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.recommendation_sources import (  # noqa: PLC0415 — idem
@@ -1336,6 +1330,20 @@ def _build_acquisition_services(
             The reader, inert until first lookup.
         """
         return IndexerOwnershipChecker(index_db)
+
+    def reads_follow(reader: Actor, row: FollowedSeries) -> bool:
+        """Whether an account reads a follow: its own, or every one with ``acquisition.see.others``.
+
+        Args:
+            reader: The account.
+            row: The follow's row.
+
+        Returns:
+            :meth:`Follow.readable_by`'s answer; ``False`` for a row gone meanwhile.
+        """
+        with closing(open_store()) as store:
+            follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
+        return follow is not None and follow.readable_by(reader, owner())
 
     held_films = IndexedFilms(LibraryIndex(index_db))
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
@@ -1422,6 +1430,7 @@ def _build_acquisition_services(
             follows=_PerCallFollowLookup(open_store),
             owned_copy=owned_copies.owned_copy,
             titles=titles,
+            reads=reads_follow,
         ),
         suggestions=Suggestions(
             open_store=open_store,

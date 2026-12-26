@@ -104,7 +104,7 @@ class TestFreshFile:
 
     def test_reaches_version_twenty_one(self, fresh: sqlite3.Connection) -> None:
         """Every migration applied."""
-        assert fresh.execute("PRAGMA user_version").fetchone()[0] == 30
+        assert fresh.execute("PRAGMA user_version").fetchone()[0] == 31
 
     def test_seeds_the_five_roles_with_their_kinds_and_no_name(self, fresh: sqlite3.Connection) -> None:
         """The maquette's five roles; a seeded role carries no name (its id is translated by the interface)."""

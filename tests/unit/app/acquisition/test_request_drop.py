@@ -112,7 +112,7 @@ def _listed(world: FollowWorld) -> set[int]:
     Returns:
         Their ids.
     """
-    facts = AcquireFacts(open_store=world.open_store, name_of=str, owner=lambda: OWNER)
+    facts = AcquireFacts(open_store=world.open_store, name_of=lambda account: (account, False), owner=lambda: OWNER)
     return {one.wanted_id for one in facts.open_acquisitions()}
 
 

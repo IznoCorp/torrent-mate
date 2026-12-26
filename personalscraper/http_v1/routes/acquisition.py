@@ -458,6 +458,7 @@ def set_acquisition_pause(
     "/acquisition/requesters/reassign",
     operation_id="reassignRequester",
     response_model=Requesters,
+    response_model_exclude_unset=True,
     status_code=200,
     responses=_FOLLOW_RESPONSES,
 )

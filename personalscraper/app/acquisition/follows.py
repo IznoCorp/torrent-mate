@@ -61,6 +61,7 @@ from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.model import RemovedAccount
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -120,6 +121,7 @@ __all__ = [
     "account_rights",
     "binary_gigabytes",
     "prime",
+    "requester_name",
 ]
 
 #: The card status a follow reads while a ``prime`` of it is queued or running (v0's card, DESIGN § 2.3).
@@ -182,11 +184,13 @@ class AccountRef:
 
     Attributes:
         id: The account's key.
-        name: Its display name; its key when the account is gone.
+        name: Its display name; the one it had when it was deleted, its key when nothing names it.
+        removed: The account was deleted.
     """
 
     id: AccountId
     name: str
+    removed: bool = False
 
 
 @dataclass(frozen=True)
@@ -336,12 +340,30 @@ def prime(follow_id: FollowId) -> AcquisitionJob:
     return AcquisitionJob(JobKind.PRIME, followed_id=int(follow_id))
 
 
+def requester_name(app_store: AppStore, account: AccountId) -> tuple[str, bool]:
+    """How the account that asked for a medium is named, deleted or not.
+
+    Args:
+        app_store: The environment's ``app.db``.
+        account: Its key.
+
+    Returns:
+        Its name and whether the account was deleted; the key itself for one nothing names.
+    """
+    found = app_store.accounts.account(account)
+    if found is not None:
+        return found.name, False
+    removed = app_store.accounts.removed_account(account)
+    return (account, False) if removed is None else (removed.name, True)
+
+
 def account_rights(app_store: AppStore) -> RightCheck:
     """Whether an account's ROLE holds a right, read from ``app.db`` once per account.
 
     The role alone decides (Admin holds every right): what is in force on a follow is the
-    requesters' standing, not the instance's ceiling, which refuses the writes themselves. An
-    account or a role that no longer exists holds nothing.
+    requesters' standing, not the instance's ceiling, which refuses the writes themselves. A
+    deleted account keeps the floors and the pauses it had set, when its role had put them in force:
+    a deletion starts no follow. Any other account or role that no longer exists holds nothing.
 
     Args:
         app_store: The environment's ``app.db``.
@@ -350,6 +372,7 @@ def account_rights(app_store: AppStore) -> RightCheck:
         The check, memoised for the call it is made for.
     """
     roles: dict[AccountId, tuple[bool, frozenset[Right]] | None] = {}
+    removed: dict[AccountId, RemovedAccount | None] = {}
 
     def holds(account: AccountId, right: Right) -> bool:
         """Whether one account's role holds one right.
@@ -365,6 +388,11 @@ def account_rights(app_store: AppStore) -> RightCheck:
             found = app_store.accounts.account(account)
             role = app_store.roles.role(found.role_id) if found is not None else None
             roles[account] = None if role is None else (role.is_admin, role.rights)
+            if found is None:
+                removed[account] = app_store.accounts.removed_account(account)
+        gone = removed.get(account)
+        if gone is not None:
+            return gone.holds(right)
         standing = roles[account]
         return standing is not None and (standing[0] or right in standing[1])
 
@@ -1094,10 +1122,7 @@ class FollowService:
             # A consequence of the move, not the reassigning actor's act: the system asks it (as the rights'
             # re-projection does), so it needs no ``acquisition.pilot.any`` of them and says whose it is.
             self._ask_prime(self._system(), follow.id, RunTrigger.SYSTEM)
-        return tuple(
-            AccountRef(id=one.account_id, name=self._name(one.account_id))
-            for one in moved.requesters_or_owner(self._owner())
-        )
+        return tuple(self._ref(one.account_id) for one in moved.requesters_or_owner(self._owner()))
 
     @requires("runMaintenanceAction")
     def reproject(self, actor: Actor) -> int:
@@ -1384,17 +1409,17 @@ class FollowService:
                 primed.add(job.followed_id)
         return primed
 
-    def _name(self, account: AccountId) -> str:
-        """An account's display name.
+    def _ref(self, account: AccountId) -> AccountRef:
+        """Name a requester.
 
         Args:
             account: Its key.
 
         Returns:
-            Its name; its key when the account is gone.
+            Its name; for a deleted account the name it had, said removed.
         """
-        found = self._app_store.accounts.account(account)
-        return found.name if found is not None else account
+        name, removed = requester_name(self._app_store, account)
+        return AccountRef(id=account, name=name, removed=removed)
 
     def _view(
         self,
@@ -1473,7 +1498,7 @@ class FollowService:
             owned=owned,
             ids=row.media_ref,
             poster=card.poster_url if card is not None else None,
-            requesters=tuple(AccountRef(id=one.account_id, name=self._name(one.account_id)) for one in requesters),
+            requesters=tuple(self._ref(one.account_id) for one in requesters),
             own_quality=own.floor if own is not None else None,
             quality=in_force.floor,
             own_paused=own.paused if own is not None else False,

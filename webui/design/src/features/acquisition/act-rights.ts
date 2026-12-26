@@ -128,14 +128,14 @@ export function offeredFeet(
  * @param title The acquisition's title.
  * @returns It, with its requesters, or with none when no list read names it.
  */
-export function heldAcquisition(title: string): { requesters?: readonly { id: string; name: string }[] } {
+export function heldAcquisition(title: string): { requesters?: readonly { id: string; name: string; removed?: boolean }[] } {
   const client = sharedQueryClient;
   if (client === undefined) return {};
   // EVERY WORLD'S FOLLOWS: they are cached per world, and a title's requesters
   // are the same in each.
-  const follows = client.getQueriesData<{ title: string; requesters?: { id: string; name: string }[] }[]>(
+  const follows = client.getQueriesData<{ title: string; requesters?: { id: string; name: string; removed?: boolean }[] }[]>(
     { queryKey: ["/api/v1/acquisition/followed"] }).flatMap(([, answer]) => answer ?? []);
-  const queues = client.getQueriesData<Record<string, { title: string; requesters?: { id: string; name: string }[] }[]>>(
+  const queues = client.getQueriesData<Record<string, { title: string; requesters?: { id: string; name: string; removed?: boolean }[] }[]>>(
     { queryKey: ["/api/v1/acquisition/to-handle"] }).map(([, answer]) => answer ?? {});
   const rows = [...follows, ...queues.flatMap((queue) => Object.values(queue).flat())];
   return rows.find((row) => row.title === title) ?? {};

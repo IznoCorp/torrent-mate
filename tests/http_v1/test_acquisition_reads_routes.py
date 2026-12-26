@@ -440,9 +440,20 @@ class TestSearchProviders:
         """The follow store is read, by id, and flags the result it holds."""
         acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=603), title="Matrix", added_at=1, kind="movie"))
 
-        results = v1_client(rights=_REQUEST).get("/acquisition/search", params={"query": "matrix"}).json()["results"]
+        reader = v1_client(rights=_REQUEST | {Right.ACQUISITION_SEE_OTHERS})
+        results = reader.get("/acquisition/search", params={"query": "matrix"}).json()["results"]
 
         assert {r["title"]: r["followed"] for r in results} == {"The Matrix": True, "Severance": False}
+
+    def test_another_accounts_follow_is_not_told(
+        self, v1_client: Callable[..., TestClient], tmdb: _Tmdb, acquire: ConcreteAcquireStore
+    ) -> None:
+        """An account that reads its own follows only may still add the title: its neighbour's follow is not named."""
+        acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=603), title="Matrix", added_at=1, kind="movie"))
+
+        results = v1_client(rights=_REQUEST).get("/acquisition/search", params={"query": "matrix"}).json()["results"]
+
+        assert {r["title"]: r["followed"] for r in results} == {"The Matrix": False, "Severance": False}
 
     def test_a_page_holds_twenty_results_and_the_total_says_how_many_there_are(
         self, v1_client: Callable[..., TestClient], tmdb: _Tmdb
@@ -926,8 +937,8 @@ class TestReadSuggestions:
         _deck(acquire, 3)
         acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="Title 1", added_at=1, kind="show"))
 
-        served = v1_client(rights=_REQUEST).get("/acquisition/suggestions").json()["suggestions"]
-        titles = [c["title"] for c in served]
+        reader = v1_client(rights=_REQUEST | {Right.ACQUISITION_SEE_OTHERS})
+        titles = [c["title"] for c in reader.get("/acquisition/suggestions").json()["suggestions"]]
 
         assert titles == ["Title 2", "Title 3"]
 

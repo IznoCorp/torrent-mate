@@ -264,6 +264,21 @@ export function accountRoutes(): MockRoute[] {
       roster.setAccess(account.id, allowed);
       return summary(account);
     }),
+    route("deleteAccount", DELETE, "/accounts/{accountId}", (request) => {
+      // ADMIN ONLY, CHECKED FIRST, as the access; the owner, the caller and the last Admin stay.
+      if (callerRole().kind !== ADMIN)
+        return refused(FORBIDDEN, "only an Admin deletes an account", "account.delete_admin_only");
+      const account = heldAccounts().find((one) => one.id === request.parameters.accountId);
+      if (account === undefined) return refused(MISSING, "no account carries that id", "account.unknown");
+      if (account.signInKind === "owner")
+        return refused(FORBIDDEN, "the owner's account is never deleted", "account.owner_delete");
+      if (account.id === signedInId())
+        return refused(FORBIDDEN, "an Admin never deletes its own account", "account.own_delete");
+      if (!keepsAnAdmin(heldAccounts().filter((one) => one.id !== account.id)))
+        return refused(CONFLICT, "no account would be left on the Admin role", "account.last_admin");
+      roster.removeAccount(account);
+      return { ok: true };
+    }),
     route("createRole", POST, "/roles", (request) => {
       const rights = (field(request.body, "rights") as Right[] | undefined) ?? [];
       // THE NAME IS TYPED, NEVER MADE UP (the operator, 2026-10-04), and no two

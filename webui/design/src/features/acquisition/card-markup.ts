@@ -80,7 +80,7 @@ export type MediumCard = {
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
-  requesters?: { id: string; name: string; via?: string }[];
+  requesters?: { id: string; name: string; via?: string; removed?: boolean }[];
   /** Put in the staging area by hand: nobody asked, and its subtitle says so. */
   droppedByHand?: boolean;
   /** The medium's ladder — the same list its journey sheet reads. */
@@ -391,6 +391,16 @@ const ASKED = "asked";
 const KNOWN_VIA = new Set(["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"]);
 
 /**
+ * How a requester is named: a deleted account keeps the name it had, said to be removed (§ 17).
+ *
+ * @param one The requester.
+ * @returns Its name, in words.
+ */
+export function requesterName(one: { name: string; removed?: boolean }): string {
+  return one.removed ? i18next.t("surfaces.card.requester.removedAccount", { name: one.name }) : one.name;
+}
+
+/**
  * The line saying where an acquisition came from — ONE composition, read by its
  * card and by its panel, which carries it whole where the card truncates it.
  *
@@ -414,8 +424,8 @@ export function originLine(
     via === "request" && medium.season != null
       ? i18next.t("surfaces.card.requester.requestOfSeason", { name, season: medium.season })
       : i18next.t(`surfaces.card.requester.${via}`, { name });
-  const names = (list: readonly { name: string }[]) =>
-    new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(list.map((one) => one.name));
+  const names = (list: readonly { name: string; removed?: boolean }[]) =>
+    new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(list.map(requesterName));
   const requesters = medium.requesters ?? [];
   // THE REQUESTERS ARE WHO ASKED, each saying where: one segment per `via`, in the order
   // the answer lists them, joined by a middle dot (the line already uses it as its separator).

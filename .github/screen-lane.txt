@@ -3,6 +3,7 @@
 # One glob per line, repository-relative. The outbox that replays held writes is listed with them.
 
 webui/design/src/features/account/account-create-screen.tsx
+webui/design/src/features/account/account-delete.ts
 webui/design/src/features/account/panel-account-password.tsx
 webui/design/src/features/account/roster-panels.ts
 webui/design/src/features/acquisition/abandon-verb.ts

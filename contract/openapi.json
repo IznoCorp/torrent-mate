@@ -8081,6 +8081,71 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
+      },
+      "delete": {
+        "operationId": "deleteAccount",
+        "x-rights": "accounts.manage",
+        "summary": "Delete an account; what it asked for stays",
+        "description": "An Admin in « Comptes » deletes an account, after a confirmation that names it. ITS SESSIONS END WITH IT: its next request answers 401 `auth.required`, and its devices, notices, push choices and Plex link go too. WHAT IT ASKED FOR STAYS (§ 17): its follows and its requests stand, with the quality and the pauses it had set on them, and every answer that names it says `removed: true` beside the name it had; « Réattribuer » (`reassignRequester`) gives them to another account. THREE ACCOUNTS ARE NEVER DELETED: the Plex server's owner, refused `account.owner_delete`; the caller's own, refused `account.own_delete`; the last on the Admin role, refused 409 `account.last_admin`. ADMIN ONLY, as `setAccountAccess`: a caller whose role is not Admin is refused `account.delete_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404). A person of the managed Plex server who signs in again is given a new account: keeping them out is `setAccountAccess`.",
+        "tags": [
+          "authentication"
+        ],
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the account"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "it is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: no account but the Plex owner exists yet (§ 17). The layer removes the account it holds and ends its sessions; the acquisitions that name it keep it, said removed"
       }
     },
     "/roles": {
@@ -14266,6 +14331,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "true when the account was deleted (`deleteAccount`): what it asked for stays, and `name` is the one it had. The interface says beside it that the account is removed; absent reads as false"
           }
         },
         "required": [
@@ -14293,6 +14362,10 @@
               "requestRemoved"
             ],
             "description": "where this account asked: `follow` (it follows the medium), `qbittorrent` (added directly in the download client), `request` (asked once, for one season), `followRemoved` or `requestRemoved` (that follow or request was removed: the account holds the row, the owner when no requester is left, and asks nothing now)"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "true when the account was deleted (`deleteAccount`): what it asked for stays, and `name` is the one it had. The interface says beside it that the account is removed; absent reads as false"
           }
         },
         "required": [
@@ -15323,6 +15396,9 @@
           "account.access_admin_only",
           "account.owner_access",
           "account.own_access",
+          "account.delete_admin_only",
+          "account.owner_delete",
+          "account.own_delete",
           "account.admin_owner_only",
           "account.owner_admin",
           "role.unknown",

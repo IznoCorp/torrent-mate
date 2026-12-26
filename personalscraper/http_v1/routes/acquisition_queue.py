@@ -367,10 +367,13 @@ def dismiss_closure(
         The acknowledgement; a closure already seen answers the same.
 
     Raises:
-        AppBadRequest: ``request.invalid`` naming ``journeyId``.
+        AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not
+            read too: the answer tells nothing of it.
         AppConflict: ``journey.not_closed``.
     """
     with _answered():
+        if app_services.tunnels.cards().journey(signed_in, TunnelId(journey_id)) is None:
+            raise TunnelNotFound(f"no tunnel {journey_id} the account reads")
         app_services.tunnels.tunnels.dismiss_closure(signed_in, TunnelId(journey_id))
     return Acknowledged(ok=True)
 

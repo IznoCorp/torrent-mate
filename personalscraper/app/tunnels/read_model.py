@@ -194,13 +194,15 @@ class CardRequester:
 
     Attributes:
         account_id: The account.
-        name: Its display name.
+        name: Its display name; the one it had, once deleted.
         via: Where it asked.
+        removed: The account was deleted.
     """
 
     account_id: AccountId
     name: str
     via: RequesterVia
+    removed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

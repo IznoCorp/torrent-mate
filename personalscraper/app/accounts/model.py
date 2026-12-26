@@ -185,6 +185,28 @@ class Account:
         if self.id == by:
             raise AppForbidden("An Admin never cuts its own access.", code=RefusalCode.ACCOUNT_OWN_ACCESS)
 
+    def check_deletable(self, *, by: AccountId, role: Role, admins: int) -> None:
+        """Refuse deleting an account that must stay.
+
+        Order: the Plex server's owner, the fallback door and the one who gives Admin; the caller's own
+        account; the last one on the Admin role.
+
+        Args:
+            by: The caller's account.
+            role: The role the account holds.
+            admins: How many accounts hold the Admin role.
+
+        Raises:
+            AppForbidden: ``account.owner_delete``, then ``account.own_delete``.
+            AppConflict: ``account.last_admin``.
+        """
+        if self.sign_in_kind is SignInKind.OWNER:
+            raise AppForbidden("The server owner's account is never deleted.", code=RefusalCode.ACCOUNT_OWNER_DELETE)
+        if self.id == by:
+            raise AppForbidden("An Admin never deletes its own account.", code=RefusalCode.ACCOUNT_OWN_DELETE)
+        if role.is_admin and admins <= 1:
+            raise AppConflict("No account would be left on the Admin role.", code=RefusalCode.ACCOUNT_LAST_ADMIN)
+
     def check_leaves_admin(self, *, current: Role, target: Role, admins: int) -> None:
         """Refuse a role change that takes the Admin role from whom it must stay with.
 
@@ -223,6 +245,55 @@ class Account:
             )
         if kind is SignInKind.PLEX:
             raise AppForbidden("This account signs in with Plex.", code=RefusalCode.AUTH_PLEX_ONLY)
+
+
+@dataclass(frozen=True)
+class RemovedAccount:
+    """What stays of a deleted account: the name its requests are said with, and what it had set on them.
+
+    Attributes:
+        id: The key it had.
+        name: The name it had.
+        keeps_quality: Its role held ``acquisition.quality.own``: the floors it set stay in force.
+        keeps_pause: Its role held ``acquisition.pause.own``: its pauses stay in force.
+    """
+
+    id: AccountId
+    name: str
+    keeps_quality: bool
+    keeps_pause: bool
+
+    @classmethod
+    def of(cls, account: Account, role: Role) -> RemovedAccount:
+        """What a deletion keeps of an account.
+
+        Args:
+            account: The account being deleted.
+            role: The role it holds.
+
+        Returns:
+            The record.
+        """
+        return cls(
+            id=account.id,
+            name=account.name,
+            keeps_quality=role.is_admin or Right.ACQUISITION_QUALITY_OWN in role.rights,
+            keeps_pause=role.is_admin or Right.ACQUISITION_PAUSE_OWN in role.rights,
+        )
+
+    def holds(self, right: Right) -> bool:
+        """Whether what the account had set under a right still counts.
+
+        Args:
+            right: The right.
+
+        Returns:
+            True for the two rights its own settings were put in force by, when its role held them.
+        """
+        return {
+            Right.ACQUISITION_QUALITY_OWN: self.keeps_quality,
+            Right.ACQUISITION_PAUSE_OWN: self.keeps_pause,
+        }.get(right, False)
 
 
 @dataclass(frozen=True)

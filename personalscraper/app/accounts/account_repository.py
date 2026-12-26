@@ -21,7 +21,7 @@ from dataclasses import replace
 
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ids import AccountId, RoleId
-from personalscraper.app.accounts.model import Account, PlexLink
+from personalscraper.app.accounts.model import Account, PlexLink, RemovedAccount
 from personalscraper.core.sqlite import serialised
 from personalscraper.i18n import Language
 
@@ -169,6 +169,38 @@ class AccountRepository:
                 account.language.value,
             ),
         )
+
+    @serialised
+    def delete_account(self, removed: RemovedAccount, *, now: float) -> None:
+        """Delete an account, keeping what its requests are said with.
+
+        Its sessions, Plex link, devices, notices, push choices, closures seen and rejected suggestions go with
+        the row (``ON DELETE CASCADE``). Two statements: the caller holds the transaction.
+
+        Args:
+            removed: What is kept of it.
+            now: When it is deleted (epoch seconds).
+        """
+        self._conn.execute(
+            "INSERT INTO removed_account (id, name, keeps_quality, keeps_pause, removed_at) VALUES (?, ?, ?, ?, ?)",
+            (removed.id, removed.name, removed.keeps_quality, removed.keeps_pause, now),
+        )
+        self._conn.execute("DELETE FROM account WHERE id = ?", (removed.id,))
+
+    @serialised
+    def removed_account(self, account_id: AccountId) -> RemovedAccount | None:
+        """What is kept of a deleted account.
+
+        Args:
+            account_id: The key it had.
+
+        Returns:
+            The record, ``None`` for a key no deleted account had.
+        """
+        row = self._conn.execute(
+            "SELECT id, name, keeps_quality, keeps_pause FROM removed_account WHERE id = ?", (account_id,)
+        ).fetchone()
+        return None if row is None else RemovedAccount(AccountId(row[0]), str(row[1]), bool(row[2]), bool(row[3]))
 
     @serialised
     def set_role(

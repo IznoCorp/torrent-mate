@@ -37,6 +37,7 @@ import { dialog, panel, screens, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
+import { accountDeletion, installAccountDeletion } from "./account-delete";
 import { typedRoleName } from "./panel-role-name";
 
 type Roster = Schemas["Roster"];
@@ -159,6 +160,7 @@ function accountPanel(id: string, cache: PanelCache): PanelDescriptor | null {
           target: { "account-role": [account.id, role.id].join(PART) },
         })),
       },
+      accountDeletion(account, manager, flight),
     ],
   };
 }
@@ -407,6 +409,7 @@ function askToCut(client: QueryClient, id: string): void {
  * @param client The cache the roster and the account are read from again.
  */
 export function installRosterVerbs(client: QueryClient): void {
+  installAccountDeletion(client);
   registerVerb("account-role", (value) => {
     const [id, role] = value.split(PART);
     void change(client, variantOf("account-role", value), () => send("PATCH", `/api/v1/accounts/${encodeURIComponent(id)}`, { role }));

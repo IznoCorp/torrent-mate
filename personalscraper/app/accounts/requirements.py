@@ -73,6 +73,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "updateAccount": holds(Right.ACCOUNTS_MANAGE),
         "resetAccountPassword": holds(Right.ACCOUNTS_MANAGE),
         "setAccountAccess": holds(Right.ACCOUNTS_MANAGE),
+        "deleteAccount": holds(Right.ACCOUNTS_MANAGE),
         "createRole": holds(Right.ACCOUNTS_MANAGE),
         "updateRole": holds(Right.ACCOUNTS_MANAGE),
         "deleteRole": holds(Right.ACCOUNTS_MANAGE),
