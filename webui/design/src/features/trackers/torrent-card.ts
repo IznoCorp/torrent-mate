@@ -242,7 +242,9 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
   const deadline = deadlineOf(entry);
   if (deadline !== null) {
     marks.push({
-      label: deadline.date === null ? deadline.words : say("deadline", { date: deadline.date }),
+      // THE PANEL'S LINE CARRIES « ÉCHÉANCE » AS ITS LABEL; the card's mark says it itself.
+      label: deadlineReached(entry) ? say("deadlineReached")
+        : deadline.date === null ? deadline.words : say("deadline", { date: deadline.date }),
       attributes: { "data-part": "torrents/deadline", "data-deadline-state": entry.deadlineState },
     });
   }
@@ -251,6 +253,20 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
 
 /** How near a deadline says its hour beside its day: two days. */
 const HOUR_SAID_WITHIN_MS = 48 * 3600 * 1000;
+
+/**
+ * Whether an entry's dated deadline has passed while its obligation still stands.
+ *
+ * THE SERVER CLOSES AN OBLIGATION ON ITS NEXT READING, never at the deadline's second: in between, a date in the past
+ * read as a debt still running until then (played on dev, 2026-12-26).
+ *
+ * @param entry The download client's entry.
+ * @param now The moment it is read at.
+ * @returns True when it has.
+ */
+export function deadlineReached(entry: Download, now: Date = pageNow()): boolean {
+  return entry.deadlineState === "dated" && entry.deadline !== null && entry.deadline * 1000 <= now.getTime();
+}
 
 /** The states whose obligation is closed: its own line or mark already says it, with its date. */
 const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met", "breached", "released"]);
@@ -262,11 +278,12 @@ const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met",
  * @param entry The download client's entry.
  * @param now The moment it is read at: the page's clock, frozen with the mock layer, so a seeded deadline
  *   says its hour or not whatever day it is drawn.
- * @returns Its day when the deadline is dated, its hour with it within two days, else the words of its state; `null` when its
+ * @returns Its day when the deadline is dated and to come, its hour with it within two days, else the words of its state; `null` when its
  *   obligation is closed (met, broken or released), which its obligation's own line says.
  */
 export function deadlineOf(entry: Download, now: Date = pageNow()): { date: string | null; words: string } | null {
   if (CLOSED_DEADLINES.has(entry.deadlineState)) return null;
+  if (deadlineReached(entry, now)) return { date: null, words: i18next.t("screens.torrents.panel.deadlineReached") };
   if (entry.deadlineState === "dated" && entry.deadline !== null) {
     // WITHIN TWO DAYS THE HOUR IS SAID: « le 26 décembre » over a deadline of today left its hour to the
     // deletion dialog alone (preprod reading, 2026-12-26). Further off, the day is the whole of it.

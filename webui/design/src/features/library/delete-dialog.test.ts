@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
+import { freezeClock } from "../../lib/clock";
 import type { MediaRef } from "../../lib/membership";
 import { timeOfDay } from "../../lib/clock";
 
@@ -265,6 +266,7 @@ describe("the library's delete flow", () => {
     }
 
     it("is named with the date its seeding is owed until, and is never said deleted", async () => {
+      freezeClock("2026-10-01");
       const owedUntil = Date.UTC(2026, 9, 12, 12, 0) / 1000;
       kept = { "tvdb:id-Silo": { reason: "seed_owed", owedUntil } };
       const after = await confirm(rows("Silo"));
@@ -273,6 +275,21 @@ describe("the library's delete flow", () => {
         i18next.t("verbs.library.delete.keptSeedOwed", { day: "12 octobre", time: timeOfDay(owedUntil) }),
       );
       expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
+    });
+
+    it("says a date already passed is reached and checked at the next reading", async () => {
+      freezeClock("2026-10-13");
+      kept = { "tvdb:id-Silo": { reason: "seed_owed", owedUntil: Date.UTC(2026, 9, 12, 12, 0) / 1000 } };
+      const said = reasons(await confirm(rows("Silo"))).Silo;
+      expect(said).toContain("échéance atteinte, vérification au prochain relevé"); // french-ok: the operator's words
+      expect(said).not.toContain("12 octobre"); // french-ok: the past date
+    });
+
+    // SENTENCES FOLLOW THESE ON THE SAME LINE: « … à 15 h 20 Rien n'en serait supprimé. » lacked its full stop.
+    it("ends every reason with a full stop", () => {
+      for (const key of ["keptSeedOwed", "keptSeedReached", "keptSeedOwedUndated", "keptRulesUnwritten",
+        "keptSeedStateUnrecorded", "keptDiskUnreachable", "keptFailed", "keptOutsideSandbox"])
+        expect(i18next.t(`verbs.library.delete.${key}`), key).toMatch(/\.$/);
     });
 
     it("says the seeding is owed without a date when the store does not know it", async () => {

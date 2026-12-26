@@ -28,6 +28,7 @@ from personalscraper.app.errors import AppConflict, AppForbidden, AppValidationE
 from personalscraper.app.maintenance.registry import MaintenanceAction
 from personalscraper.app.schedulers.jobs import PASS_JOBS
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
@@ -447,6 +448,30 @@ class RunService:
             acquisition_running=acquisition_running[0] if acquisition_running else None,
             acquisition_queued=acquisition_queued,
         )
+
+    def waits_behind_another(self, uids: Collection[RunUid]) -> bool:
+        """Whether something else runs, or is asked first, that the pipeline-lane requests *uids* wait for.
+
+        Every ask is queued, even the one the supervisor starts within the second: « queued » alone does not
+        say that anything is in its way. This reads what the admission reads: another pipeline-lane request
+        running or asked before, a tunnel running, a hand command holding the lease, a live item lock.
+
+        Args:
+            uids: The asker's own requests, which are not in their own way.
+
+        Returns:
+            ``True`` when another holds them back.
+        """
+        runs = self._store.runs
+        ahead = runs.first_queued(Lane.PIPELINE)
+        if ahead is not None and ahead.uid not in uids:
+            return True
+        if runs.running(Lane.TUNNEL) or any(one.uid not in uids for one in runs.running(Lane.PIPELINE)):
+            return True
+        writer = hold.reader(self._store, clock=self._clock)()
+        if writer is not None and writer.alive and writer.uid not in uids:
+            return True
+        return hold.held_item(self._data_dir) is not None
 
     def request(self, uid: RunUid) -> RunRequest | None:
         """Read one request.

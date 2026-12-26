@@ -5,6 +5,7 @@ import i18next from "../../lib/unit-words";
 import en from "../../i18n/en.json";
 import fr from "../../i18n/fr.json";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
+import { freezeClock } from "../../lib/clock";
 import { dayOf } from "./format";
 import { messageOf } from "./obligation-outcome";
 import { standsOpen, stateOf } from "./obligation-state";
@@ -13,6 +14,9 @@ import { alertOf, type Download, type Obligation } from "./queries";
 import { obligationParagraphs, runningOn, switchStoppedWords } from "./cross-seed-verbs";
 import { openRemoveConfirm } from "./remove-verb";
 import { codesOf, torrentItemMarkup } from "./torrent-card";
+
+// READ BEFORE THE DEADLINES THE CASES NAME: one already passed reads « reached » (its own cases).
+freezeClock("2026-09-20");
 
 const [seeded] = DOWNLOADS as unknown as Download[];
 const entry: Download = { ...seeded, tracker: "c411", crossSeed: null };
@@ -230,6 +234,17 @@ describe("the removal's confirmation names the obligations it would end", () => 
     expect(said.includes(body)).toBe(named);
     expect(said.includes(i18next.t("verbs.trackers.remove.obligation", { tracker: "c411" }))).toBe(named);
     expect(said).not.toMatch(/libre|libérée/);
+  });
+
+  it("says a passed deadline is reached and checked at the next reading, never « before it is met »", async () => {
+    freezeClock("2031-01-01");
+    try {
+      const said = await confirmation(running);
+      expect(said).toContain("Échéance atteinte, vérification au prochain relevé"); // french-ok: the operator's words
+      expect(said).not.toContain(body);
+    } finally {
+      freezeClock("2026-09-20");
+    }
   });
 });
 

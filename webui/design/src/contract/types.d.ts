@@ -5218,7 +5218,7 @@ export interface operations {
                         provider: string;
                         /** @description the identifier at that provider */
                         providerId: string;
-                        /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». */
+                        /** @description whether the ask WAITS BEHIND SOMETHING ELSE (another run, a tunnel, a command that writes). False for an ask that starts at once, and for one alone in the queue. DOIT-4: an ask that arrives while the pipeline runs is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». */
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
                         runUid: string | null;

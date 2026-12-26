@@ -8,7 +8,7 @@ import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../l
 import { store } from "../../lib/store-access";
 import { heldCatalogue, trackersKey, type Tracker } from "./queries";
 import { pendingEdits } from "../../lib/pending-edits-door";
-import { activationSetting, switchEdit } from "./activation";
+import { activationOf, activationSetting, switchEdit } from "./activation";
 import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
 import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
@@ -87,7 +87,7 @@ registerVerb("tracker-switch", (tracker) => {
   const identity = activationSetting(tracker, heldCatalogue());
   if (identity === null) return;
   const served = sharedQueryClient?.getQueryData<Tracker[]>(trackersKey)?.find((one) => one.name === tracker);
-  const edit = switchEdit(served, door.pending(identity));
+  const edit = switchEdit(served, door.pending(identity), activationOf(tracker, heldCatalogue()));
   door.file(identity, edit.value, edit.kept);
 });
 

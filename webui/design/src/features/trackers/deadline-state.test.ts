@@ -7,6 +7,7 @@ import i18next from "i18next";
 import "../../i18n";
 import "../../lib/unit-words";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
+import { freezeClock } from "../../lib/clock";
 import { factsOf } from "./panel-torrent";
 import type { Download } from "./queries";
 import { deadlineOf, torrentItemMarkup } from "./torrent-card";
@@ -15,6 +16,9 @@ vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
   heldRights: () => ({ holds: () => true }),
 }));
+
+// READ BEFORE THE DEADLINES THE CASES NAME: one already passed reads « reached » (its own cases).
+freezeClock("2026-09-20");
 
 // AN INVENTED ENTRY: no real title, tracker nor figure.
 const TRACKER = "rivertrack";
@@ -75,6 +79,14 @@ describe("an entry's deadline, as the server states it", () => {
     expect(day).toBeTruthy();
     expect(cardDeadline(entry)).toBe(i18next.t("screens.torrents.deadline", { date: day }));
     expect(panelDeadline(entry)).toBe(day);
+  });
+
+  // THE SERVER CLOSES THE OBLIGATION AT ITS NEXT READING: until then a passed date is no date to wait for.
+  it("says a dated deadline that has passed is reached and checked at the next reading, never its past date", () => {
+    const entry: Download = { ...invented, deadlineState: "dated", deadline: Date.UTC(2026, 8, 19, 9) / 1000 };
+
+    expect(cardDeadline(entry)).toBe("Échéance atteinte, vérification au prochain relevé"); // french-ok: the operator's words
+    expect(panelDeadline(entry)).toBe("Atteinte, vérification au prochain relevé"); // french-ok: under the label « Échéance »
   });
 
   it("reads a « dated » state served with no day as unknown, never as a blank day", () => {

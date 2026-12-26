@@ -87,7 +87,7 @@ def test_a_held_movie_is_queued_for_rescrape(world: World, no_process: list[tupl
 
     accepted = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=949))
 
-    assert (accepted.provider, accepted.provider_id, accepted.queued) == (Provider.TMDB, "949", True)
+    assert (accepted.provider, accepted.provider_id, accepted.queued) == (Provider.TMDB, "949", False)
     assert _asked(world) == [(movie, RequestState.QUEUED, accepted.run_uid)]
     assert no_process == []
     assert _runs(world.data_dir / "app.db") == []
@@ -125,7 +125,23 @@ def test_a_kind_the_library_does_not_hold_under_that_id_is_not_found(world: Worl
     assert _asked(world) == []
     accepted = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=949), "movie")
     assert [item for item, _state, _uid in _asked(world)] == [movie]
-    assert accepted.queued is True
+    assert accepted.run_uid is not None
+
+
+def test_an_ask_is_said_queued_only_when_something_else_is_in_its_way(world: World) -> None:
+    """Alone in the queue it is not « en file »; behind another medium's request, running or waiting, it is."""
+    for title, tmdb in (("Heat", "949"), ("Alien", "348"), ("Ran", "11645")):
+        world.index.movie_file(world.index.item(title, tmdb=tmdb), f"films/{title}")
+
+    alone = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=949))
+    behind_a_waiting_one = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=348))
+    first = world.runs.request(alone.run_uid)
+    assert first is not None
+    first.admit(_RUNNER_PID, 1_001.0)
+    assert world.app_store.runs.save(first)
+    behind_a_running_one = world.rescrape.request_rescrape(world.actor, MediaRef(tmdb_id=11645))
+
+    assert (alone.queued, behind_a_waiting_one.queued, behind_a_running_one.queued) == (False, True, True)
 
 
 def test_holders_without_live_files_are_not_found(world: World) -> None:
