@@ -303,6 +303,7 @@ class ExistingValidatorMixin:
             )
             # Built before the moves: it reads which root copy is filed, and under what name.
             root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
+            filed: set[tuple[int, int]] = set()
             for (s_num, e_num), candidates in root_new.items():
                 if _dedup_and_move_root_episode(
                     show_dir,
@@ -315,8 +316,11 @@ class ExistingValidatorMixin:
                     allow_synthetic_rename=allow_synthetic_rename,
                     journal=self._journal,
                 ):
+                    filed.add((s_num, e_num))
                     repaired = True
 
+            # An episode the repair could not file is still at the root: no sheet in its season for it.
+            root_moved = {dest: info for dest, info in root_moved.items() if (info["season"], info["episode"]) in filed}
             if root_moved and not self.dry_run:
                 self._generate_episode_nfos(root_moved, show_dir, show_data)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
