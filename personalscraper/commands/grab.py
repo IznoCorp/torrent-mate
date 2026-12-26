@@ -283,6 +283,13 @@ def _run_dry(
             year = row.year
             original_title = row.original_title
             original_language = row.original_language
+        # Mirror the real grab's other-series guard (row 798): a spin-off's release is not in the Top.
+        catalogue = getattr(acquire, "other_series", None)
+        other_series = (
+            (lambda release_title, ref=row.media_ref, ask=catalogue: ask(ref, release_title))
+            if row is not None and catalogue is not None
+            else None
+        )
         # #435 — mirror the real grab's original-title retry: a fruitless
         # display-title query replays once in the original language, so the
         # preview reflects the SAME candidates the grab would rank (review F4:
@@ -337,7 +344,12 @@ def _run_dry(
                 from personalscraper.acquire.orchestrator import filter_to_episode  # noqa: PLC0415
 
                 narrowed = filter_to_episode(
-                    narrowed, item.season, item.episode, titles=[title, original_title], year_window=year_window
+                    narrowed,
+                    item.season,
+                    item.episode,
+                    titles=[title, original_title],
+                    year_window=year_window,
+                    other_series=other_series,
                 )
             elif item.kind == "season" and item.season is not None:
                 # Mirror the real grab's season narrowing (#489 identity guard
@@ -353,6 +365,7 @@ def _run_dry(
                     expected_count=expected_count,
                     titles=[title, original_title],
                     year_window=year_window,
+                    other_series=other_series,
                 )
             elif item.kind == "movie" and title is not None:
                 # #28 (review F4) — mirror the real grab's movie identity filter

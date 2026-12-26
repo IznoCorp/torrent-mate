@@ -724,6 +724,7 @@ class GrabOrchestrator:
         original_language_resolver: Callable[[WantedItem], str | None] | None = None,
         accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
         cost_limits: CostLimits = NO_COST_LIMITS,
+        other_series_resolver: Callable[[WantedItem, str], bool | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -795,7 +796,12 @@ class GrabOrchestrator:
                 (``acquire.max_release_size_gb``, ``acquire.freeleech_only_trackers``): hard
                 filters of the search, of the grab's own choice and of a release a person
                 names. None by default.
+            other_series_resolver: Tells, for a claimed EPISODE or SEASON ``WantedItem`` and a
+                release's title, whether that title is the exact title of ANOTHER series the
+                provider knows (row 798): ``True`` refuses the release, ``False`` and ``None``
+                (the catalogue could not be read) keep it. ``None`` asks nothing.
         """
+        self._other_series_resolver = other_series_resolver
         self._cost_limits = cost_limits
         self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
         self._original_language_resolver = original_language_resolver
@@ -974,10 +980,20 @@ class GrabOrchestrator:
             if self._season_years_resolver is not None and item.kind in ("episode", "season")
             else None
         )
+        other_series = (
+            (lambda release_title: resolver(item, release_title))
+            if (resolver := self._other_series_resolver) is not None
+            else None
+        )
         if item.kind == "episode" and item.season is not None and item.episode is not None:
             raw_before_filter = list(results)  # R2: snapshot for season conversion
             results = filter_to_episode(
-                results, item.season, item.episode, titles=[title, original_title], year_window=year_window
+                results,
+                item.season,
+                item.episode,
+                titles=[title, original_title],
+                year_window=year_window,
+                other_series=other_series,
             )
             if not results:
                 return _QueryAttempt(
@@ -998,6 +1014,7 @@ class GrabOrchestrator:
                 expected_count=expected_count,
                 titles=[title, original_title],
                 year_window=year_window,
+                other_series=other_series,
             )
             if not results:
                 # A SEASON row's fruitless search states its own outcome —
