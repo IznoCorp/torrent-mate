@@ -237,8 +237,8 @@ class DownloadModel(ContractModel):
         cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.
         replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);
             ``None`` unless it still downloads and the last reswitch pass held it back.
-        freeleech: What its tracker stated of the release when the search that took it ranked it; ``None``
-            when the tracker did not say, or no search of this instance took this entry.
+        freeleech: What its tracker stated of the release when the grab that took it searched again;
+            ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.
     """
 
     info_hash: str

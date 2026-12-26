@@ -297,6 +297,24 @@ def test_the_release_taken_says_what_its_tracker_stated_of_freeleech(
     assert [row.freeleech for row in rows] == [stated, None], "an entry no search of this instance took says nothing"
 
 
+def test_a_reading_older_than_the_grab_says_nothing_of_freeleech(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A candidate the grab did not read again says nothing: the search's reading is no fact of the grab.
+
+    The freeleech is said on the torrent as a fact of its grab (« this download was not counted »). A
+    candidate still dated before the grab's claim carries the SEARCH pass's reading (a grab recovered after
+    a crash, a row taken before the grab kept its own): a window that closed in between would make it false.
+    """
+    followed = stores.follow("President Curtis", ref=MediaRef(tvdb_id=466198))
+    wanted_id = stores.grabbed(HASH_A, followed, ref=MediaRef(tvdb_id=466198), claimed_at=NOW + 60)
+    stores.seeding.candidates.replace(wanted_id, [_candidate(HASH_A, 1, True)])
+
+    rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A, tags=["c411"])])).downloads
+
+    assert [row.freeleech for row in rows] == [None]
+
+
 def test_else_the_tunnels_with_its_staging_folder(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """A torrent no wanted row grabbed takes its medium from its tunnel, and the folder it carries."""
     followed = stores.follow("American Dad!")

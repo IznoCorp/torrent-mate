@@ -12,6 +12,7 @@ moved bodies keep resolving ``self._store`` / ``self._orchestrator`` /
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from functools import partial
 from typing import TYPE_CHECKING
@@ -364,6 +365,18 @@ class GrabPassMixin(PassGatesMixin):
             # provenance (the filing follows it by hash) and its seed obligation (never a torrent in the
             # client owing nothing). Nothing removes the torrent.
             log.warning("acquire.service.grab_confirm_superseded", wanted_id=item.id, info_hash=info_hash)
+        # What the tracker stated of the release AT THE GRAB: the torrent's screen says its freeleech as a fact
+        # of the grab, and the stored candidate held the search pass's reading, which a window closed or opened
+        # since makes false. Best-effort like the records below: the torrent is added and the row committed.
+        if info_hash and outcome.chosen is not None:
+            try:
+                self._store.candidates.record_taken(
+                    item.id, info_hash, freeleech=outcome.chosen.freeleech, read_at=int(time.time())
+                )
+            except sqlite3.Error:
+                log.warning(
+                    "acquire.service.taken_reading_not_kept", wanted_id=item.id, info_hash=info_hash, exc_info=True
+                )
         # Provenance seed (feature provenance / #30): record the grabbed identity so
         # the scrape can later resolve it DETERMINISTICALLY (via staging_path → hash →
         # this row → media_ref) instead of re-inferring it from the renamed folder.

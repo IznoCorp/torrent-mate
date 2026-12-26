@@ -194,7 +194,7 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
     // NO TRACKER, NO MARK: an entry on none of the configured ones names none.
     ...(entry.tracker === null ? [] : [{ label: entry.tracker, attributes: { "data-part": "torrents/tracker" } }]),
   ];
-  // A RELEASE TAKEN FREELEECH says so: the tracker's own statement at the search that took it, never a guess.
+  // A RELEASE TAKEN FREELEECH says so: the tracker's own statement at the grab's search, never a guess.
   if (entry.freeleech === true) {
     marks.push({ label: say("freeleechTaken"), tone: "success", attributes: { "data-part": "torrents/freeleech" } });
   }

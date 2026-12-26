@@ -21,6 +21,8 @@
 
 let open = false;
 let observer: ResizeObserver | null = null;
+/** Stops following the scrolls of the screen that was on top. */
+let stopFollowing: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 /**
@@ -39,6 +41,8 @@ const listeners = new Set<() => void>();
 function publishScreenBarBottom(layer: Element | null): void {
   observer?.disconnect();
   observer = null;
+  stopFollowing?.();
+  stopFollowing = null;
   // NOT RESET WHEN THE LAST LAYER CLOSES. Written back to zero there, a message
   // up on a closing screen crossed from below the bar to the frame's top in one
   // frame at full opacity, before its own fade had begun.
@@ -57,7 +61,8 @@ function publishScreenBarBottom(layer: Element | null): void {
       const barFoot = bar.getBoundingClientRect().bottom - box.top;
       const keptFoot = kept ? kept.getBoundingClientRect().bottom - box.top : 0;
       // A KEPT PART SCROLLED AWAY, or one reaching past half the frame, moves nothing: the message never
-      // leaves the top half for it.
+      // leaves the top half for it. Read again at each scroll and each change of its size (below): measured
+      // once, a message shown after the list was scrolled stood at the part's former foot.
       offset = Math.ceil(keptFoot > barFoot && keptFoot <= box.height / 2 ? keptFoot : barFoot);
     }
     const current =
@@ -69,6 +74,15 @@ function publishScreenBarBottom(layer: Element | null): void {
   if (bar && typeof ResizeObserver !== "undefined") {
     observer = new ResizeObserver(publish);
     observer.observe(bar);
+    if (kept) observer.observe(kept);
+  }
+  // THE KEPT PART SCROLLS WITH THE SCREEN'S LIST. A scroll does not bubble, so it is caught on its way down
+  // (`capture`), whichever scrollport of the screen moves; nothing is written unless the offset changed. A
+  // screen that keeps nothing clear is not followed: its bar does not move.
+  if (kept) {
+    const on = layer;
+    on.addEventListener("scroll", publish, { capture: true, passive: true });
+    stopFollowing = () => on.removeEventListener("scroll", publish, { capture: true });
   }
 }
 

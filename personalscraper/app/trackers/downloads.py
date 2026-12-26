@@ -166,9 +166,9 @@ class Download:
         replacement_withheld: Why the reswitch holds back the replacement of this download judged dead, and since
             when (row 954); ``None`` unless the download is incomplete and not beyond the progress it was held back
             at, its grab still exists, and the last pass held it back.
-        freeleech: What its tracker stated of the release when the search that took it ranked it: ``True``
-            free, ``False`` counted; ``None`` when the tracker did not say, or no search of this instance took
-            this entry.
+        freeleech: What its tracker stated of the release when the grab that took it searched again, just
+            before adding it: ``True`` free, ``False`` not stated free; ``None`` when the tracker did not
+            say, no grab of this instance took this entry, or the grab kept no reading of its own.
     """
 
     info_hash: str
@@ -469,7 +469,13 @@ class DownloadsRead:
 
     @staticmethod
     def _freeleech(store: AcquireStore, info_hash: str, wanted: WantedItem | None) -> bool | None:
-        """Read what the tracker stated of the release an acquisition took, as its search stored it.
+        """Read what the tracker stated of the release an acquisition took, as the GRAB's own search read it.
+
+        The grab searches again before it adds the torrent and keeps that reading on the candidate it took,
+        dated of the grab (:meth:`~personalscraper.acquire._candidate_store.CandidateStore.record_taken`).
+        A candidate still dated before the grab's claim (``last_search_at``, stamped when the grab takes
+        the row) carries the SEARCH pass's reading: a freeleech window may have closed or opened since, so
+        it is no fact of the grab and nothing is said of it.
 
         Args:
             store: The open store.
@@ -477,14 +483,18 @@ class DownloadsRead:
             wanted: The acquisition that grabbed the entry, if any.
 
         Returns:
-            ``True`` free, ``False`` counted; ``None`` when no acquisition grabbed this hash, its search kept
-            no candidate of this hash, or the tracker did not say.
+            ``True`` free, ``False`` not stated free (counted, in whole or in part); ``None`` when no
+            acquisition grabbed this hash, the stored set holds no candidate of this hash, the grab did not
+            keep its own reading of it, or the tracker did not say.
         """
         if wanted is None or wanted.id is None or (wanted.grabbed_hash or "").lower() != info_hash:
             return None
+        claimed_at = wanted.last_search_at
+        if claimed_at is None:
+            return None
         for candidate in store.candidates.list_for(wanted.id):
             if (candidate.info_hash or "").lower() == info_hash:
-                return candidate.freeleech
+                return candidate.freeleech if candidate.searched_at >= claimed_at else None
         return None
 
     @staticmethod

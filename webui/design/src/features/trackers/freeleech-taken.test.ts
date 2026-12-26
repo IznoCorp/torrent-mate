@@ -2,7 +2,8 @@
 //
 // WHAT THIS HOLDS. A film was taken under the cost limits, its release stated freeleech, and neither its torrent's
 // card nor its panel said so (film journey of 2026-12-26): `Download` served no such field. It serves `freeleech`
-// now, as the search that took the release stored it; an entry nothing says of wears no mark and prints no line.
+// now, as the grab's own search read it just before adding the torrent; an entry nothing says of wears no mark and
+// prints no line. A release not stated freeleech says only that: a half-counted one is not « counted » in whole.
 import { describe, expect, it } from "vitest";
 import "../../i18n";
 import i18next from "../../lib/unit-words";
@@ -41,7 +42,7 @@ describe("what the tracker stated of the release taken", () => {
     // french-ok: the rendered words
     expect(lineOf({ ...seeded, freeleech: true })).toBe("oui, annoncé par le tracker : ce téléchargement n'était pas compté");
     // french-ok: the rendered words
-    expect(lineOf({ ...seeded, freeleech: false })).toBe("non : ce téléchargement était compté dans le ratio");
+    expect(lineOf({ ...seeded, freeleech: false })).toBe("non : le tracker ne l'annonçait pas freeleech");
   });
 
   it("is no line where the tracker said nothing, or nothing took the entry here", () => {

@@ -3214,7 +3214,7 @@ export interface components {
             crossSeed: components["schemas"]["TorrentCrossSeed"] | null;
             /** @description when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954); null unless the download is still downloading, its grab still exists and the last pass held it back */
             replacementWithheld: components["schemas"]["ReplacementWithheld"] | null;
-            /** @description what the tracker stated of the release when the search that took it ranked it: true freeleech, false counted in the ratio; null when the tracker did not say, or no search of this instance took this entry (a cross-seed's own entry, a torrent added by hand). A fact of the grab: a freeleech window that closed since is not read back */
+            /** @description what the tracker stated of the release when the grab that took it searched again, just before adding the torrent: true freeleech, false not stated freeleech (counted, in whole or in part: a half-counted release is false); null when the tracker did not say, no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand), or the grab kept no reading of its own (the search pass's earlier reading is never served in its place). A fact of the grab: a freeleech window that closed since is not read back */
             freeleech?: boolean | null;
         };
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */

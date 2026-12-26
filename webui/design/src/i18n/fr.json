@@ -514,9 +514,6 @@
         "source": "Source",
         "seeders": "Seeders",
         "size": "Taille",
-        "freeleech": "Freeleech à la prise",
-        "freeleechYes": "oui, annoncé par le tracker : ce téléchargement n'était pas compté",
-        "freeleechNo": "non : ce téléchargement était compté dans le ratio",
         "provider": "Tracker",
         "tracker_ratio_state": "État du ratio du tracker"
       },
@@ -684,7 +681,7 @@
         "size": "Taille",
         "freeleech": "Freeleech à la prise",
         "freeleechYes": "oui, annoncé par le tracker : ce téléchargement n'était pas compté",
-        "freeleechNo": "non : ce téléchargement était compté dans le ratio",
+        "freeleechNo": "non : le tracker ne l'annonçait pas freeleech",
         "progress": "Progression",
         "transfer": "Réception et envoi",
         "sources": "Popularité",

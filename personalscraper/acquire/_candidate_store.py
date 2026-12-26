@@ -85,6 +85,37 @@ class _CandidateSubStore:
                 ],
             )
 
+    def record_taken(self, wanted_id: int, info_hash: str, *, freeleech: bool | None, read_at: int) -> bool:
+        """Keep what the GRAB's own search read of the release it took, dated of that reading.
+
+        The search pass stored the candidate with what its tracker stated then; the grab searches
+        again before it adds the torrent, and a freeleech window may have closed or opened in
+        between. The candidate of the release taken takes the grab's reading and its time, so a
+        reader can tell a fact of the grab (dated at or after the grab's claim) from the search
+        pass's (dated before it). The other candidates keep theirs.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            info_hash: The hash of the release taken; matched whatever its case.
+            freeleech: What the tracker stated at the grab: ``True`` free, ``False`` counted,
+                ``None`` not said.
+            read_at: Unix epoch seconds of the grab's reading.
+
+        Returns:
+            Whether a stored candidate carries this hash and was written; ``False`` when the grab
+            took a release the stored set does not hold.
+        """
+        with self._write_tx(self._conn):
+            cur = self._conn.execute(
+                """
+                UPDATE wanted_candidate
+                SET freeleech = ?, searched_at = ?
+                WHERE wanted_id = ? AND lower(info_hash) = lower(?)
+                """,
+                (freeleech, read_at, wanted_id, info_hash),
+            )
+            return cur.rowcount > 0
+
     def list_for(self, wanted_id: int) -> list[WantedCandidate]:
         """Return the candidate set of one wanted row, the best rank first.
 

@@ -1224,3 +1224,51 @@ def test_a_claim_keeps_the_hold(store: ConcreteAcquireStore) -> None:
     assert _last_grab(store, wanted_id) == ("chosen_release_gone", _PINNED_NOW)
     store.wanted.record_grab_failure(wanted_id, "fetch_failed", _PINNED_NOW + 1)
     assert _last_grab(store, wanted_id)[0] == "chosen_release_gone"
+
+
+# ---------------------------------------------------------------------------
+# What the tracker stated of the release when it was TAKEN
+# ---------------------------------------------------------------------------
+
+
+def _stated(result: TrackerResult, *, free: bool) -> TrackerResult:
+    """Return *result* as its tracker states it: freeleech, or counted in the ratio.
+
+    Args:
+        result: The offered release.
+        free: Whether the tracker states it freeleech.
+
+    Returns:
+        The release with the tracker's statement.
+    """
+    return dataclasses.replace(result, is_freeleech=free, freeleech_stated=True)
+
+
+@pytest.mark.parametrize("free_at_the_grab", [False, True])
+def test_the_grab_keeps_what_its_own_search_read_of_freeleech(
+    store: ConcreteAcquireStore, free_at_the_grab: bool
+) -> None:
+    """The freeleech kept of a release taken is the one the grab's own re-search read, at the grab's time.
+
+    The search pass stored the candidate with what the tracker stated THEN; the grab searches again, and a
+    freeleech window that closed (or opened) in between made the torrent's screen state a ratio fact that
+    was false: the search's reading, said as the grab's.
+    """
+    wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
+    before = store.candidates.list_for(wanted_id)
+    store.candidates.replace(
+        wanted_id, [dataclasses.replace(one, freeleech=not free_at_the_grab) for one in before]
+    )
+    client = _Client()
+
+    summary, _ = _grab(
+        store,
+        client,
+        [_stated(_result(_BEST, seeders=90), free=free_at_the_grab), _result(_SECOND, seeders=40)],
+    )
+
+    assert summary.grabbed == 1 and client.added == ["hash-aaa"]
+    taken, other = store.candidates.list_for(wanted_id)
+    assert taken.freeleech is free_at_the_grab, "the grab's reading replaces the search's"
+    assert taken.searched_at == _PINNED_NOW, "and is dated of the grab, so a reader can tell the two apart"
+    assert (other.freeleech, other.searched_at) == (not free_at_the_grab, 1), "a release not taken keeps its own"
