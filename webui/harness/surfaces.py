@@ -52,13 +52,13 @@ async def main():
     await shot(pg, "surfaces-add")
     # The card wears no inline action: the act lives in the result's panel,
     # so the journey opens the panel first — the same path the finger takes.
-    await pg.click("[data-panel='add:3']"); await pg.wait_for_timeout(450)
-    await pg.click("#sheet [data-add='3']"); await pg.wait_for_timeout(450)
+    await pg.click("[data-panel='add:3']"); await pg.wait_for_timeout(520)
+    await pg.click("#sheet [data-add='3']"); await pg.wait_for_timeout(520)
     print("  after adding an absent title:", await pg.evaluate("""()=>document.querySelector('[data-part="add/foot"]')?.textContent.trim()"""))
-    await pg.evaluate("""()=>document.querySelector('[data-part="screen"][data-open]') && window.__bridge.back()"""); await pg.wait_for_timeout(400)
+    await pg.evaluate("""()=>document.querySelector('[data-part="screen"][data-open]') && window.__bridge.back()"""); await pg.wait_for_timeout(520)
 
     print("── season matrix ──")
-    await pg.click('[data-acqtab="follows"]'); await pg.wait_for_timeout(350)
+    await pg.click('[data-acqtab="follows"]'); await pg.wait_for_timeout(520)
     # A card body addresses its panel; it no longer opens a sheet of its own.
     await pg.click('[data-panel="media:American Dad!"]'); await pg.wait_for_timeout(500)
     r=await pg.evaluate("""()=>{const s=document.querySelector('#sheet');
@@ -68,9 +68,9 @@ async def main():
               cells:s.querySelectorAll('[data-part="episode"]').length};}""")
     print(" ", r)
     await shot(pg, "surfaces-matrix-complete")
-    await pg.evaluate("()=>document.querySelector('#scrim').click()"); await pg.wait_for_timeout(350)
+    await pg.evaluate("()=>document.querySelector('#scrim').click()"); await pg.wait_for_timeout(520)
 
-    await pg.click('[data-page="lib"]'); await pg.click('[data-lens="inc"]'); await pg.wait_for_timeout(400)
+    await pg.click('[data-page="lib"]'); await pg.click('[data-lens="inc"]'); await pg.wait_for_timeout(520)
     # A library card leads to the media SHEET now, not to the acquisition
     # panel: the seasons are read on the screen it opens.
     await pg.click("[data-mediasheet='Les aventures de Tintin']"); await pg.wait_for_timeout(600)

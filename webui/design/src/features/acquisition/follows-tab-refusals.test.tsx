@@ -315,7 +315,7 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await textOf(both)).toContain(said);
   });
 
-  it("keeps today's sentence where a cost limit and a demand of the profile share the releases found", async () => {
+  it("says a cost limit and the profile together where they share the releases found", async () => {
     const shared = refusedFor(3, [], {
       searchRefusals: {
         rawCount: 3,
@@ -327,9 +327,8 @@ describe("a follow's card whose last search kept nothing", () => {
         maxReleaseSizeGigabytes: 2,
       },
     });
-    const text = await textOf(shared);
-    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
-    expect(text).not.toContain("taille maximale"); // french-ok: the sentence it must not say
+    // french-ok: the two sentences, refused.over_size.aboveCeiling_other and refused.offProfile_one
+    expect(await textOf(shared)).toContain("2 releases au-dessus de la taille maximale (2 Gio), 1 release hors profil.");
   });
 
   it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {

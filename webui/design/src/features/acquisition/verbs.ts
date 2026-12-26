@@ -72,7 +72,7 @@ registerVerb("sheetprim", (value, element) => {
     });
     return;
   }
-  void searchNow(title, key);
+  return searchNow(title, key);
 });
 
 /** What a search leaves behind, read afterwards: the follow's card and the release picker. */
@@ -125,7 +125,7 @@ async function readResultsOnceSettled(runUid: string): Promise<void> {
 registerVerb("complete", (title, element) => {
   followLink?.("acq", "now");
   const key = idOn(element, "followKey");
-  if (key !== null) return void searchNow(title, key);
+  if (key !== null) return searchNow(title, key);
   // FOLLOWED, BUT ITS SEARCH IS NOT THIS ACCOUNT'S (another member's follow, or no pilot right): said, nothing sent.
   if (element?.dataset.completeSearch === SEARCH_NOT_OFFERED)
     return void toast?.show({ message: i18next.t("verbs.acquisition.completionNotOffered", { title: baseTitle(title) }) });
@@ -146,16 +146,13 @@ registerVerb("clear-filter", (key) => {
   redraw();
 });
 
-// A swipe row's « search again »: the row comes back to rest and the act is
-// said, as the delegation said it.
+// A swipe row's « Chercher »: the row comes back to rest, and what « Chercher maintenant » asks is asked, on the
+// follow's key the row carries. It only said its own label over the title, and no search was ever sent.
 registerVerb("search-again", (title, element) => {
   settleSwipeRow(element);
-  toast?.show({
-    message: i18next.t("verbs.acquisition.searchAgain", {
-      label: (element.textContent ?? "").trim(),
-      title: title,
-    }),
-  });
+  const key = idOn(element, "followKey");
+  if (key === null) return void toast?.show({ message: i18next.t("verbs.acquisition.refused") });
+  return searchNow(title, key);
 });
 
 /* ARRIVING AT THIS PAGE OPENS THE TAB OPENED LAST on this device, « Suivis » the

@@ -126,7 +126,8 @@ beforeEach(async () => {
       write: (written: Record<string, unknown>) => void Object.assign(state, written),
       store: { subscribe: () => () => undefined },
     } as never,
-    { getQueryData: cached, prefetchQuery: async () => undefined, getQueryState: () => undefined } as unknown as QueryClient,
+    { getQueryData: cached, prefetchQuery: async () => undefined, getQueryState: () => undefined,
+      getQueryCache: () => ({ subscribe: () => () => undefined }) } as unknown as QueryClient,
   );
   doors.fillBridgeDoor({ pushLayer: () => undefined } as never);
   doors.fillToastDoor({ show: ({ message }: { message: string }) => void page.toasts.push(message), hide: () => undefined } as never);

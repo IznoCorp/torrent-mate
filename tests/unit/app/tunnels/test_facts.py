@@ -6,6 +6,7 @@ import logging
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,10 +15,11 @@ import pytest
 
 import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
-from personalscraper.acquire.desired import cadence_to_json
+from personalscraper.acquire.desired import cadence_from_config, cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.search_schedule import SearchFires
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind, RunRequest, RunTrigger
 from personalscraper.app.tunnels.facts import (
     AcquireFacts,
@@ -29,8 +31,11 @@ from personalscraper.app.tunnels.facts import (
 )
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
+from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.conf.models.api_config import TorrentScope
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
@@ -205,6 +210,69 @@ class TestNextSearch:
 
         assert acquisition is not None
         assert acquisition.next_search_at == 210
+
+    def test_the_date_said_is_the_pass_that_finds_the_row_due(self, test_config: Config) -> None:
+        """Due at 650, searched by the pass at 1000: the card promises the pass, never the due time alone."""
+        with _store(test_config) as store:
+            wanted = self._waiting(store)
+        asked: list[float] = []
+
+        def pass_at(due: float) -> int:
+            asked.append(due)
+            return 1000
+
+        acquisition = _facts(test_config, cadence=_CADENCE, search_fire=pass_at, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert (asked, acquisition.next_search_at) == ([650], 1000)
+
+    @pytest.mark.parametrize(
+        ("created", "searched", "promised"),
+        [
+            # Leaves the 72 h tier at 19:00, before the night's pass: a day after its last search, not two hours.
+            (datetime(2026, 12, 23, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 28, 3, 10)),
+            # Leaves the 14-day tier at 20:00, before the night's pass: a week after its last search, not a day.
+            (datetime(2026, 12, 12, 20, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2027, 1, 3, 3, 10)),
+            # Leaves no tier before the night's pass, which takes it.
+            (datetime(2026, 12, 25, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 27, 3, 10)),
+            # Searched in the seconds a pass takes to start: the same pass takes it the next day.
+            (datetime(2026, 12, 20, 19, 0), datetime(2026, 12, 26, 15, 10, 3), datetime(2026, 12, 27, 15, 10)),
+        ],
+    )
+    def test_the_pass_said_is_judged_at_the_age_the_row_will_have(
+        self, test_config: Config, created: datetime, searched: datetime, promised: datetime
+    ) -> None:
+        """The pass gates a row at the age it has when it runs: a row changing tier before is not announced early."""
+        now = datetime(2026, 12, 26, 18, 0).timestamp()
+        schedules = SchedulesConfig(
+            enabled=True, jobs={JobId.SEARCH: JobScheduleConfig(enabled=True, cron="10 3,15 * * *")}
+        )
+        fires = SearchFires(lambda: schedules, environment=lambda: Environment.PROD, clock=lambda: now)
+        with _store(test_config) as store:
+            wanted = self._waiting(
+                store, enqueued_at=int(created.timestamp()), last_search_at=int(searched.timestamp())
+            )
+
+        acquisition = _facts(
+            test_config,
+            cadence=cadence_from_config(CadenceConfig()),
+            search_fire=fires.first_from,
+            clock=lambda: now,
+        ).acquisition(wanted)
+
+        assert acquisition is not None and acquisition.next_search_at is not None
+        assert datetime.fromtimestamp(acquisition.next_search_at) == promised
+
+    def test_a_paused_follows_row_names_no_date(self, test_config: Config) -> None:
+        """No pass takes a paused follow: its card promises no search."""
+        with _store(test_config) as store:
+            wanted = self._waiting(store)
+            store._ensure_open().execute("UPDATE followed_series SET active = 0")  # noqa: SLF001 — the pause alone
+
+        acquisition = _facts(test_config, cadence=_CADENCE, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.next_search_at is None
 
     def test_a_row_never_searched_or_not_pending_names_no_date(self, test_config: Config) -> None:
         """The next pass takes a row never searched; a grabbed one waits on no search."""

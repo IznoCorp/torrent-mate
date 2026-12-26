@@ -344,8 +344,8 @@ async def main():
                 return {said, rest: !!card && card.style.transform === '' && !window.openCard};}""",
                 pending_row["title"])
             journal.check(
-                "a pending follow's « Chercher » says the search and the row comes back to rest",
-                f"{search['label']} — {pending_row['title']}" in after["said"] and after["rest"],
+                "a pending follow's « Chercher » sends the search, says it is queued, and the row comes back to rest",
+                f"« {pending_row['title']} » : recherche en file" in after["said"] and after["rest"],  # french-ok: the rendered sentence, asserted
                 f"{search['label']} / {pending_row['title']}: {after}")
 
         # ── B-337 AGAIN, WITH A THUMB'S DRIFT ─────────────────────────────

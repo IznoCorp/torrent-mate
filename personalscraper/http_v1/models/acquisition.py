@@ -269,8 +269,9 @@ class FollowModel(ContractModel):
         added_at: Unix-epoch seconds the follow was made.
         next_air_date: ISO date of the next release, ``None`` when none is known.
         searches: How many searches have run for it.
-        next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when
-            none waits on a search or one was never searched (the next pass takes it).
+        next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when
+            none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no
+            scheduled pass will run.
         all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left
             out otherwise.
         search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
@@ -296,8 +297,8 @@ class FollowModel(ContractModel):
             offered or taken and not yet filed; left out when it refused none.
         pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be
             taken again; left out when no row is held for a pick.
-        release_date: A film's release date while it is ahead and nothing was found nor taken for it (row 813);
-            left out otherwise.
+        release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow
+            paused or not (row 813); left out otherwise.
         release_undated: The provider announces the film and names no date; left out otherwise.
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.

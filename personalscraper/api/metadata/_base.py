@@ -212,6 +212,9 @@ class MediaDetails:
             configured-language translation replaces ``title`` (TVDB ``name``); empty when the
             provider has no such distinction. Kept apart from ``original_title``, which the NFO
             writes: the acquisition heal reads it to keep the name releases may carry.
+        overview_localized: Whether ``overview`` is in the configured language: TMDB answers that
+            language or nothing, TVDB only where it holds the translation (else its default-language
+            text stands in, usually English).
     """
 
     provider: str
@@ -242,6 +245,7 @@ class MediaDetails:
     default_title: str = ""
     release_date: str | None = None
     release_status: str | None = None
+    overview_localized: bool = False
 
 
 def original_language_of(value: object) -> str | None:

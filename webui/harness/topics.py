@@ -36,7 +36,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from common import HOME, PHONE, PROTOTYPE, Journal, browser_channel, chrome_launch_args
+from common import ACTED, HOME, PHONE, PROTOTYPE, Journal, browser_channel, chrome_launch_args
 
 from playwright.async_api import async_playwright
 
@@ -129,7 +129,7 @@ async def main():
                 # A REAL CLICK on the row, at its own place on the screen —
                 # the gesture the operator made, not a dispatched event.
                 await page.click(f'[data-{verb}="{rubric}"]')
-                await page.wait_for_timeout(450)
+                await page.wait_for_timeout(ACTED)
                 inside = await page.evaluate(STANDING, verb)
 
                 journal.check(
@@ -177,7 +177,7 @@ async def main():
             fresh = await page.evaluate(STANDING, verb)
             if fresh["rubrics"]:
                 await page.click(f'[data-{verb}="{fresh["rubrics"][0]}"]')
-                await page.wait_for_timeout(450)
+                await page.wait_for_timeout(ACTED)
                 entered = await page.evaluate(STANDING, verb)
                 affordance = await page.query_selector('[data-part="screen/back"]')
                 if affordance is not None:
@@ -216,7 +216,7 @@ async def main():
             standing = await page.evaluate(STANDING, verb)
             if standing["rubrics"]:
                 await page.click(f'[data-{verb}="{standing["rubrics"][0]}"]')
-                await page.wait_for_timeout(450)
+                await page.wait_for_timeout(ACTED)
                 # A REAL FINGER ON THE TAB, hit-tested at the control's own
                 # centre and pressed through the touchscreen. What this holds
                 # REPLAYS a click, so a hold that dispatched one itself could
@@ -243,7 +243,7 @@ async def main():
             standing = await page.evaluate(STANDING, verb)
             if standing["rubrics"]:
                 await page.click(f'[data-{verb}="{standing["rubrics"][0]}"]')
-                await page.wait_for_timeout(450)
+                await page.wait_for_timeout(ACTED)
                 opener = await page.evaluate(DRAWER_AIM)
                 if opener.get("reachable"):
                     await page.touchscreen.tap(opener["x"], opener["y"])
@@ -271,7 +271,7 @@ async def main():
                 inside = await page2.evaluate(STANDING, verb)
                 if inside["rubrics"]:
                     await page2.click(f'[data-{verb}="{inside["rubrics"][0]}"]')
-                    await page2.wait_for_timeout(450)
+                    await page2.wait_for_timeout(ACTED)
                     opener = await page2.evaluate(DRAWER_AIM)
                     if opener.get("reachable"):
                         await page2.touchscreen.tap(opener["x"], opener["y"])

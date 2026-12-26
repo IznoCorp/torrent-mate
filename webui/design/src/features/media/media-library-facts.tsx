@@ -1,6 +1,7 @@
 // What the library holds of a medium: not owned, a film owned, or a series
 // with its seasons, aired and owned counts and completeness — and the season
 // list beneath.
+import type { AcquisitionStanding } from "./film-acquisition";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { MediaSeasons } from "./queries";
 import type { ReactNode } from "react";
@@ -47,6 +48,7 @@ export function MediaLibraryFacts({
   inFlight,
   acquiring = false,
   acquisitionLeft = false,
+  requestStanding = null,
   releaseFreeleech = null,
   followed,
   followTitle,
@@ -104,6 +106,8 @@ export function MediaLibraryFacts({
    * for seeding only, or not this instance's): « en cours » would promise an arrival nothing will bring.
    */
   acquisitionLeft?: boolean;
+  /** Where the film's request stands (`acquisitionStanding`): « en cours » is said only of one that moves. */
+  requestStanding?: AcquisitionStanding | null;
   /**
    * What the tracker stated of the release taken for this film, when the download client still holds it: true
    * freeleech, false counted, null when nothing says. The torrent's card and panel say it; the sheet says it too.
@@ -202,13 +206,13 @@ export function MediaLibraryFacts({
             </div>
             {/* « SUIVI » IS NOT PRINTED HERE: « Informations » says it, once for the sheet. What
                 this block owes is what is on its way to the library. */}
-            {acquiring ? (
+            {acquiring || requestStanding !== null ? (
               <div className={keyValueRow()} data-part="key-value" data-line="acquisition">
                 <span>{t("screens.media.acquisition")}</span>
                 <span>
                   {acquisitionLeft
                     ? <Chip tone="warning" label={t("screens.media.acquisitionNotFiled")} />
-                    : <Chip tone="info" label={t("screens.media.acquisitionInFlight")} />}
+                    : <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />}
                 </span>
               </div>
             ) : null}
