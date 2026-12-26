@@ -3198,6 +3198,20 @@
     },
     "library": {
       "sorted": "Sorted by {{way}}.",
+      "sortedWays": {
+        "recent": {
+          "normal": "recently added",
+          "inverse": "added longest ago"
+        },
+        "az": {
+          "normal": "A → Z",
+          "inverse": "Z → A"
+        },
+        "missing": {
+          "normal": "most incomplete",
+          "inverse": "most complete"
+        }
+      },
       "delete": {
         "headingMany": "Delete {{media}} titles?",
         "headingOneTitleMany": "Delete “{{title}}” — {{media}} titles?",

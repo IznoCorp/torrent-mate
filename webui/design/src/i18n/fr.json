@@ -3198,6 +3198,20 @@
     },
     "library": {
       "sorted": "Trié par {{way}}.",
+      "sortedWays": {
+        "recent": {
+          "normal": "ajout récent",
+          "inverse": "ajout ancien"
+        },
+        "az": {
+          "normal": "A → Z",
+          "inverse": "Z → A"
+        },
+        "missing": {
+          "normal": "les plus incomplets",
+          "inverse": "les plus complets"
+        }
+      },
       "delete": {
         "headingMany": "Supprimer {{media}} médias ?",
         "headingOneTitleMany": "Supprimer « {{title}} » — {{media}} médias ?",
