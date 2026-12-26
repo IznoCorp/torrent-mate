@@ -30,7 +30,7 @@ beforeEach(() => resetMockState());
 describe("the layer's held-back replacement", () => {
   it("is declared required and nullable on a download, the server's fourteen causes", () => {
     expect(SCHEMAS.Download.required).toContain("replacementWithheld");
-    expect(SCHEMAS.ReplacementWithheld.properties.reason.enum).toHaveLength(14);
+    expect(SCHEMAS.ReplacementWithheld.properties.reason.enum).toHaveLength(17);
     expect(SCHEMAS.JourneyStage.required).not.toContain("replacementWithheld");
   });
 

@@ -269,6 +269,7 @@ def _finish_app_context(
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
     from personalscraper.acquire.film_year import tmdb_film_year  # noqa: PLC0415 — keeps --help / init-config network-light, like the store below
+    from personalscraper.acquire.other_series import ProviderOtherSeries  # noqa: PLC0415 — same
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
     from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
         build_tracker_health,
@@ -289,6 +290,8 @@ def _finish_app_context(
         on_outcome=tracker_health.on_search_outcome,
         # A followed film with no year has it read from TMDB before its search (row 851).
         film_year=tmdb_film_year(provider_registry),
+        # A release titled as another series the provider knows is not the followed show's (row 798).
+        other_series=ProviderOtherSeries(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1563,7 +1566,7 @@ def _build_library_services(
     from personalscraper.acquire.follow_posters import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         read_follow_posters,
     )
-    from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+    from personalscraper.app.configuration.switches import LiveEconomies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
     )
@@ -1579,6 +1582,7 @@ def _build_library_services(
     from personalscraper.app.library.sheets import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         MediaSheets,
     )
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
     )
@@ -1592,7 +1596,8 @@ def _build_library_services(
     # The pipeline's decision, read-only and refusing what it cannot read (operator ruling
     # R1): the web process never creates nor migrates acquire.db, and a deletion whose seed
     # obligations are unreadable is refused rather than allowed.
-    delete_permit = StrictDeletePermit(acquire_db, economies=tracker_economies(config.tracker.providers))
+    # The rules as the files say them at each deletion, never the map of this process's start (row 868).
+    delete_permit = StrictDeletePermit(acquire_db, economies=LiveEconomies(resolve_config_path(), config).read)
     index = LibraryIndex(index_db)
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
 

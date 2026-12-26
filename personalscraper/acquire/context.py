@@ -89,6 +89,9 @@ class AcquireContext:
             ``None``. BORROWED: it reads through the process's provider
             registry, which this context does not close. The search pass's
             resolvers take it from here, the grab's took it at build (row 851).
+        other_series: Tells whether a release's title is another series' own than a
+            followed show's (:class:`~personalscraper.acquire.other_series.ProviderOtherSeries`),
+            or ``None``. BORROWED like ``film_year``, and handed on the same way (row 798).
     """
 
     tracker_registry: TrackerRegistry
@@ -99,6 +102,7 @@ class AcquireContext:
     cross_seed: CrossSeedService | None = None
     ownership: OwnershipChecker = field(default_factory=NullOwnershipChecker)
     film_year: Callable[[MediaRef], int | None] | None = None
+    other_series: Callable[[MediaRef, str], bool | None] | None = None
 
     def close(self) -> None:
         """Close OWNED resources: tracker_registry, store, and ownership.

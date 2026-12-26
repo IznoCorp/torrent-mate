@@ -103,6 +103,7 @@ def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
             "resumes": "auto",
             "tracker": "c411",
             "minimumRatio": 2.0,
+            "ratio": 1.0,
             "size": 4_000_000_000.0,
             "keptNewer": ["S03E07"],
         }

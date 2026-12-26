@@ -3205,7 +3205,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its threshold.\n    minimum_ratio: For a ratio block, that tracker's threshold.\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -3278,6 +3278,17 @@
               }
             ],
             "title": "Provider"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
           },
           "reason": {
             "anyOf": [
@@ -4986,6 +4997,7 @@
             "enum": [
               "seedTime",
               "ratio",
+              "elapsed",
               null
             ],
             "title": "Satisfiedby",
@@ -6928,6 +6940,8 @@
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
+          "acquisition.store_quarantined",
+          "acquisition.store_unreadable",
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",
@@ -7206,7 +7220,10 @@
               "connection_unknown",
               "client_idle",
               "transfer_unreadable",
-              "pass_gap"
+              "pass_gap",
+              "connection_recent",
+              "size_unknown",
+              "download_path_unknown"
             ],
             "title": "Reason",
             "type": "string"

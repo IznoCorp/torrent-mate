@@ -1708,6 +1708,8 @@ def test_an_incomplete_grab_of_unknown_size_is_not_switched_and_the_others_are_j
     assert client.deleted == ["dead0001"]
     assert summary.size_unknown == ("Show.S03E09.mkv",)
     assert store.wanted.get(unsized_row).tried_hashes == ()  # type: ignore[union-attr]
+    # Rows 994-998: the grab left in place is said where the screens read it, with its own cause.
+    assert store.stall_watch.withheld(["nosz0001"])["nosz0001"].reason == "size_unknown"
     # Both keep their stall mark through the pass (production's shape, row 932): the switched one's goes later.
     assert store.stall_watch.get("nosz0001") is not None and store.stall_watch.get("dead0001") is not None
 
@@ -1858,6 +1860,8 @@ def test_an_incomplete_grab_whose_download_path_is_not_stated_is_not_switched_an
     assert client.deleted == ["dead0002"]
     assert summary.download_path_unknown == ("Show.S03E09.mkv",)
     assert store.wanted.get(unstated_row).tried_hashes == ()  # type: ignore[union-attr]
+    # Rows 994-998: said where the screens read it, and gone once the client states the folder again.
+    assert store.stall_watch.withheld(["nodl0001"])["nodl0001"].reason == "download_path_unknown"
 
 
 # --- row 932: production's wave-2 reswitch guards, under their production names -----------------------------------

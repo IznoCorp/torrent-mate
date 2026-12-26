@@ -11246,7 +11246,14 @@
               "number",
               "null"
             ],
-            "description": "for a ratio deferral, THAT tracker's own threshold (its economy block's `min_ratio`). A DEMAND: the engine defers on the global `ingest.min_ratio` (deferral.py:73); the next version reads the tracker's own, which is what the interface names"
+            "description": "for a ratio deferral, the floor the torrent's ratio was compared with: the global `ingest.min_ratio` (no tracker's own floor defers an ingest, so `tracker` is null)"
+          },
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "for a ratio deferral, the torrent's ratio as the deferral read it, beside the floor it is under (`minimumRatio`); absent or null on any other rung"
           },
           "provider": {
             "type": [
@@ -12375,9 +12382,10 @@
             "enum": [
               "seedTime",
               "ratio",
+              "elapsed",
               null
             ],
-            "description": "which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why"
+            "description": "which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`; `elapsed`, no sweep ever read the torrent (it sits outside this instance's category since the obligation was written) and `minimumSeedTimeSeconds` has elapsed since `addedAt`, which is what the delete permit frees it on: no arm was observed, and `satisfiedAt` is null. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why"
           },
           "breachedAt": {
             "type": [
@@ -12775,9 +12783,12 @@
               "connection_unknown",
               "client_idle",
               "transfer_unreadable",
-              "pass_gap"
+              "pass_gap",
+              "connection_recent",
+              "size_unknown",
+              "download_path_unknown"
             ],
-            "description": "the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `marks_unreadable`, the stall records could not be read or written"
+            "description": "the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `connection_recent`, the client's connection not seen up for one whole stall delay; `marks_unreadable`, the stall records could not be read or written; `size_unknown`, `download_path_unknown`, this download alone judged dead and left in place by a pass that judged, because the client says neither its size nor the folder it writes to"
           },
           "since": {
             "type": "number",
@@ -14883,6 +14894,8 @@
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
+          "acquisition.store_quarantined",
+          "acquisition.store_unreadable",
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",

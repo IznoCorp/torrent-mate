@@ -770,7 +770,8 @@
         "obligationMetEarlier": "Obligation running: it had been fulfilled on {{date}} under the rule written when added, it is not under today's.",
         "obligationMetNowBy": {
           "seedTime": "fulfilled, by seed time",
-          "ratio": "fulfilled, by ratio"
+          "ratio": "fulfilled, by ratio",
+          "elapsed": "fulfilled, by the time elapsed since it was taken"
         },
         "observed": "Torrent's reading",
         "hours": "{{hours}} h",
@@ -801,6 +802,7 @@
         "seedTime": "The {{hours}} h of seeding the tracker requires are reached.",
         "ratio": "The ratio of {{ratio}} is reached on this tracker (its minimum plus a margin of 0.1).",
         "ratioReached": "The ratio the tracker asks for is reached.",
+        "elapsed": "The {{hours}} h of seeding asked for have elapsed since it was taken; the torrent was not read here.",
         "unknown": "The reason is not known.",
         "released": {
           "removedHere": "The torrent was removed from qBittorrent through TorrentMate",
@@ -2894,6 +2896,8 @@
       "notFound": "{{rung}} — not found",
       "closed": "closed",
       "ratioWithoutThreshold": "Deferred: this torrent's ratio is below the filing floor.",
+      "ratioUnderFilingFloor": "Deferred: this torrent's ratio ({{ratio}}) is below the filing floor ({{minimum}}).",
+      "liftAtFilingFloor": "It resumes on its own once this ratio reaches {{minimum}}.",
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
@@ -2968,6 +2972,9 @@
         "client_idle": "qBittorrent is transferring nothing",
         "transfer_unreadable": "qBittorrent's transfer rate could not be read",
         "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
+        "connection_recent": "qBittorrent's connection has been back for too short a time: the stall delay starts over from zero",
+        "size_unknown": "qBittorrent does not say this download's size yet: the free space cannot be checked",
+        "download_path_unknown": "qBittorrent does not say the folder this download is written to: its disk cannot be checked",
         "unknown": "unknown cause"
       }
     },
@@ -4006,7 +4013,9 @@
       "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
       "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
-      "nothing_sought": "Nothing waits on a search for this title: no search was started."
+      "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+      "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
+      "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
     },
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",

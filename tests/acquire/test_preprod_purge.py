@@ -90,6 +90,7 @@ class FakeClient:
 
     def get_all_hashes_whole(self) -> set[str]:
         """Return every hash of the shared client, the other instances' included (or raise)."""
+        self.calls.append("list_whole")
         if self.whole_error is not None:
             raise self.whole_error
         return {item.hash for item in [*self.items, *self.foreign]}
@@ -245,6 +246,9 @@ class Run:
     def __init__(self) -> None:
         """Start with an empty journal and no event."""
         self.journal: list[Path] = []
+        self.stages: list[tuple[str, str]] = []
+        self.intent_error: Exception | None = None
+        self.client: FakeClient | None = None
         self.events: list[Event] = []
         self.bus = EventBus()
         self.bus.subscribe(PreprodPurgeCompleted, self.events.append)
@@ -259,6 +263,7 @@ class Run:
         max_purged: int = 20,
     ) -> list[PurgeDecision]:
         """Run one purge with the recording journal and bus."""
+        self.client = client
         return purge_preprod_downloads(
             store,  # type: ignore[arg-type]
             client,  # type: ignore[arg-type]
@@ -267,8 +272,18 @@ class Run:
             dry_run=dry_run,
             max_purged=max_purged,
             event_bus=self.bus,
-            journal=self.journal.append,
+            journal=self._trace,
         )
+
+    def _trace(self, path: Path, stage: str) -> None:
+        """Record one stage: ``journal`` keeps the acts' own rows, ``stages`` every row, in the client's order."""
+        if stage == "intent" and self.intent_error is not None:
+            raise self.intent_error
+        self.stages.append((path.name, stage))
+        if self.client is not None:
+            self.client.calls.append(f"journal:{stage}")
+        if stage == "done":
+            self.journal.append(path)
 
 
 @pytest.fixture
@@ -709,6 +724,81 @@ def test_failed_delete_is_kept_and_the_run_continues(
     assert _released_at(store, first) is None
     assert _released_at(store, second) == _NOW
     assert run.journal == [roots.download / "Release.bbbb"]
+    # The intent written before the refused delete is closed « unknown »: what the call destroyed is not known.
+    assert run.stages[:2] == [("Release.aaaa", "intent"), ("Release.aaaa", "unknown")]
+
+
+def test_the_intent_is_journaled_before_the_client_deletes(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """[reading of torrent-mate#1527] the journal row precedes the delete: no file goes untraced."""
+    config = _config(roots)
+    _oblige(store, "aaaa", met=True)
+    client = FakeClient([_item(roots, "aaaa")])
+    staging()
+    run(store, client, config)
+    assert client.calls[-3:] == ["journal:intent", "delete", "journal:done"]
+
+
+def test_a_journal_that_cannot_write_the_intent_keeps_the_torrent(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """No intent row, no delete: the torrent stays, its obligation unreleased, and the verdict says why."""
+    config = _config(roots)
+    obligation = _oblige(store, "aaaa", met=True)
+    client = FakeClient([_item(roots, "aaaa")])
+    run.intent_error = OSError("disk full")
+    staging()
+    decisions = run(store, client, config)
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_JOURNAL_UNAVAILABLE}
+    assert client.deleted == [] and run.journal == []
+    assert _released_at(store, obligation) is None
+
+
+def test_torrents_merely_decided_on_cost_one_listing_of_the_whole_client(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """[reading of torrent-mate#1527] three torrents decided on and none deleted: one listing serves the run."""
+    config = _config(roots)
+    for info_hash in ("aaaa", "bbbb", "cccc"):
+        _oblige(store, info_hash, met=True)
+    client = FakeClient([_item(roots, h) for h in ("aaaa", "bbbb", "cccc")])
+    staging()
+    decisions = run(store, client, config, dry_run=True)
+    assert [d.verdict for d in decisions] == [PurgeVerdict.PURGED] * 3
+    assert client.calls.count("list_whole") == 1
+
+
+def test_each_delete_with_files_reads_the_whole_client_afresh(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """An entry another instance adds on the same files DURING the run is seen by the delete that follows it.
+
+    The run's first listing knows nothing of it: a delete judged on that listing alone would take the
+    files from under production's entry.
+    """
+    config = _config(roots)
+    for info_hash in ("aaaa", "bbbb"):
+        _oblige(store, info_hash, met=True)
+    first, second = _item(roots, "aaaa"), _item(roots, "bbbb")
+    client = FakeClient([first, second])
+    added_meanwhile = _item(roots, "prod", category="", tags=[], content_path=second.content_path)
+    delete = client.delete
+
+    def delete_then_production_adds(hash: str, *, delete_files: bool = False) -> None:
+        """Delete, then let production add its entry on the second torrent's files."""
+        delete(hash, delete_files=delete_files)
+        client.foreign = [added_meanwhile]
+
+    client.delete = delete_then_production_adds  # type: ignore[method-assign]
+    staging()
+
+    decisions = run(store, client, config)
+
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.PURGED, "bbbb": PurgeVerdict.KEPT_HELD_ELSEWHERE}
+    assert client.deleted == [("aaaa", True)]
+    # One listing per delete attempted, never one per torrent decided on and one more.
+    assert client.calls.count("list_whole") == 2
 
 
 def test_listing_failure_raises_before_any_delete(

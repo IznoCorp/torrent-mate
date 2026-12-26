@@ -317,3 +317,28 @@ def test_a_row_met_since_whose_torrent_left_is_served_running_never_terminated_a
     row = _read(stores)[HASH_A]
 
     assert (row.satisfied_at, row.satisfied_by, row.met_earlier_at) == (None, None, NOW - 3_000)
+
+
+def test_a_row_no_sweep_ever_read_is_said_met_by_the_time_elapsed_once_the_permit_frees_it(stores: Stores) -> None:
+    """Row 976: the delete permit frees such a row on the wall clock; the panel says so, never « owed ».
+
+    Its torrent sits in another category of the client since its writing: no sweep reads it. Before the
+    floor has elapsed since the writing it is owed; after, it is met, with no stamp and by no observed arm.
+    """
+    stores.obligation(HASH_A, added_at=NOW - FLOOR_S - 60)
+    stores.obligation(HASH_B, added_at=NOW - FLOOR_S + 60)
+
+    rows = {row.info_hash: row for row in ObligationsRead(stores.open, economies=_ECONOMIES, clock=lambda: NOW).read()}
+
+    assert (rows[HASH_A].satisfied_by, rows[HASH_A].satisfied_at) == ("elapsed", None)
+    assert (rows[HASH_B].satisfied_by, rows[HASH_B].satisfied_at) == (None, None)
+
+
+def test_a_row_a_sweep_read_is_never_met_by_the_time_elapsed(stores: Stores) -> None:
+    """A torrent the sweep reads may have seeded less than the time since its writing: its figures decide."""
+    read = stores.obligation(HASH_A, added_at=NOW - FLOOR_S - 60)
+    stores.seeding.seed.record_observed(read, 0.2, 4_000, NOW - 20)
+
+    rows = {row.info_hash: row for row in ObligationsRead(stores.open, economies=_ECONOMIES, clock=lambda: NOW).read()}
+
+    assert rows[HASH_A].satisfied_by is None

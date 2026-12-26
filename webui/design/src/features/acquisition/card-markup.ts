@@ -44,6 +44,8 @@ type Rung = {
   /** For a ratio deferral, the tracker it is under, and that tracker's own threshold. */
   tracker?: string | null;
   minimumRatio?: number | null;
+  /** For a ratio deferral, the torrent's ratio as the deferral read it. */
+  ratio?: number | null;
   /** For an unreachable provider, its name; for a full library, the bytes needed. */
   provider?: string | null;
   size?: number | null;
@@ -257,15 +259,20 @@ function causeSentence(rung: Rung): string {
     provider: rung.provider ?? "",
     size: rung.size == null ? "" : sizeOf(rung.size),
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
+    ratio: new Intl.NumberFormat(i18next.language, { maximumFractionDigits: 2 }).format(rung.ratio ?? 0),
   };
+  // THE TWO FIGURES OF A DEFERRAL UNDER THE GLOBAL FLOOR, when the server serves both (row 849): the ratio read
+  // and the floor it is under. No tracker is named: none carries that floor.
+  const figured = unset && rung.minimumRatio != null && rung.ratio != null;
   // NO FLOOR SERVED is never an invented « 0 ».
   // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
   const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
   const cause = unset
-    ? i18next.t("surfaces.ladder.ratioWithoutThreshold", values)
+    ? i18next.t(figured ? "surfaces.ladder.ratioUnderFilingFloor" : "surfaces.ladder.ratioWithoutThreshold", values)
     : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
-  const resume = unset ? "surfaces.ladder.liftWithoutThreshold" : `surfaces.ladder.lifts.${reason}`;
+  const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
+  const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
   return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;
 }
 

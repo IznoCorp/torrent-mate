@@ -444,6 +444,7 @@ class Supervisor:
         self._pid_alive = pid_alive
         self._lifts = lifts
         self._lift_probes = lift_probes
+        self._connection_watch: Callable[[float], None] | None = None
         self._scheduler = scheduler
         self._cross_seed_quota_spent: Callable[[], bool] | None = None
         self._components: Looks | None = None
@@ -529,6 +530,23 @@ class Supervisor:
         """
         self._components = looks
 
+    def attach_connection_watch(self, read: Callable[[float], None]) -> None:
+        """Hand over the read of the torrent client's network connection, made on the watch cadence.
+
+        The reswitch replaces a stalled download only when the connection was seen up for one whole
+        deadline (row 732); its own passes are hours apart, this loop reads every minute.
+
+        Args:
+            read: Reads the connection once and records it, given the cycle's epoch.
+        """
+        self._connection_watch = read
+
+    def tick_connection(self) -> None:
+        """Read the torrent client's connection once, under the lease alone: one reader for everyone."""
+        read = self._connection_watch
+        if self._holding and read is not None:
+            read(self._clock())
+
     def attach_cross_seed_quota(self, spent: Callable[[], bool]) -> None:
         """Give the supervisor the read of the day's cross-seed searches; without it the lane is never held.
 
@@ -561,6 +579,7 @@ class Supervisor:
                 if self._clock() >= next_watch:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
+                    self._guarded(self.tick_connection, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)
         finally:

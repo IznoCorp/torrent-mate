@@ -7,10 +7,11 @@ reading, unknown when none was published.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, RuleShown, RuleTerms, Verdict, judge
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
@@ -107,8 +108,10 @@ class Obligation:
         satisfied_at: When it was met, while the sweep's stamp holds under the binding rule; ``None`` for a row
             met only since (its stamp dated a looser rule), for a row owed again, and for an open row whose
             rules are not written (nothing is known to meet it, whatever stamp it carries).
-        satisfied_by: Which arm meets it: the stamp's, or the one the binding rule is met by now; ``None`` when
-            unmet, for an open row whose rules are not written, and for a row met before migration 029 as well.
+        satisfied_by: Which arm meets it: the stamp's, or the one the binding rule is met by now; ``elapsed``
+            for a row no sweep ever read whose seed-time floor has elapsed since its writing (what the delete
+            permit frees it on, K5 O-13: no arm was observed); ``None`` when unmet, for an open row whose
+            rules are not written, and for a row met before migration 029 as well.
         breached_at: When it was broken.
         released_at: When it ended early.
         released_by: How it ended; ``None`` for a release that recorded no cause as well.
@@ -132,7 +135,7 @@ class Obligation:
     hit_and_run_count: int | None
     added_at: int
     satisfied_at: int | None
-    satisfied_by: SatisfiedBy | None
+    satisfied_by: SatisfiedBy | Literal["elapsed"] | None
     breached_at: int | None
     released_at: int | None
     released_by: ReleasedBy | None
@@ -149,6 +152,7 @@ class ObligationsRead:
         economies: Mapping[str, TrackerEconomyConfig],
         torrent: TorrentConfig | None = None,
         session: ClientSession | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         """Hold how ``acquire.db`` is opened, and how the download client is borrowed to name an origin.
 
@@ -158,7 +162,10 @@ class ObligationsRead:
                 row as the sweep and the delete authority judge it (``acquire.obligations.judge``).
             torrent: The ``torrent`` section; with *session*, the client is read for an origin's name.
             session: Borrows the download client; ``None`` when no client is read.
+            clock: Unix epoch seconds now, for the row no sweep ever read: the delete permit frees it on
+                the wall clock, and this read judges it at the same instant's rule (row 976).
         """
+        self._clock = clock
         self._open_store = open_store
         self._economies = economies
         self._torrent = torrent
@@ -180,12 +187,14 @@ class ObligationsRead:
             names = self._client_names(origins)
             counts: dict[str, int | None] = {}
             rows = []
+            # The permit's own instant rule: a row no sweep ever read is met by the wall clock (row 976).
+            now = int(self._clock())
             for record in records:
                 tracker = record.obligation.source_tracker
                 if tracker not in counts:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
-                verdict = judge(record.obligation, self._economies)
+                verdict = judge(record.obligation, self._economies, now=now)
                 rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker], verdict))
         return tuple(rows)
 
@@ -244,6 +253,10 @@ def _obligation(
     # reader keeps on ``unwritten``. Served with no meeting, the screen's one derivation reads it unknown,
     # never « met ». A released or broken row is a done act: its stamp stays said.
     unknown = verdict.unwritten and stored.released_at is None and stored.breached_at is None
+    # Met with no stamp and by no observed arm is the wall-clock meeting of a row no sweep ever read.
+    by: SatisfiedBy | Literal["elapsed"] | None = verdict.by
+    if verdict.met and by is None and not verdict.stamp_holds:
+        by = "elapsed"
     origin = None
     if stored.cross_seed_of:
         origin_hash = stored.cross_seed_of.lower()
@@ -286,7 +299,7 @@ def _obligation(
         added_at=stored.added_at,
         # The stamp is the moment it was met only while it holds: a row met since says no old date (row 960).
         satisfied_at=stored.satisfied_at if verdict.stamp_holds and not unknown else None,
-        satisfied_by=verdict.by if verdict.met and not unknown else None,
+        satisfied_by=by if verdict.met and not unknown else None,
         breached_at=stored.breached_at,
         released_at=stored.released_at,
         released_by=record.released_by,

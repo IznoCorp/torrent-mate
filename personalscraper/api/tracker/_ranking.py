@@ -10,6 +10,8 @@ threshold parsing lets config authors write ``at: "1GB"`` and get the integer
 byte value at validation time.
 """
 
+from collections.abc import Callable
+
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._language import AudioTier, tier_of
 
@@ -83,6 +85,7 @@ def rank(
     *,
     exclude_hashes: frozenset[str] = frozenset(),
     media_kind: str | None = None,
+    language_of: Callable[[TrackerResult], str | None] | None = None,
 ) -> list[tuple[TrackerResult, int]]:
     """Score tracker results, apply bonuses, drop sub-min-seeders, sort desc.
 
@@ -120,6 +123,10 @@ def rank(
         media_kind: The wanted item's kind (``"movie"`` or ``"episode"``) when
             the grab context knows it, so per-type size thresholds can be applied.
             ``None`` (default) keeps the current byte-identical behaviour.
+        language_of: Names the language of a release whose NAME carries no mark, from what else
+            tells it (its tracker's label, the medium's original language), as a token of the
+            ``language`` criterion's map (row 863). ``None`` (default) scores such a release 0
+            on the language, as before.
 
     Returns:
         Sorted list of (result, score) pairs, highest score first.
@@ -145,6 +152,9 @@ def rank(
         total = 0
         for c, cf in zip(ranking.criteria, cf_values, strict=True):
             v = getattr(r, c.field, None)
+            if v is None and c.field == "language" and language_of is not None:
+                # No mark in the name: the audio the hard filter read it by scores (row 863).
+                v = language_of(r)
             if v is None:
                 continue
             pts = 0

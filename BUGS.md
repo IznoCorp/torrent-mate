@@ -32,9 +32,7 @@ Nothing known.
 
 ## 2. Can spend his ratio or lie about a seeding obligation
 
-| Defect | Where |
-| --- | --- |
-| A release titled as a spin-off, or with words before the title, can be taken for the followed show (« Fear the Walking Dead » for « The Walking Dead », « NCIS Sydney » for « NCIS »): established. A spelling rule cannot tell it from a season's subtitle (« Koh-Lanta Cambodge ») [798] | code: `acquire/_filters.py` (`_titles_match`); the fix needs the catalogue (refuse only when the release's title is the exact title of ANOTHER known series of the provider), not built |
+Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
@@ -43,18 +41,6 @@ Nothing known.
 | Acquisition | A show's episode whose complete download will never be filed (kept for seeding only, not this instance's, taken once already, superseded) has no act of its own: « Abandonner la demande » ends a film's or a one-off's request, and a followed show's episode ends only with its follow (« Ne plus suivre ») | choice of 2026-12-26: an episode closed alone is reopened by the next detection (`acquire/detect.py`, `_abandoned_to_reopen`, the 12-12 ruling « only pausing or removing a follow stops a request ») and would be grabbed again; an episode-level stop needs a ruling |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
-
-Acquisition engine: [986] grab-pass status writes unguarded · [928] a hand-blocked tunnel ended on one
-client read · [732] a short client outage before a pass · [706] season airing rules · [709] a partly
-unreadable search · [863] a release whose French is said by its tracker's label alone, or by no mark at
-all, scores no language in the ranking (a mark the map does not hold now scores its `FRENCH` entry) ·
-[994–998] quarantined-store and reswitch states said nowhere · [reading of torrent-mate#1527]
-the sandbox purge journals and releases after the client's delete, with no intent row before it, and
-lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
-[reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
-`hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
-the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id).
 
 Files and index: [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
@@ -70,16 +56,6 @@ the Brain » in Suivis and « Minus et Cortex » in the library, tvdb 72880; « 
 not made · [813] a film not released yet says no date: no store holds a film's release date
 (`followed_series` keeps its year alone, `derive_movie_status` has no « announced »), so its card reads
 « cherché, rien trouvé »; needs the provider's date read at the follow and a column.
-
-Settings and accounts: [887] no economy fields for a tracker without its block: the block's required keys
-(`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do
-(`app/configuration/catalogue.py` `_walk`) · [868] the delete permit reads the tracker rules once at start
-(`app/composition.py`, `tracker_economies(config.tracker.providers)` at composition; the live re-read
-covers the cross-seed switches only, `app/configuration/switches.py`) · [976] an obligation no sweep reads (its torrent in another category of the client, or left it less than
-half an hour ago) is freed by the delete permit's wall clock on its writing while the panel says it owed
-(`acquire/obligations.py` `judge`; a row the sweep reads is now judged on that reading by both) · [849] a
-ratio deferral serves neither the floor compared nor the ratio observed (a dead path while
-`ingest.min_ratio` is 0 everywhere) · [914] a deletion veto no screen lifts.
 
 ## 5. Not defects: not built
 

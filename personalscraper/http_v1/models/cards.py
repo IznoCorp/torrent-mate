@@ -93,7 +93,16 @@ _FailedStep = Literal["ingest", "sort", "clean", "scrape", "cleanup", "enforce",
 _FAILED_STEPS: Final[frozenset[str]] = frozenset(get_args(_FailedStep))
 
 #: The engine's block details → the contract's ``JourneyStage`` names.
-_DETAIL_NAMES = {"tracker": "tracker", "threshold": "minimum_ratio", "provider": "provider", "size_bytes": "size"}
+_DETAIL_NAMES = {
+    "tracker": "tracker",
+    "threshold": "minimum_ratio",
+    "ratio": "ratio",
+    "provider": "provider",
+    "size_bytes": "size",
+}
+
+#: The details served as numbers.
+_NUMERIC_DETAILS: Final = frozenset({"minimum_ratio", "ratio", "size"})
 
 
 class LiftedBlockModel(ContractModel):
@@ -139,6 +148,9 @@ _WithheldReason = Literal[
     "client_idle",
     "transfer_unreadable",
     "pass_gap",
+    "connection_recent",
+    "size_unknown",
+    "download_path_unknown",
 ]
 
 
@@ -181,8 +193,10 @@ class JourneyStageModel(ContractModel):
         state: How it stands.
         at: When it was passed, or since when it runs; ``None`` when unknown or not reached.
         reason: Why it is blocked, while it is.
-        tracker: For a ratio block, the tracker under its threshold.
-        minimum_ratio: For a ratio block, that tracker's threshold.
+        tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers
+            under the global floor alone (rows 826, 832).
+        minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.
+        ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).
         provider: For ``provider_unreachable``, the provider that does not answer.
         size: For ``library_full``, the bytes the medium needs.
         resumes: Who lifts the block; ``None`` on a rung not stopped.
@@ -214,6 +228,7 @@ class JourneyStageModel(ContractModel):
     reason: _BlockReason | None = None
     tracker: str | None = None
     minimum_ratio: float | None = None
+    ratio: float | None = None
     provider: str | None = None
     size: float | None = None
     resumes: _Resumes = None
@@ -550,7 +565,7 @@ def _details(details: BlockDetails) -> dict[str, Any]:
     named: dict[str, Any] = {}
     for engine, wire in _DETAIL_NAMES.items():
         value = details.get(engine)
-        if wire in ("minimum_ratio", "size"):
+        if wire in _NUMERIC_DETAILS:
             if isinstance(value, int | float) and not isinstance(value, bool):
                 named[wire] = float(value)
         elif isinstance(value, str):

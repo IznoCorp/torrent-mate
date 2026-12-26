@@ -843,10 +843,14 @@ def test_a_step_error_at_ingest_closes_once_its_torrent_left_the_client(store: A
     bus.subscribe(TunnelClosed, closed.append)
     probes = _Probes()
     probes.held_ = {"held".ljust(40, "0")}
+    watch = _vanishing_watch(store, tmp_path, bus=bus)
 
-    assert _vanishing_watch(store, tmp_path, bus=bus).tick(probes, _NOW) == []
+    assert watch.tick(probes, _NOW) == []
+    # One read that does not list the torrent is not its removal (row 928).
+    assert _state(store, "orphan") is TunnelState.BLOCKED
+    assert watch.tick(probes, _NOW) == []
 
-    assert probes.count("held") == 1
+    assert probes.count("held") == 2
     assert _state(store, "orphan") is TunnelState.CLOSED
     assert _closure(store, "orphan") is ClosureReason.TORRENT_REMOVED
     assert [(event.tunnel_id, event.reason) for event in closed] == [("orphan", ClosureReason.TORRENT_REMOVED)]
@@ -860,8 +864,10 @@ def test_a_hand_block_whose_medium_the_library_owns_ends_done_once_its_torrent_l
 ) -> None:
     """Its torrent gone and its medium owned (filed by hand elsewhere): done, with no closure (DESIGN § 2.6)."""
     _blocked(store, "owned", BlockReason.STEP_ERROR, {"error": "boom"})
+    watch = _vanishing_watch(store, tmp_path, owned=frozenset({"owned"}))
 
-    _vanishing_watch(store, tmp_path, owned=frozenset({"owned"})).tick(_Probes(), _NOW)
+    watch.tick(_Probes(), _NOW)
+    watch.tick(_Probes(), _NOW)
 
     assert _state(store, "owned") is TunnelState.DONE
     assert _closure(store, "owned") is None
@@ -892,6 +898,29 @@ def test_a_failing_read_of_the_client_closes_no_hand_block(store: AppStore, tmp_
 
     assert probes.count("held") == 1
     assert _state(store, "orphan") is TunnelState.BLOCKED
+
+
+def test_a_torrent_listed_again_starts_the_hand_block_s_count_again(store: AppStore, tmp_path: Path) -> None:
+    """A read that lists the torrent, or a read that fails, between two that do not: the tunnel is kept (row 928)."""
+    _blocked(store, "flapping", BlockReason.STEP_ERROR, {"error": "boom"})
+    watch = _vanishing_watch(store, tmp_path)
+    probes = _Probes()
+
+    watch.tick(probes, _NOW)
+    probes.held_ = {"flapping".ljust(40, "0")}
+    watch.tick(probes, _NOW)
+    probes.held_ = set()
+    watch.tick(probes, _NOW)
+    probes.failing.add("held")
+    watch.tick(probes, _NOW)
+    probes.failing.clear()
+    watch.tick(probes, _NOW)
+
+    assert _state(store, "flapping") is TunnelState.BLOCKED
+
+    watch.tick(probes, _NOW)
+
+    assert _state(store, "flapping") is TunnelState.CLOSED
 
 
 def _gone_watch(store: AppStore, data_dir: Path, *, mounted: bool = True) -> LiftWatch:

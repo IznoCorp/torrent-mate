@@ -96,6 +96,9 @@ class AcquireCorruptError(SqliteCorruptError):
         """
         self.db_path = db_path
         self.quarantine_path = quarantine_path
+        #: Whether a copy of the store was set aside: not when its folder cannot be listed, nor when a
+        #: read-only reader met the file malformed and left it as found (it names the file itself).
+        self.set_aside = listing_error is None and quarantine_path != db_path
         if listing_error is not None:
             message = (
                 f"the folder of acquire.db at {db_path} cannot be listed ({listing_error}); whether a "

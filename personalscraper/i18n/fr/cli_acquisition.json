@@ -181,6 +181,7 @@
     "reswitch_withheld_client_idle": "le client torrent ne transfère rien du tout, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_transfer_unreadable": "ce que transfère le client torrent n'a pas pu être lu, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_pass_gap": "aucune passe n'a lu le client torrent depuis plus longtemps que la cadence des grabs, ce temps ne compte pas comme un blocage. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée, le compteur repart maintenant.",
+    "reswitch_withheld_connection_recent": "la connexion réseau du client torrent n'a pas été vue active pendant un délai de blocage entier, un blocage peut donc venir de la coupure. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée, le compteur repart maintenant.",
     "reswitch_withheld_client_unavailable": "le client torrent n'a pas pu être lu. Rien de remplacé, aucune release jugée.",
     "reswitch_withheld_client_disconnected": "le client torrent indique que sa connexion réseau est coupée, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_connection_unreadable": "la connexion réseau du client torrent n'a pas pu être lue, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",

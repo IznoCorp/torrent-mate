@@ -11,6 +11,14 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import ClassVar
 
+# The acquire store's refusal to open while a quarantined copy lies beside it, named here for the v1
+# interface, which never imports the engine: it answers it ``acquisition.store_quarantined`` when a copy
+# was set aside, ``acquisition.store_unreadable`` when the file was read malformed where it lies or its
+# folder cannot be listed.
+from personalscraper.acquire.errors import AcquireCorruptError
+
+AcquireStoreQuarantined = AcquireCorruptError
+
 #: The typed facts a refusal carries for the interface's sentence — never a sentence.
 type RefusalParams = Mapping[str, str | int | float | bool | list[str]]
 
@@ -86,6 +94,8 @@ class RefusalCode(StrEnum):
     ACQUISITION_RELEASE_UNAVAILABLE = "acquisition.release_unavailable"
     ACQUISITION_SEASON_UNKNOWN = "acquisition.season_unknown"
     ACQUISITION_NOTHING_SOUGHT = "acquisition.nothing_sought"
+    ACQUISITION_STORE_QUARANTINED = "acquisition.store_quarantined"
+    ACQUISITION_STORE_UNREADABLE = "acquisition.store_unreadable"
     FOLLOW_NOT_RESTORABLE = "follow.not_restorable"
     FOLLOW_AMBIGUOUS = "follow.ambiguous"
     FOLLOW_PAUSED = "follow.paused"

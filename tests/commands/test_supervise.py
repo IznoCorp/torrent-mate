@@ -1421,6 +1421,8 @@ class TestLiftWatch:
             lifts = supervisor._lifts
             assert isinstance(lifts, LiftWatch)
             lifts.tick(_TorrentGone(), 1000)
+            # A second read that does not list the torrent: one read is not its removal (row 928).
+            lifts.tick(_TorrentGone(), 1060)
             stored = store.tunnels.get(TunnelId("tunnel-1"))
             assert stored is not None
             seen["state"] = stored.state

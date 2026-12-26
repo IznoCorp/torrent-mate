@@ -401,3 +401,33 @@ def test_the_freeleech_only_list_names_the_trackers_it_can_hold(
     assert found["acquire.freeleech_only_trackers"][1].choices == ("v3x.club",)
     # A list that takes any value names none.
     assert found["acquire.accepted_audio"][1].choices is None
+
+
+_TRACKER_NO_ECONOMY = """{
+  tracker: {
+    providers: {
+      "v3x.club": { enabled: true },
+    },
+  },
+}
+"""
+
+
+def test_a_tracker_without_its_economy_block_is_offered_the_block_s_required_keys(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """Row 887: no ``economy`` block showed no economy setting at all, so the settings screen could never give one.
+
+    The two keys the block cannot exist without are listed, with no value; the others are not: their
+    defaults apply to nothing while the block is absent.
+    """
+    (config_dir / "tracker.json5").write_text(_TRACKER_NO_ECONOMY, encoding="utf-8")
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    economy = "tracker.providers.v3x.club.economy"
+    listed = sorted(key for key in found if key.startswith(economy))
+    assert listed == [f"{economy}.min_seed_time", f"{economy}.target_ratio"]
+    for key in listed:
+        setting = found[key][1]
+        assert (setting.raw, setting.written, setting.required) == (None, False, True)
+    assert found[f"{economy}.min_seed_time"][1].type is SettingType.DURATION
