@@ -14,7 +14,7 @@ journey was run on the real application since 2026-12-25.
 
 | Environment | Branch | Runs | State on 2026-12-26 |
 | --- | --- | --- | --- |
-| prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; two hotfixes of 2026-12-24 (`e0fd6e8dd`, `6fddba725`) are on `prod` and not merged back into `develop`, whose own code already guards both cases |
+| prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
 | preprod (`tm-staging`) | `staging` at `1bc8ed66e` | v1 | `main` at the same commit; torrent client, four trackers, schedules and supervisor active; no follow, test torrents of earlier agents left seeding until their obligation is met |
 | dev (`tm-design`) | `develop` at `1bc8ed66e` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; c411 and digitalcore in freeleech only); it holds the film of the journey of 2026-12-26, its torrent left seeding until its obligation is met, and a test set left by earlier agents |
 
