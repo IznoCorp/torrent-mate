@@ -632,13 +632,13 @@ export async function send<Result>(
   // leaving stays ahead, and moves a file's others to the version it left (`rebaseHeld`).
   const settled = neverHeld ? undefined : settledAt(method, path);
   const joined = async (): Promise<boolean> => {
-    if (settled === undefined) return false;
     accepted += 1;
     const later = { key, method, path, body, accepted: Date.now(), order: accepted };
     return queueBehind(later, (envelope) => settledAt(envelope.method, envelope.path) === settled,
       (earlier, carried) => met(later, earlier, carried));
   };
-  if (await joined()) {
+  // A write that settles nothing leaves at the tap: the queue is not even read for it.
+  if (settled !== undefined && await joined()) {
     void departAll();
     return HELD;
   }
@@ -659,7 +659,7 @@ export async function send<Result>(
     // still going to happen.
     if (isRequestFailure(refused) || neverHeld) throw refused;
     // ANOTHER ONE MAY HAVE BEEN HELD while this one was asked of a network that is gone.
-    if (await joined()) return HELD;
+    if (settled !== undefined && await joined()) return HELD;
     accepted += 1;
     const held = await holdBack({
       key, method, path, body, accepted: Date.now(), order: accepted,
