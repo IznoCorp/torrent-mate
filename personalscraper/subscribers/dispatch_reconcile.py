@@ -14,8 +14,10 @@ composition layer:
   (:func:`~personalscraper.acquire.reconcile.reconcile_wanted`) the robust
   closure (the old info-hash correlation missed scraped/renamed media whose
   staging size diverged from the torrent).
-- For every movie row the pass transitioned to ``done`` it retires the follow
-  and emits ``FilmAcquired`` (the D2-A operator-feed toast), the retirement rule
+- For every movie row the pass transitioned to ``done`` whose film no open
+  journey carries to its Plex check (the ruling of 2026-09-15: a film's follow
+  ends once Plex shows it, :mod:`personalscraper.app.tunnels.film_ending`), it
+  retires the follow and emits ``FilmAcquired`` (the D2-A operator-feed toast), the retirement rule
   written once here instead of inline in the delete-permit.
 
 Wired at the dispatch composition roots only (the standalone
@@ -31,6 +33,7 @@ and ``indexer/`` (the scan-completed event), never triage internals.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.events import FilmAcquired
@@ -42,6 +45,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.context import AcquireContext
+    from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.post_dispatch_reconcile")
@@ -70,6 +74,8 @@ class PostDispatchReconcileSubscriber:
         bus: EventBus,
         store: AcquireStore,
         ownership: OwnershipChecker,
+        *,
+        on_their_way: Callable[[FollowedSeries], bool] | None = None,
     ) -> None:
         """Register the scan-completed handler and store the acquire ports.
 
@@ -81,7 +87,10 @@ class PostDispatchReconcileSubscriber:
                 ``library.db``.
             ownership: The library ownership port (RP6) used to decide which
                 grabbed/pending rows the library now owns.
+            on_their_way: Whether an open journey still carries a film: its follow
+                then ends with that journey. ``None`` retires every film closed.
         """
+        self._on_their_way = on_their_way
         self._bus = bus
         self._store = store
         self._ownership = ownership
@@ -163,6 +172,9 @@ class PostDispatchReconcileSubscriber:
         """
         try:
             follow = self._store.follow.get(followed_id)
+            if follow is not None and self._on_their_way is not None and self._on_their_way(follow):
+                log.info("acquire.post_dispatch_reconcile.film_awaits_plex", followed_id=followed_id)
+                return
             # REMOVED, not paused — see the twin site in acquire/detect.py.
             # This path runs after the dispatch reconcile, i.e. the file is
             # confirmed at its destination.
@@ -179,6 +191,8 @@ class PostDispatchReconcileSubscriber:
 def build_post_dispatch_reconcile_subscriber(
     event_bus: EventBus,
     acquire: AcquireContext | None,
+    *,
+    on_their_way: Callable[[FollowedSeries], bool] | None = None,
 ) -> PostDispatchReconcileSubscriber | None:
     """Build + wire the post-dispatch reconcile subscriber for a dispatch call.
 
@@ -193,6 +207,9 @@ def build_post_dispatch_reconcile_subscriber(
         event_bus: The process :class:`EventBus` (subscribe + FilmAcquired emit).
         acquire: The :class:`AcquireContext` carrying ``store`` + ``ownership``,
             or ``None`` when the caller has no acquire lobe.
+        on_their_way: Whether an open journey still carries a film
+            (:meth:`~personalscraper.app.tunnels.film_ending.FilmJourneys.on_their_way`);
+            ``None`` for a caller that knows no journey.
 
     Returns:
         A live (already-subscribed) :class:`PostDispatchReconcileSubscriber`, or
@@ -205,7 +222,7 @@ def build_post_dispatch_reconcile_subscriber(
     ownership = getattr(acquire, "ownership", None)
     if store is None or ownership is None:
         return None
-    return PostDispatchReconcileSubscriber(event_bus, store, ownership)
+    return PostDispatchReconcileSubscriber(event_bus, store, ownership, on_their_way=on_their_way)
 
 
 __all__ = ["PostDispatchReconcileSubscriber", "build_post_dispatch_reconcile_subscriber"]

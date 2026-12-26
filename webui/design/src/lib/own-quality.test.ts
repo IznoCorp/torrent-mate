@@ -71,6 +71,18 @@ describe("saving a follow's own floor", () => {
     expect(client.refetchQueries).toHaveBeenCalledTimes(1);
   });
 
+  it("writes the VOSTFR exception at the follow's key, and says a refusal in words", async () => {
+    const { saveSubtitlesAccepted } = await import("./own-quality");
+    wire.answer = { title: "Dune", subtitlesAccepted: true };
+
+    const answered = await saveSubtitlesAccepted(client as never, "tmdb:438631", true);
+
+    expect(wire.sent).toEqual([
+      { method: "PUT", path: "/api/v1/acquisition/followed/tmdb%3A438631/audio", body: { subtitlesAccepted: true } },
+    ]);
+    expect(answered).toEqual({ kind: "saved", follow: wire.answer });
+  });
+
   it("clears it with null, the contract's « follow the default »", async () => {
     const { saveOwnQuality } = await import("./own-quality");
     wire.answer = { title: "Dune", quality: null, ownQuality: null };

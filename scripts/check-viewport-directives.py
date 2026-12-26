@@ -54,8 +54,7 @@ FORBIDDEN = (
     ("maximum-scale", re.compile(r"maximum\s*-\s*scale", re.IGNORECASE)),
     # `false` too: Blink's viewport parser reads it as a refusal, and the
     # first version accepted only `no` and `0`.
-    ("user-scalable refused",
-     re.compile(r"user\s*-\s*scalable\s*=\s*(no|0|false)", re.IGNORECASE)),
+    ("user-scalable refused", re.compile(r"user\s*-\s*scalable\s*=\s*(no|0|false)", re.IGNORECASE)),
 )
 
 # What this guard reads. `dist/` is a build of the same sources and would
@@ -139,9 +138,10 @@ META_FLOOR = 5
 # the corpus entirely. Neither is in the tree today; a guard that only refuses
 # the spelling somebody happened to use is a guard for one spelling.
 FORBIDDEN_UNIT = re.compile(
-    r"\b\d+(?:vh|lvh)\b"                       # a length, either spelling
-    r"|\bh-screen\b"                            # Tailwind's name for 100vh
-    r"|\b(?:min-|max-)?h-(?:vh|lvh)\b")          # and its bare unit utilities
+    r"\b\d+(?:vh|lvh)\b"  # a length, either spelling
+    r"|\bh-screen\b"  # Tailwind's name for 100vh
+    r"|\b(?:min-|max-)?h-(?:vh|lvh)\b"
+)  # and its bare unit utilities
 DYNAMIC_UNIT = re.compile(r"\b100dvh\b")
 
 # `styles/harness.css` is the phone frame the oracle measures INSIDE. It is in
@@ -249,7 +249,7 @@ def main() -> int:
                 file=sys.stderr,
             )
         for meta in VIEWPORT_META.finditer(body):
-            window = body[meta.start():meta.start() + META_WINDOW]
+            window = body[meta.start() : meta.start() + META_WINDOW]
             if REQUIRED[1].search(window):
                 metas_held += 1
                 continue
@@ -270,9 +270,7 @@ def main() -> int:
         # declaration in another spelling, and `variants.ts` is where this
         # codebase writes them — reading `.css` alone left the whole typed-variant
         # layer outside a guard whose subject is a unit.
-        if path.suffix not in (".css", ".ts", ".tsx") or any(
-            str(path).endswith(name) for name in UNIT_EXEMPT
-        ):
+        if path.suffix not in (".css", ".ts", ".tsx") or any(str(path).endswith(name) for name in UNIT_EXEMPT):
             continue
         # Blanked rather than removed, so a reported line number still points
         # at the line the declaration is actually on.

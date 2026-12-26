@@ -16,6 +16,7 @@ import re
 import token as token_kinds
 import tokenize
 
+
 def python_string_literals(source: str) -> list[tuple[int, str]]:
     """Returns every string literal a Python module holds, with its line.
 
@@ -102,8 +103,7 @@ def script_string_literals(source: str) -> list[tuple[int, str]]:
 # files whose French IS their subject, and code moved into one of them stops
 # being examined. A scope that empties by hand is the defect this guard exists
 # against, and it does not get to happen to the guard's own sources.
-PRAGMA = re.compile(
-    r"(?:#|//|/\*)\s*french-ok:\s*(?P<reason>[^*]*)")
+PRAGMA = re.compile(r"(?:#|//|/\*)\s*french-ok:\s*(?P<reason>[^*]*)")
 
 
 def pragma_on(lines: list[str], line_no: int) -> str | None:
@@ -144,7 +144,8 @@ def pragma_on(lines: list[str], line_no: int) -> str | None:
 TS_DECLARATION = re.compile(
     r"\b(?:const|let|var|function|class|interface|type|enum)\s+"
     # french-ok: a Latin-1 letter RANGE, not a word
-    r"(?P<name>[A-Za-z_$][\w$À-ɏ]*)")
+    r"(?P<name>[A-Za-z_$][\w$À-ɏ]*)"
+)
 
 
 def python_declarations(source: str) -> list[tuple[str, int]]:
@@ -160,8 +161,7 @@ def python_declarations(source: str) -> list[tuple[str, int]]:
             names.append((node.name, node.lineno))
             if not isinstance(node, ast.ClassDef):
                 args = node.args
-                for arg in (args.posonlyargs + args.args + args.kwonlyargs
-                            + [a for a in (args.vararg, args.kwarg) if a]):
+                for arg in args.posonlyargs + args.args + args.kwonlyargs + [a for a in (args.vararg, args.kwarg) if a]:
                     names.append((arg.arg, arg.lineno))
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             names.append((node.id, node.lineno))
@@ -258,7 +258,7 @@ def inside_quotes(line: str, index: int) -> bool:
     Returns:
         True when an odd number of unescaped quotes of some kind precedes it.
     """
-    for quote in "\'\"`":
+    for quote in "'\"`":
         opened, escaped = 0, False
         for char in line[:index]:
             if escaped:

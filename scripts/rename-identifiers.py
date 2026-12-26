@@ -52,6 +52,7 @@ JSX text must still say exactly what it said. The older proof — an empty table
 must round-trip byte for byte — cannot show this, because a misclassified span
 reassembles byte for byte as happily as a correct one.
 """
+
 import collections
 import json
 import pathlib
@@ -77,7 +78,6 @@ COMPILED = {".ts", ".tsx", ".js", ".jsx", ".mjs"}
 # A template HEAD ends on its separator — `` `profil:${…}` `` — and a tail
 # starts on one, so a dangling separator is part of the shape.
 ID_TOKEN = re.compile(r"^[-_:.]?[a-z0-9]+(?:[-_:.][a-z0-9]+)*[-_:.]?$")
-
 
 
 # A CSS custom property is not an identifier any parser here can see, and the
@@ -181,7 +181,7 @@ def apply_values(text, mapping, spans=None, whole_only=(), inner_words=False):
         tail = re.search(r"(['\"`]|\$\{)$", chunk)
         opening = head.group(0) if head else ""
         closing = tail.group(0) if tail else ""
-        body_ = chunk[len(opening):len(chunk) - len(closing)]
+        body_ = chunk[len(opening) : len(chunk) - len(closing)]
         if not body_ or not all(ID_TOKEN.match(piece) for piece in body_.split(" ")):
             pieces.append(chunk)
             continue
@@ -201,9 +201,7 @@ def apply_values(text, mapping, spans=None, whole_only=(), inner_words=False):
                 if body_ == source_value:
                     body_ = target
                 continue
-            body_ = re.sub(
-                rf"(?<![A-Za-z0-9]){re.escape(source_value)}(?![A-Za-z0-9])",
-                target, body_)
+            body_ = re.sub(rf"(?<![A-Za-z0-9]){re.escape(source_value)}(?![A-Za-z0-9])", target, body_)
         pieces.append(opening + body_ + closing)
     return "".join(pieces)
 
@@ -242,6 +240,7 @@ def apply(text, mapping, in_python=False, properties=False, spans=None):
         # value made a rule look for a control the interface never emits. The
         # spans are lifted out, the rename runs, and they are put back.
         held = []
+
         def hold(match):
             inside = match.group(0)[1:-1]
             # A THIRTEENTH form, and the mirror of the twelfth: in Python the
@@ -254,6 +253,7 @@ def apply(text, mapping, in_python=False, properties=False, spans=None):
                 return match.group(0)
             held.append(match.group(0))
             return f"\x00{len(held) - 1}\x00"
+
         # PROSE IS HELD OUT FIRST, and the order is load-bearing: the
         # bracket pass below rewrites the text through `re.sub`, and the
         # spans were measured on the ORIGINAL source. Holding prose after
@@ -292,14 +292,13 @@ def apply(text, mapping, in_python=False, properties=False, spans=None):
             #                         compose a key — and rewriting one changed
             #                         a rule's EXPECTED address, so the hold
             #                         waited for a URL the app never navigates to.
-            lookbehind = (r"(?<![-:/\w$'\"])" if properties
-                          else r"(?<![-:/.\w$'\"])")
+            lookbehind = r"(?<![-:/\w$'\"])" if properties else r"(?<![-:/.\w$'\"])"
             text = re.sub(lookbehind + re.escape(fr) + r"\b(?![-\w])", en, text)
         text = re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], text)
         return text
     pieces, count = [], 0
 
-    for kind, s, e in (spans if spans is not None else regions(text)):
+    for kind, s, e in spans if spans is not None else regions(text):
         chunk = text[s:e]
         if kind == "code":
             for fr, en in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
@@ -328,11 +327,17 @@ def apply(text, mapping, in_python=False, properties=False, spans=None):
                     # `import { useX, type Y }` lists bindings, no key is
                     # emitted there, and renaming the binding is the job.
                     ambiguous = next(
-                        (hit for hit in re.finditer(
-                            rf"\{{[^{{}}\n]*,\s*{re.escape(fr)}\s*[,}}]"
-                            rf"|\{{\s*{re.escape(fr)}\s*,[^{{}}\n]*\}}", chunk)
-                         if not BINDING_LIST.search(chunk[:hit.start()])),
-                        None)
+                        (
+                            hit
+                            for hit in re.finditer(
+                                rf"\{{[^{{}}\n]*,\s*{re.escape(fr)}\s*[,}}]"
+                                rf"|\{{\s*{re.escape(fr)}\s*,[^{{}}\n]*\}}",
+                                chunk,
+                            )
+                            if not BINDING_LIST.search(chunk[: hit.start()])
+                        ),
+                        None,
+                    )
                     if ambiguous:
                         raise SystemExit(
                             f"{fr!r} appears as a SHORTHAND PROPERTY "
@@ -340,7 +345,8 @@ def apply(text, mapping, in_python=False, properties=False, spans=None):
                             "name for the key an object emits AND the binding it "
                             "reads. Renaming it here would move the key while "
                             "every reader stayed. Use --properties, which moves "
-                            "both ends. Nothing written, in any file.")
+                            "both ends. Nothing written, in any file."
+                        )
                     # A TWELFTH form: `...` is a SPREAD, not a member access,
                     # and the lookbehind that protects `x.name` read the last
                     # of its three dots the same way. `{ ...REGLEE }` was left
@@ -359,7 +365,9 @@ def apply(text, mapping, in_python=False, properties=False, spans=None):
                         rf"(?:(?<=\.\.\.)|(?<![.\w$])){re.escape(fr)}\b"
                         # not `name:` — an object key or a type member
                         rf"(?!\s*:)",
-                        en, chunk)
+                        en,
+                        chunk,
+                    )
         elif kind == "comment":
             for fr, en in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
                 chunk = re.sub(rf"`{re.escape(fr)}\b", "`" + en, chunk)
@@ -414,9 +422,9 @@ def ignored(path):
         True when git ignores it.
     """
     try:
-        return subprocess.run(
-            ["git", "check-ignore", "-q", str(path)],
-            capture_output=True, check=False).returncode == 0
+        return (
+            subprocess.run(["git", "check-ignore", "-q", str(path)], capture_output=True, check=False).returncode == 0
+        )
     except OSError:
         return False
 
@@ -446,17 +454,17 @@ def validate_mapping(mapping):
     chained = sorted(set(moving.values()) & set(moving))
     if chained:
         raise SystemExit(
-            "refusing a chained table: " + ", ".join(
-                f"{name!r} is both a target and a source" for name in chained)
-            + ". Split it into two runs, or rename via a name nothing else uses.")
-    merged = sorted(
-        target for target, count in collections.Counter(moving.values()).items()
-        if count > 1)
+            "refusing a chained table: "
+            + ", ".join(f"{name!r} is both a target and a source" for name in chained)
+            + ". Split it into two runs, or rename via a name nothing else uses."
+        )
+    merged = sorted(target for target, count in collections.Counter(moving.values()).items() if count > 1)
     if merged:
         raise SystemExit(
-            "refusing a merging table: " + ", ".join(
-                f"several names map onto {name!r}" for name in merged)
-            + ". A merge is a lost distinction — prefer a longer name.")
+            "refusing a merging table: "
+            + ", ".join(f"several names map onto {name!r}" for name in merged)
+            + ". A merge is a lost distinction — prefer a longer name."
+        )
 
 
 if __name__ == "__main__":
@@ -475,8 +483,10 @@ if __name__ == "__main__":
     # may move. Passed as `--whole=annonce,termine`.
     WHOLE_ONLY = tuple(
         word
-        for argument in sys.argv[2:] if argument.startswith("--whole=")
-        for word in argument.split("=", 1)[1].split(",") if word
+        for argument in sys.argv[2:]
+        if argument.startswith("--whole=")
+        for word in argument.split("=", 1)[1].split(",")
+        if word
     )
     changed = collections.Counter()
     # Corpus facts for the no-op refusal below.
@@ -488,13 +498,14 @@ if __name__ == "__main__":
     # it — the app under `frontend/src`, the icon tool under `frontend/scripts`
     # — was therefore renamed by hand or not at all. A root is an argument now,
     # so the same nine forms this file knows about protect every tree.
-    roots = [pathlib.Path(a.split("=", 1)[1]) for a in sys.argv[2:]
-             if a.startswith("--root=")]
+    roots = [pathlib.Path(a.split("=", 1)[1]) for a in sys.argv[2:] if a.startswith("--root=")]
     ROOT = roots[0] if roots else pathlib.Path("webui")
     for path in sorted(ROOT.rglob("*")):
-        kinds = ({".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".css", ".json", ".html"}
-                 if VALUES or CUSTOM_PROPERTIES
-                 else {".js", ".jsx", ".ts", ".tsx", ".py", ".mjs"})
+        kinds = (
+            {".js", ".jsx", ".ts", ".tsx", ".py", ".mjs", ".css", ".json", ".html"}
+            if VALUES or CUSTOM_PROPERTIES
+            else {".js", ".jsx", ".ts", ".tsx", ".py", ".mjs"}
+        )
         if not path.is_file() or path.suffix not in kinds:
             continue
         # A symlink is someone else's file: following one rewrote a file
@@ -547,20 +558,22 @@ if __name__ == "__main__":
             saw_source = True
         if any(name in before for name in mapping.values()):
             saw_target = True
-        spans = (compiler_spans(path, before) if path.suffix in COMPILED
-                 else python_spans(before) if path.suffix == ".py"
-                 else None)
+        spans = (
+            compiler_spans(path, before)
+            if path.suffix in COMPILED
+            else python_spans(before)
+            if path.suffix == ".py"
+            else None
+        )
         if VALUES and path.suffix in {".css", ".json", ".html"}:
             spans = quoted_spans(before, html=path.suffix == ".html")
         if CUSTOM_PROPERTIES:
             after = apply_custom_properties(before, mapping)
         elif VALUES:
-            after = apply_values(before, mapping, spans=spans,
-                                 whole_only=WHOLE_ONLY, inner_words=INNER_WORDS)
+            after = apply_values(before, mapping, spans=spans, whole_only=WHOLE_ONLY, inner_words=INNER_WORDS)
         else:
             try:
-                after = apply(before, mapping, in_python=path.suffix == ".py",
-                              properties=PROPERTIES, spans=spans)
+                after = apply(before, mapping, in_python=path.suffix == ".py", properties=PROPERTIES, spans=spans)
             except SystemExit:
                 # ALL OR NOTHING here too (B-540): a refusal raised inside one
                 # file's rename says « Nothing written, in any file », which is
@@ -590,11 +603,14 @@ if __name__ == "__main__":
         # identifiers it drives the engine with. Its strings are SUPPOSED to
         # change, so a proof that they did not would refuse every Python rename
         # the tool exists to make.
-        if (not VALUES and not CUSTOM_PROPERTIES
-                and spans is not None and path.suffix != ".py"
-                and protected_text_of(path, after) != [
-                    text for kind, s, e in spans if kind == "string"
-                    for text in [before[s:e]]]):
+        if (
+            not VALUES
+            and not CUSTOM_PROPERTIES
+            and spans is not None
+            and path.suffix != ".py"
+            and protected_text_of(path, after)
+            != [text for kind, s, e in spans if kind == "string" for text in [before[s:e]]]
+        ):
             # ALL OR NOTHING. Writing as the walk went used to leave a
             # refusal on the tenth file with the first nine renamed and the
             # rest untouched — a tree that LOOKS done, which is worse than one
@@ -608,10 +624,11 @@ if __name__ == "__main__":
                 f"{path}: the rename would have changed a STRING, a "
                 "template piece, a regex or JSX text — never an "
                 f"identifier here. Nothing written, in any file "
-                f"({len(written)} restored).")
+                f"({len(written)} restored)."
+            )
         changed[str(path.relative_to(ROOT))] = sum(
-            1 for _ in re.finditer("|".join(re.escape(v) for v in mapping.values()), after))
-
+            1 for _ in re.finditer("|".join(re.escape(v) for v in mapping.values()), after)
+        )
 
     # « 0 file(s) touched » WAS THIS TOOL'S SUCCESS LINE while it was
     # structurally unable to match the name it was given — a word boundary
@@ -637,11 +654,13 @@ if __name__ == "__main__":
             + ", ".join(sorted(mapping)[:8])
             + (" …" if len(mapping) > 8 else "")
             + f"; under {ROOT}. Check the source names, the --root, and the "
-            "mode (--properties, --values, --custom-properties).")
+            "mode (--properties, --values, --custom-properties)."
+        )
     if not changed and not read_files:
         print(
             f"0 file(s) read under {ROOT} — every candidate was excluded. "
-            "Nothing was renamed because there was nothing to read.")
+            "Nothing was renamed because there was nothing to read."
+        )
 
     print(f"{len(changed)} file(s) touched")
     for name, _ in changed.most_common(10):

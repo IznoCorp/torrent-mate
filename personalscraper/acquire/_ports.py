@@ -172,6 +172,10 @@ class FollowSubStore(Protocol):
         """Write what the provider just answered about a film's release."""
         ...
 
+    def set_subtitles_accepted(self, followed_id: int, accepted: bool) -> bool:
+        """Write whether this acquisition also takes a VOSTFR release; whether that changed."""
+        ...
+
     def merge_metadata(
         self,
         followed_id: int,
@@ -286,6 +290,10 @@ class WantedSubStore(Protocol):
 
     def grab_reason(self, wanted_id: int) -> str | None:
         """Return the reason the row's LAST grab attempt left; ``None`` when it left none."""
+        ...
+
+    def grab_failure(self, wanted_id: int) -> str | None:
+        """Return the reason a waiting row holds no torrent after a grab, until a search takes it again."""
         ...
 
     def claim_for_search(self, wanted_id: int, now: int) -> bool:

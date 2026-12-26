@@ -42,7 +42,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
-    ROOT, examined, exempted, offending_string, read, walk,
+    ROOT,
+    examined,
+    exempted,
+    offending_string,
+    read,
+    walk,
 )
 from nofrench_scan import pragma_on, python_string_literals
 
@@ -66,8 +71,7 @@ STRUCTURED_KEYWORDS = {"message", "detail", "description", "reason", "title"}
 # The lists a step or a validator fills with sentences it hands back to be shown.
 STRUCTURED_LISTS = {"details", "warnings"}
 # A log call is the developer's diagnostic (OPEN-4); `bind` carries its context.
-LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical",
-               "fatal", "log", "bind"}
+LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "fatal", "log", "bind"}
 # Calls whose text arguments are not user text: a type expression, a model's docs.
 NOT_TEXT_CALLS = {"cast", "Field"}
 # Under `personalscraper/`: a directory whose words are carried elsewhere.
@@ -174,12 +178,13 @@ def _has_words(node: ast.AST) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         text = node.value
     elif isinstance(node, ast.JoinedStr):
-        text = "".join(part.value if isinstance(part, ast.Constant) and isinstance(part.value, str)
-                       else "{}" for part in node.values)
+        text = "".join(
+            part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else "{}"
+            for part in node.values
+        )
     if text is not None:
         words = text.split()
-        return len(words) >= 2 and any(character.isalpha()
-                                       for word in words for character in word.replace("{}", ""))
+        return len(words) >= 2 and any(character.isalpha() for word in words for character in word.replace("{}", ""))
     return any(_has_words(child) for child in ast.iter_child_nodes(node))
 
 
@@ -205,8 +210,12 @@ def _structured_sites(node: ast.AST) -> list[tuple[int, str]]:
             for keyword in node.keywords:
                 if keyword.arg in STRUCTURED_KEYWORDS and _has_words(keyword.value):
                     found.append((keyword.value.lineno, keyword.arg))
-            if (len(name) > 1 and name[-1] == "append" and name[-2] in STRUCTURED_LISTS
-                    and any(_has_words(argument) for argument in node.args)):
+            if (
+                len(name) > 1
+                and name[-1] == "append"
+                and name[-2] in STRUCTURED_LISTS
+                and any(_has_words(argument) for argument in node.args)
+            ):
                 found.append((node.lineno, name[-2]))
     for child in ast.iter_child_nodes(node):
         found.extend(_structured_sites(child))
@@ -259,9 +268,10 @@ def _has_help_keyword(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     Returns:
         True when a decorator call passes `help=` or `short_help=`.
     """
-    return any(isinstance(decorator, ast.Call)
-               and any(keyword.arg in {"help", "short_help"} for keyword in decorator.keywords)
-               for decorator in function.decorator_list)
+    return any(
+        isinstance(decorator, ast.Call) and any(keyword.arg in {"help", "short_help"} for keyword in decorator.keywords)
+        for decorator in function.decorator_list
+    )
 
 
 def backend_french_literals(root: Path) -> list[tuple[Path, int]]:
@@ -340,8 +350,7 @@ def backend_structured_texts(root: Path) -> list[tuple[Path, int, str]]:
     found: list[tuple[Path, int, str]] = []
     for path in sorted(walk(package, "*.py")):
         relative = path.relative_to(package).parts
-        if relative[0] in STRUCTURED_SKIPPED_DIRS or (
-                relative[0] == "app" and relative[-1] == REFUSALS_MODULE):
+        if relative[0] in STRUCTURED_SKIPPED_DIRS or (relative[0] == "app" and relative[-1] == REFUSALS_MODULE):
             continue
         try:
             tree = ast.parse(read(path))
@@ -366,8 +375,7 @@ def _shown(path: Path) -> str:
         return str(path)
 
 
-def _ratchet(violations: list[str], key: str, count: int, what: str, remedy: str,
-             baseline_path: Path) -> None:
+def _ratchet(violations: list[str], key: str, count: int, what: str, remedy: str, baseline_path: Path) -> None:
     """Holds a count to its baseline: published always, refused only when it grows.
 
     Args:
@@ -384,16 +392,17 @@ def _ratchet(violations: list[str], key: str, count: int, what: str, remedy: str
     except (OSError, ValueError, KeyError):
         violations.append(
             f"{_shown(baseline_path)} has no `{key}` baseline — the scope would "
-            "be read and counted, and still free to grow")
+            "be read and counted, and still free to grow"
+        )
         return
     if count > baseline:
         violations.append(
             f"{what} GREW: {count} against a baseline of {baseline}. {remedy} "
-            f"Or lower the baseline in {_shown(baseline_path)} deliberately.")
+            f"Or lower the baseline in {_shown(baseline_path)} deliberately."
+        )
 
 
-def check_backend_french(violations: list[str], root: Path = ROOT,
-                         baseline_path: Path = BASELINE) -> None:
+def check_backend_french(violations: list[str], root: Path = ROOT, baseline_path: Path = BASELINE) -> None:
     """Counts the French literals in `personalscraper/` and refuses them growing.
 
     Args:
@@ -401,15 +410,19 @@ def check_backend_french(violations: list[str], root: Path = ROOT,
         root: The repository root (a fixture tree in tests).
         baseline_path: The ratchet file.
     """
-    _ratchet(violations, "backend", len(backend_french_literals(root)),
-             "french strings / backend",
-             "Code is English and user text lives in the translation layer "
-             "(`personalscraper.i18n`); a literal that must stay French carries "
-             "`# french-ok: <reason>`.", baseline_path)
+    _ratchet(
+        violations,
+        "backend",
+        len(backend_french_literals(root)),
+        "french strings / backend",
+        "Code is English and user text lives in the translation layer "
+        "(`personalscraper.i18n`); a literal that must stay French carries "
+        "`# french-ok: <reason>`.",
+        baseline_path,
+    )
 
 
-def check_backend_sinks(violations: list[str], root: Path = ROOT,
-                        baseline_path: Path = BASELINE) -> None:
+def check_backend_sinks(violations: list[str], root: Path = ROOT, baseline_path: Path = BASELINE) -> None:
     """Counts the user-text sinks not fed by `t()` and refuses them growing.
 
     Args:
@@ -417,13 +430,17 @@ def check_backend_sinks(violations: list[str], root: Path = ROOT,
         root: The repository root (a fixture tree in tests).
         baseline_path: The ratchet file.
     """
-    _ratchet(violations, "backend_sinks", len(backend_text_sinks(root)),
-             "text sinks not through t() / backend",
-             "Route the text through `t(...)` / `t_code(...)`.", baseline_path)
+    _ratchet(
+        violations,
+        "backend_sinks",
+        len(backend_text_sinks(root)),
+        "text sinks not through t() / backend",
+        "Route the text through `t(...)` / `t_code(...)`.",
+        baseline_path,
+    )
 
 
-def check_backend_structured(violations: list[str], root: Path = ROOT,
-                             baseline_path: Path = BASELINE) -> None:
+def check_backend_structured(violations: list[str], root: Path = ROOT, baseline_path: Path = BASELINE) -> None:
     """Counts the structured texts not fed by `t()` and refuses them growing.
 
     Args:
@@ -431,7 +448,11 @@ def check_backend_structured(violations: list[str], root: Path = ROOT,
         root: The repository root (a fixture tree in tests).
         baseline_path: The ratchet file.
     """
-    _ratchet(violations, "backend_structured", len(backend_structured_texts(root)),
-             "structured texts not through t() / backend",
-             "Carry the words as a code worded by `t_code(...)`, or through `t(...)`.",
-             baseline_path)
+    _ratchet(
+        violations,
+        "backend_structured",
+        len(backend_structured_texts(root)),
+        "structured texts not through t() / backend",
+        "Carry the words as a code worded by `t_code(...)`, or through `t(...)`.",
+        baseline_path,
+    )

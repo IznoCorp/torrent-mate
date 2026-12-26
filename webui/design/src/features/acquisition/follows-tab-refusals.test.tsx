@@ -71,6 +71,14 @@ beforeAll(async () => {
   await i18next.changeLanguage("fr");
 });
 
+describe("a follow let off the French-only rule", () => {
+  it("says so on its card, and only on its card", async () => {
+    const follow = refusedFollow("frenchOnly");
+    expect(await markupOf(follow)).not.toContain("VOSTFR acceptée"); // french-ok: the card's label
+    expect(await markupOf({ ...follow, subtitlesAccepted: true })).toContain("VOSTFR acceptée"); // french-ok: the card's label
+  });
+});
+
 describe("a follow's card whose last search kept nothing", () => {
   it("acq-refused-french-only: says how many were found and that none is in French", async () => {
     const text = await textOf("frenchOnly");

@@ -195,8 +195,10 @@ function endDetection(state: ReturnType<typeof mockState>, run: RunDetail): void
       detected: state.takeable.length + state.inFlight.length,
       enqueued: state.takeable.length + state.inFlight.length,
       skipped_owned: 0,
-      available: state.takeable.length,
+      // WHAT IS TAKEN WAS AVAILABLE FIRST: the server counts it in both.
+      available: state.takeable.length + state.inFlight.length,
       grabbed: state.inFlight.length,
+      unsearched: 0,
     },
   }];
 }

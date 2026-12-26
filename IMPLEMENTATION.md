@@ -55,7 +55,7 @@ screens is not the operator's test of the preprod, which is still to come (§ 4)
 | Journey | State |
 | --- | --- |
 | Sign-in: password, Plex | played on dev. Left: a whole Plex sign-in played by him on the preprod, and the wording for a Plex server that is not configured [741]; the password door answers « Identifiants invalides » to a proxy's 502 [666] |
-| Add a film: search, download, filing, Plex | played on dev, the last time under the cost limits: searched, taken, downloaded, filed and confirmed by Plex. Left: the film's card leaves the three tabs while the Plex check is still owed; nothing on screen says the size ceiling refused other releases, nor that the release taken was freeleech; the limits' refusal card and the freeleech-only filter are not played; « Remplacer » a held film is built (torrent-mate#1537) and not played |
+| Add a film: search, download, filing, Plex | played on dev, the last time under the cost limits: searched, taken, downloaded, filed and confirmed by Plex. Left: the follow kept until Plex confirms is built and not played; nothing on screen says the size ceiling refused other releases, nor that the release taken was freeleech; the limits' refusal card and the freeleech-only filter are not played; « Remplacer » a held film is built (torrent-mate#1537) and not played |
 | Follow a show and receive its episodes | played on dev. Left: a spin-off's release may be taken for its parent show [798]; the server still queues a search for a paused follow; the season airing rules [706] |
 | Acquisition's three tabs tell the truth | played on dev. Left: two screens still addressed by a title [736, 643]; a complete download the triage keeps is said, and no act of the interface ends its request; a complete download the arrival watch will not take stays « En cours » with no reason (code, not seen); a hand pick a cost limit refuses says nothing of the limit |
 | Library: browse, sheet, delete | played on dev. Left: a failed first read is drawn as an empty library [651]; a medium whose id sits in two folders cannot be deleted from the screen [750]; the delete dialog says before the act only the seeding debts the client shows; a rescrape refuses a title differing only in form [962] |
@@ -168,31 +168,37 @@ of his replaced, is not here.
 - **Three isolated environments, each wholly functional** (delete, add, pipelines, watcher, purge) —
   his order of 2026-12-12. Missing: the dev supervisor declared in a committed PM2 file; the journeys
   played on the preprod.
-- **The pipeline's states readable per medium, each with a clear French label.** Missing: a « renamed »
-  state on the medium's ladder, or his word that sorting and identification cover it; each state read
-  on the real application at phone width.
-- **Nothing silent**: every skip, wait, deferral and error shown with its reason. Missing: the silent
-  states `BUGS.md` still lists (a film the sorter parked, quarantined-store and reswitch states, no
-  refusal cause per request).
+- **The pipeline's states readable per medium, each with a clear French label.** Built: each of the ten
+  steps has its words on the run's page and stands under exactly one word of the card's ladder (a test
+  reads the steps from the engine). The final name is given by the identification step, so the ladder's
+  rung reads « identifié et renommé ». Missing: each state read on the real application at phone width.
+- **Nothing silent**: every skip, wait, deferral and error shown with its reason. Built: the follow and
+  the card say why a request still waits after a grab that took nothing (torrent file not downloaded,
+  client that refused it, identifier refused, nobody sharing it…), after a download that disappeared, and
+  after a stalled one replaced; a paused follow says only its pause. Left: a request whose stored criteria
+  cannot be read goes back to the queue with a log line alone (a damaged store, never seen).
 - **The interface reflects the real state of the data**, with an executable cross-check at zero
-  anomaly. The cross-check exists (`scripts/check-acquisition-coherence.py`) and nothing runs it;
-  missing: one run at zero anomaly on the preprod's data before he tests, and its equivalent for
-  staging and the library.
+  anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
+  `scripts/check-library-coherence.py` (staging area and library). Both read zero anomaly on the dev's
+  and the preprod's stores on 2026-12-26. Nothing schedules them; missing: one run on the preprod right
+  before he tests.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
-  screen (torrent-mate#1537); missing: it played on the running application. A film's follow also
-  ends at the filing, where his ruling of 2026-09-15 ends it once confirmed in Plex: on dev the card
-  left the three tabs about 50 s before Plex agreed (`BUGS.md` § 3).
+  screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
+  the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the
+  same wait is still to be seen on the real application.
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
-  error.** Missing: the manual run is a detection alone, so the last two figures never come.
+  error.** Built: the figures follow what the scheduled search and grab did for the very requests the
+  check opened; the check itself launches neither. Missing: his choice, whether « Vérifier maintenant »
+  launches them at once.
 - **No library medium without a provider id; delete by id only; a duplicated id refused until
   settled.** Missing: a way, from the screen, to settle an id two folders hold (`BUGS.md` [750]); the
   repair command (`library-idless`) run on production's library, which waits for v1 there.
 - **Accounts, profiles and rights.** Missing: by default an account sees only its own cards, and a
   requester still reads every requester's decisions (`BUGS.md` [653]); the journey played with an
   account that is not Admin.
-- **French-only releases** (ruling of 2026-12-23): the filter is built; missing: a VOSTFR exception
-  asked from a screen for one acquisition (the default accepted audio is saved from Réglages since
-  torrent-mate#1529).
+- **French-only releases** (ruling of 2026-12-23): the filter is built, and a VOSTFR exception is asked
+  for one acquisition on its quality screen, French releases still ranked first; its card says it.
+  Missing: a one-off season request of a show nobody follows has no quality screen, so no exception.
 - **The switchover's own needs:**
   - *Settings carried to production* — his word of 2026-12-23, as recorded: the dev configuration
     follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows

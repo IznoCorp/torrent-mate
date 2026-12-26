@@ -29,8 +29,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence, next_search_at
-from personalscraper.acquire.desired import cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
+from personalscraper.acquire.domain import WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import awaited_of
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
@@ -335,7 +335,12 @@ class AcquireFacts:
             dispatched=provenance is not None and provenance.dispatched_at is not None,
             replacement_withheld=self._withheld(store, item),
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
+            subtitles_accepted=follow is not None and accepts_subtitles(follow.quality_profile_json),
             last_grab_reason=store.wanted.grab_reason(item.id),
+            # A paused follow is tried by no pass: the card says the pause, never a next try.
+            grab_failed=grab_failure_of(store.wanted.grab_failure(item.id))
+            if follow is not None and follow.active
+            else None,
             last_search_refusals=item.last_search_refusals,
             search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
         )

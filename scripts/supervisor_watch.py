@@ -83,7 +83,11 @@ def _read(app_db: Path) -> tuple[Lease | None, int]:
 
 
 def wait_idle(
-    app_db: Path, timeout_s: float, *, clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep
+    app_db: Path,
+    timeout_s: float,
+    *,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> bool:
     """Wait until the supervisor runs no work.
 

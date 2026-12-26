@@ -105,6 +105,7 @@ from personalscraper.acquire._stall import (
 )
 from personalscraper.acquire._stall_watch import connection_read_gap
 from personalscraper.acquire.delete_authority import FilesReading, obligation_state
+from personalscraper.acquire.domain import DOWNLOAD_SWITCHED
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.file_footprint import FileFootprints
@@ -1031,6 +1032,7 @@ def reswitch_stalled(
             break
         # The row is requeued and its hash burnt: from here the switch is done, and it is said whatever follows.
         try:
+            store.wanted.record_grab_failure(read.wanted_id, DOWNLOAD_SWITCHED, int(now))
             # The intent is written BEFORE the act; what could not be traced keeps the files.
             kept_because = kept_because or _trace_intent(journal, item)
             if kept_because is not None:

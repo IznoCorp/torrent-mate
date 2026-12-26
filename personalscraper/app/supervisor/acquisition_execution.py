@@ -14,7 +14,7 @@ records too.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -51,13 +51,16 @@ STEP_FAILED = "error"
 class CountsRecorder(Protocol):
     """Receives one pass's numbers, and what became of the pass."""
 
-    def __call__(self, command: str, counts: dict[str, int], status: str = "success") -> None:
+    def __call__(
+        self, command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+    ) -> None:
         """Record one pass.
 
         Args:
             command: The pass's command, the step's name.
             counts: Its numbers.
             status: The step's outcome: ``success``, or ``error`` when the pass fails the job.
+            wanted_ids: The wanted rows a detection opened, which its figures are read from later.
         """
         ...
 
@@ -74,13 +77,16 @@ def _step_status(failed: bool) -> str:
     return STEP_FAILED if failed else "success"
 
 
-def _unrecorded(command: str, counts: dict[str, int], status: str = "success") -> None:
+def _unrecorded(
+    command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+) -> None:
     """Record nothing: the recorder of a job run with no row.
 
     Args:
         command: The pass's command.
         counts: Its numbers.
         status: The step's outcome.
+        wanted_ids: The wanted rows a detection opened.
     """
 
 
@@ -103,6 +109,7 @@ def detect_counts(summary: DetectSummary) -> dict[str, int]:
         "closed_owned": summary.closed_owned,
         "ownership_unknown": summary.ownership_unknown,
         "skipped_partial": summary.skipped_partial,
+        "skipped_set_aside": summary.skipped_set_aside,
     }
 
 
@@ -480,7 +487,7 @@ def _detect(
     )
     _log_pass("detect", job, run_uid, {"status": result.status.value, **asdict(result.summary)})
     if result.status is DetectStatus.OK:
-        record(PASS_COMMANDS[JobKind.DETECT], detect_counts(result.summary))
+        record(PASS_COMMANDS[JobKind.DETECT], detect_counts(result.summary), wanted_ids=result.summary.opened)
     if job.followed_id is not None and result.status is not DetectStatus.OK:
         log.error("worker.acquisition_follow_not_found", uid=run_uid, followed_id=job.followed_id, status=result.status)
         return False

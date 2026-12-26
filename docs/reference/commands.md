@@ -220,6 +220,16 @@ of each is in `app/schedulers/jobs.py` and overridable in `schedules.json5`.
 | `library-catalogue-refresh` | `library-catalogue-refresh` |
 | `cross-seed-sweep` | the supervisor's cross-seed lane asked a bounded share of `cross-seed --sweep` |
 
+## Coherence checks
+
+Two scripts, read-only, compare what the stores say with each other and with the disks. They read the
+environment `PERSONALSCRAPER_CONFIG` names, take `--json`, and exit with the number of anomalies.
+
+| Script | What it checks |
+| --- | --- |
+| `python scripts/check-acquisition-coherence.py` | The follows and their requests (`acquire.db`). |
+| `python scripts/check-library-coherence.py` | The staging area, the journeys and the library: a file gone from its disk, a sheet with no file or no identity, an identity held twice, a journey or a question whose folder left, a staged folder no journey carries. |
+
 ## Make targets
 
 The development entry points (`make help` lists them):

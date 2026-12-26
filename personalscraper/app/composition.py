@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.one_title import OneTitle
@@ -725,7 +726,8 @@ def _build_system_services(
     Returns:
         The bundle.
     """
-    from personalscraper.app.history.passages import (  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.history.detected import with_what_became  # noqa: PLC0415 — the indexer loads on first use
+    from personalscraper.app.history.passages import (  # noqa: PLC0415 — idem
         completed_steps,
         passage_journey,
         running_passages,
@@ -740,7 +742,8 @@ def _build_system_services(
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
-    assert index_db is not None  # resolved by the config loader
+    acquire_db = config.acquire.db_path
+    assert index_db is not None and acquire_db is not None  # resolved by the config loader
     reads = SystemReads(
         config,
         app_store,
@@ -749,6 +752,18 @@ def _build_system_services(
         schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
         plex_token_set=plex_token_set,
     )
+
+    def completed(row: RunRow) -> RunRow:
+        """Complete a run with what happened after it was recorded.
+
+        Args:
+            row: The run, as recorded.
+
+        Returns:
+            A passage's Plex check as it ended; a detection's media as the later passes left them.
+        """
+        return with_what_became(acquire_db, completed_steps(app_store, row))
+
     return SystemServices(
         reads=SystemService(reads),
         maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=config.app_db_path),
@@ -757,7 +772,7 @@ def _build_system_services(
             index_db,
             running=partial(running_passages, config, app_store),
             waiting=partial(waiting_request, app_store),
-            completed=partial(completed_steps, app_store),
+            completed=completed,
             journey=partial(passage_journey, app_store),
             follow_titles=partial(_follow_titles, config),
         ),
@@ -970,6 +985,7 @@ def _build_tunnel_services(
         SharedTorrentClient,
         queued_follow_passes,
     )
+    from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.staging import folder_names_of  # noqa: PLC0415 — idem
@@ -982,6 +998,12 @@ def _build_tunnel_services(
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
     tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
+    # A match the operator confirms ends its journey here: its film's follow ends with it (2026-09-15).
+    FilmFollowEnding(
+        app_store.tunnels,
+        lambda: build_acquire_store(config.acquire),
+        FilmJourneys(config.app_db_path).on_their_way,
+    ).subscribe(event_bus)
     search = v1_candidate_search(config, settings, providers)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None
