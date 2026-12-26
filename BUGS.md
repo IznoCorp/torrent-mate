@@ -32,9 +32,7 @@ Nothing known.
 
 ## 2. Can spend his ratio or lie about a seeding obligation
 
-| Defect | Where |
-| --- | --- |
-| A release titled as a spin-off, or with words before the title, can be taken for the followed show (« Fear the Walking Dead » for « The Walking Dead », « NCIS Sydney » for « NCIS »): established. A spelling rule cannot tell it from a season's subtitle (« Koh-Lanta Cambodge ») [798] | code: `acquire/_filters.py` (`_titles_match`); the fix needs the catalogue (refuse only when the release's title is the exact title of ANOTHER known series of the provider), not built |
+Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
@@ -49,17 +47,7 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-Acquisition engine: [986] grab-pass status writes unguarded · [928] a hand-blocked tunnel ended on one
-client read · [732] a short client outage before a pass · [706] season airing rules · [709] a partly
-unreadable search · [863] a release whose French is said by its tracker's label alone, or by no mark at
-all, scores no language in the ranking (a mark the map does not hold now scores its `FRENCH` entry) ·
-[994–998] quarantined-store and reswitch states said nowhere · [reading of torrent-mate#1527]
-the sandbox purge journals and releases after the client's delete, with no intent row before it, and
-lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
-[reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
-`hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
-the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id) · [preprod reading] the release picker and the size ceiling of a search still count in decimal
+Acquisition engine: [preprod reading] the release picker and the size ceiling of a search still count in decimal
 « Go » (`http_v1/models/acquisition_reads.py` `size_gigabytes`, `screens.releases.goUnit`), as the
 setting `max_release_size_gb` they are compared with does; every other size is binary (« Gio ») · [film journey] the film sheet does not say the release taken was
 freeleech: `Download.freeleech` serves it and the torrent card and its panel say it, but the sheet
@@ -91,15 +79,11 @@ answer; the system levers and « Vu » now say it, the other call sites of `send
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
 default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
 
-Settings and accounts: [887] no economy fields for a tracker without its block: the block's required keys
-(`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do
-(`app/configuration/catalogue.py` `_walk`) · [868] the delete permit reads the tracker rules once at start
-(`app/composition.py`, `tracker_economies(config.tracker.providers)` at composition; the live re-read
-covers the cross-seed switches only, `app/configuration/switches.py`) · [947, 948, 888] a refused provider or tracker key said as an outage, but on the add screen's search, an identifier's lookup and a media sheet, which now answer `provider.key_refused`: Système's card and the push still say a provider that refuses its key « ne répond pas » (`app/tunnels/probes.py:139`, no key-refused state in the component watch), the run row carries the provider's raw English text, TVDB alone refusing is silent on the add screen, and a tracker's refusal is said only on Trackers after its switch-off, the blocked card giving no reason and the follow the outage's sentence (the served `lastSearchOutcome` is read by no screen) · [976] an obligation no sweep reads (its torrent in another category of the client, or left it less than
-half an hour ago) is freed by the delete permit's wall clock on its writing while the panel says it owed
-(`acquire/obligations.py` `judge`; a row the sweep reads is now judged on that reading by both) · [849] a
-ratio deferral serves neither the floor compared nor the ratio observed (a dead path while
-`ingest.min_ratio` is 0 everywhere) · [914] a deletion veto no screen lifts · [212] a dead push token on a real device: not established without one (tried 2026-12-26: the dev store holds no failed nor revoked `push_subscription`, and the re-registration after `device.token_dead` is covered by `lib/push-registration.test.ts`; what a real device's SDK hands back after its token died is the part no test reaches).
+Settings and accounts: [947, 948, 888] a refused provider or tracker key said as an outage, but on the add screen's search, an identifier's lookup and a media sheet, which now answer `provider.key_refused`: Système's card and the push still say a provider that refuses its key « ne répond pas » (`app/tunnels/probes.py:139`, no key-refused state in the component watch), the run row carries the provider's raw English text, TVDB alone refusing is silent on the add screen, and a tracker's refusal is said only on Trackers after its switch-off, the blocked card giving no reason and the follow the outage's sentence (the served `lastSearchOutcome` is read by no screen) · [976] an obligation no sweep ever read (its torrent in another category of the client since its
+writing) is freed by the delete permit's wall clock on its writing (K5 O-13) while the panel still says it
+owed, with a date in the past: the panel has no word for « met by the time elapsed » (a contract field on
+`Obligation`). A row whose torrent left the client now waits for the sweep, for the permit and the panel
+alike (`acquire/obligations.py` `judge`) · [212] a dead push token on a real device: not established without one (tried 2026-12-26: the dev store holds no failed nor revoked `push_subscription`, and the re-registration after `device.token_dead` is covered by `lib/push-registration.test.ts`; what a real device's SDK hands back after its token died is the part no test reaches).
 
 ## 5. Not defects: not built
 
