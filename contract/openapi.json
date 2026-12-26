@@ -11426,6 +11426,7 @@
           "sort_refused",
           "clean_failed",
           "scrape_failed",
+          "provider_key_refused",
           "enforce_failed",
           "verify_blocked",
           "verify_blocked_at_dispatch",

@@ -1395,7 +1395,8 @@
         "follow_not_active": "le suivi n'est plus actif",
         "release_gone": "la release choisie n'est plus proposée",
         "release_not_taken": "la release choisie n'a pas été prise",
-        "no_torrent_client": "aucun client torrent n'est configuré"
+        "no_torrent_client": "aucun client torrent n'est configuré",
+        "provider_key_refused": "un fournisseur de métadonnées refuse sa clé"
       },
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
@@ -1587,6 +1588,7 @@
         "sort_refused": "Tri par catégorie refusé ({{status}}) : {{detail}}",
         "clean_failed": "Nettoyage des noms échoué : {{problems}}",
         "scrape_failed": "Identification échouée : {{error}}",
+        "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée : {{problems}}",
         "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",
         "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement ({{status}}) : {{checks}}",

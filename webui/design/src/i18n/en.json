@@ -1395,7 +1395,8 @@
         "follow_not_active": "the follow is no longer active",
         "release_gone": "the release chosen is no longer offered",
         "release_not_taken": "the release chosen was not taken",
-        "no_torrent_client": "no torrent client is configured"
+        "no_torrent_client": "no torrent client is configured",
+        "provider_key_refused": "a metadata provider refuses its key"
       },
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
@@ -1587,6 +1588,7 @@
         "sort_refused": "Sort by category refused ({{status}}): {{detail}}",
         "clean_failed": "Name cleaning failed: {{problems}}",
         "scrape_failed": "Identification failed: {{error}}",
+        "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed: {{problems}}",
         "verify_blocked": "Verification blocked ({{status}}): {{checks}}",
         "verify_blocked_at_dispatch": "Verification blocked just before filing ({{status}}): {{checks}}",
