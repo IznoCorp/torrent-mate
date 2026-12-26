@@ -136,28 +136,53 @@ def _start_file(lock_file: Path) -> Path:
     return lock_file.with_name(f".{lock_file.name}.started")
 
 
-def _recorded_start(lock_file: Path, pid: int, inode: int) -> str | None:
-    """Read the start recorded for the holder of one lock file.
+def _start_link(lock_file: Path) -> Path:
+    """The second name of the lock file a start record was written for.
 
-    The record names the process number and the inode of the lock file it was written for: one left
-    by an earlier holder (a reader of an earlier version removes and writes the lock file alone)
-    says nothing of the file there now.
+    A hard link of the lock file, kept beside the record: the record is the lock file's own while
+    the two names are one file. A lock file written since (a reader of an earlier version removes a
+    stale lock and writes its own, the lock file alone) is another file, and cannot be given the
+    same inode while this name keeps it.
+
+    Args:
+        lock_file: Path to the lock file.
+
+    Returns:
+        The path of that link (no ``*.lock`` listing matches it).
+    """
+    return lock_file.with_name(f".{lock_file.name}.holder")
+
+
+def _forget_start(lock_file: Path) -> None:
+    """Remove the start record of a lock, and the link that binds it.
+
+    Args:
+        lock_file: Path to the lock file.
+    """
+    _start_file(lock_file).unlink(missing_ok=True)
+    _start_link(lock_file).unlink(missing_ok=True)
+
+
+def _recorded_start(lock_file: Path, pid: int, identity: tuple[int, int]) -> str | None:
+    """Read the start recorded for the holder of one lock file.
 
     Args:
         lock_file: Path to the lock file.
         pid: The process number the lock file names.
-        inode: The lock file's inode.
+        identity: The lock file's device and inode.
 
     Returns:
-        The start, or ``None`` when no record is this lock file's.
+        The start, or ``None`` when no record is this lock file's: none was written, or the one
+        there was written for another file or another process.
     """
     try:
+        bound = os.stat(_start_link(lock_file))
         lines = _start_file(lock_file).read_text().splitlines()
     except (OSError, ValueError):
         return None
-    if len(lines) < 3 or lines[0] != str(pid) or lines[1] != str(inode):
+    if (bound.st_dev, bound.st_ino) != identity or len(lines) < 2 or lines[0] != str(pid):
         return None
-    return lines[2].strip() or None
+    return lines[1].strip() or None
 
 
 def _read_holder(lock_file: Path) -> _Holder | None:
@@ -176,11 +201,11 @@ def _read_holder(lock_file: Path) -> _Holder | None:
     try:
         with lock_file.open() as handle:
             text = handle.read()
-            inode = os.fstat(handle.fileno()).st_ino
+            found = os.fstat(handle.fileno())
     except FileNotFoundError:
         return None
     pid = int(text.strip())
-    return _Holder(pid, _recorded_start(lock_file, pid, inode))
+    return _Holder(pid, _recorded_start(lock_file, pid, (found.st_dev, found.st_ino)))
 
 
 def _holder_lives(holder: _Holder) -> tuple[bool, str]:
@@ -241,8 +266,9 @@ def acquire_lock(lock_file: Path) -> bool:
     directory's claim guard, so two claimants of one stale lock cannot each remove the other's.
 
     The lock file holds the process number alone, the format every version of this module reads; the
-    start is recorded in a file beside it (:func:`_start_file`), written before the link so the lock
-    never appears without it.
+    start is recorded in a file beside it (:func:`_start_file`), bound to the lock file by a second
+    name of it (:func:`_start_link`), both written before the link so the lock never appears without
+    them.
 
     Args:
         lock_file: Path to the lock file.
@@ -253,7 +279,6 @@ def acquire_lock(lock_file: Path) -> bool:
     lock_file.parent.mkdir(parents=True, exist_ok=True)
     pid = os.getpid()
     record = str(pid).encode()
-    start_file = _start_file(lock_file)
     claim = lock_file.with_name(f".{lock_file.name}.{pid}.{uuid.uuid4().hex}.claim")
     started_claim = claim.with_name(f"{claim.name}.started")
     fd = os.open(str(claim), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -268,7 +293,6 @@ def acquire_lock(lock_file: Path) -> bool:
             except ValueError:
                 # Corrupt PID file — remove stale lock
                 log.info("stale_lock_removed", lock_file=str(lock_file))
-                start_file.unlink(missing_ok=True)
                 lock_file.unlink(missing_ok=True)
             else:
                 if holder is not None:
@@ -278,17 +302,18 @@ def acquire_lock(lock_file: Path) -> bool:
                         return False
                     # Process dead → stale lock, safe to remove
                     log.info("stale_lock_removed", lock_file=str(lock_file))
-                    start_file.unlink(missing_ok=True)
                     lock_file.unlink(missing_ok=True)
-            # The link keeps the claim's inode: the record names the lock file before it appears.
-            started_claim.write_text(f"{pid}\n{claim.stat().st_ino}\n{_process_started(pid) or ''}\n")
-            os.replace(started_claim, start_file)
+            # No lock file is there: what is recorded beside the name is a holder's that is gone.
+            _forget_start(lock_file)
+            started_claim.write_text(f"{pid}\n{_process_started(pid) or ''}\n")
+            os.replace(started_claim, _start_file(lock_file))
+            os.link(claim, _start_link(lock_file))
             try:
                 os.link(claim, lock_file)
             except FileExistsError:
                 # A claimant that does not take the guard (an older process) took the name meanwhile.
                 # It wrote no record: the one beside the name is this claim's, and goes with it.
-                start_file.unlink(missing_ok=True)
+                _forget_start(lock_file)
                 log.warning("lock_race_lost", lock_file=str(lock_file))
                 return False
     finally:
@@ -350,7 +375,7 @@ def release_lock(lock_file: Path) -> None:
         log.warning("lock_release_refused_not_owner", pid=holder.pid, lock_file=str(lock_file))
         return
     # The record first: removed after the lock, it could be the next holder's, written meanwhile.
-    _start_file(lock_file).unlink(missing_ok=True)
+    _forget_start(lock_file)
     lock_file.unlink(missing_ok=True)
     log.debug("lock_released", lock_file=str(lock_file))
 
