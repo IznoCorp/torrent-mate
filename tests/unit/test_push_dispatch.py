@@ -169,6 +169,34 @@ def test_a_429_without_an_fcm_detail_stops_the_fan_out(store: SqlitePushSubscrip
     assert report.deferred == 4 and report.retry_after_seconds == 60.0
 
 
+def test_a_token_fcm_answers_unregistered_is_dropped_and_never_sent_to_again(
+    store: SqlitePushSubscriptionStore,
+) -> None:
+    """[212]: FCM's own documented 404 ``UNREGISTERED``, classified, drops that token for good.
+
+    The whole chain a dead device goes through, over the answer Firebase documents: the token leaves the
+    account's live devices as ``token_dead``, the next fan-out does not send to it, and the same token
+    presented again is refused, so the device asks its SDK for a new one.
+    """
+    from personalscraper.push.store import DeadTokenError
+
+    raw = json.loads((SAMPLES / "unregistered-404.json").read_text())
+    dead = classify(_Answer(raw["status"], raw["body"]))  # type: ignore[arg-type]
+    ok = PushResult(PushOutcome.DELIVERED)
+    answers = {"t1": ok, "t2": dead, "t3": ok, "t4": ok}
+
+    first, _ = _run(store, answers)
+    second, sender = _run(store, answers)
+
+    assert dead.outcome is PushOutcome.TOKEN_DEAD
+    assert (first.delivered, first.revoked) == (3, 1)
+    assert [s.token for s in store.live_for("alice")] == ["t1", "t3", "t4"]
+    assert sender.sent == ["t1", "t3", "t4"]
+    assert (second.delivered, second.revoked) == (3, 0)
+    with pytest.raises(DeadTokenError):
+        store.upsert(account_id="alice", token="t2", platform="ios", user_agent=None, now=60.0)
+
+
 def test_a_sender_id_mismatch_revokes_nothing_and_stops(store: SqlitePushSubscriptionStore) -> None:
     """ONE Firebase project (F-2): a mismatch is our misconfiguration, never four dead tokens."""
     raw = json.loads((SAMPLES / "sender-id-mismatch-403.json").read_text())

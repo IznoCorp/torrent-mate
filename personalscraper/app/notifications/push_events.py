@@ -22,7 +22,8 @@
   per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's rung) across the processes
   that share a :class:`~.push_memory.PushMemory`;
 - ``ServiceStateChanged`` to ``offline`` → ``system.supervisor_down`` for the supervisor, else
-  ``system.service_down``, once until the component answers again. A component and the breaker of its name are
+  ``system.service_down`` (``.key_refused`` for a dependency that refuses the key it is given), once until the
+  component answers again. A component and the breaker of its name are
   one outage: whichever is pushed first silences the other.
 
 The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
@@ -109,6 +110,7 @@ _DISK_FULL: Final = "system.disk_full"
 _DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
 _DISK_UNREADABLE: Final = "system.disk_full.unreadable"
 _SERVICE_DOWN: Final = "system.service_down"
+_KEY_REFUSED: Final = "system.service_down.key_refused"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 _ARRIVED: Final = "acquisition.arrived"
 
@@ -730,7 +732,8 @@ class PushRelay:
         else:
             self._relay(
                 _SERVICE_DOWN,
-                _SERVICE_DOWN,
+                # A REFUSED KEY IS NOT AN OUTAGE: the provider answers, and only a new key repairs it.
+                _KEY_REFUSED if event.key_refused else _SERVICE_DOWN,
                 lambda: {"service": component},
                 _SYSTEM_LINK,
                 object_key=component,

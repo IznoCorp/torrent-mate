@@ -254,7 +254,8 @@ def test_a_populated_store_at_28_takes_029_with_every_row_kept(tmp_path: Path) -
         "done",
     }
 
-    apply_migrations(conn, APP_DIR)
+    # 029 ALONE: a later script is another migration's to prove.
+    apply_migrations(conn, _scripts_upto(29, tmp_path / "upto-29"))
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 29
     assert _contents(conn) == before
@@ -274,9 +275,11 @@ def test_the_migrated_store_has_a_fresh_stores_schema_and_only_the_check_differs
     """Indexes and triggers identical to a fresh store's; against 28, only ``tunnel``'s statement changed."""
     conn = _populated_at_28(tmp_path)
     at_28 = _schema(conn)
-    apply_migrations(conn, APP_DIR)
+    # 029 ALONE: a later script is another migration's to prove.
+    upto_29 = _scripts_upto(29, tmp_path / "upto-29")
+    apply_migrations(conn, upto_29)
     migrated = _schema(conn)
-    fresh = _schema(_store(tmp_path / "fresh.db", APP_DIR))
+    fresh = _schema(_store(tmp_path / "fresh.db", upto_29))
 
     assert migrated == fresh
     assert migrated.keys() == at_28.keys()

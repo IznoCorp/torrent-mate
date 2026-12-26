@@ -20,6 +20,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { refusalCode, refusalWords } from "../../lib/refusal";
 import { RIGHTS, type Right } from "../../lib/rights";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { bridge } from "../../lib/shell-doors";
 import { CreationForm, CreationScreen, Field } from "../../ui/creation-form";
 import { Switch } from "../../ui/switch";
@@ -98,8 +99,10 @@ export function RoleCreateScreen(): ReactElement {
     setRefusal(null);
     try {
       const answer = await send("POST", "/api/v1/roles", { name: trimmed, rights: chosen });
-      // HELD offline, it departs with the outbox: the roster shows it then.
-      if (answer !== HELD) await client.refetchQueries({ queryKey: accountsQuery.queryKey });
+      // HELD offline, it departs with the outbox: the roster shows it then, and the page that closes
+      // says so ([850]) — a role absent from the list it returned to read as a creation lost.
+      if (answer === HELD) sayWriteHeld();
+      else await client.refetchQueries({ queryKey: accountsQuery.queryKey });
       bridge.back();
     } catch (failure) {
       const code = isRequestFailure(failure) ? refusalCode(failure) : undefined;

@@ -102,6 +102,8 @@ export type MediumCard = {
   foundNothing?: boolean;
   /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
   allFiltered?: boolean;
+  /** Every tracker refused its last search for the identifier given: the block says why ([888]). */
+  trackerKeyRefused?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
@@ -547,6 +549,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
       // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
       : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(i18next.t("surfaces.card.plexChecking"))
+      // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
+      : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
       : medium.foundNothing

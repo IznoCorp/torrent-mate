@@ -218,6 +218,8 @@ class ComponentFact:
             :data:`SIGN_IN_ONLY` for Plex under ``web.plex_sign_in_only`` (it serves the sign-in and
             nothing asks it), :data:`DISABLED` for the active torrent client the configuration switches
             off (nothing asks it either); ``None`` otherwise.
+        key_refused: Whether an offline dependency refuses the key it is given: it answers, and no wait
+            repairs it.
     """
 
     id: str
@@ -225,6 +227,7 @@ class ComponentFact:
     since: float | None
     checked_at: float | None
     restriction: str | None = None
+    key_refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -882,7 +885,8 @@ class SystemReads:
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, row.checked_at))
             else:
                 state = ServiceState(row.state.value)
-                facts.append(ComponentFact(component_id, state, row.since, row.checked_at))
+                refused = state is ServiceState.OFFLINE and row.key_refused
+                facts.append(ComponentFact(component_id, state, row.since, row.checked_at, key_refused=refused))
         return tuple(facts)
 
     @contextmanager

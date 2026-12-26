@@ -172,9 +172,11 @@ async def main():
         journal.check("R-b: while the ask waits, « En file » and no « Demandée » — one mark at a time",
                       len(row.get("queued", [])) == 1 and WAITING in row["queued"][0] and not row.get("asked"),
                       str(row))
-        # THE TRANSITION, with no reload: the pipeline goes idle and says so, and the ask is taken.
+        # THE TRANSITION, with no reload: the pipeline goes idle and the supervisor admits the pass
+        # that waited, which is the event the served mark (`searchQueued`) is read again on.
         await page.evaluate("()=>{window.__mocks.setPipelineState('idle');"
-                            "window.__mocks.stream.emit('PipelineEnded', {});}")
+                            "window.__mocks.stream.emit('PipelineEnded', {});"
+                            "window.__mocks.stream.emit('RunAdmitted', {kind: 'acquisition'});}")
         await page.wait_for_timeout(SETTLED * 3)
         row = await page.evaluate(ROW, ["Silo", 3])
         journal.check("R-b: once the pipeline is idle again, « Demandée » replaces « En file » — no reload",

@@ -125,18 +125,18 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   the tests that import it, not those that reach it only through another package. A test that only
   reaches code through a subprocess, `importlib` or the HTTP app is covered by the entry tests and by
   `develop`'s whole run, which `scripts/promote.sh` requires before any deployment.
-- **A label event** at a head that already has a run of the same or a wider plan (passed or running)
-  runs no test: its `test` mirrors that run's. `full-suite` added on a narrowed head runs the whole
-  suite once. When the relied run is re-run after the label run concluded, the label run's `test`
-  does not change: the required check reads the most recent `test` check run at the head (seen on
-  torrent-mate#1451 at `8c397455b`: a red `test` and a later green one, the required check read the
-  green), so the re-run's own `test` is the one that counts.
-- **A Ready/Not Ready label at a head that already passed** costs one job, not a run: the `changes` job
-  looks the proof up once (`scripts/ci-label-proof.py`) and every other job of `ci.yml` carries
-  `needs.changes.outputs.relied != github.run_attempt` in its job-level `if`, so it is skipped with no
-  runner (« The label gate » in `ci.yml`; `tests/scripts/test_ci_label_job_standdown.py` pins the clause on
-  every job). A swap of the two labels is two events, so two such runs. Any doubt (no proof, a red or running
-  run, a re-run) leaves `relied` empty or stale and every job runs.
+- **A label that changes what the CI must do** (`run-ci-on-draft`, `full-suite`, `coverage-rollback`,
+  added or removed) replaces the head's run: `ci.yml`'s concurrency cancels the run in progress and the
+  new one runs with the new label set, like a push.
+- **Any other label** starts one job, not a run. Its run waits in the pull request's concurrency group
+  for the head's run, then the `changes` job looks the proof up once (`scripts/ci-label-proof.py`) and
+  every other job of `ci.yml` carries `needs.changes.outputs.relied != github.run_attempt` in its
+  job-level `if`, so it is skipped with no runner (« The label gate » in `ci.yml`;
+  `tests/scripts/test_ci_label_job_standdown.py` pins the clause on every job). It cannot start no job at
+  all: a required check reads the latest check suite of the workflow at the head, and a skipped job
+  counts as passed, so a label's run skipped on the event alone would turn a red head green. Any doubt
+  (no proof, a red or cancelled run, a re-run) leaves `relied` empty or stale and every job runs.
+  `harness-full.yml` does the same with `scripts/harness-label-proof.py`, for every label.
 
 `python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole

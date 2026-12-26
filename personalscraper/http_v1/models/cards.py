@@ -395,6 +395,8 @@ class QueueCardModel(ContractModel):
             left out for a row no pick holds.
         search_refusals: What this row's own last search found and which demand refused it, while the row waits
             on a search that kept none (row 886); left out otherwise.
+        search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.
+        tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
     """
 
     journey_id: str | None
@@ -425,6 +427,8 @@ class QueueCardModel(ContractModel):
     replacing: bool | None = None
     pick_held: HeldPick | None = None
     search_refusals: SearchRefusalsModel | None = None
+    search_queued: bool | None = None
+    tracker_key_refused: bool | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -480,7 +484,13 @@ class QueueCardModel(ContractModel):
                 )
             )
         # Each said only when true: left out, never false.
-        said = {"found_nothing": card.found_nothing, "all_filtered": card.all_filtered, "replacing": card.replacing}
+        said = {
+            "found_nothing": card.found_nothing,
+            "all_filtered": card.all_filtered,
+            "replacing": card.replacing,
+            "search_queued": card.search_queued,
+            "tracker_key_refused": card.tracker_key_refused,
+        }
         values.update({name: True for name, holds in said.items() if holds})
         return cls(**values)
 

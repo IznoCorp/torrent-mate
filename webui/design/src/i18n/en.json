@@ -1064,6 +1064,10 @@
       "emptyBody": "Your recent searches are above. The search starts when you stop typing, or when you submit.",
       "emptyBodyNoRecent": "The search starts when you stop typing, or when you submit.",
       "searchSubject": "The search",
+      "degraded": {
+        "key_refused": "{{provider}} refuses our key: the shows come from the other provider alone, and some may be missing. The key is to be replaced.",
+        "unavailable": "{{provider}} is not answering: the shows come from the other provider alone, and some may be missing. Try again in a moment."
+      },
       "noResultTitle": "No result for “{{query}}”.",
       "noResultBody": "Check the spelling, try the original title, or add the medium by its identifier below.",
       "noResultBodyKind": "Nothing of this kind under this title: try “All”, the original title, or the identifier below.",
@@ -1190,6 +1194,8 @@
         "lastTry": "last try {{time}}"
       },
       "downSince": "not answering since {{time}}",
+      "keyRefused": "refuses our key",
+      "keyRefusedSince": "since {{time}} — the key is to be replaced",
       "unavailableLabel": "State",
       "unavailable": "unavailable",
       "unavailableLine": {
@@ -1232,6 +1238,12 @@
       "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
       "pauseAll": "Pause everything",
+      "leverAsked": {
+        "pause": "Pause asked…",
+        "resume": "Resume asked…",
+        "watcher-on": "Turning on asked…",
+        "watcher-off": "Turning off asked…"
+      },
       "resumeAll": "Resume",
       "nothingRunning": "Nothing is running.",
       "pipelineQueued": "Requested — this pass waits for the maintenance in progress to finish.",
@@ -1397,13 +1409,15 @@
         "follow_not_active": "the follow is no longer active",
         "release_gone": "the release chosen is no longer offered",
         "release_not_taken": "the release chosen was not taken",
-        "no_torrent_client": "no torrent client is configured"
+        "no_torrent_client": "no torrent client is configured",
+        "provider_key_refused": "a metadata provider refuses its key"
       },
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
       "outboxWaiting": "waiting",
       "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",
       "watchNow": "Check for new releases now",
+      "watchAsked": "Check asked…",
       "watchSeeRun": "See this pass →",
       "lockHolder": {
         "pipeline": "held by a pipeline pass",
@@ -1589,6 +1603,7 @@
         "sort_refused": "Sort by category refused ({{status}}): {{detail}}",
         "clean_failed": "Name cleaning failed: {{problems}}",
         "scrape_failed": "Identification failed: {{error}}",
+        "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed: {{problems}}",
         "verify_blocked": "Verification blocked ({{status}}): {{checks}}",
         "verify_blocked_at_dispatch": "Verification blocked just before filing ({{status}}): {{checks}}",
@@ -1849,6 +1864,7 @@
         "failed": "The release you picked could not be taken. Pick another, or search again."
       },
       "searchInconclusive": "The last search concluded nothing.",
+      "searchKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
       "asks_one": "{{count}} ask",
       "asks_other": "{{count}} asks",
       "askCount": "{{count}} {{outcome}}",
@@ -2092,6 +2108,7 @@
       "whereValue": "on the server",
       "whereSub": "your browser keeps only a cookie that names it; signing out closes it on the server",
       "signOut": "Sign out",
+      "signingOut": "Signing out…",
       "role": "Role",
       "roleSub": "only one per account; its rights are yours",
       "can": "What this account can do",
@@ -2463,6 +2480,7 @@
       "subtitle": "Access to your library and your acquisitions.",
       "password": "Password",
       "submit": "Sign in",
+      "signingIn": "Signing in…",
       "reasonExpired": "Session expired: sign in again.",
       "reasonDisabled": "Access disabled by an administrator.",
       "reasonSignOutUnconfirmed": "Sign-out not confirmed: the server did not answer. Your session may still be open.",
@@ -2491,6 +2509,7 @@
       "grant": "Grant: {{right}}",
       "withdraw": "Withdraw: {{right}}",
       "saved": "Saved.",
+      "saving": "Saving…",
       "refused": "Refused: this change goes beyond your rights, or would leave the server without an Admin.",
       "newRole": "New role",
       "newAccount": "New account",
@@ -2558,6 +2577,7 @@
       },
       "roleDelete": {
         "act": "Delete the role",
+        "deleting": "Deleting…",
         "heading": "Delete the role « {{name}} »?",
         "body": "No account holds it and no new account starts on it. The deletion is final.",
         "confirm": "Delete",
@@ -2786,6 +2806,7 @@
       "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
+      "trackerKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
         "follow": "followed by {{name}}",
@@ -3106,6 +3127,7 @@
       "destructiveNote": " The dry run stays on as long as nothing has shown what would be destroyed: an “are you sure?” gets answered without reading, a list gets looked at. Run it dry, read what it names, then run it for real.",
       "runDry": "Run dry",
       "run": "Run",
+      "asked": "Request sent…",
       "runForReal": "Run for real",
       "outcome": {
         "asked": "Asked: the command is not read in the history yet.",
@@ -4199,6 +4221,10 @@
       "service_down": {
         "title": "Service unreachable",
         "body": "{{service}} is no longer answering.",
+        "key_refused": {
+          "title": "Key refused",
+          "body": "{{service}} refuses the key it is given: it is to be replaced. See System."
+        },
         "log_errors": {
           "title": "Errors in the log",
           "body": "Errors found in the log: {{count}}. See System."

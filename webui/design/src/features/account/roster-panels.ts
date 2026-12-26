@@ -25,12 +25,14 @@
 // would refuse. It asks first (NE-DOIT-PAS-6).
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
+import { IN_FLIGHT, flightOf, fly } from "../../lib/acts-in-flight";
 
 import { accountQuery, accountsQuery, roleLabel } from "../../lib/account";
 import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../lib/rights";
 import { HELD, send } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { neverHeldWords } from "../../lib/unsent-words";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { dialog, panel, screens, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
@@ -55,6 +57,23 @@ export function withinReach(rights: readonly Right[], account: Schemas["Account"
   if (account === undefined) return false;
   const own = rightsOf({ ...account, forbiddenWrites: [] });
   return rights.every((right) => own.holds(right));
+}
+
+/**
+ * « Comptes »' one act: while a change is asked, no other leaves (`lib/acts-in-flight.ts`). A role's rights are
+ * sent as the whole list a change leaves, so a second change sent before the first has landed would undo it.
+ */
+export const ROSTER_CHANGE = "roster-change";
+
+/**
+ * The variant one change flies under: its verb and what it carries.
+ *
+ * @param verb The verb tapped.
+ * @param value What its control carried.
+ * @returns The variant, which the panel compares its own buttons to.
+ */
+function variantOf(verb: string, value: string): string {
+  return `${verb}:${value}`;
 }
 
 /**
@@ -99,6 +118,8 @@ function accountPanel(id: string, cache: PanelCache): PanelDescriptor | null {
   const ownerOnly = admin && manager.signInKind !== "owner" && !bypassesRights(account.role);
   // THE OWNER'S ACCOUNT NEVER LEAVES ADMIN, whoever looks at it — the owner too.
   const ownerStays = account.signInKind === "owner";
+  // A CHANGE IS OUT: the role tapped says « Enregistrement… », and every role waits for its answer.
+  const flight = flightOf(ROSTER_CHANGE);
   return {
     address: "roster:" + id,
     title: account.name,
@@ -124,12 +145,13 @@ function accountPanel(id: string, cache: PanelCache): PanelDescriptor | null {
         type: "actions",
         actions: roster.roles.map((role) => ({
           text: roleLabel(role),
-          mention: sameRole(role, account.role) ? translate("screens.accounts.current")
+          mention: flight === variantOf("account-role", [account.id, role.id].join(PART)) ? translate("screens.accounts.saving")
+            : sameRole(role, account.role) ? translate("screens.accounts.current")
             : ownerOnly && bypassesRights(role) ? translate("screens.accounts.ownerOnly")
             : ownerStays && !bypassesRights(role) ? translate("screens.accounts.ownerStays") : said(role),
           // GREYED, NEVER HIDDEN, where the manager may not give it: the
           // escalation is drawn so it is not a surprise (round 9 Q14 = A).
-          desactive: own || sameRole(role, account.role)
+          desactive: flight !== undefined || own || sameRole(role, account.role)
             || (bypassesRights(role) && !(manager !== undefined && bypassesRights(manager.role)))
             || (bypassesRights(role) && ownerOnly)
             || (ownerStays && !bypassesRights(role))
@@ -183,6 +205,9 @@ function rolePanel(id: string, cache: PanelCache): PanelDescriptor | null {
   // within its reach (round 9 Q14 = A: a manager renames only a role whose
   // rights it holds).
   const nameOffered = !own && withinReach(role.rights, manager);
+  // A CHANGE IS OUT: the control tapped says so, and every control of the role waits for its answer.
+  const flight = flightOf(ROSTER_CHANGE);
+  const busy = flight !== undefined;
   return {
     address: "role:" + id,
     title: roleLabel(role),
@@ -192,7 +217,10 @@ function rolePanel(id: string, cache: PanelCache): PanelDescriptor | null {
       own ? { type: "note", text: translate("screens.accounts.notOwnRole") } : null,
       nameOffered ? { type: "roleName", role: role.id, name: roleLabel(role) } : null,
       nameOffered
-        ? { type: "actions", actions: [{ text: translate("screens.accounts.rename"), target: { "role-rename": role.id } }] }
+        ? { type: "actions", actions: [{
+          text: translate(flight === variantOf("role-rename", role.id) ? "screens.accounts.saving" : "screens.accounts.rename"),
+          desactive: busy, target: { "role-rename": role.id },
+        }] }
         : null,
       // WHAT THE ROLE HOLDS, SAID: twenty « Retirer » and « Donner » buttons left it to be deduced from the verbs.
       {
@@ -212,18 +240,21 @@ function rolePanel(id: string, cache: PanelCache): PanelDescriptor | null {
             const held = role.rights.includes(right);
             return {
               text: translate(held ? "screens.accounts.withdraw" : "screens.accounts.grant", { right: say(right) }),
-              mention: translate(held ? "screens.accounts.rightHeld" : "screens.accounts.rightNotHeld"),
+              mention: translate(flight === variantOf("role-right", [role.id, right, String(!held)].join(PART))
+                ? "screens.accounts.saving" : held ? "screens.accounts.rightHeld" : "screens.accounts.rightNotHeld"),
               infobulle: translate(`access.holders.${right}`),
               // JUDGED AS THE SERVER JUDGES IT, on the WHOLE list the change leaves (`check_may_give_rights`): a
               // role holding a right beyond the manager's reach takes no other change than losing that right.
-              desactive: own || !withinReach(rightsAfter(role.rights, right, !held), manager),
+              desactive: busy || own || !withinReach(rightsAfter(role.rights, right, !held), manager),
               target: { "role-right": [role.id, right, String(!held)].join(PART) },
             };
           }),
       },
       deletable(role, roster, manager)
-        ? { type: "actions", actions: [{ text: translate("screens.accounts.roleDelete.act"), ton: "danger",
-          target: { "role-delete": role.id } }] }
+        ? { type: "actions", actions: [{
+          text: translate(flight === variantOf("role-delete", role.id) ? "screens.accounts.roleDelete.deleting" : "screens.accounts.roleDelete.act"),
+          ton: "danger", desactive: busy, target: { "role-delete": role.id },
+        }] }
         : null,
     ],
   };
@@ -254,6 +285,19 @@ function askToDelete(id: string, name: string): void {
  * @param id The role.
  */
 async function deleteRole(client: QueryClient, id: string): Promise<void> {
+  const flown = fly(ROSTER_CHANGE, variantOf("role-delete", id), () => deleted(client, id));
+  // « Suppression… » ON THE PANEL STILL OPEN, from the confirmation to the answer; a refusal gives the button back.
+  panel?.redraw();
+  if ((await flown) !== IN_FLIGHT) panel?.redraw();
+}
+
+/**
+ * The deletion itself: the ask, then the roster read again or the refusal said.
+ *
+ * @param client The cache.
+ * @param id The role.
+ */
+async function deleted(client: QueryClient, id: string): Promise<void> {
   try {
     const answer = await send("DELETE", `/api/v1/roles/${encodeURIComponent(id)}`);
     panel?.close();
@@ -273,12 +317,29 @@ registerProducer("role", { produce: rolePanel, needs: [accountsQuery, accountQue
 /**
  * Asks for one change, then reads the roster and the signed-in account again.
  *
+ * IN FLIGHT FROM THE TAP: the panel, drawn again at once, says « Enregistrement… » on the control tapped and
+ * turns the others off; drawn again at the answer, it says the roster the server holds.
+ *
+ * @param client The cache.
+ * @param variant The verb tapped and what it carried.
+ * @param ask The change.
+ */
+async function change(client: QueryClient, variant: string, ask: () => Promise<unknown>): Promise<void> {
+  const flown = fly(ROSTER_CHANGE, variant, () => changed(client, ask));
+  panel?.redraw();
+  if ((await flown) !== IN_FLIGHT) panel?.redraw();
+}
+
+/**
+ * The change itself: the ask, then the roster and the account read again, or the refusal said.
+ *
  * @param client The cache.
  * @param ask The change.
  */
-async function change(client: QueryClient, ask: () => Promise<unknown>): Promise<void> {
+async function changed(client: QueryClient, ask: () => Promise<unknown>): Promise<void> {
   try {
-    await ask();
+    // KEPT BY THE OUTBOX ([850]): the change has not left, and « Enregistré. » over it said what was not.
+    if ((await ask()) === HELD) return sayWriteHeld();
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     await client.refetchQueries({ queryKey: accountQuery.queryKey });
     panel?.redraw();
@@ -297,11 +358,23 @@ async function change(client: QueryClient, ask: () => Promise<unknown>): Promise
  * @param allowed Whether it may sign in from now on.
  */
 async function setAccess(client: QueryClient, id: string, allowed: boolean): Promise<void> {
+  // THE SWITCH IS OFF WHILE ITS WRITE IS OUT (`accounts-page.tsx` reads the flight): a second tap sent the opposite.
+  await fly(ROSTER_CHANGE, variantOf("account-access", id), () => accessSet(client, id, allowed));
+}
+
+/**
+ * The access change itself.
+ *
+ * @param client The cache.
+ * @param id The account.
+ * @param allowed Whether it may sign in from now on.
+ */
+async function accessSet(client: QueryClient, id: string, allowed: boolean): Promise<void> {
   const name = client.getQueryData<Roster>(accountsQuery.queryKey)?.accounts.find((one) => one.id === id)?.name ?? id;
   try {
     const answer = await send("PUT", `/api/v1/accounts/${encodeURIComponent(id)}/access`, { signInAllowed: allowed });
-    // HELD offline: nothing new to show until it departs.
-    if (answer === HELD) return;
+    // HELD offline: nothing new to show until it departs, and the press is answered by saying so ([850]).
+    if (answer === HELD) return sayWriteHeld();
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     toast?.show({ message: i18next.t(allowed ? "screens.accounts.access.restored" : "screens.accounts.access.cutDone", { name }) });
   } catch (failure) {
@@ -336,7 +409,7 @@ function askToCut(client: QueryClient, id: string): void {
 export function installRosterVerbs(client: QueryClient): void {
   registerVerb("account-role", (value) => {
     const [id, role] = value.split(PART);
-    void change(client, () => send("PATCH", `/api/v1/accounts/${encodeURIComponent(id)}`, { role }));
+    void change(client, variantOf("account-role", value), () => send("PATCH", `/api/v1/accounts/${encodeURIComponent(id)}`, { role }));
   });
   registerVerb("account-access", (value) => {
     const [id, allowed] = value.split(PART);
@@ -346,10 +419,12 @@ export function installRosterVerbs(client: QueryClient): void {
   });
   registerVerb("role-right", (value) => {
     const [id, right, on] = value.split(PART);
+    // READ ONLY ONCE NOTHING IS OUT: the list sent is the whole one, and one read under a write is the old one.
+    if (flightOf(ROSTER_CHANGE) !== undefined) return;
     const roster = client.getQueryData<Roster>(accountsQuery.queryKey);
     const current = roster?.roles.find((one) => one.id === id)?.rights ?? [];
     const rights = rightsAfter(current, right as Right, on === "true");
-    void change(client, () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { rights }));
+    void change(client, variantOf("role-right", value), () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { rights }));
   });
   registerVerb("role-rename", (id) => {
     const name = typedRoleName(id);
@@ -358,7 +433,7 @@ export function installRosterVerbs(client: QueryClient): void {
       toast?.show({ message: i18next.t("screens.accounts.nameRequired") });
       return;
     }
-    void change(client, () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { name }));
+    void change(client, variantOf("role-rename", id), () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { name }));
   });
   // A CREATION OPENS ITS OWN PAGE (the operator, 2026-10-04): the tap creates
   // nothing, and nothing is made up for it.

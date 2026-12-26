@@ -9,6 +9,7 @@ import { isOwn } from "../../lib/rights";
 import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
@@ -438,7 +439,8 @@ export function installFollowActions(queryClient: QueryClient): void {
       write([follow as Follow, ...before]);
       void send("POST", `/api/v1/acquisition/followed/${followSegment(key)}/restore`)
         .catch((refusal) => { write(before); throw refusal; })
-        .then((outcome) => { if (outcome !== HELD) refresh(); },
+        // KEPT BY THE OUTBOX ([850]): the row is back in the list, and the words say it has not left yet.
+        .then((outcome) => { if (outcome === HELD) sayWriteHeld(); else refresh(); },
               () => { refresh(); });
     },
     // AND THIS ONE ANSWERS ITS CALLER, alone among the four. Every act here

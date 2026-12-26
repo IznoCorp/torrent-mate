@@ -1,6 +1,6 @@
-"""A status label on a head that already passed must cost no runner: its jobs are skipped.
+"""A label that changes nothing, on a head that already passed, costs no runner: its jobs are skipped.
 
-`scripts/ci-label-proof.py` already let a Ready/Not Ready label's run rely on an earlier green run,
+`scripts/ci-label-proof.py` already let such a label's run rely on an earlier green run,
 but only the STEPS stood down: all thirteen other jobs still queued for a runner to report green
 in three seconds, twice per swap (torrent-mate#1478: 28 queued jobs for one minute of work). The
 `changes` job looks the proof up once and writes `relied`; every other job carries, in its
@@ -89,7 +89,7 @@ OTHER_JOBS = [name for name in _jobs() if name != "changes"]
 
 @pytest.mark.parametrize("job", OTHER_JOBS)
 def test_every_job_but_changes_stands_down_at_job_level_on_a_relied_head(job: str) -> None:
-    """A job without the clause queues for a runner on every status label of a green head.
+    """A job without the clause queues for a runner on every label of a green head.
 
     Args:
         job: The job's key.
@@ -97,7 +97,7 @@ def test_every_job_but_changes_stands_down_at_job_level_on_a_relied_head(job: st
     condition = _condition(job)
     assert condition.startswith(GATE), (
         f"the `{job}` job does not open with the draft gate and `{CLAUSE}` in one group, so it takes a "
-        f"runner on a status label whose head already passed. Its `if` reads: {condition!r}"
+        f"runner on a label whose head already passed. Its `if` reads: {condition!r}"
     )
     assert condition.count(CLAUSE) == 1, condition
 

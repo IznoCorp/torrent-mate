@@ -11,7 +11,8 @@ import { useTranslation } from "react-i18next";
 import { actionButton } from "../../ui/variants/controls";
 import { crossReference, crossReferenceLink, guidance, liveDot, liveStrip } from "../../ui/variants";
 import { watchSubject } from "./variants";
-import { useLaunchedWatch, useWatchRun } from "./watch-run";
+import { WATCH_NOW, useLaunchedWatch, useWatchRun } from "./watch-run";
+import { useFlights } from "../../lib/acts-in-flight";
 import { detectionFigures, detectionWords, type DetectionCounts } from "./detection-words";
 import { useSchedulers } from "./queries";
 import { momentItRan } from "./run-list";
@@ -93,6 +94,8 @@ function lastCheck(
 export function WatchBlock(): ReactElement {
   const { t } = useTranslation();
   const launched = useLaunchedWatch();
+  // THE ASK IS OUT: the button says so and takes no second press.
+  const asking = useFlights().has(WATCH_NOW);
   const { data: run } = useWatchRun(launched?.runUid);
   // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
   // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
@@ -158,8 +161,9 @@ export function WatchBlock(): ReactElement {
           <span className={crossReferenceLink()}>{t("screens.system.watchSeeRun")}</span>
         </button>
       ) : null}
-      <button className={actionButton({ kind: "cardFoot" })} data-part="levers/watch-now" data-watch-now="">
-        {t("screens.system.watchNow")}
+      <button className={actionButton({ kind: "cardFoot" })} data-part="levers/watch-now" data-watch-now=""
+        disabled={asking} aria-busy={asking || undefined}>
+        {t(asking ? "screens.system.watchAsked" : "screens.system.watchNow")}
       </button>
     </div>
   );

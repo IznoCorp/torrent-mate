@@ -125,6 +125,39 @@ export function recoverSeason(card: QueueCard): { reused: boolean } {
   return { reused };
 }
 
+// The state the pipeline is in when nothing runs: an ask then waits on nothing.
+const IDLE = "idle";
+
+/**
+ * Marks a season's recovery as waiting in the queue, in every world that holds its card.
+ *
+ * THE SERVER SAYS IT ON THE CARD (`searchQueued`), so the layer does: the season's row reads
+ * « En file » from the queue it reads everything else from, and keeps it across a reload.
+ *
+ * @param title The medium.
+ * @param season The season, 1-based.
+ */
+export function queueSeasonSearch(title: string, season: number): void {
+  const state = mockState();
+  for (const list of [...FLIGHT_LISTS, BLOCKED] as const) {
+    for (const card of state[list]) {
+      if (card.title === title && isSeason(card) && card.season === season) card.searchQueued = true;
+    }
+  }
+}
+
+/**
+ * One served card, saying its ask waits only while the machine works.
+ *
+ * @param card The card, as the wire carries it.
+ * @returns The card, its `searchQueued` left out once the pipeline is idle: the ask is then taken.
+ */
+export function whileQueued(card: QueueCard): QueueCard {
+  if (card.searchQueued !== true || mockState().pipelineState !== IDLE) return card;
+  const { searchQueued: _taken, ...served } = card;
+  return served;
+}
+
 /**
  * Lifts a season's recovery, as it stood BEFORE the ask — a derivation, shown
  * as one: the dense world holds the recovery running, and the moment before

@@ -92,9 +92,11 @@ class AttemptOutcome:
 
     ``reason`` is a closed ``Literal`` so downstream consumers (ScrapeResult,
     metrics, EventBus event payloads) can dispatch on a stable enum, not
-    free-form strings.
+    free-form strings. ``http_status`` is the status a ``network`` failure carried when the provider
+    answered one (an ``ApiError``): a 401 or a 403 is a refused key, which is not a silence.
     """
 
     provider: RegistryProviderName
     reason: Literal["circuit_open", "network", "empty_result", "other"]
     detail: str | None = None
+    http_status: int | None = None

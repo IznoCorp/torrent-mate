@@ -1064,6 +1064,10 @@
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
       "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
       "searchSubject": "La recherche",
+      "degraded": {
+        "key_refused": "{{provider}} refuse notre clé : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. La clé est à remplacer.",
+        "unavailable": "{{provider}} ne répond pas : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. Réessayez dans un instant."
+      },
       "noResultTitle": "Aucun résultat pour « {{query}} ».",
       "noResultBody": "Vérifiez l'orthographe, essayez le titre original, ou ajoutez le média par son identifiant ci-dessous.",
       "noResultBodyKind": "Rien de ce type sous ce titre : essayez « Tout », le titre original, ou l'identifiant ci-dessous.",
@@ -1190,6 +1194,8 @@
         "lastTry": "dernier essai {{time}}"
       },
       "downSince": "ne répond pas depuis {{time}}",
+      "keyRefused": "refuse notre clé",
+      "keyRefusedSince": "depuis {{time}} — la clé est à remplacer",
       "unavailableLabel": "État",
       "unavailable": "indisponible",
       "unavailableLine": {
@@ -1232,6 +1238,12 @@
       "boundByHand": "réglé à la main, dans {{file}}",
       "boundUnset": "non défini",
       "pauseAll": "Mettre tout en pause",
+      "leverAsked": {
+        "pause": "Mise en pause demandée…",
+        "resume": "Reprise demandée…",
+        "watcher-on": "Activation demandée…",
+        "watcher-off": "Désactivation demandée…"
+      },
       "resumeAll": "Reprendre",
       "nothingRunning": "Rien ne tourne.",
       "pipelineQueued": "Demandé — ce passage attend que la maintenance en cours se termine.",
@@ -1397,13 +1409,15 @@
         "follow_not_active": "le suivi n'est plus actif",
         "release_gone": "la release choisie n'est plus proposée",
         "release_not_taken": "la release choisie n'a pas été prise",
-        "no_torrent_client": "aucun client torrent n'est configuré"
+        "no_torrent_client": "aucun client torrent n'est configuré",
+        "provider_key_refused": "un fournisseur de métadonnées refuse sa clé"
       },
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
       "outboxWaiting": "en attente",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
       "watchNow": "Vérifier les nouveautés maintenant",
+      "watchAsked": "Vérification demandée…",
       "watchSeeRun": "Voir ce passage →",
       "lockHolder": {
         "pipeline": "tenu par un passage du pipeline",
@@ -1589,6 +1603,7 @@
         "sort_refused": "Tri par catégorie refusé ({{status}}) : {{detail}}",
         "clean_failed": "Nettoyage des noms échoué : {{problems}}",
         "scrape_failed": "Identification échouée : {{error}}",
+        "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée : {{problems}}",
         "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",
         "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement ({{status}}) : {{checks}}",
@@ -1849,6 +1864,7 @@
         "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
+      "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "asks_one": "{{count}} demande",
       "asks_other": "{{count}} demandes",
       "askCount": "{{count}} {{outcome}}",
@@ -2092,6 +2108,7 @@
       "whereValue": "sur le serveur",
       "whereSub": "votre navigateur ne garde qu'un cookie qui la désigne ; vous déconnecter la ferme sur le serveur",
       "signOut": "Se déconnecter",
+      "signingOut": "Déconnexion…",
       "role": "Rôle",
       "roleSub": "un seul par compte ; ses droits sont les vôtres",
       "can": "Ce que ce compte peut faire",
@@ -2463,6 +2480,7 @@
       "subtitle": "Accès à votre médiathèque et à vos acquisitions.",
       "password": "Mot de passe",
       "submit": "Se connecter",
+      "signingIn": "Connexion…",
       "reasonExpired": "Session expirée : reconnectez-vous.",
       "reasonDisabled": "Accès désactivé par un administrateur.",
       "reasonSignOutUnconfirmed": "Déconnexion non confirmée : le serveur n'a pas répondu. Votre session est peut-être encore ouverte.",
@@ -2491,6 +2509,7 @@
       "grant": "Donner : {{right}}",
       "withdraw": "Retirer : {{right}}",
       "saved": "Enregistré.",
+      "saving": "Enregistrement…",
       "refused": "Refusé : ce changement dépasse vos droits, ou laisserait le serveur sans Admin.",
       "newRole": "Nouveau rôle",
       "newAccount": "Nouveau compte",
@@ -2558,6 +2577,7 @@
       },
       "roleDelete": {
         "act": "Supprimer le rôle",
+        "deleting": "Suppression…",
         "heading": "Supprimer le rôle « {{name}} » ?",
         "body": "Aucun compte ne le tient et aucun nouveau compte n'y démarre. La suppression est définitive.",
         "confirm": "Supprimer",
@@ -2786,6 +2806,7 @@
       "searchFiltered": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche le {{day}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
+      "trackerKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
         "follow": "suivi par {{name}}",
@@ -3106,6 +3127,7 @@
       "destructiveNote": " L'essai à blanc reste activé tant que rien n'a montré ce qui serait détruit : un « êtes-vous sûr ? » se répond sans lire, une liste se regarde. Lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
       "runDry": "Lancer à blanc",
       "run": "Lancer",
+      "asked": "Demande envoyée…",
       "runForReal": "Lancer pour de vrai",
       "outcome": {
         "asked": "Demande envoyée : la commande n'est pas encore lue dans l'historique.",
@@ -4199,6 +4221,10 @@
       "service_down": {
         "title": "Service injoignable",
         "body": "{{service}} ne répond plus.",
+        "key_refused": {
+          "title": "Clé refusée",
+          "body": "{{service}} refuse la clé qui lui est donnée : elle est à remplacer. Voir Système."
+        },
         "log_errors": {
           "title": "Erreurs dans le journal",
           "body": "Erreurs relevées dans le journal : {{count}}. Voir Système."

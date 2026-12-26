@@ -50,6 +50,13 @@ describe("a service and a dependency", () => {
     expect(row.secondaryLine).toBe(`ne répond pas depuis ${momentOf(SINCE)}`); // french-ok: the rendered words
   });
 
+  it("says a provider that refuses its key refuses it, never that it does not answer ([947])", () => {
+    const row = dependencyRow({ id: "tvdb", state: "offline", since: SINCE, checkedAt: SINCE, keyRefused: true });
+    expect(row).toMatchObject({ label: "TVDB", value: "refuse notre clé", tone: "alert" }); // french-ok: the rendered words
+    expect(row.secondaryLine).toBe(`depuis ${momentOf(SINCE)} — la clé est à remplacer`); // french-ok: the rendered words
+    expect(row.secondaryLine).not.toContain("ne répond pas"); // french-ok: the rendered words
+  });
+
   it("says « connexion uniquement » for a Plex that serves the sign-in alone, never a state", () => {
     const row = dependencyRow({ id: "plex", state: "unknown", since: null, checkedAt: null, restriction: "sign_in_only" });
     expect(row).toEqual({ label: "Plex", value: "connexion uniquement", tone: "neutral" }); // french-ok: the rendered words

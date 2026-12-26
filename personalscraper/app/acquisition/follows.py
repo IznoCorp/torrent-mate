@@ -137,6 +137,9 @@ _WAITING_ON_SEARCH = "pending"
 #: The verdict of a search that found releases and whose quality profile rejected every one of them.
 _ALL_FILTERED = "all_filtered"
 
+#: The verdict of a search every tracker refused for the identifier it gave: the trackers' settings repair it.
+_KEY_REFUSED = "tracker_auth"
+
 #: The verdicts of a search that CONCLUDED: nothing found, or releases found and all rejected. Any other verdict
 #: (an outage, a broken key, an API error) says nothing about what the trackers hold. Kept equal to the queue
 #: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
@@ -242,6 +245,8 @@ class FollowView:
             one of them: the card says so, apart from « nothing found ».
         search_inconclusive: A row waiting on a search was searched and the search concluded nothing about what the
             trackers hold (an outage, a broken key, an API error): the card must not say « nothing found ».
+        search_key_refused: A row waiting on a search was refused by every tracker for the identifier given
+            (``tracker_auth``): inconclusive too, and named, since no wait repairs it.
         ask_counts: Its waiting wanted rows counted per outcome of their last search; ``None`` when no row waits on
             a search.
         search_refusals: What the latest concluded search of a row waiting on a search found and why it kept none
@@ -288,6 +293,7 @@ class FollowView:
     replacing: bool = False
     search_set_aside: RefusedSearch | None = None
     pick_held: str | None = None
+    search_key_refused: bool = False
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -1298,6 +1304,7 @@ class FollowService:
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=asks,
+            search_key_refused=self._search_key_refused(store, row),
             search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
@@ -1464,6 +1471,24 @@ class FollowService:
             item.status == _WAITING_ON_SEARCH
             and item.last_search_at is not None
             and item.last_search_outcome not in _CONCLUDED_OUTCOMES
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+        )
+
+    def _search_key_refused(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a row waiting on a search was refused by every tracker for the identifier given ([888]).
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            True when one waiting, searched row's last verdict is ``tracker_auth``.
+        """
+        return any(
+            item.status == _WAITING_ON_SEARCH
+            and item.last_search_at is not None
+            and item.last_search_outcome == _KEY_REFUSED
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
