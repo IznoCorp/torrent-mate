@@ -157,6 +157,21 @@ describe("the index's figures", () => {
     expect(row).toMatchObject({ value: "réussi", tone: "success" }); // french-ok: the rendered words
     expect(row.secondaryLine).toBe(`balayage complet · ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
+
+  // A WALK THE BULK-CHANGE GUARD FROZE (row 804): before, the row read « échoué » and nothing said what lifts it.
+  it("says a frozen walk, what its sample counted and what lifts it", () => {
+    const row = indexRow(fact({
+      id: "last_scan", state: "frozen", at: SINCE, mode: "quick",
+      parts: { gone: 3, changed: 1, unreadable: 0, asked: 5 },
+    }));
+    expect(row).toMatchObject({ value: i18next.t("states.frozen"), tone: "alert" });
+    expect(row.value).not.toBe(i18next.t("states.failed"));
+    const said = i18next.t("screens.system.scanFrozen", { gone: 3, changed: 1, unreadable: 0, asked: 5 });
+    expect(row.secondaryLine).toBe(`balayage rapide · ${momentOf(SINCE)} — ${said}`); // french-ok: the rendered line
+    expect(said).toContain("--confirm-bulk-change");
+    expect(said).toContain("3");
+    expect(said).not.toContain("{{");
+  });
 });
 
 describe("a scheduled job", () => {

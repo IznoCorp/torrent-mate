@@ -70,7 +70,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.reports.reasons import StepReason
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
@@ -378,6 +378,24 @@ class StagedFolder:
     wanted_id: int | None = None
     kind: TunnelKind | None = None
     series: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ParkedFolder:
+    """A film the sorter parked beside its place and that is still there (row 694).
+
+    The sorter parks the staged film it replaces under a hidden name, moves the new one in, then removes
+    the parked one. A removal that fails, or a move that left a partial folder at the place, leaves the
+    parked film: the crash-recovery sweep never deletes it (it may be the only whole copy) and cannot
+    put it back while its place is taken. Every staging reader skips hidden names, so no screen said it.
+
+    Attributes:
+        path: The parked folder, absolute under the staging root.
+        name: The film folder's own name, the place it was parked from.
+    """
+
+    path: str
+    name: str
 
 
 class StagedFolderFacts(Protocol):
@@ -1407,6 +1425,7 @@ class CardReads:
         show_dirs: Collection[str] = (),
         film_dirs: Collection[str] = (),
         ingested: Callable[[str], bool] | None = None,
+        parked: Callable[[], Sequence[ParkedFolder]] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1427,8 +1446,11 @@ class CardReads:
             film_dirs: The staging's film directories, likewise: a film.
             ingested: Whether the ingest record lists a torrent's hash (``IngestTracker.is_ingested``): the
                 arrival watch passes such a torrent by; ``None`` when no record is wired, and none is read.
+            parked: Reads the films the sorter parked and that are still beside their place
+                (``StagingTree.parked_folders``); ``None`` when none is wired, and none is said.
         """
         self._ingested = ingested
+        self._parked = parked
         self._show_dirs = frozenset(show_dirs)
         self._film_dirs = frozenset(film_dirs)
         self._tunnels = tunnels
@@ -1472,6 +1494,11 @@ class CardReads:
                 stopped.update(_outage_of(tunnel))
                 if tunnel.state is TunnelState.CLOSED and tunnel.info_hash is not None:
                     closure_said.add(tunnel.info_hash.lower())
+        # A film the sorter parked is no tunnel's: it is said beside them, blocked, until a hand answers it.
+        for parked in self._parked() if self._parked is not None else ():
+            card = self._parked_card(parked)
+            if self._readable(actor, card):
+                arrivals.append(card)
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
         buckets, held = self._before_a_tunnel(actor, tunnels, closure_said, down)
         seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
@@ -1892,6 +1919,44 @@ class CardReads:
             return ()
         return tuple(
             one for one in self._acquisitions.acquisitions_in(tunnel.staging_path) if one.media_key == tunnel.media_key
+        )
+
+    def _parked_card(self, parked: ParkedFolder) -> Card:
+        """Build the card of a film the sorter parked and that is still beside its place (row 694).
+
+        No tunnel carries it and none will: it stands blocked at the sort, by a hand's answer alone. Its
+        ``media_id`` is the parked folder's own, so « Abandonner » moves that folder, and no other, to the
+        quarantine; the film in place has its own card.
+
+        Args:
+            parked: The parked folder.
+
+        Returns:
+            Its card: the owner's, a film, blocked at « trié » with the reason that names the folder.
+        """
+        sorting = Stage(LadderRung.SORTED, StageState.BLOCKED, reason=BlockReason.STEP_ERROR, resumes=Resumes.HAND)
+        pending = _pending_shelf()
+        steps = (sorting, *pending.steps[1:])
+        return Card(
+            journey_id=None,
+            title=parked.name,
+            kind=TunnelKind.MOVIE,
+            media_key=None,
+            info_hash=None,
+            ladder=(
+                *(Stage(token, StageState.SKIPPED) for token in _BEFORE_ARRIVAL),
+                Stage(LadderRung.ARRIVED, StageState.DONE),
+                Stage(LadderRung.IDENTIFIED, StageState.PENDING),
+                _carrying(LadderRung.SHELVED, steps),
+                Stage(LadderRung.VERIFIED, StageState.PENDING),
+            ),
+            requesters=(),
+            trigger=None,
+            season=None,
+            episode=None,
+            failed_step=Rung.SORT,
+            failed_reason=StepReason(StepReasonCode.SORT_PARKED_LEFT, {"name": parked.name, "path": parked.path}),
+            media_id=self._media_id(parked.path),
         )
 
     def _folder_card(self, folder: StagedFolder) -> Card:

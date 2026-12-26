@@ -22,6 +22,7 @@ const STATE_TONE: Record<StateCode, string> = {
   offline: "alert",
   late: "alert",
   failed: "alert",
+  frozen: "alert",
   // NOT KNOWN IS NEITHER FINE NOR A FAULT of its own: the engine down is the fault.
   unknown: "neutral",
 };

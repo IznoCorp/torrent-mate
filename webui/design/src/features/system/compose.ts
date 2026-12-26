@@ -272,6 +272,15 @@ function indexLine(fact: IndexFact): string | undefined {
       fact.mode === null ? null : i18next.t(`screens.system.scanMode.${fact.mode}`, { defaultValue: fact.mode }),
       fact.at === null ? null : momentOf(fact.at),
     ].filter(Boolean).join(" · ");
+    // A WALK THE BULK-CHANGE GUARD FROZE (row 804) says what its sample counted and what lifts it: before, it read
+    // « échoué » like any failure and the way out was said on the command line alone.
+    if (fact.state === "frozen") {
+      const frozen = i18next.t("screens.system.scanFrozen", {
+        gone: fact.parts?.gone ?? 0, changed: fact.parts?.changed ?? 0,
+        unreadable: fact.parts?.unreadable ?? 0, asked: fact.parts?.asked ?? 0,
+      });
+      return said ? `${said} — ${frozen}` : frozen;
+    }
     return said || undefined;
   }
   const parts = Object.entries(fact.parts ?? {})

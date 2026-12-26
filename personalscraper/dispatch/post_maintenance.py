@@ -950,6 +950,31 @@ def _disk_spelling(mount: Path, rel: str) -> str:
     return "/".join(parts)
 
 
+def _listed_as_spelt(mount: Path, rel: str) -> bool:
+    """Whether every component of *rel* is listed by its parent byte for byte.
+
+    ``Path.exists`` answers for any spelling a case-insensitive filesystem accepts; a listing answers
+    for the one spelling the folder has.
+
+    Args:
+        mount: The disk's scan root.
+        rel: The folder relative to *mount*.
+
+    Returns:
+        ``True`` when each parent's listing holds the next component as spelt; ``False`` when one does
+        not, or when a listing fails.
+    """
+    current = mount
+    for part in rel.split("/"):
+        try:
+            if part not in os.listdir(current):
+                return False
+        except OSError:
+            return False
+        current = current / part
+    return True
+
+
 def _require_removable(mount: Path, given: Path, located: Path) -> None:
     """Refuse to retire a vanished path unless the disk is demonstrably there.
 
@@ -1095,11 +1120,14 @@ def run_scoped_refresh(
                     raise ValueError(f"{given} is not under the scan root of disk {disk_label!r} ({mount})") from None
                 if typed_rel == ".":
                     raise ValueError(f"{given} is the scan root itself; give a folder below it")
-                # The stored spelling wins over the typed one; a spelling that is on disk wins over the others.
+                # The spelling the disk lists wins over the stored ones and over the typed one (row 951). A
+                # filesystem that ignores case answers « exists » for a stored spelling whose folder was
+                # deleted and re-created under another: walked from that answer, the new folder was indexed
+                # under the old spelling, kept alive by the path row its retired files hold. Only a folder
+                # no listing shows is looked up under its stored spelling, to retire its rows.
                 stored = _stored_spellings(conn, disk.id, typed_rel)
-                rel = next((r for r in stored if (mount / r).exists()), None)
-                if rel is None:
-                    rel = stored[0] if stored else _disk_spelling(mount, typed_rel)
+                listed = _disk_spelling(mount, typed_rel)
+                rel = listed if _listed_as_spelt(mount, listed) else (stored[0] if stored else listed)
                 located = mount / rel
                 variants = {v for spelling in (*stored, rel) for v in _rel_path_variants(spelling)}
                 if located.exists():

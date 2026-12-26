@@ -157,3 +157,45 @@ describe("the feet of a card stopped on a dispatch that said why", () => {
     expect(markup).toContain("data-journey-requeue");
   });
 });
+
+// A FILM THE SORTER PARKED AND THAT IS STILL BESIDE ITS PLACE (row 694) is served as a card no tunnel carries,
+// stopped at the sort with its own reason. No screen said it before: the folder is hidden and every staging reader
+// skips it. The card says the short cause; its ONE act is « Abandonner », carrying the parked folder's own staged
+// medium (the quarantine keeps the copy). « Relancer » has no tunnel to relaunch and is not offered.
+describe("a film the sorter parked, served with no tunnel", () => {
+  const PARKED = "step.sort.parked_left";
+  const parked = (): QueueCard => ({
+    title: TITLE, kind: "movie", ids: {}, poster: null,
+    journeyId: null, acquisitionId: null, mediaId: "media-parked", failedStep: "sort",
+    failedReason: { code: PARKED, params: { name: TITLE, path: "/staging/001-MOVIES/.tmp_sort_old_Dune (2021)" } },
+    ladder: [{ rung: "filed", state: "blocked", reason: "step_error", resumes: "hand", at: null }],
+  } as unknown as QueueCard);
+
+  it("says the sort and the short cause, never the path", async () => {
+    const text = textOf(await drawn(parked()));
+    expect(i18next.exists(`reasons.short.${PARKED}.unknown`)).toBe(true);
+    expect(text).toContain(i18next.t("surfaces.card.failedStepShort", {
+      step: i18next.t("screens.run.step.sort"), reason: i18next.t(`reasons.short.${PARKED}.unknown`),
+    }));
+    expect(text).not.toContain(".tmp_sort_old_");
+    expect(text).not.toContain("{{");
+  });
+
+  it("offers « Abandonner » on the parked folder's own medium, and no « Relancer »", async () => {
+    const markup = await drawn(parked());
+    expect(markup).toContain("data-journey-abandon");
+    expect(markup).toContain('data-staged-medium="media-parked"');
+    expect(markup).not.toContain("data-journey-requeue");
+  });
+
+  it("has its whole sentence in both catalogues, naming the folder and the way out", async () => {
+    for (const language of ["fr", "en"]) {
+      await i18next.changeLanguage(language);
+      const said = i18next.t(`reasons.${PARKED}`, { name: TITLE, path: "/staging/x" });
+      expect(said).toContain(TITLE);
+      expect(said).toContain("/staging/x");
+      expect(said).toContain(i18next.t("screens.acquisition.abandonFoot"));
+    }
+    await i18next.changeLanguage("fr");
+  });
+});

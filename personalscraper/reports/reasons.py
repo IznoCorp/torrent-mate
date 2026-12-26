@@ -58,6 +58,7 @@ class StepReasonCode(StrEnum):
     SORT_MERGE_LANDING_KEPT = "step.sort.merge_landing_kept"  # name: the staged film in place holds a landing
     SORT_FOLDER_UNLISTED = "step.sort.folder_unlisted"  # name: the staged film in place cannot be listed whole
     SORT_FAILED = "step.sort.failed"  # name, errorClass
+    SORT_PARKED_LEFT = "step.sort.parked_left"  # name, path: a film the sorter parked is still beside its place
 
     CLEAN_EXTRACTED = "step.clean.extracted"  # name
     CLEAN_WOULD_EXTRACT = "step.clean.would_extract"  # name
@@ -189,6 +190,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SORT_MERGE_LANDING_KEPT,
         StepReasonCode.SORT_FOLDER_UNLISTED,
         StepReasonCode.SORT_FAILED,
+        StepReasonCode.SORT_PARKED_LEFT,
         StepReasonCode.CLEAN_EXTRACT_FAILED,
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,

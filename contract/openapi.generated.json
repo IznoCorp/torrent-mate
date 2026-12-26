@@ -3063,6 +3063,7 @@
               "succeeded",
               "late",
               "failed",
+              "frozen",
               null
             ],
             "type": [
@@ -3089,7 +3090,8 @@
           "to_clean",
           "succeeded",
           "late",
-          "failed"
+          "failed",
+          "frozen"
         ],
         "title": "IndexState",
         "type": "string"
@@ -9407,6 +9409,7 @@
           "step.sort.merge_landing_kept",
           "step.sort.folder_unlisted",
           "step.sort.failed",
+          "step.sort.parked_left",
           "step.clean.extracted",
           "step.clean.would_extract",
           "step.clean.extract_failed",

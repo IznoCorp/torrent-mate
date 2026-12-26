@@ -12,6 +12,10 @@ It is off by default (`trailers.enabled = false`). Discovery has up to three tie
 `YOUTUBE_API_KEY`; without it only the yt-dlp search is used. When a TMDB-found URL fails to download (any failure but a
 bot detection) and `fallback_youtube_search` is on, the run searches YouTube for another upload and downloads once more.
 
+yt-dlp works in a folder of its own under the system's temporary directory (`tm-trailer-*`), removed on every way out:
+its fragments, `.part` files and unmerged streams never reach the media folder. The media folder receives the finished
+trailer alone, created exclusively: a file already at the trailer's place is never overwritten.
+
 ## Configuration
 
 All keys sit under `trailers` in `config/trailers.json5` and are strict (an unknown key is refused). Most have defaults

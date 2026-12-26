@@ -42,13 +42,6 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-Files and index: [694] a film the sorter
-parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
-cleaned · [650] trailer intermediates in the media folder · [951] a path row kept by retired file rows
-keeps its old spelling after its folder is deleted, and a folder re-created under the same name is
-indexed under it · [804] the bulk-change freeze of a walk is said on the command line only (exit 3):
-no screen says a walk is frozen nor what lifts it (`indexer/scanner/_merkle_gate.py`).
-
 Screens and words: [811] one medium read under two titles: the follow keeps the provider's title of the
 day it was asked, the library the title of its folder (read in the dev stores on 2026-12-26: « Pinky and
 the Brain » in Suivis and « Minus et Cortex » in the library, tvdb 72880; « Dexter - Résurrection » and
