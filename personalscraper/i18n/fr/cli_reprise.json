@@ -80,7 +80,8 @@
     "source_unreadable": "Refusé : {{path}} est illisible ({{error}}).",
     "source_schema": "Refusé : {{path}} est au schéma {{found}} ; ce code ne lit que le schéma {{known}}.",
     "source_moved": "Refusé : {{path}} a changé pendant sa copie. Arrêter l'ancienne version d'abord.",
-    "worker_running": "Refusé : un processus de la nouvelle version travaille encore ({{what}}). Attendre sa fin, puis relancer."
+    "worker_running": "Refusé : un processus de la nouvelle version travaille encore ({{what}}). Attendre sa fin, puis relancer.",
+    "not_set_aside": "Refusé : {{path}} n'est pas un dossier où un --apply a mis les bases de côté."
   },
   "title_applied": "Reprise — appliquée",
   "apply_help": "Écrire les bases de la nouvelle version. Sans elle, le passage dit seulement ce qu'il ferait.",
@@ -93,8 +94,37 @@
     "item": "- {{name}}"
   },
   "usage": {
-    "back_with_apply": "--back et --apply ne vont pas ensemble.",
     "back_with_since": "--back et --since vont ensemble.",
-    "since_invalid": "--since attend une date comme 2026-12-31T14:30."
+    "since_invalid": "--since attend une date comme 2026-12-31T14:30.",
+    "one_mode": "--apply, --back, --undo et --verify ne vont pas ensemble."
+  },
+  "verify_help": "Après --apply : comparer les bases des deux versions ligne à ligne, sans rien écrire, et afficher règles et comptes ; sortie 1 si une règle est rompue.",
+  "undo_help": "Remettre les bases de cette version depuis le dossier où un --apply les a mises de côté. Ce qui a été fait ici depuis est perdu.",
+  "aside": "Bases telles qu'elles étaient, mises de côté : {{path}}",
+  "undone": "Remis tel qu'il était : {{name}}",
+  "verify": {
+    "holds": "ok      {{code}} : {{checked}} vérifiées — {{rule}}",
+    "broken": "ROMPUE  {{code}} : {{broken}} sur {{checked}} — {{rule}}",
+    "passed": "Toutes les règles tiennent.",
+    "failed": "Règles rompues : {{total}}. Ne pas démarrer le superviseur : lire le rapport du dernier passage."
+  },
+  "rule": {
+    "stores_sound": "les trois bases sont entières et au schéma de cette version",
+    "follows_held": "chaque suivi est là",
+    "follows_unchanged": "avec son titre, ses dates, son état et son profil",
+    "requesters_held": "et demandé par le propriétaire, avec son plancher et sa pause",
+    "asks_held": "chaque demande ouverte ou abandonnée est là",
+    "asks_unchanged": "avec son état, ses dates, ses essais et son torrent",
+    "closed_asks_answered": "ce qu'une demande close avait clos n'est pas redemandé",
+    "tried_releases_kept": "les releases déjà essayées sont connues",
+    "obligations_held": "chaque obligation de partage est là",
+    "obligations_not_loosened": "et ne demande pas moins, ni ne finit plus tôt",
+    "obligations_hold_folder": "et nomme le dossier où son média a été rangé",
+    "ratio_trackers_polled": "chaque tracker qui avait un état de ratio est configuré, donc relevé de nouveau",
+    "cross_seed_kept": "chaque recherche de cross-seed garde sa date",
+    "journal_kept": "chaque ligne du journal des destructions est là",
+    "ingested_known": "chaque torrent ingéré est connu, donc aucun n'est repris",
+    "in_flight_held": "chaque média pas encore rangé est là",
+    "entry_dates_kept": "aucun titre de l'index n'est entré plus tard qu'en vrai"
   }
 }

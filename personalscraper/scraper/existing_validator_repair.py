@@ -171,7 +171,7 @@ def _dedup_and_move_root_episode(
         candidates: List of file paths matching this (s_num, e_num).
         root_api_episodes: Dict from ``_fetch_season_episodes()``.
         patterns: NamingPatterns for file and directory naming.
-        dry_run: If True, log actions without making changes.
+        dry_run: If True, log what the real run would do, its refusals included, without making changes.
         allow_synthetic_rename: When ``False`` (the default, and the contract of
             ``metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched``)
             AND the provider has no record for ``(s_num, e_num)``, the
@@ -182,7 +182,7 @@ def _dedup_and_move_root_episode(
         journal: The destructive journal each removal is recorded in.
 
     Returns:
-        True if any repair was applied (file deleted or moved).
+        True if the keeper was filed (or would be, in a dry run); False when nothing was touched.
     """
     # Unmatched-episode policy gate (DESIGN scraping.md §Unmatched
     # Episode Policy). When the provider catalog has no entry for this
@@ -220,20 +220,21 @@ def _dedup_and_move_root_episode(
     new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
     season_dir = show_dir / season_dir_name
     dest = season_dir / f"{new_stem}{keeper.suffix}"
-    if dry_run:
-        log.info("repair_episode_would_move", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
-        for old_f in older:
-            log.info("repair_duplicate_would_delete", deleted=old_f.name, kept=keeper.name)
-        return True
     try:
-        season_dir.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(dest):
             raise FileExistsError(f"the episode's name is already taken in its season: {dest.name}")
-        keeper.rename(dest)
+        if not dry_run:
+            season_dir.mkdir(parents=True, exist_ok=True)
+            keeper.rename(dest)
     except OSError as exc:
         log.warning("repair_episode_move_failed", filename=keeper.name, error=str(exc))
         return False
-    log.info("repair_episode_moved", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
+    log.info(
+        "repair_episode_would_move" if dry_run else "repair_episode_moved",
+        source=keeper.name,
+        season_dir=season_dir_name,
+        dest=dest.name,
+    )
 
     from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — the dispatch's own reading
     from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
@@ -248,6 +249,9 @@ def _dedup_and_move_root_episode(
         if kept_covered is None or not old_covered or not set(old_covered) <= set(kept_covered):
             log.warning("repair_duplicate_kept_coverage", kept=old_f.name, filed=dest.name)
             continue
+        if dry_run:
+            log.info("repair_duplicate_would_delete", deleted=old_f.name, kept=keeper.name)
+            continue
         try:
             journaled(
                 journal,
@@ -260,9 +264,7 @@ def _dedup_and_move_root_episode(
             log.info("repair_duplicate_deleted", deleted=old_f.name, kept=keeper.name)
         except OSError as exc:
             log.warning("repair_duplicate_delete_failed", filename=old_f.name, error=str(exc))
-    repaired = True
-
-    return repaired
+    return True
 
 
 def _build_root_moved_map(

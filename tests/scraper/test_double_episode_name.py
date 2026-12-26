@@ -527,3 +527,87 @@ def test_the_repair_files_nothing_when_a_copys_time_cannot_be_read(tmp_path: Pat
     assert repaired is False
     assert _videos(show) == {"Show.S01E01E02.mkv": b"DOUBLE"}
     assert journal.rows == []
+
+
+# ---------------------------------------------------------------------------
+# e. What prod's hotfix torrent-mate#1485 held that v1 did not
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("why", ["move-refused", "name-taken"])
+def test_the_root_repair_writes_no_sheet_for_an_episode_it_did_not_file(tmp_path: Path, why: str) -> None:
+    """A root copy the repair could not file gets no NFO in its season; the one filed beside it does.
+
+    Before: the NFO map, built before the moves, was handed whole to the writer, so an episode still at
+    the show's root had its sheet and thumb written in ``Saison 01/``, beside no video.
+    """
+    from tests.scraper.test_existing_validator_extra import _make_validator  # noqa: PLC0415 — its helper
+
+    show = _show(tmp_path, {})
+    stuck = _root_video(show / "Show.S01E01.mkv", b"STUCK", 1_000_000)
+    _root_video(show / "Show.S01E02.mkv", b"FILED", 1_000_000)
+    if why == "name-taken":
+        # A dangling link holds the name: no organised episode is there, and none may be replaced.
+        (show / "Saison 01").mkdir()
+        (show / "Saison 01" / "S01E01 - Invented Pilot.mkv").symlink_to(tmp_path / "gone.mkv")
+    real_rename = Path.rename
+
+    def _rename(self: Path, target: Path) -> Path:
+        if why == "move-refused" and self == stuck:
+            raise OSError("EACCES")
+        return real_rename(self, target)
+
+    validator = _make_validator()
+    with (
+        patch.object(validator, "_extract_tvdb_id_from_nfo", return_value=None),
+        patch.object(validator, "_extract_tmdb_id_from_nfo", return_value=990002),
+        patch("personalscraper.scraper._movie_convert._coerce_to_show_data", return_value=dict(_SHOW_DATA)),
+        patch("personalscraper.scraper.existing_validator._fetch_season_episodes", return_value=dict(_EPISODES)),
+        patch.object(Path, "rename", _rename),
+    ):
+        assert validator._repair_episode_files(show, set()) is True
+
+    assert stuck.read_bytes() == b"STUCK"
+    moved = validator._generate_episode_nfos.call_args.args[0]
+    assert list(moved) == [show / "Saison 01" / "S01E02 - Invented Second.mkv"]
+
+
+def test_the_repairs_dry_run_announces_no_removal_the_real_run_refuses(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An older double beside a newer single: the dry run says it is kept, as the real run keeps it.
+
+    Before: the dry run said every older copy « would be deleted », its coverage unread.
+    """
+    show = _show(tmp_path, {})
+    _root_video(show / "Show.S01E01E02.mkv", b"DOUBLE", 1_000_000)
+    _root_video(show / "Show.S01E01.720p.mkv", b"OLDER", 1_500_000)
+    _root_video(show / "Show.S01E01.1080p.mkv", b"KEEPER", 2_000_000)
+    before = _videos(show)
+    journal = RecordingJournal()
+
+    with caplog.at_level("INFO"):
+        repaired = repair._dedup_and_move_root_episode(
+            show, 1, 1, sorted(show.glob("*.mkv")), _EPISODES, NamingPatterns(), True, journal=journal
+        )
+
+    said = [record.msg for record in caplog.records if isinstance(record.msg, dict)]
+    assert repaired is True
+    assert [e["deleted"] for e in said if e["event"] == "repair_duplicate_would_delete"] == ["Show.S01E01.720p.mkv"]
+    assert [e["kept"] for e in said if e["event"] == "repair_duplicate_kept_coverage"] == ["Show.S01E01E02.mkv"]
+    assert _videos(show) == before
+    assert journal.rows == []
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_the_repair_files_nothing_onto_a_taken_name_dry_or_not(tmp_path: Path, dry_run: bool) -> None:
+    """The episode's name is taken in its season: nothing repaired, and the dry run answers the same."""
+    show = _show(tmp_path, {"Saison 01/S01E01 - Invented Pilot.mkv": b"THERE"})
+    root = _root_video(show / "Show.S01E01.mkv", b"ROOT", 1_000_000)
+
+    repaired = repair._dedup_and_move_root_episode(
+        show, 1, 1, [root], _EPISODES, NamingPatterns(), dry_run, journal=RecordingJournal()
+    )
+
+    assert repaired is False
+    assert _videos(show) == {"Saison 01/S01E01 - Invented Pilot.mkv": b"THERE", "Show.S01E01.mkv": b"ROOT"}
