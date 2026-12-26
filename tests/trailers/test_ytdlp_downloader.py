@@ -211,6 +211,22 @@ class TestDownloadResult:
 # ── YtdlpDownloader (mocked yt_dlp) ──────────────────────────────────────────
 
 
+def _written(opts: dict, suffix: str = ".mp4") -> Path:  # type: ignore[type-arg]
+    """Return the file yt-dlp writes for *opts*: its ``outtmpl`` with the format's extension.
+
+    The download runs in a work folder outside the media folder (row 650), so a stand-in for
+    yt-dlp writes where ``outtmpl`` says, as yt-dlp does, never at the caller's output path.
+
+    Args:
+        opts: The options the downloader built.
+        suffix: The extension yt-dlp gives the file.
+
+    Returns:
+        The path to write.
+    """
+    return Path(str(opts["outtmpl"]).removesuffix(".%(ext)s") + suffix)
+
+
 def _make_mock_ydl(return_value: int = 0) -> MagicMock:
     """Return a context-manager-compatible YoutubeDL mock.
 
@@ -249,7 +265,7 @@ class TestYtdlpDownloader:
         with patch("yt_dlp.YoutubeDL") as MockYDL:
             instance = MockYDL.return_value.__enter__.return_value
             # Simulate yt-dlp writing the output file.
-            instance.download.side_effect = lambda urls: output_file.write_bytes(b"x") or 0
+            instance.download.side_effect = lambda urls: _written(MockYDL.call_args.args[0]).write_bytes(b"x") or 0
             result = downloader.download(
                 "https://www.youtube.com/watch?v=test",
                 output_file,
@@ -294,7 +310,9 @@ class TestYtdlpDownloader:
         opts = captured_opts[0]
         # The outtmpl must NOT contain the caller's literal ".mp4" before %(ext)s,
         # otherwise yt-dlp would emit ".mp4.<actual_ext>".
-        assert opts["outtmpl"] == f"{tmp_path / 'show-trailer'}.%(ext)s"
+        assert Path(opts["outtmpl"]).name == "show-trailer.%(ext)s"
+        # yt-dlp works in a folder of its own, never in the trailer's folder (row 650).
+        assert Path(opts["outtmpl"]).parent != tmp_path
         assert opts["merge_output_format"] == "mp4"
         assert opts["final_ext"] == "mp4"
 
@@ -363,7 +381,7 @@ class TestYtdlpDownloader:
             else:
                 # Second call (retry without cookies): write the output file so that
                 # _verify_output() reports success.
-                mock.download.side_effect = lambda urls: output_file.write_bytes(b"x" * 1024) or 0
+                mock.download.side_effect = lambda urls: _written(opts).write_bytes(b"x" * 1024) or 0
             return mock
 
         with patch("yt_dlp.YoutubeDL", side_effect=fake_ydl):
@@ -426,7 +444,7 @@ class TestOutputVerification:
 
         def fake_download(opts: dict) -> MagicMock:  # type: ignore[type-arg]
             # Write .webm — not .mp4 — simulating a failed ffmpeg remux.
-            sibling_webm.write_bytes(b"x" * 1024)
+            _written(opts, ".webm").write_bytes(b"x" * 1024)
             return _make_mock_ydl()
 
         with patch("yt_dlp.YoutubeDL", side_effect=fake_download):
@@ -436,6 +454,7 @@ class TestOutputVerification:
         assert result.error_message is not None
         assert ".webm" in result.error_message
         assert "mismatch" in result.error_message
+        assert not sibling_webm.exists()
 
     def test_download_returns_ytdlp_error_when_output_missing(
         self, downloader: YtdlpDownloader, tmp_path: Path
@@ -452,71 +471,6 @@ class TestOutputVerification:
 
         assert result.status == DownloadStatus.YTDLP_ERROR
         assert result.error_message == "downloaded file missing"
-
-
-class TestPartialFileCleanup:
-    """C4 — download() removes partial files on every non-success path."""
-
-    def test_download_cleans_up_partial_files_on_exception(self, downloader: YtdlpDownloader, tmp_path: Path) -> None:
-        """Partial files (.part, .frag1) are removed when yt-dlp raises an exception.
-
-        The expected .mp4 output is NOT created; only the partial intermediates are
-        present before the exception fires.
-        """
-        output_file = tmp_path / "movie-trailer.mp4"
-        # Pre-create partial files that yt-dlp would leave behind.
-        part_file = tmp_path / "movie-trailer.part"
-        frag_file = tmp_path / "movie-trailer.frag1"
-        part_file.write_bytes(b"partial data")
-        frag_file.write_bytes(b"fragment data")
-
-        def fake_download(opts: dict) -> MagicMock:  # type: ignore[type-arg]
-            mock = _make_mock_ydl()
-            mock.download.side_effect = Exception("Connection reset by peer")
-            return mock
-
-        with patch("yt_dlp.YoutubeDL", side_effect=fake_download):
-            result = downloader.download("https://www.youtube.com/watch?v=test", output_file)
-
-        assert result.status == DownloadStatus.YTDLP_ERROR
-        # Both partial files must be gone after the cleanup sweep.
-        assert not part_file.exists(), ".part file was not cleaned up"
-        assert not frag_file.exists(), ".frag1 file was not cleaned up"
-        # The expected .mp4 was never created — no file should exist.
-        assert not output_file.exists()
-
-
-class TestEmptyTrailersFolderCleanup:
-    """A failed download must not leave the empty ``Trailers`` folder yt-dlp created."""
-
-    def test_failed_download_removes_the_empty_trailers_folder(
-        self, downloader: YtdlpDownloader, tmp_path: Path
-    ) -> None:
-        """yt-dlp creates ``Trailers/`` before it fails: the dir is removed with the partials.
-
-        An empty ``Trailers`` folder left in a staged show makes verify block the dispatch
-        (``no_empty_dirs``), and the pipeline's verify step does not fix.
-        """
-        show = tmp_path / "Show"
-        trailers = show / "Trailers"
-        output_file = trailers / "Show.mp4"
-
-        def fake_download(opts: dict) -> MagicMock:  # type: ignore[type-arg]
-            def fail(urls: list[str]) -> None:
-                trailers.mkdir(parents=True)  # what yt-dlp does before it writes
-                (trailers / "Show.part").write_bytes(b"partial data")
-                raise Exception("Connection reset by peer")
-
-            mock = _make_mock_ydl()
-            mock.download.side_effect = fail
-            return mock
-
-        with patch("yt_dlp.YoutubeDL", side_effect=fake_download):
-            result = downloader.download("https://www.youtube.com/watch?v=test", output_file)
-
-        assert result.status == DownloadStatus.YTDLP_ERROR
-        assert show.is_dir()
-        assert not trailers.exists(), "the empty Trailers folder was left behind"
 
 
 class TestRetryTransportErrorClassification:
@@ -713,7 +667,9 @@ class TestNoSigalrmPlatform:
         with patch("personalscraper.trailers.discovery.ytdlp_downloader.hasattr", fake_hasattr, create=True):
             with patch("yt_dlp.YoutubeDL") as MockYDL:
                 instance = MockYDL.return_value.__enter__.return_value
-                instance.download.side_effect = lambda urls: output_file.write_bytes(b"x" * 1024) or 0
+                instance.download.side_effect = lambda urls: (
+                    _written(MockYDL.call_args.args[0]).write_bytes(b"x" * 1024) or 0
+                )
                 result = downloader.download("https://www.youtube.com/watch?v=test", output_file)
 
         assert result.status == DownloadStatus.SUCCESS
@@ -736,7 +692,7 @@ class TestEmptyOutputFile:
         def fake_dl(opts: dict) -> MagicMock:  # type: ignore[type-arg]
             mock = _make_mock_ydl()
             # Create the file but with zero bytes.
-            mock.download.side_effect = lambda urls: output_file.write_bytes(b"") or 0
+            mock.download.side_effect = lambda urls: _written(opts).write_bytes(b"") or 0
             return mock
 
         with patch("yt_dlp.YoutubeDL", side_effect=fake_dl):
@@ -745,48 +701,6 @@ class TestEmptyOutputFile:
         assert result.status == DownloadStatus.YTDLP_ERROR
         assert result.error_message is not None
         assert "empty" in result.error_message
-
-
-class TestCleanupPartialFilesOSError:
-    """Cover unlink-failure branch in _cleanup_partial_files (lines 434, 438-439)."""
-
-    def test_cleanup_partial_unlink_oserror_logged(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        """An OSError on candidate.unlink() is logged but does not abort cleanup."""
-        downloader = YtdlpDownloader(
-            output_dir=tmp_path,
-            ytdlp_format="best",
-            socket_timeout_sec=10,
-            retries=0,
-            cookie_config=None,
-        )
-        output_file = tmp_path / "clip.mp4"
-        # Pre-create partial files; one (.part) will fail to unlink.
-        part = tmp_path / "clip.part"
-        frag = tmp_path / "clip.frag1"
-        part.write_bytes(b"x")
-        frag.write_bytes(b"y")
-
-        def fake_dl(opts: dict) -> MagicMock:  # type: ignore[type-arg]
-            mock = _make_mock_ydl()
-            # yt-dlp raises a non-bot exception so the cleanup branch fires.
-            mock.download.side_effect = Exception("Connection reset")
-            return mock
-
-        original_unlink = Path.unlink
-
-        def flaky_unlink(self: Path, *args: object, **kwargs: object) -> None:
-            if self == part:
-                raise OSError(errno.EACCES, "unlink denied")
-            original_unlink(self, *args, **kwargs)
-
-        import errno
-
-        with patch("yt_dlp.YoutubeDL", side_effect=fake_dl):
-            with patch.object(Path, "unlink", flaky_unlink):
-                with caplog.at_level(logging.WARNING):
-                    downloader.download("https://www.youtube.com/watch?v=test", output_file)
-
-        assert "ytdlp_partial_cleanup_error" in caplog.text
 
 
 class TestRetryTimeout:
