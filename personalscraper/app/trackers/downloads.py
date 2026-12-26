@@ -740,12 +740,17 @@ def _met_by_time_at(row: SeedObligation, owed_s: int, seeded: int, now: int) -> 
 
     Returns:
         The stored reading's instant plus what it left owed, when a sweep read the torrent seeding and it is
-        still in the client; else ``now`` plus what the live figure leaves owed.
+        still in the client; else ``now`` plus what the live figure leaves owed. A stored date already past
+        while the live figure still leaves seed time owed is never served: the stored reading supposes the
+        torrent seeded without a break since the sweep, and one paused since, with no sweep to read it again,
+        would say a date gone by for an obligation still unmet. There the live estimate stands too.
     """
+    live = now + max(0, owed_s - seeded)
     read_seeding = row.observed_at is not None and row.absent_since is None and (row.observed_seed_time_s or 0) > 0
     if read_seeding and row.observed_at is not None and row.observed_seed_time_s is not None:
-        return row.observed_at + max(0, owed_s - row.observed_seed_time_s)
-    return now + max(0, owed_s - seeded)
+        stored = row.observed_at + max(0, owed_s - row.observed_seed_time_s)
+        return live if stored < now < live else stored
+    return live
 
 
 def _verdicts(obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]) -> list[Verdict]:

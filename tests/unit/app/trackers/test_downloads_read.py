@@ -562,6 +562,25 @@ def test_the_deadline_is_the_stored_reading_and_does_not_slide_with_the_clock(
     assert [read_at(NOW), read_at(NOW + 300)] == [stored, stored]
 
 
+def test_a_stored_date_already_past_is_never_served_for_seeding_still_owed(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A torrent paused since the last sweep: the stored date passes, the seed time is still owed.
+
+    The sweep read all but one hour of the floor two days ago and none ran since; the client's counter has
+    not moved. The stored reading dates the deadline two days back, for an obligation still unmet: the date
+    served is ``now`` plus the hour the live counter leaves owed, never a past one.
+    """
+    swept = NOW - 2 * 86_400
+    row = stores.obligation(HASH_A)
+    stores.seeding.seed.record_observed(row, 0.2, FLOOR_S - 3_600, swept)
+    client = FakeClient([entry(HASH_A, seeding_time_s=FLOOR_S - 3_600)])
+
+    [read] = _read(config, stores, tunnels, client).downloads
+
+    assert (read.deadline_state, read.deadline) == ("dated", NOW + 3_600)
+
+
 def test_a_row_only_read_while_downloading_keeps_the_live_estimate(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:

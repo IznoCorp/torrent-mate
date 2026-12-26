@@ -25,7 +25,7 @@ import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
 import { rateOf, sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
-import { stampOf } from "../../lib/clock";
+import { pageNow, stampOf } from "../../lib/clock";
 import { bindsEntry, entryKey, type Download, type Obligation, type Tracker } from "./queries";
 import { isComplete, isSearchable, trackerOffBy } from "./cross-seed-state";
 import { stateOf } from "./obligation-state";
@@ -255,11 +255,12 @@ const CLOSED_DEADLINES: ReadonlySet<Download["deadlineState"]> = new Set(["met",
  * nothing owed: unknown is said unknown, and only a closed obligation says nothing here.
  *
  * @param entry The download client's entry.
- * @param now The moment it is read at.
+ * @param now The moment it is read at: the page's clock, frozen with the mock layer, so a seeded deadline
+ *   says its hour or not whatever day it is drawn.
  * @returns Its day when the deadline is dated, its hour with it within two days, else the words of its state; `null` when its
  *   obligation is closed (met, broken or released), which its obligation's own line says.
  */
-export function deadlineOf(entry: Download, now: Date = new Date()): { date: string | null; words: string } | null {
+export function deadlineOf(entry: Download, now: Date = pageNow()): { date: string | null; words: string } | null {
   if (CLOSED_DEADLINES.has(entry.deadlineState)) return null;
   if (entry.deadlineState === "dated" && entry.deadline !== null) {
     // WITHIN TWO DAYS THE HOUR IS SAID: « le 26 décembre » over a deadline of today left its hour to the

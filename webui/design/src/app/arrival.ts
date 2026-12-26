@@ -7,7 +7,7 @@
 // panel the address names — in that order, and every step says why it cannot
 // move.
 import type { Store } from "./store";
-import { addressSeam } from "../lib/addresses";
+import { addressOf, addressSeam } from "../lib/addresses";
 import { entryIndex, navigationState, TRAIL_KEY, type TrailStop } from "../lib/navigation-entry";
 import { bridge, redraw, resetLandingDial } from "../lib/shell-doors";
 import { reopenAddressedPanel } from "./addressed-panels";
@@ -182,6 +182,19 @@ export function installArrival(store: Store): void {
        stands right on it; a floor further up was laid by a switch, over an
        address nobody serves. */
     walk.arrivalWithoutFloor = floor.at > 1;
+    /* ONE WRITE IS OWED ALL THE SAME: a dial's value the page does not offer. The page opened on that
+       dial's own opening here as on a cold arrival, and the address kept naming a view nobody is looking
+       at until the next write (`/media?cat=westerns` reloaded). It is taken off ON this entry, whose own
+       state goes back as it stands — trail, floor and layer record untouched — and the panel parameter
+       is kept: the entry may be the panel's own. */
+    if (arrival.ignored) {
+      try {
+        bridge.replace(history.state, addressOf(arrival.page, store.read().state, arrival.panel));
+      } catch (error) {
+        console.error("boot: taking an unknown dial value off the address failed", error);
+        window.__navEchec = true;
+      }
+    }
     loadingDone?.();
     reopenPanelWhenReady(arrivalSearch, true);
     return;
