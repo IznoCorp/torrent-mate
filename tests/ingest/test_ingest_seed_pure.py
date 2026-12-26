@@ -226,18 +226,18 @@ def test_non_seed_pure_torrent_not_skipped_by_seed_check() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Criterion 6 — ordering: below-ratio + seed-pure counted once (ratio fires first)
+# Criterion 6 — ordering: below-ratio + seed-pure counted once (the triage fires first)
 # ---------------------------------------------------------------------------
 
 
 def test_seed_pure_and_below_ratio_counted_once() -> None:
     """A torrent that is both below-ratio AND seed-pure is counted exactly once.
 
-    The ratio check fires first (it precedes the seed-pure check in the loop).
-    The torrent must NOT appear in seed_pure skip events — it is handled by ratio.
+    The triage fires first (rows 919, 988): a torrent kept for seeding is never the ingest's to take, so
+    it does not wait on its ratio — deferred on the ratio, its request's closure never fired.
     skip_count == 1 (not 2).
     """
-    # ratio=0.1, min_ratio=1.0 → ratio check fires first
+    # ratio=0.1, min_ratio=1.0 → the ratio would defer it, were the triage not asked first
     torrent = _make_torrent("Seed.And.Low.Ratio.2024", "ccc333", tags=[SEED_PURE], ratio=0.1)
 
     emitted: list[ItemProgressed] = []
@@ -251,7 +251,7 @@ def test_seed_pure_and_below_ratio_counted_once() -> None:
 
     mock_config = MagicMock()
     mock_config.torrent = UNSCOPED_TORRENT_CONFIG
-    mock_config.ingest.min_ratio = 1.0  # ratio check will fire
+    mock_config.ingest.min_ratio = 1.0  # the ratio check would fire
     mock_config.paths.data_dir = Path("/tmp/test-order")
     mock_config.paths.staging_dir = Path("/tmp/test-staging")
     mock_config.thresholds.min_free_space_staging_gb = 0
@@ -275,11 +275,11 @@ def test_seed_pure_and_below_ratio_counted_once() -> None:
 
     assert report.skip_count == 1, f"Expected skip_count=1 (counted once), got {report.skip_count}"
 
-    # The reason should be ratio_below_threshold (ratio fires first), NOT seed_pure
+    # The reason is the triage's (seed_pure), NOT ratio_below_threshold
     ratio_events = [e for e in emitted if e.details.get("reason") == "ratio_below_threshold"]
     seed_pure_events = [e for e in emitted if e.details.get("reason") == "seed_pure"]
-    assert len(ratio_events) == 1, f"Expected 1 ratio_below_threshold event, got {ratio_events}"
-    assert len(seed_pure_events) == 0, f"Expected 0 seed_pure events (ratio fired first), got {seed_pure_events}"
+    assert len(seed_pure_events) == 1, f"Expected 1 seed_pure event (the triage fires first), got {seed_pure_events}"
+    assert len(ratio_events) == 0, f"Expected 0 ratio_below_threshold events, got {ratio_events}"
 
 
 # ---------------------------------------------------------------------------

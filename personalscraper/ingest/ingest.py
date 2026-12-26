@@ -887,6 +887,36 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         )
         return IngestOutcome(OutcomeKind.SKIPPED, reason="already_ingested")
 
+    # Skip the torrents the triage leaves alone — unscoped, those
+    # tagged seed-pure (downloaded only for ratio seeding); under a
+    # scope, the torrents that are not this instance's and its own
+    # seed-only cross-seeds (``triage_skip_reason``). They must
+    # never enter the media library. This check is unconditional
+    # (no config gate). Check order: already-ingested → triage skip →
+    # ratio → content resolution. The triage comes BEFORE the ratio
+    # (rows 919, 988): a torrent the ingest will never take does not
+    # wait on its ratio — kept for seeding and under ``ingest.min_ratio``
+    # it was deferred on ``ratio_below_threshold`` at every pass, and
+    # its request's closure, which reads the triage's answer, never fired.
+    skip_reason = triage_skip_reason(torrent, ctx.scope)
+    if skip_reason is not None:
+        log.info(
+            "ingest.seed_pure_skipped" if skip_reason == "seed_pure" else "ingest.triage_skipped",
+            name=name,
+            reason=skip_reason,
+            tags=getattr(torrent, "tags", None) or [],
+        )
+        report.skip_count += 1
+        event_bus.emit(
+            ItemProgressed(
+                step="ingest",
+                item=name,
+                status="skipped",
+                details={"reason": skip_reason},
+            )
+        )
+        return IngestOutcome(OutcomeKind.SKIPPED, reason=skip_reason)
+
     # Skip torrents that have not yet reached the minimum ratio threshold.
     # config.ingest.min_ratio == 0.0 (default) disables this guard so
     # existing deployments that don't configure a threshold are unaffected.
@@ -923,32 +953,6 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             reason=DeferralReason.RATIO_BELOW_THRESHOLD,
             details={"ratio": torrent_ratio, "min_ratio": min_ratio},
         )
-
-    # Skip the torrents the triage leaves alone — unscoped, those
-    # tagged seed-pure (downloaded only for ratio seeding); under a
-    # scope, the torrents that are not this instance's and its own
-    # seed-only cross-seeds (``triage_skip_reason``). They must
-    # never enter the media library. This check is unconditional
-    # (no config gate). Check order: already-ingested → ratio →
-    # triage skip → content resolution.
-    skip_reason = triage_skip_reason(torrent, ctx.scope)
-    if skip_reason is not None:
-        log.info(
-            "ingest.seed_pure_skipped" if skip_reason == "seed_pure" else "ingest.triage_skipped",
-            name=name,
-            reason=skip_reason,
-            tags=getattr(torrent, "tags", None) or [],
-        )
-        report.skip_count += 1
-        event_bus.emit(
-            ItemProgressed(
-                step="ingest",
-                item=name,
-                status="skipped",
-                details={"reason": skip_reason},
-            )
-        )
-        return IngestOutcome(OutcomeKind.SKIPPED, reason=skip_reason)
 
     # Resolve content path — if missing, check if already in staging
     source = client.get_content_path(torrent)
