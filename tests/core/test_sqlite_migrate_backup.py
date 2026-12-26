@@ -200,3 +200,89 @@ def test_a_half_applied_script_is_undone_for_a_process_that_holds_the_store_open
     fresh = sqlite3.connect(db_path)
     assert [name for (name,) in fresh.execute("SELECT name FROM item ORDER BY rowid")] == ["kept", "after"]
     fresh.close()
+
+
+_ENDS_ITS_TRANSACTION_THEN_FAILS = (
+    "BEGIN TRANSACTION;\nINSERT INTO item (name) VALUES ('of the script');\nROLLBACK;\n"
+    "INSERT INTO missing VALUES (1);\n"
+)
+_FAILS_HALF_APPLIED_ROWS_ONLY = "UPDATE item SET name = 'changed';\nINSERT INTO missing VALUES (1);\n"
+
+
+def test_a_script_whose_transaction_was_ended_with_nothing_committed_overwrites_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure that finds no transaction open and nothing committed restores nothing: another process's write stays.
+
+    SQLite ends a transaction itself on a full disk or an I/O error; the connection is then outside any
+    transaction with nothing of the script in the store, the state this script reaches by rolling back before
+    it fails. The runner took « no transaction open » for « committed part of itself » and copied the whole
+    snapshot back over what another process had committed since.
+    """
+    db_path, conn = _wal_store_at_version_1(tmp_path)
+    other = sqlite3.connect(db_path)
+    snapshot = migrate_module._snapshot
+
+    def snapshot_then_the_other_process_writes(source: sqlite3.Connection, bak_path: Path) -> None:
+        """Take the snapshot, then commit a row as another process of the environment would."""
+        snapshot(source, bak_path)
+        other.execute("INSERT INTO item (name) VALUES ('written meanwhile')")
+        other.commit()
+
+    monkeypatch.setattr(migrate_module, "_snapshot", snapshot_then_the_other_process_writes)
+    scripts = _scripts(tmp_path / "migrations", upto=1)
+    (scripts / "002_fails.sql").write_text(_ENDS_ITS_TRANSACTION_THEN_FAILS, encoding="utf-8")
+
+    with pytest.raises(SqliteMigrationError):
+        apply_migrations(conn, scripts)
+
+    assert [name for (name,) in other.execute("SELECT name FROM item")] == ["written meanwhile"]
+    other.close()
+
+
+def test_a_script_that_committed_rows_only_is_still_undone(tmp_path: Path) -> None:
+    """A script that committed a change of rows, the schema untouched, is restored from the snapshot."""
+    db_path, conn = _wal_store_at_version_1(tmp_path)
+    conn.execute("INSERT INTO item (name) VALUES ('kept')")
+    conn.commit()
+    scripts = _scripts(tmp_path / "migrations", upto=1)
+    (scripts / "002_fails.sql").write_text(_FAILS_HALF_APPLIED_ROWS_ONLY, encoding="utf-8")
+
+    with pytest.raises(SqliteMigrationError):
+        apply_migrations(conn, scripts)
+
+    fresh = sqlite3.connect(db_path)
+    assert [name for (name,) in fresh.execute("SELECT name FROM item")] == ["kept"]
+    fresh.close()
+
+
+class _StoreMigrationError(Exception):
+    """Stands for the error a store builds from the failed version (``error_factory``)."""
+
+
+def test_a_restore_that_fails_closes_the_connection_and_raises_the_migration_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restore refused by SQLite (a full disk) leaves the caller the migration's error and a closed connection.
+
+    The raw ``sqlite3`` error escaped the failure path: the store's own error was never built and the
+    connection stayed open, against what the runner promises on every failure.
+    """
+    db_path, conn = _wal_store_at_version_1(tmp_path)
+    scripts = _scripts(tmp_path / "migrations", upto=1)
+    (scripts / "002_fails.sql").write_text(_FAILS_HALF_APPLIED, encoding="utf-8")
+
+    def restore_refused(target: sqlite3.Connection, bak_path: Path) -> None:
+        """Fail as SQLite does when the disk is full."""
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(migrate_module, "_restore", restore_refused)
+
+    with pytest.raises(_StoreMigrationError) as raised:
+        apply_migrations(conn, scripts, error_factory=lambda version: _StoreMigrationError(version))
+
+    assert raised.value.args == (2,)
+    assert "no such table: missing" in str(raised.value.__cause__), "the script's failure stays the cause"
+    with pytest.raises(sqlite3.ProgrammingError):
+        conn.execute("SELECT 1")
+    assert (tmp_path / "store.db.pre-migration-2.bak").exists(), "the backup is kept for the owner"
