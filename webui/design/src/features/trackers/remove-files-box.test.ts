@@ -64,10 +64,20 @@ describe("the removal's files box", () => {
 
   it("names what ticking it deletes, with its size, and what the server keeps all the same", async () => {
     const dialog = await confirmation();
-    const named = dialog.body.flatMap((block) => (block.type === "manifest" ? block.entries : []));
+    const sentences = dialog.body.flatMap((block) =>
+      block.type === "paragraph" ? [block.runs.map((run) => run.text).join("")] : []);
 
-    expect(named).toEqual([{ text: entry.name, value: SIZE }]);
+    expect(sentences).toContain(`${entry.name} — ${SIZE}`);
     expect(JSON.stringify(dialog.body)).toContain(KEPT_RULE);
+  });
+
+  it("names it in a paragraph, which wraps, never in a manifest row", async () => {
+    // A release name is one long word (« Yannick.2023.FRENCH.1080p.WEB.x264 »): a manifest row holds a short
+    // label on one line beside its figure, and the name ran past the dialog's edge at phone width
+    // (`responsive.py` and the audit's horizontal overflow, torrent-mate#1538).
+    const dialog = await confirmation();
+
+    expect(dialog.body.filter((block) => block.type === "manifest")).toEqual([]);
   });
 
   it("keeps the files when confirmed as it opens, and deletes them only once the box is ticked", async () => {

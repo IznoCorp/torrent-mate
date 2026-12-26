@@ -190,10 +190,15 @@ function openConfirm(
   // THE FILES STAY UNLESS THE BOX IS TICKED (journeys 2026-12-25): it opened ticked over a body that
   // named no file and no size, so a confirmation deleted a download nobody had been shown. What ticking
   // it removes is named with its size, and what the server keeps whatever the box says is said before
-  // the act, not only in the answer.
+  // the act, not only in the answer. IN A PARAGRAPH, never a manifest row: a release name is one long
+  // word, a manifest row holds a short label on one line, and the name ran past the dialog's edge at
+  // phone width.
   let deleteFiles = false;
   body.push({ type: "paragraph", runs: [{ text: say("filesLead") }] });
-  body.push({ type: "manifest", entries: [{ text: entry.name, value: sizeOf(entry.sizeBytes) }] });
+  body.push({
+    type: "paragraph",
+    runs: [{ text: entry.name, strong: true }, { text: say("filesSize", { size: sizeOf(entry.sizeBytes) }) }],
+  });
   body.push({ type: "paragraph", runs: [{ text: say("filesKeptRule") }] });
   body.push({
     type: "check",

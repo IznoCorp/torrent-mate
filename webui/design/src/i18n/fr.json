@@ -3325,6 +3325,7 @@
         "sharedElsewhere": "Les mêmes fichiers sont partagés par un autre torrent : ce partage prend fin aussi.",
         "bodyFiles": ".",
         "filesLead": "Ses fichiers restent sur le disque, sauf si vous cochez la case. La cocher supprime la copie téléchargée :",
+        "filesSize": " — {{size}}",
         "filesKeptRule": "Même cochée, le serveur garde les fichiers rangés dans la bibliothèque, ceux qu'un autre torrent partage encore et ceux qui sont hors des dossiers de cet environnement.",
         "deleteFiles": "Supprimer aussi les fichiers téléchargés",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",

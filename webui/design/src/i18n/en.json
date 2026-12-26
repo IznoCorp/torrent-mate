@@ -3325,6 +3325,7 @@
         "sharedElsewhere": "The same files are shared by another torrent: that sharing ends too.",
         "bodyFiles": ".",
         "filesLead": "Its files stay on the disk unless you tick the box. Ticking it deletes the downloaded copy:",
+        "filesSize": " — {{size}}",
         "filesKeptRule": "Even ticked, the server keeps the files filed in the library, those another torrent still shares and those outside this environment's folders.",
         "deleteFiles": "Also delete the downloaded files",
         "shared": "The same files are shared on {{trackers}}: that sharing ends too.",
