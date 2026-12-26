@@ -140,8 +140,16 @@ OPEN_WANTED_STATUSES: frozenset[str] = frozenset({"pending", "searching", "avail
 #: The grab reason a person's named release leaves when it is no longer offered (K3 P9c, DESIGN O-14).
 CHOSEN_RELEASE_GONE = "chosen_release_gone"
 #: The grab reason a person's named release leaves when its grab ended any other way (an outage, a dead swarm,
-#: an add failure): the person's choice is still unmet, so the row is held as for a gone release.
+#: an add failure, a cost limit that refuses it): the person's choice is still unmet, so the row is held as
+#: for a gone release.
 CHOSEN_RELEASE_FAILED = "chosen_release_failed"
+#: The grab reason of a person's named release that is still offered and that the size ceiling refuses
+#: (``acquire.max_release_size_gb``): it is not gone, the configuration forbids it. The row is held as for any
+#: pick that was not taken (``chosen_release_failed`` on the row; this reason in the grab's event and log).
+CHOSEN_RELEASE_OVER_SIZE = "chosen_release_over_size"
+#: The same for a release its tracker, listed freeleech-only (``acquire.freeleech_only_trackers``), does not
+#: state freeleech.
+CHOSEN_RELEASE_NOT_FREELEECH = "chosen_release_not_freeleech"
 #: The reasons that HOLD a row (DESIGN O-14: « c'est moi qui dois refaire ce choix, donc on attend »). The
 #: engine's own pick never stands in for a held row; only a person's new pick that is grabbed clears the hold
 #: (``mark_grabbed``). A claim and a later failure keep it (``claim_for_grab``, ``record_grab_failure``).
@@ -699,6 +707,9 @@ class WantedCandidate:
         season: The season the release numbers, ``None`` when it numbers none.
         episode: The episode the release numbers, ``None`` for a pack or none.
         searched_at: Unix epoch seconds of the concluded search that found it.
+        freeleech: What its tracker said of it when searched: ``True`` free, ``False`` counted,
+            ``None`` when the tracker did not say — and for a candidate stored before the
+            fact was kept (migration 049). Unknown is never free.
     """
 
     rank: int
@@ -714,6 +725,7 @@ class WantedCandidate:
     season: int | None
     episode: int | None
     searched_at: int
+    freeleech: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -957,6 +969,8 @@ __all__ = [
     "RELEASE_HANDLE_SEPARATOR",
     "CHOSEN_RELEASE_FAILED",
     "CHOSEN_RELEASE_GONE",
+    "CHOSEN_RELEASE_NOT_FREELEECH",
+    "CHOSEN_RELEASE_OVER_SIZE",
     "HOLD_REASONS",
     "OPEN_WANTED_STATUSES",
     "REQUESTER_FLOORS",

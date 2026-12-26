@@ -218,8 +218,9 @@ function TrackerRow({ tracker, alert, settings }: {
         ) : null}
       </button>
       {/* THE SWITCH IS A WRITE (`trackers.control`): the entry still says its state. ABSENT TOO where no
-          save writes its setting — a control is absent or it acts. */}
-      {control && identity !== null ? <Switch checked={on} label={t("screens.trackers.switchLabel", { tracker: trackerName(tracker.name) })}
+          save writes its setting, and where the engine has no client for the tracker — its block does
+          nothing, so the switch would write a setting that changes nothing: a control is absent or it acts. */}
+      {control && identity !== null && tracker.disabled?.by !== "noClient" ? <Switch checked={on} label={t("screens.trackers.switchLabel", { tracker: trackerName(tracker.name) })}
         data-part="trackers/switch" data-tracker-switch={tracker.name} /> : null}
       {refusal === undefined ? null : <WriteRefusalLine refusal={refusal} />}
     </li>

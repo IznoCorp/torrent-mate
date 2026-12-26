@@ -59,7 +59,7 @@ export function CountLine(): ReactElement {
   const universe = category && category.includes ? category.count : total;
   const suffix =
     category && category.includes
-      ? t("screens.library.countCategory", { category: category.label.toLowerCase() })
+      ? t("screens.library.countCategory", { category: category.label })
       : "";
   const query = (state.q as string).trim();
   return (

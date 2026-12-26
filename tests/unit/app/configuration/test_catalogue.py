@@ -116,6 +116,20 @@ def test_the_parallelism_bound_is_in_service(config_dir: Path, actor_with: Calla
     assert (setting.file, setting.type, setting.raw) == ("pipeline", SettingType.NUMBER, 2)
 
 
+def test_a_setting_says_whether_its_file_writes_it(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """Preprod reading 2026-12-26: a key absent from the file was drawn « Valeur enregistrée » over its default.
+
+    ``max_parallel`` is commented out in the file: its default is served, ``written`` false. A key the file
+    holds is ``written``, and so is one under an object the file holds only in part.
+    """
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert found["pipeline.tunnels.max_parallel"][1].written is False
+    assert found["tracker.providers.v3x.club.economy.min_seed_time"][1].written is True
+    assert found["tracker.providers.v3x.club.economy.alert_threshold"][1].written is False
+
+
 def test_a_topic_carries_the_digest_of_each_of_its_files(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
     """``files`` names the same files as ``file_names``, each with the SHA-256 of its bytes."""
     topics = _topics(config_dir, actor_with(Right.CONFIGURATION_VIEW))
@@ -157,6 +171,8 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
         "anime_rule.applies_to": SettingType.TEXT,
         "library.video.max_size_movie_gb": SettingType.NUMBER,
         "acquire.cadence.tiers": SettingType.STRUCTURE,
+        "acquire.max_release_size_gb": SettingType.NUMBER,
+        "acquire.freeleech_only_trackers": SettingType.LIST,
         "tracker.providers.v3x.club.economy.min_seed_time": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.hit_and_run_grace": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.alert_threshold": SettingType.NUMBER,
@@ -165,6 +181,10 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
     }
     assert {key: found[key][1].type for key in expected} == expected
     assert found["tracker.providers.v3x.club.economy.min_seed_time"][1].raw == "72h"
+    # The two cost limits are settings of the acquisition, unset by default: no ceiling, no tracker.
+    assert found["acquire.max_release_size_gb"][1].raw is None
+    assert found["acquire.freeleech_only_trackers"][1].raw == []
+    assert found["acquire.max_release_size_gb"][0] is found["acquire.accepted_audio"][0]
     assert found["tracker.providers.v3x.club.economy.target_ratio"][1].precision == 1
     assert found["library.video.max_size_movie_gb"][1].precision == 1
     assert found["thresholds.min_free_space_disk_gb"][1].precision is None

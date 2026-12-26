@@ -21,6 +21,12 @@ export function breakableMarkup(text: unknown, at: RegExp = RELEASE_SEPARATORS):
 }
 
 /**
+ * Where a release name may wrap: after each of its dots, never inside one of its words and never between two
+ * digits — the « 5.1 » of an audio layout stays whole on its line (preprod reading, 2026-12-26).
+ */
+export const AFTER_A_DOT = /(?<=\D\.)|(?<=\.)(?=\D)/;
+
+/**
  * A text with a break opportunity at every place a pattern cuts it.
  *
  * `<wbr>` and not a zero-width space: the text read off the page stays the text.

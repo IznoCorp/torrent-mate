@@ -204,8 +204,10 @@ def _row_to_candidate(row: sqlite3.Row) -> WantedCandidate:
         row: A :class:`sqlite3.Row` holding every ``wanted_candidate`` column.
 
     Returns:
-        The frozen :class:`WantedCandidate` (the row's ``wanted_id`` is the caller's).
+        The frozen :class:`WantedCandidate` (the row's ``wanted_id`` is the caller's). Its
+        ``freeleech`` is ``None`` for a NULL cell: the tracker did not say.
     """
+    freeleech = row["freeleech"]
     return WantedCandidate(
         rank=row["rank"],
         provider=row["provider"],
@@ -220,6 +222,7 @@ def _row_to_candidate(row: sqlite3.Row) -> WantedCandidate:
         season=row["season"],
         episode=row["episode"],
         searched_at=row["searched_at"],
+        freeleech=None if freeleech is None else bool(freeleech),
     )
 
 

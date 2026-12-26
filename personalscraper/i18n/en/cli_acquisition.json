@@ -209,6 +209,7 @@
     "attempt_line": "{{label}}: {{results}} results ({{queried}} queried, {{errored}} errored)",
     "no_match": "No result matches the wanted item (title/episode/year).",
     "after_filter": "After filter+dedup: {{candidates}} candidates",
+    "refused_line": "Refused: {{causes}}",
     "all_filtered": "All filtered.",
     "no_seeders": "No candidate meets the minimum seeders threshold.",
     "top_label": "Top:",

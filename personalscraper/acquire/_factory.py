@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from personalscraper.acquire.context import AcquireContext
+from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.standing import RatioStanding, tracker_economies
@@ -293,6 +294,7 @@ def build_acquire_context(
             scope=config.torrent.active_scope(),
             sandbox_categories=config.torrent.active_sandbox_categories(),
             accepted_audio=frozenset(config.acquire.accepted_audio),
+            cost_limits=cost_limits_of(config.acquire),
             **build_orchestrator_resolvers(store, economy, film_year),
         )
         service = AcquisitionService(
@@ -400,6 +402,7 @@ def build_search_service(
         ranking=config.ranking,
         bandwidth=config.acquire.bandwidth,
         accepted_audio=frozenset(config.acquire.accepted_audio),
+        cost_limits=cost_limits_of(config.acquire),
         **resolvers,
     )
     return AcquisitionService(

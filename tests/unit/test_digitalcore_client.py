@@ -362,6 +362,22 @@ class TestDigitalCoreParsing:
         assert sum(r.is_freeleech for r in series) == 34
         assert not any(r.is_silverleech for r in movies + series)
 
+    @pytest.mark.parametrize(
+        ("frileech", "fact"), [(1, True), (0, False), (None, None)], ids=["free", "counted", "absent"]
+    )
+    def test_the_freeleech_fact_is_unknown_when_the_row_states_no_frileech(
+        self, frileech: int | None, fact: bool | None
+    ) -> None:
+        """A row with no ``frileech`` did not say: the fact is ``None``, not « counted »."""
+        row = _row()
+        row.pop("frileech", None)
+        if frileech is not None:
+            row["frileech"] = frileech
+
+        result = _client_returning([row]).search("Inception", MediaType.MOVIE)[0]
+
+        assert result.freeleech is fact
+
     def test_the_info_hash_is_never_invented(self) -> None:
         """Digitalcore publishes no hash: every result has ``None`` (the grab reads it from the file)."""
         results = _client_returning(_load("search-tv.json")).search("The Office", MediaType.TV)

@@ -69,7 +69,9 @@ def acquire(test_config: Config) -> Iterator[ConcreteAcquireStore]:
         store.close()
 
 
-def _candidate(rank: int, title: str, *, season: int | None = None, episode: int | None = None) -> WantedCandidate:
+def _candidate(
+    rank: int, title: str, *, season: int | None = None, episode: int | None = None, freeleech: bool | None = None
+) -> WantedCandidate:
     """Build one ranked candidate.
 
     Args:
@@ -77,6 +79,7 @@ def _candidate(rank: int, title: str, *, season: int | None = None, episode: int
         title: Its release title.
         season: The season it numbers.
         episode: The episode it numbers.
+        freeleech: What its tracker said of it: free, counted, or ``None`` when it did not say.
 
     Returns:
         The candidate.
@@ -95,6 +98,7 @@ def _candidate(rank: int, title: str, *, season: int | None = None, episode: int
         season=season,
         episode=episode,
         searched_at=400,
+        freeleech=freeleech,
     )
 
 
@@ -159,6 +163,8 @@ class TestReadReleases:
             # The tracker that offers it: a criterion of the score the picker shows, and the account a grab
             # spends. It was held on the candidate and served nowhere (journeys of 2026-12-25).
             "tracker": "c411",
+            # What the tracker said of it: never said here, so null, which is not « counted ».
+            "freeleech": None,
             "season": 2,
             "episode": 5,
         }
@@ -169,6 +175,34 @@ class TestReadReleases:
             "",
         )
         assert first["id"] != second["id"]
+
+    def test_a_release_says_whether_its_tracker_states_it_freeleech(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """Free, counted, or null when the tracker did not say: the picker reads the fact, it guesses none."""
+        ref = MediaRef(tmdb_id=603)
+        follow = acquire.follow.add(FollowedSeries(media_ref=ref, title="Heat", added_at=100, kind="movie"))
+        acquire.requesters.upsert(
+            FollowRequester(
+                followed_id=follow, account_id="account-1", via="follow", floor=None, paused=False, since=200
+            )
+        )
+        wanted = acquire.wanted.add(
+            WantedItem(media_ref=ref, kind="movie", status="available", enqueued_at=300, followed_id=follow)
+        )
+        acquire.candidates.replace(
+            wanted,
+            [
+                _candidate(1, "Heat.1995.free", freeleech=True),
+                _candidate(2, "Heat.1995.counted", freeleech=False),
+                _candidate(3, "Heat.1995.unsaid"),
+            ],
+        )
+
+        response = v1_client(rights=_PILOT).get("/acquisition/releases", params={"followedId": "tmdb:603"})
+
+        assert response.status_code == 200
+        assert [one["freeleech"] for one in response.json()] == [True, False, None]
 
     def test_a_whole_season_and_a_film_carry_a_null_episode_and_season(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore

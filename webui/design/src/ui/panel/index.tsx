@@ -26,7 +26,7 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { Chip } from "../chip";
 import { PosterArtwork } from "../poster";
 import { Icon } from "../../ui/icon";
-import { Breakable, RELEASE_SEPARATORS } from "../breakable";
+import { AFTER_A_DOT, Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
 import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
@@ -171,9 +171,6 @@ function NoteBlock({
     </p>
   );
 }
-
-// Where a release name may wrap: after each of its dots, never inside one of its words.
-const AFTER_A_DOT = /(?<=\.)/;
 
 function FactsBlock({
   block,

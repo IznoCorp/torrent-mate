@@ -332,6 +332,9 @@ class TestReads:
         assert settings[_FREE_SPACE]["minimum"] == 0
         assert "maximum" not in settings[_FREE_SPACE]
         assert "minimum" not in settings["acquire.db_path"]
+        # Whether the file writes the key: a default served is not a stored value (preprod reading, 2026-12-26).
+        assert settings[_FREE_SPACE]["written"] is True
+        assert settings["pipeline.tunnels.max_parallel"]["written"] is False
 
     def test_a_tracker_viewer_reads_the_tracker_settings_alone(self, client_for: Callable[..., TestClient]) -> None:
         """``trackers.view`` without ``configuration.view``."""

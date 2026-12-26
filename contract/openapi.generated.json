@@ -6593,6 +6593,8 @@
           "not_video",
           "adult",
           "identity",
+          "over_size",
+          "not_freeleech",
           "not_better"
         ],
         "title": "RefusalCause",
@@ -6746,7 +6748,7 @@
       },
       "ReleaseModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in decimal gigabytes.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.",
+        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in decimal gigabytes.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.",
         "properties": {
           "episode": {
             "anyOf": [
@@ -6758,6 +6760,17 @@
               }
             ],
             "title": "Episode"
+          },
+          "freeleech": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeleech"
           },
           "id": {
             "title": "Id",
@@ -6817,6 +6830,7 @@
           "sizeGigabytes",
           "score",
           "tracker",
+          "freeleech",
           "season",
           "episode"
         ],
@@ -7878,7 +7892,7 @@
       },
       "SearchRefusalsModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).\n\nAttributes:\n    raw_count: How many releases the trackers returned for the query that stood, before any filter.\n    causes: How many each demand of the quality profile refused; empty when the trackers returned\n        nothing, or no demand named its cause. A release refused by a filter that names no cause yet\n        is counted in ``raw_count`` alone.\n    accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the\n        sentence that names the language cause says what the profile accepts.\n    season: The season of the row searched; left out for a film.\n    episode: The episode of the row searched; left out for a film or a season row.\n    searched_at: When the search ran, epoch seconds; left out when the row holds no date.",
+        "description": "The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).\n\nAttributes:\n    raw_count: How many releases the trackers returned for the query that stood, before any filter.\n    causes: How many each demand of the quality profile refused; empty when the trackers returned\n        nothing, or no demand named its cause. A release refused by a filter that names no cause yet\n        is counted in ``raw_count`` alone.\n    accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the\n        sentence that names the language cause says what the profile accepts.\n    max_release_size_gigabytes: The size ceiling the search ran under, in decimal gigabytes;\n        left out when no release was refused for its size.\n    freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;\n        left out when none was.\n    season: The season of the row searched; left out for a film.\n    episode: The episode of the row searched; left out for a film or a season row.\n    searched_at: When the search ran, epoch seconds; left out when the row holds no date.",
         "properties": {
           "acceptedAudio": {
             "items": {
@@ -7909,6 +7923,31 @@
               }
             ],
             "title": "Episode"
+          },
+          "freeleechOnlyTrackers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeleechonlytrackers"
+          },
+          "maxReleaseSizeGigabytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxreleasesizegigabytes"
           },
           "rawCount": {
             "title": "Rawcount",
@@ -8460,7 +8499,7 @@
       },
       "SettingModel": {
         "additionalProperties": false,
-        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.",
+        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
         "properties": {
           "file": {
             "title": "File",
@@ -8490,6 +8529,11 @@
           },
           "type": {
             "$ref": "#/components/schemas/SettingType"
+          },
+          "written": {
+            "default": true,
+            "title": "Written",
+            "type": "boolean"
           }
         },
         "required": [

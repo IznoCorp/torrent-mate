@@ -23,6 +23,7 @@ class SettingModel(ContractModel):
         precision: How many decimals it is written with; left out when it has none.
         minimum: The smallest number it takes; left out when its field declares none.
         maximum: The largest number it takes; left out when its field declares none.
+        written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.
     """
 
     file: str
@@ -32,6 +33,7 @@ class SettingModel(ContractModel):
     precision: int = 0
     minimum: float = 0
     maximum: float = 0
+    written: bool = True
 
     @classmethod
     def of(cls, setting: Setting) -> SettingModel:
@@ -49,6 +51,7 @@ class SettingModel(ContractModel):
             "key": setting.key,
             "type": setting.type,
             "raw": setting.raw,
+            "written": setting.written,
         }
         if setting.precision is not None:
             fields["precision"] = setting.precision

@@ -96,6 +96,8 @@ class ReleaseModel(ContractModel):
         size_gigabytes: Its size in decimal gigabytes.
         score: The ranking score.
         tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.
+        freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``
+            when the tracker did not say (unknown is never free).
         season: The season it numbers, ``None`` for a film.
         episode: The episode it numbers, ``None`` for a season and for a film.
     """
@@ -109,6 +111,7 @@ class ReleaseModel(ContractModel):
     size_gigabytes: float
     score: int
     tracker: str
+    freeleech: bool | None
     season: int | None
     episode: int | None
 
@@ -133,6 +136,7 @@ class ReleaseModel(ContractModel):
             size_gigabytes=candidate.size_bytes / _BYTES_PER_GIGABYTE,
             score=candidate.score,
             tracker=candidate.provider,
+            freeleech=candidate.freeleech,
             season=candidate.season,
             episode=candidate.episode,
         )

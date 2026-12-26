@@ -8,6 +8,7 @@ conf→core is a clean downward import).
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Literal
 
@@ -201,6 +202,14 @@ class AcquireConfig(_StrictModel):
             quality profile lists none (row 857): ``VF`` (French audio, the default),
             ``VOSTFR`` (French subtitles only), ``VO`` (the original version). A release
             outside the list is refused by the acquisition's hard filter.
+        max_release_size_gb: The size above which no release is taken, in decimal gigabytes
+            (``acquire/cost_limits.py``). ``None`` (the default, the key left out) is no
+            ceiling; zero and below, NaN and Infinity are refused. A hard filter of the search, of the grab's
+            own choice and of a release a person names.
+        freeleech_only_trackers: The trackers, by their ``tracker.providers`` name, of which
+            only a release the tracker states freeleech is taken; a release it states counted,
+            or says nothing of, is refused. Empty by default. A name that is no configured
+            tracker is refused when the whole configuration loads.
 
     Raises:
         ValueError: If ``db_path`` resolves to a WAL-unsafe filesystem
@@ -224,6 +233,68 @@ class AcquireConfig(_StrictModel):
             "VF (French audio), VOSTFR (French subtitles only), VO (the original version)."
         ),
     )
+    max_release_size_gb: float | None = Field(
+        default=None,
+        description=(
+            "The size above which no release is taken, in decimal gigabytes. None = no ceiling. "
+            "Applies to the engine's own choice and to a release a person picks."
+        ),
+    )
+    freeleech_only_trackers: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The trackers (their tracker.providers name) of which only a freeleech release is taken. "
+            "A release the tracker does not state freeleech is refused: unknown is never free."
+        ),
+    )
+
+    @field_validator("max_release_size_gb", mode="after")
+    @classmethod
+    def _reject_non_positive_ceiling(cls, v: float | None) -> float | None:
+        """Refuse a ceiling of zero or below, and one that is no finite number.
+
+        Zero is not the « no ceiling » sentinel: no ceiling is the key left out (or ``null``),
+        as for the bandwidth caps. JSON5 writes ``NaN`` and ``Infinity``: an infinite ceiling
+        forbids nothing while the configuration reads as one that has a ceiling, and every
+        comparison with NaN is false, so no release would be above it.
+
+        Args:
+            v: The value after coercion.
+
+        Returns:
+            The value unchanged if valid.
+
+        Raises:
+            ValueError: If the value is ``<= 0``, NaN or infinite.
+        """
+        if v is not None and (not math.isfinite(v) or v <= 0):
+            raise ValueError(
+                f"max_release_size_gb must be a finite number > 0 (None = no ceiling); got {v}. "
+                "Omit the key to set no ceiling."
+            )
+        return v
+
+    @field_validator("freeleech_only_trackers", mode="after")
+    @classmethod
+    def _normalise_tracker_names(cls, v: list[str]) -> list[str]:
+        """Lowercase and trim the tracker names, once each, in their order.
+
+        A release names its tracker by the lowercase key of ``tracker.providers``; a name
+        typed « C411 » must still forbid.
+
+        Args:
+            v: The names as the file holds them.
+
+        Returns:
+            The names lowercased and trimmed, duplicates dropped.
+
+        Raises:
+            ValueError: If a name is empty.
+        """
+        names = [name.strip().lower() for name in v]
+        if any(not name for name in names):
+            raise ValueError("freeleech_only_trackers holds an empty tracker name.")
+        return list(dict.fromkeys(names))
 
     @field_validator("db_path", mode="after")
     @classmethod

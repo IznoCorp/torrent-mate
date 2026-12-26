@@ -175,6 +175,21 @@ describe("destinationOf", () => {
     expect(landed.notFound).toBe("/nothing?q=1");
   });
 
+  // A value no pill carries drew a filter pill with no label over the whole library, and stayed in the address.
+  it("ignores a library dial's value the page does not offer, and says so", () => {
+    const landed = destinationOf("/media", "?cat=westerns&mode=list");
+    expect(landed.dials).toEqual({ libMode: "list" });
+    expect(landed.ignored).toBe(true);
+    expect(destinationOf("/media", "?lens=zzz").dials).toEqual({});
+    expect(destinationOf("/media", "?mode=mosaic").dials).toEqual({});
+  });
+
+  it("keeps a library dial's value the page offers", () => {
+    const landed = destinationOf("/media", "?cat=anim&lens=inc");
+    expect(landed.dials).toEqual({ libCat: "anim", libLens: "inc" });
+    expect(landed.ignored).toBeUndefined();
+  });
+
   it("round-trips a page through addressOf and back", () => {
     for (const page of Object.keys(PAGE_PATHS)) {
       expect(destinationOf(addressOf(page, {}), "").page).toBe(page);

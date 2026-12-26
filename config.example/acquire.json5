@@ -18,6 +18,16 @@
     // lists none: "VF" (French audio), "VOSTFR" (French subtitles only), "VO" (the
     // original version). A release outside the list is never taken.
     accepted_audio: ["VF"],
+    // ── Cost limits: what a release may cost at most ─────────────────
+    // Hard filters of the search, of the grab's own choice and of a release a
+    // person picks. Neither is set by default.
+    // max_release_size_gb: no release above this size is taken (decimal
+    // gigabytes). Omit the key (or set null) for no ceiling.
+    // freeleech_only_trackers: on these trackers (their tracker.providers name),
+    // only a release the tracker states freeleech is taken; one it says nothing
+    // of is refused.
+    // max_release_size_gb: 1.5,
+    // freeleech_only_trackers: ["c411"],
     // ── Bandwidth caps (O4 seed safety) ──────────────────────────────
     // Per-torrent AND global limits, in bytes/s. Humanized strings
     // accepted ("5MB", "1GB"). Omit a key (or set null) to leave the

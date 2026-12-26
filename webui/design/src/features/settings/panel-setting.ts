@@ -61,6 +61,18 @@ function settingOf(identifier: string, cache: PanelCache): Setting | null {
 }
 
 /**
+ * What the value a setting holds is CALLED: « stored » when its file writes the key, « default » when no file
+ * does and the server answers what applies. « Valeur enregistrée 1,0 » over a key absent from the file said
+ * somebody wrote it (preprod reading, 2026-12-26).
+ *
+ * @param setting The setting, as the catalogue serves it.
+ * @returns The label's key.
+ */
+export function heldValueLabel(setting: { written?: boolean }): string {
+  return setting.written === false ? "panels.setting.defaultValue" : "panels.setting.storedValue";
+}
+
+/**
  * Builds one setting's descriptor.
  *
  * Args:
@@ -127,16 +139,14 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
           // pending edit it is the stored value and says so, and the second
           // line does not exist.
           {
-            c: translate(changed
-              ? "panels.setting.pendingValue"
-              : "panels.setting.storedValue"),
+            c: translate(changed ? "panels.setting.pendingValue" : heldValueLabel(setting)),
             // What is not yet written is said as the saved value is: a flipped
             // switch in the switch's word, never « true ».
             v: words(shown),
           },
           ...(changed
             ? [{
-                c: translate("panels.setting.storedValue"),
+                c: translate(heldValueLabel(setting)),
                 v: words(setting.raw),
                 terne: true,
               }]

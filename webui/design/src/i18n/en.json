@@ -185,6 +185,8 @@
       "schedules.enabled": "Passes scheduled by the application",
       "acquire.db_path": "Acquisitions database location",
       "acquire.accepted_audio": "Accepted soundtrack languages",
+      "acquire.max_release_size_gb": "Maximum size of a release (GB)",
+      "acquire.freeleech_only_trackers": "Trackers taken in freeleech only",
       "per_torrent_down": "Download cap per torrent (bytes/s)",
       "per_torrent_up": "Upload cap per torrent (bytes/s)",
       "global_down": "Download cap overall (bytes/s)",
@@ -440,6 +442,8 @@
       "library.encoding_rules": "Encoding rules for particular media, animation for instance.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
       "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF (French audio, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH and FRENCH included), VOSTFR (French subtitles), VO (original version).",
+      "acquire.max_release_size_gb": "No heavier release is taken, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. Empty: no limit.",
+      "acquire.freeleech_only_trackers": "On these trackers, only a release the tracker states freeleech is taken, by the engine and by hand. If the tracker says nothing, the release is refused. Write the tracker's name as the configuration holds it, c411 for instance. Empty: no tracker is limited.",
       "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
       "tracker.providers.*.enabled": "Searches ask this tracker. Switched on without its key, it keeps the service from starting.",
       "tracker.providers.*.cross_seed": "Share on this tracker the releases already downloaded elsewhere.",
@@ -559,7 +563,7 @@
       "seen": "Seen",
       "seenMark": "Seen",
       "alertThreshold": "Ratio alert threshold",
-      "floorGuidance": "The ratio from which a torrent can be removed without owing the tracker anything — a floor, not a target.",
+      "floorGuidance": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio is above the floor by a margin: whichever comes first. The exact ratio that frees it is said on each torrent's panel.",
       "timeOnlyGuidance": "On this tracker, seed time alone frees a torrent: no ratio frees it earlier.",
       "policyUnset": "No policy set for this tracker.",
       "policyErrorSubject": "this tracker's policy",
@@ -678,8 +682,7 @@
         "transfer": "Received and sent",
         "sources": "Popularity",
         "added": "Added on",
-        "ratio": "Ratio on this tracker",
-        "ratioAlone": "Torrent ratio",
+        "ratio": "Torrent ratio",
         "obligation": "Obligation",
         "deadline": "Deadline",
         "unknown": "unknown",
@@ -773,6 +776,7 @@
       "pickCurrent": "Take this one again",
       "pickAlternative": "Take this one instead",
       "sourcesUnit": "sources",
+      "freeleech": "Freeleech",
       "goUnit": "GB",
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
@@ -1594,6 +1598,7 @@
       "emptySearchElsewhereEnd": " from Acquisition.",
       "emptyCategoryLead": "No title in {{category}}.",
       "emptyCategoryFallback": "this view",
+      "categoryNamed": "“{{label}}”",
       "emptyCategoryMiddle": "Your library has ",
       "emptyCategoryEnd": ", but this mockup only carries the 260 most recent titles — this category is not among them.",
       "emptyIncompleteLead": "No incomplete title in {{category}}.",
@@ -1743,7 +1748,16 @@
         "not_better": {
           "none_one": "{{count}} passes the profile, not better than the version in place",
           "none_other": "{{count}} pass the profile, none better than the version in place"
-        }
+        },
+        "over_size": {
+          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GB)",
+          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GB)"
+        },
+        "not_freeleech": {
+          "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",
+          "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
+        },
+        "costLimits": "{{size}}, {{freeleech}}"
       },
       "notSearchedYet": "Not searched yet.",
       "searchInconclusive": "The last search concluded nothing.",
@@ -3041,6 +3055,7 @@
       "edited": "modified, not written yet",
       "pendingValue": "New value",
       "storedValue": "Stored value",
+      "defaultValue": "Default value",
       "readOnly": "Read-only on this instance",
       "cancelEdit": "Cancel the change",
       "nothingWritten": "Nothing is written until you save. Close this panel: the save bar, at the bottom of the screen, says which files will be touched.",

@@ -32,6 +32,13 @@ describe("fr.json wording", () => {
     expect(found).toEqual([]);
   });
 
+  // ONE NAME PER THING (preprod reading, 2026-12-26): the removal dialog and the server's sentences said
+  // « bibliothèque » where every screen says « médiathèque ».
+  it("never says « bibliothèque », the interface says « médiathèque »", () => {
+    const found = prose.filter(([, text]) => /biblioth[èe]que/i.test(text)); // french-ok: the word the catalogue must not hold
+    expect(found).toEqual([]);
+  });
+
   it("shows no table, column or key name, and no internal reference", () => {
     const found = prose.filter(
       ([path, text]) => !SETTINGS_KEYS.test(path) && (/\b[a-z]+_[a-z_]+\b/.test(text) || /\([A-Z]\d+\)/.test(text)),

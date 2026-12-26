@@ -199,6 +199,14 @@ export function ReleasesScreen() {
                 <span className={chip()} data-part="chip">{release.source}</span>{" "}
                 {/* WHERE IT COMES FROM: the tracker weighs in the score, and it is the account a grab spends. */}
                 <span className={chip()} data-part="chip" data-chip="tracker">{release.tracker}</span>{" "}
+                {/* WHAT IT COSTS: said only where the tracker states it free — counted and not said read alike. */}
+                {release.freeleech === true ? (
+                  <>
+                    <span className={chip({ tone: "success" })} data-part="chip" data-chip="freeleech">
+                      {t("screens.releases.freeleech")}
+                    </span>{" "}
+                  </>
+                ) : null}
                 <span className={chip()} data-part="chip">{release.language}</span>{" "}
                 <span className={chip()} data-part="chip">
                   {release.seeders} {t("screens.releases.sourcesUnit")}

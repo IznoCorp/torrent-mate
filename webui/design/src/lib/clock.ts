@@ -50,6 +50,18 @@ export function today(): string {
 }
 
 /**
+ * The instant the page reads « now » at, for what is compared with the layer's own dates.
+ *
+ * FROZEN WITH THE DAY: a deadline the layer serves is near or far from the layer's today, and read
+ * against the wall clock the same seed would draw another page as the real date moves.
+ *
+ * @returns The frozen day's noon UTC when the boot froze one, else the real instant.
+ */
+export function pageNow(): Date {
+  return frozen === undefined ? new Date() : new Date(epochOfDay(frozen) * 1000);
+}
+
+/**
  * The time of day an instant falls on, as a sentence names it.
  *
  * @param epoch The instant, epoch seconds.

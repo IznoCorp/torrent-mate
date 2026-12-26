@@ -153,12 +153,15 @@ function ratioFrees(obligation: Obligation, required: number): string {
  * and no ratio line is drawn.
  *
  * @param obligation The obligation the entry owes.
+ * @param ratioSaid The torrent's ratio as the panel's own line writes it.
  * @returns The lines: the seed time owed, the ratio that frees it where one does, what the torrent has done.
  */
-function owedLines(obligation: Obligation): FactLine[] {
+function owedLines(obligation: Obligation, ratioSaid: string): FactLine[] {
   const unknown = stateOf(obligation) === "unknown";
+  const read = obligation.observedRatio === null ? null : written(obligation.observedRatio, 2);
   const observed = [
-    obligation.observedRatio === null ? null : say("observedRatio", { ratio: written(obligation.observedRatio, 2) }),
+    // ONE FIGURE, SAID ONCE: the sweep's ratio is drawn only where it differs from the one the line above says.
+    read === null || read === ratioSaid ? null : say("observedRatio", { ratio: read }),
     obligation.accumulatedSeedTimeSeconds === null ? null
       : say("observedSeedTime", { hours: hoursSharedOf(obligation.accumulatedSeedTimeSeconds) }),
   ].filter((part): part is string => part !== null);
@@ -202,10 +205,10 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("sources"), v: sourcesOf(entry) },
     // THE LABEL SAYS « AJOUTÉ LE », so the value is the day alone (B-614) — the card's sentence is the card's.
     { c: say("added"), v: entry.addedAt === null ? say("unknown") : dayOf(entry.addedAt) },
-    // « SUR CE TRACKER » only where there is one.
-    { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
+    // THE TORRENT'S OWN RATIO, named so: « sur ce tracker » read as the account's (preprod reading, 2026-12-26).
+    { c: say("ratio"), v: written(entry.ratio, 2) },
     { c: say("obligation"), v: obligationOf(obligation, entry.deadlineState) },
-    ...(obligation === undefined ? [] : owedLines(obligation)),
+    ...(obligation === undefined ? [] : owedLines(obligation, written(entry.ratio, 2))),
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     // A CLOSED OBLIGATION HAS NO DEADLINE LINE: the « Obligation » line above says it, with its date.
     ...(deadline === null ? [] : [{ c: say("deadline"), v: deadline.words }]),

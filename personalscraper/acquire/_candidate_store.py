@@ -1,4 +1,4 @@
-"""``wanted_candidate`` sub-store (K3 P2, migration 027).
+"""``wanted_candidate`` sub-store (K3 P2, migration 027; ``freeleech``, migration 049).
 
 The ranked candidates a concluded search found for a wanted row, kept so a read of the
 releases needs no tracker call. A concluded search replaces the previous set wholesale.
@@ -60,8 +60,8 @@ class _CandidateSubStore:
                 """
                 INSERT INTO wanted_candidate
                   (wanted_id, rank, provider, title, info_hash, size_bytes, seeders,
-                   resolution, source, language, score, season, episode, searched_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   resolution, source, language, score, season, episode, searched_at, freeleech)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -79,6 +79,7 @@ class _CandidateSubStore:
                         c.season,
                         c.episode,
                         c.searched_at,
+                        c.freeleech,
                     )
                     for c in rows
                 ],
@@ -97,7 +98,7 @@ class _CandidateSubStore:
         rows = self._conn.execute(
             """
             SELECT rank, provider, title, info_hash, size_bytes, seeders, resolution,
-                   source, language, score, season, episode, searched_at
+                   source, language, score, season, episode, searched_at, freeleech
             FROM wanted_candidate
             WHERE wanted_id = ?
             ORDER BY rank

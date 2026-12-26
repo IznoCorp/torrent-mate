@@ -92,9 +92,19 @@ describe("the empty lens' sentence", () => {
 
   it("names the category of any other pill, and « cette vue » when none is known", () => {
     expect(emptyIncompleteLead({ id: "tv", label: "Séries" })) // french-ok: a category pill's label
-      .toBe(i18next.t("screens.library.emptyIncompleteLead", { category: "séries" })); // french-ok: the label, lowered
+      .toBe(i18next.t("screens.library.emptyIncompleteLead", {
+        category: i18next.t("screens.library.categoryNamed", { label: "Séries" }), // french-ok: the label, as the pill writes it
+      }));
     expect(emptyIncompleteLead(undefined)).toBe(i18next.t("screens.library.emptyIncompleteLead", {
       category: i18next.t("screens.library.emptyCategoryFallback"),
     }));
+  });
+});
+
+describe("the empty « Incomplets » lens under a category", () => {
+  it("quotes the category as its pill writes it, never lower-cased after « dans » (preprod reading)", () => {
+    const said = emptyIncompleteLead({ id: "anim", label: "Animation" });
+    expect(said).toContain(i18next.t("screens.library.categoryNamed", { label: "Animation" }));
+    expect(said).not.toContain("animation");
   });
 });

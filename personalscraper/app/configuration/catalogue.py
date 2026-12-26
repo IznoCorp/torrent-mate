@@ -128,6 +128,8 @@ class Setting:
         precision: How many decimals a whole number is written with, when it has any.
         minimum: The smallest number its field takes, when the model declares one.
         maximum: The largest number its field takes, when the model declares one.
+        written: Whether that file holds the key. ``False`` where it holds none and ``raw`` is the default
+            that applies: a reader must not call that value stored.
     """
 
     file: str
@@ -137,6 +139,7 @@ class Setting:
     precision: int | None = None
     minimum: float | None = None
     maximum: float | None = None
+    written: bool = True
 
 
 @dataclass(frozen=True)
@@ -294,7 +297,8 @@ def _walk(
         for name in names:
             yield from _walk(value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", {})
         return
-    if value is _MISSING:
+    written = value is not _MISSING
+    if not written:
         value = None if default is _MISSING else to_jsonable_python(default)
     kind = _type_of(base, value, marks)
     minimum, maximum = _bounds(base, constraints) if kind is SettingType.NUMBER else (None, None)
@@ -306,6 +310,7 @@ def _walk(
         precision=1 if isinstance(value, float) and value.is_integer() else None,
         minimum=minimum,
         maximum=maximum,
+        written=written,
     )
 
 

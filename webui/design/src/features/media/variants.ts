@@ -164,9 +164,13 @@ export const castPortrait = cva(
     "[&_img]:w-full [&_img]:h-full [&_img]:object-cover [&_img]:block",
 );
 
-/** Their name and their role, whole: each wraps rather than being cut (§ 12). */
+/**
+ * Their name and their role, whole: each wraps rather than being cut (§ 12). HYPHENATED, never broken anywhere:
+ * in a figure this narrow a long surname lost its last letter to the next line (preprod reading, 2026-12-26).
+ * The document says its language, so the browser breaks on a syllable and leaves two letters at least.
+ */
 export const castCaption = cva(
-  "mt-3 text-2 leading-[1.35] [overflow-wrap:anywhere] " +
+  "mt-3 text-2 leading-[1.35] hyphens-auto [hyphenate-limit-chars:6_3_2] [overflow-wrap:break-word] " +
     "[&_b]:block [&_b]:font-semibold [&_span]:block [&_span]:text-muted-foreground",
 );
 

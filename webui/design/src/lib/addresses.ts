@@ -141,12 +141,22 @@ export function isScreenPath(pathname: string): boolean {
   return screenParentOf(pathname) !== undefined;
 }
 
+/** The Médiathèque's category pills, by id — what its `cat` dial may say, in the order the pill offers them. */
+export const LIBRARY_CATEGORIES: readonly string[] = [
+  "all", "movies", "tv", "anim", "standup", "doc", "anime", "tvprog", "theater",
+];
+
 // Every dial: the query parameter that carries it, the store field it writes,
 // and the value at which it is ABSENT from the address.
 //
 // « Only what DIFFERS from the opening state is written » is R69's first hold
 // and it is kept exactly: the common case has a clean address, and a link
 // carries only what it means to carry.
+//
+// A DIAL THAT DECLARES ITS VALUES takes no other: a `cat` no pill carries drew a
+// filter pill with no label over the whole library and stayed in the address
+// (preprod reading, 2026-12-26). The value is ignored and the address says so,
+// so the arrival settles on the one the page really shows.
 //
 // A parameter name is a NAME — `topic` rather than the `rub` it replaced.
 // A dial belongs to ONE page. That is D1 read literally — the query says how
@@ -155,9 +165,9 @@ export function isScreenPath(pathname: string): boolean {
 // state no screen is in.
 const DIALS = [
   { parameter: "tab", field: "acqTab", default: "follows", of: "acq" },
-  { parameter: "lens", field: "libLens", default: "cat", of: "lib" },
-  { parameter: "mode", field: "libMode", default: "grid", of: "lib" },
-  { parameter: "cat", field: "libCat", default: "all", of: "lib" },
+  { parameter: "lens", field: "libLens", default: "cat", of: "lib", values: ["cat", "inc", "rec"] },
+  { parameter: "mode", field: "libMode", default: "grid", of: "lib", values: ["grid", "list"] },
+  { parameter: "cat", field: "libCat", default: "all", of: "lib", values: LIBRARY_CATEGORIES },
   { parameter: "topic", field: "maintTopic", default: "", of: "maint" },
   { parameter: "list", field: "trackersTab", default: "torrents", of: "trackers" },
   { parameter: "tracker", field: "trackersFilter", default: "", of: "trackers" },
@@ -278,6 +288,11 @@ export type Destination = {
   signIn?: boolean;
   /** The addressed panel asked for, as `<kind>:<subject>`. */
   panel?: string;
+  /**
+   * The address gave a dial a value its page does not offer: the value is
+   * left out of `dials`, and the arrival rewrites the address without it.
+   */
+  ignored?: boolean;
   /** The address names a SCREEN, and `page` is therefore the page it belongs
    * to rather than the surface the address itself draws. A caller that has to
    * build the path from the hierarchy — the boot, synthesising a stack no
@@ -380,10 +395,13 @@ export function destinationOf(pathname: string, search: string): Destination {
   const page =
     PAGE_OF_PATH[pathname] ?? (pathname === "/" ? entryPage : NOT_FOUND_PAGE);
   const dials: Record<string, string> = {};
+  let ignored = false;
   for (const dial of DIALS) {
     if (dial.of !== page) continue;
     const value = query.get(dial.parameter);
-    if (value) dials[dial.field] = value;
+    if (!value) continue;
+    if ("values" in dial && !(dial.values as readonly string[]).includes(value)) ignored = true;
+    else dials[dial.field] = value;
   }
   if (page === NOT_FOUND_PAGE) {
     // Normalised, not re-serialised: the caller may hand the query with its
@@ -393,7 +411,7 @@ export function destinationOf(pathname: string, search: string): Destination {
     const raw = search.startsWith("?") ? search.slice(1) : search;
     return { page, dials, notFound: pathname + (raw ? "?" + raw : ""), panel };
   }
-  return { page, dials, panel };
+  return ignored ? { page, dials, panel, ignored } : { page, dials, panel };
 }
 
 /**
@@ -444,6 +462,7 @@ export type AddressSeam = {
     signIn?: boolean;
     panel?: string;
     screen?: boolean;
+    ignored?: boolean;
   };
 };
 

@@ -28,6 +28,7 @@ Nothing known.
 | Defect | Where |
 | --- | --- |
 | A release named after a spin-off may be taken for the followed parent show [798] | not established: needs a test on a real pair of names |
+| The date a refused deletion names (« owed until ») is the obligation's writing plus its seed time, not the deadline the card and the dialog serve from the sweep's reading; and the client's seed counter of an idle torrent jumps (3 249 s in 1 019 s on the preprod), cause not established on qBittorrent [preprod reading] | code: `acquire/delete_authority.py:1010` (`added_at + owed`) against `app/trackers/downloads.py` (`_met_by_time_at`) |
 
 ## 3. Seen, or to be seen, on a main journey
 
@@ -43,7 +44,6 @@ Nothing known.
 | Notifications | A scheduled job that fails pushes nothing: « Pipeline en échec » is sent on a step error of the batch pipeline only, so a search, a detection or a health check that dies is said by no push [preprod reading] | code: `app/notifications/push_events.py:485`, sole emitter `pipeline.py:856` |
 | Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
 | Notifications | A push the health check sent is kept nowhere readable: « Avis » lists no push, and a full-disk warning leaves no trace once the disk is back over its floor (journeys of 2026-12-25) | needs a new read: `app/jobs/health_check.py:225-300` persists nothing a screen serves |
-| Add | The release picker names the tracker but not whether a release is freeleech, a bonus of the score it shows (journeys of 2026-12-25) | `acquire/_search_pass.py:435` drops `is_freeleech`; `wanted_candidate` has no column for it |
 | Follow | The server queues a search for a follow that is paused or holds no open ask, and the idle pass tells nobody; the interface no longer offers that search (journeys of 2026-12-25) | code: `app/acquisition/triggers.py:147`; a refusal needs its own problem code |
 | Système | A prime whose search concluded nothing is worded « code de sortie 1 »: its step now reads failed, but no code names the cause (journeys of 2026-12-25) | code: `app/supervisor/worker.py:620`; needs a `RunErrorCode` |
 | Maintenance | A command's French output keeps the token « DRY-RUN » (journeys of 2026-12-25) | `personalscraper/i18n/fr/cli_library.json:28`, `:60`, and the same token across the CLI catalogues |
@@ -88,12 +88,12 @@ check's findings included: its latest failure now says its own cause, but the bl
 (the harness rule `machine.py` finds the list by that heading) or made to count crashes alone — a
 decision.
 
-Settings and accounts: [887, 909] no economy fields for a tracker without its block, defaults drawn as
-written values · [868] the delete permit reads the tracker rules once at start · [653] a
+Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
+the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
+margin is served on an obligation only (`requiredRatio`), not on the roster · [868] the delete permit reads the tracker rules once at start · [653] a
 password change keeps sessions open, a requester reads every requester's decisions · [947, 948, 888] a
 refused provider or tracker key said as an outage · [982] a failed first read of a sentence catalogue
-cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (panel without the
-wall clock, byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
+cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
 a deletion veto no screen lifts · [917, 926] migration restore
 and numbering · [212] a dead push token on a real device · [preprod reading] Réglages › « Comment ils
 sont nommés » announces renaming patterns and the encoding of file names, where the rubric holds the

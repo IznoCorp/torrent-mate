@@ -304,7 +304,7 @@ describe("the settings are served without words (K8-G7)", () => {
     expect(Object.keys(SCHEMAS.SettingsTopic.properties)).toEqual(["id", "fileNames", "files", "settings"]);
     // THE TWO BOUNDS ARE FIGURES, not words: what a number's field takes, so a text is refused where it is typed.
     expect(Object.keys(SCHEMAS.Setting.properties).sort())
-      .toEqual(["file", "key", "maximum", "minimum", "precision", "raw", "type"]);
+      .toEqual(["file", "key", "maximum", "minimum", "precision", "raw", "type", "written"]);
     expect(Object.keys(SCHEMAS.Secret.properties).sort()).toEqual(["defined", "key"]);
   });
 
