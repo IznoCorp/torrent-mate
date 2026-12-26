@@ -319,6 +319,8 @@ VITE_DIR = DESIGN_ROOT / "dist" / "vite"
 # schedule and after each redeploy. Unset — every host but the design host —
 # the address answers 404 and the page says there is nothing to show.
 DEV_LOTS_ADDRESS = "/dev/lots.json"
+# The right it is read with: the one « Système » asks (`src/app/navigation.ts`).
+DEV_LOTS_RIGHT = "system.view"
 DEV_LOTS_OUT = os.environ.get("TM_DEV_LOTS_OUT") or None
 
 # Brand assets and the manifest are served WITHOUT a session: they carry no
@@ -865,11 +867,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         if path_ == DEV_LOTS_ADDRESS:
-            # Session-gated like the bundle: what the work stands at is the
-            # owner's to read, and a 401 here carries no page — the address is
-            # read by the page's script, never navigated to.
-            if not self._authenticated():
-                self._send(401, b"")
+            # What the work stands at is read by who reads « Système », as the page itself is: a session is not
+            # enough. The refusal carries no page: the address is read by the page's script, never navigated to.
+            status = v1_door.status_for(self.headers.get("Cookie"), DEV_LOTS_RIGHT)
+            if status != 200:
+                self._send(status, b"")
                 return
             file_ = Path(DEV_LOTS_OUT).expanduser() if DEV_LOTS_OUT else None
             if file_ is None or not file_.is_file():

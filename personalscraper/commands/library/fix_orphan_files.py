@@ -124,7 +124,7 @@ DELETE FROM media_release
 class FixOrphanFilesStats(CliFixStatsMixin):
     """Counters for ``library_fix_orphan_files``.
 
-    ``items_scanned`` is the total number of orphan ``media_file`` rows
+    ``files_scanned`` is the total number of orphan ``media_file`` rows
     examined.  ``fixed`` tracks files successfully linked to a single
     candidate ``media_release``.  ``episode_level_fixed`` is the subset
     of ``fixed`` matched via episode-level lookups.  ``item_level_fixed``
@@ -134,7 +134,7 @@ class FixOrphanFilesStats(CliFixStatsMixin):
     that require manual review.
     """
 
-    items_scanned: int = 0
+    files_scanned: int = 0
     fixed: int = 0
     episode_level_fixed: int = 0
     item_level_fixed: int = 0
@@ -168,7 +168,7 @@ class FixOrphanFilesStats(CliFixStatsMixin):
         """
         base: dict[str, int | bool] = {
             "apply": apply,
-            "items_scanned": self.items_scanned,
+            "files_scanned": self.files_scanned,
             "episode_level_fixed": self.episode_level_fixed,
             "item_level_fixed": self.item_level_fixed,
             "no_release": self.no_release,
@@ -360,7 +360,7 @@ def library_fix_orphan_files(
         log.info("orphan_files_scan_started")
 
         orphans = conn.execute(_ORPHANS_QUERY).fetchall()
-        stats.items_scanned = len(orphans)
+        stats.files_scanned = len(orphans)
 
         updates: list[tuple[int, int]] = []
 

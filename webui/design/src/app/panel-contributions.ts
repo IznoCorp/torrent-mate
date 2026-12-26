@@ -69,6 +69,8 @@ import "../features/trackers/verbs";
 // And Système's landing door: a block's door names the section it lands on.
 import "../features/system/landing";
 import "../features/system/panel-failed-runs";
+// And what the « ⋮ » sheet of Acquisitions draws of the check: Système's own line, live.
+import "../features/system/detection-block";
 // And Configuration contributes verbs beside its panels: the rubric one,
 // moved off the engine's own delegation with the branch that answered it
 // (B-332), and the secrets' three — replacing a key, asking before cutting

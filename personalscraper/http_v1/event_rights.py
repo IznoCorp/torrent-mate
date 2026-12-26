@@ -105,6 +105,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipelineHistory",
             "readPipeline",
         ),
+        # A check that runs says what it detected, found and took as it goes.
+        "RunProgressed": ("readPipelineHistory",),
         "RunSettled": (
             "readMaintenanceActions",
             "readLocks",

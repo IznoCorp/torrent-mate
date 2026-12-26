@@ -14,7 +14,9 @@
     "refused": "La connexion a été refusée.",
     "plex_only": "Ce compte se connecte avec Plex : il n'a pas de mot de passe ici.",
     "rate_limited": "Trop de tentatives échouées ; réessayez plus tard.",
-    "access_disabled": "L'accès de ce compte est coupé : un Admin le rétablit dans Comptes."
+    "access_disabled": "L'accès de ce compte est coupé : un Admin le rétablit dans Comptes.",
+    "account_deleted": "Le compte de cette session a été supprimé.",
+    "password_reset": "Le mot de passe de ce compte a été changé par un administrateur."
   },
   "right": {
     "missing": "Le rôle du compte n'a pas le droit nécessaire.",

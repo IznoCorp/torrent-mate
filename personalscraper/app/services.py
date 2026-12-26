@@ -29,7 +29,7 @@ from personalscraper.app.configuration import (
 from personalscraper.app.idempotency.service import IdempotencyService
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import (
-    events as _supervisor_events,  # noqa: F401 — registers RunQueued, RunAdmitted, RunSettled
+    events as _supervisor_events,  # noqa: F401 — registers RunQueued, RunAdmitted, RunProgressed, RunSettled
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.system import (

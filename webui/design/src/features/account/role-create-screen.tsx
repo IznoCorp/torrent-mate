@@ -28,6 +28,7 @@ import { Switch } from "../../ui/switch";
 import {
   emptyNote, factList, factName, factRow, factRowBody, factDetail, formControl, sectionHeading, surfaceError,
 } from "../../ui/variants";
+import { leaveCreated } from "./created";
 import { useAccount, useRights } from "./queries";
 import { withinReach } from "./roster-panels";
 
@@ -102,8 +103,8 @@ export function RoleCreateScreen(): ReactElement {
       const answer = await send("POST", "/api/v1/roles", { name: trimmed, rights: chosen });
       // HELD offline, it departs with the outbox: the roster shows it then, and the page that closes
       // says so ([850]) — a role absent from the list it returned to read as a creation lost.
-      if (answer === HELD) sayWriteHeld();
-      else await client.refetchQueries({ queryKey: accountsQuery.queryKey });
+      if (answer !== HELD) return await leaveCreated(client, t("screens.accounts.roleCreate.done", { name: trimmed }));
+      sayWriteHeld();
       bridge.back();
     } catch (failure) {
       const code = isRequestFailure(failure) ? refusalCode(failure) : undefined;

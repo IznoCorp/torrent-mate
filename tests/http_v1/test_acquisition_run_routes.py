@@ -183,7 +183,7 @@ def test_a_detection_is_queued_and_asked_twice_answers_one_run(v1_client: Client
     assert (first.status_code, second.status_code) == (202, 202)
     ((uid, job),) = _queued(client)
     assert (first.json(), second.json()) == ({"runUid": uid}, {"runUid": uid})
-    assert job == AcquisitionJob(JobKind.DETECT)
+    assert job == AcquisitionJob(JobKind.CHECK)
 
 
 def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory) -> None:

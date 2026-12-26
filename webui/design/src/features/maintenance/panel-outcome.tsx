@@ -8,8 +8,8 @@
 // THE OUTPUT IS TEXT. The server stores it with no escape and no object repr; this block prints what the command
 // wrote, and says so when it wrote nothing. THE CLI'S OWN INFO LOG IS LEFT TO « VOIR LE PASSAGE »: a timestamped
 // `[info]` line is the program talking to itself, and it buried the command's result under it (D19, dev audit 2).
-// A COMMAND'S OWN READABLE RESULT (« 12 fichiers sans NFO ») is not here: each command writes its own lines, and a
-// sentence per command is a follow-up, not this block.
+// A COMMAND'S OWN SENTENCES (« 12 fichiers sans NFO ») are printed as they are; a result it returned as data is worded
+// by `command-result.ts`.
 import { useEffect, type ReactElement } from "react";
 import i18next from "i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,7 @@ import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, ruleNote, runLog, sheetActions } from "../../ui/variants";
 import type { components } from "../../contract/types";
+import { resultInWords } from "./command-result";
 import { trialDrawnAbove, trialQuery } from "./trial";
 import { outcomePlace, outcomeText } from "./variants";
 import { LOCKS_ADDRESS, LOCKS_KEY, waitingWords } from "./waiting";
@@ -162,7 +163,7 @@ export function CommandOutcomeView(
         {error !== null ? <SurfaceError tone="danger" part="maintenance/outcome-error">{error}</SurfaceError> : null}
         {/* ONE RUN'S OUTPUT IS DRAWN ONCE: the open trial's stands above, under « Lancer pour de vrai ». */}
         {!ended(run) || outputAbove ? null : output ? (
-          <pre className={runLog({ inPanel: true })} data-part="maintenance/outcome-output">{output}</pre>
+          <pre className={runLog({ inPanel: true })} data-part="maintenance/outcome-output">{resultInWords(output)}</pre>
         ) : (
           <p className={ruleNote()} data-part="maintenance/outcome-output">{say("wroteNothing")}</p>
         )}

@@ -148,6 +148,48 @@ function noticeSession(answer: Response): void {
   void answer.clone().json().then(refusalCode, () => undefined).then((code) => sessionLostBecause(code));
 }
 
+/**
+ * Leaves a session that is over, from the notice's « Se reconnecter »: the gate at the tap, then why.
+ *
+ * THE TAP DOES NOT WAIT FOR THE SERVER. Whatever told the interface that the session is over — the live
+ * connection refused, which carries no reason — the gate comes up at once, and the server is asked why
+ * meanwhile. No answer, or a session that is still good, adds no line: the gate is there either way.
+ */
+export async function leaveEndedSession(): Promise<void> {
+  sessionLost();
+  const answer = await globalThis.fetch(`${SERVER_BASE}/auth/me`).catch(() => null);
+  if (answer?.status !== NO_SESSION) return;
+  sessionLostBecause(await answer.json().then(refusalCode, () => undefined));
+}
+
+// NOBODY IS SIGNED IN between a session's end and the next sign-in: nothing is read then. The frame stays
+// mounted behind the gate, and a surface that asked again would fill the cache with what the next account must
+// not find, or be told « session expired » over the reason the gate is saying.
+let nobodyReads = false;
+
+/** What a read asked while nobody is signed in is refused with, without the network. */
+const NOBODY: RequestFailure = {
+  status: NO_SESSION, title: "nobody is signed in", detail: "no read leaves behind the sign-in gate", code: "auth.required",
+};
+
+/** Empties the cache of what the ended session read, and refuses every read until the next sign-in. */
+export function forgetServerState(): void {
+  nobodyReads = true;
+  void sharedQueryClient?.resetQueries();
+}
+
+/**
+ * Lets the interface read again: somebody signed in, or the gate was lifted.
+ *
+ * @returns True when the reads were closed, so a caller that lifts the gate knows that what is drawn must be
+ *     asked again.
+ */
+export function readAgain(): boolean {
+  const closed = nobodyReads;
+  nobodyReads = false;
+  return closed;
+}
+
 /** Every address the maquette's own contract declares, under its base. */
 type ContractPath = `${typeof SERVER_BASE}${keyof paths}`;
 
@@ -235,6 +277,33 @@ function newIdempotencyKey(): string {
   return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// THE ACCOUNT'S OWN ENTRY (`lib/account.ts`, which reads through this module and cannot be imported back).
+const ACCOUNT_KEY = [`${SERVER_BASE}/auth/me`];
+
+/**
+ * Who the cache says is signed in.
+ *
+ * @returns The account's id, or undefined while it has not been read.
+ */
+export function signedInId(): string | undefined {
+  return sharedQueryClient?.getQueryData<{ id?: string }>(ACCOUNT_KEY)?.id;
+}
+
+/**
+ * Asks the server who is signed in NOW, for the held writes about to depart.
+ *
+ * NOT FROM THE CACHE: the session may have been opened by another account since it was filled.
+ *
+ * @returns The account's id.
+ * @throws RequestFailure When the server names nobody, or what the network threw.
+ */
+export async function askWhoIsSignedIn(): Promise<string> {
+  const path = `${SERVER_BASE}/auth/me`;
+  const answer = await globalThis.fetch(path);
+  if (!answer.ok) throw await failureOf(answer, `GET ${path}`);
+  return (await answer.json() as { id: string }).id;
+}
+
 /** What a held write's departure came back with: its answer, or the refusal that is final. */
 export type Replayed = { key: string; path: string; body: unknown; answer?: unknown; failure?: RequestFailure };
 
@@ -313,6 +382,17 @@ export async function rebaseHeld(path: string, over: string, now: string, depart
   });
 }
 
+/**
+ * Whether a held write may be read or taken over by whoever is signed in: another account's, left on this device,
+ * is dropped at the next departure, and nothing it carries may leave in somebody else's write.
+ *
+ * @param envelope The held write.
+ * @returns True for the signed-in account's own, and for one whose account was not read when it was made.
+ */
+function ours(envelope: Envelope): boolean {
+  return envelope.owner === undefined || envelope.owner === signedInId();
+}
+
 /** What a write of a configuration file carries. */
 type FileBody = { edits: Record<string, unknown>; digest: string };
 
@@ -366,7 +446,7 @@ function met(later: Envelope, earlier: Envelope, body: unknown): { earlier: Rewr
 export async function changeHeldEdit(file: string, key: string, wanted?: { value: unknown }): Promise<boolean> {
   return await rewriteWaiting((envelope) => {
     const body = envelope.body as FileBody | undefined;
-    if (fileWritten(envelope.path) !== file || body?.edits === undefined || !(key in body.edits)) return undefined;
+    if (!ours(envelope) || fileWritten(envelope.path) !== file || body?.edits === undefined || !(key in body.edits)) return undefined;
     const edits = { ...body.edits };
     if (wanted === undefined) delete edits[key];
     else edits[key] = wanted.value;
@@ -383,7 +463,8 @@ export async function changeHeldEdit(file: string, key: string, wanted?: { value
  * @returns The body, or undefined while none waits.
  */
 export async function heldBody<Body>(method: string, path: string): Promise<Body | undefined> {
-  return (await matching((envelope) => envelope.method === method && envelope.path === path)).at(-1)?.body as Body | undefined;
+  const mine = await matching((envelope) => ours(envelope) && envelope.method === method && envelope.path === path);
+  return mine.at(-1)?.body as Body | undefined;
 }
 
 /**
@@ -402,7 +483,7 @@ export function useHeldEdit(name: string | undefined, key: string, over: string)
     let current = true;
     const file = name?.replace(/\.json5$/, "");
     const carried = (body: unknown) => body as { digest?: string; edits?: Record<string, unknown> } | undefined;
-    void matching((envelope) => file !== undefined && fileWritten(envelope.path) === file
+    void matching((envelope) => file !== undefined && ours(envelope) && fileWritten(envelope.path) === file
       && carried(envelope.body)?.digest === over && carried(envelope.body)?.edits?.[key] !== undefined)
       .then((writes) => {
         if (current) setHeld(carried(writes.at(-1)?.body)?.edits?.[key]);
@@ -559,6 +640,7 @@ export async function read<Result>(
   path: ContractPath | (string & {}),
   query?: URLSearchParams,
 ): Promise<Result> {
+  if (nobodyReads) throw NOBODY;
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
   const answer = await globalThis.fetch(address);
   noticeSession(answer);
@@ -579,6 +661,7 @@ export async function read<Result>(
  * @throws RequestFailure When the layer refuses, carrying its real reason.
  */
 export async function readByPost<Result>(path: ContractPath | (string & {}), question: unknown): Promise<Result> {
+  if (nobodyReads) throw NOBODY;
   const answer = await globalThis.fetch(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(question) });
   noticeSession(answer);
@@ -633,8 +716,8 @@ export async function send<Result>(
   const settled = neverHeld ? undefined : settledAt(method, path);
   const joined = async (): Promise<boolean> => {
     accepted += 1;
-    const later = { key, method, path, body, accepted: Date.now(), order: accepted };
-    return queueBehind(later, (envelope) => settledAt(envelope.method, envelope.path) === settled,
+    const later = { key, method, path, body, accepted: Date.now(), order: accepted, owner: signedInId() };
+    return queueBehind(later, (envelope) => ours(envelope) && settledAt(envelope.method, envelope.path) === settled,
       (earlier, carried) => met(later, earlier, carried));
   };
   // A write that settles nothing leaves at the tap: the queue is not even read for it.
@@ -662,7 +745,7 @@ export async function send<Result>(
     if (settled !== undefined && await joined()) return HELD;
     accepted += 1;
     const held = await holdBack({
-      key, method, path, body, accepted: Date.now(), order: accepted,
+      key, method, path, body, accepted: Date.now(), order: accepted, owner: signedInId(),
     });
     // COULD NOT EVEN BE KEPT — no storage at all, a private window. Then the
     // mutation really is lost, and the ONE thing that must not happen is

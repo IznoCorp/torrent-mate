@@ -96,6 +96,18 @@ describe("two writes about one thing, the network gone", () => {
     expect(order).toHaveLength(4);
   });
 
+  // A held write outlives its session: what it carries never leaves in the write of whoever signs in next.
+  it("takes nothing over from another account's write", async () => {
+    const { heldBody, send } = await layer();
+    held.set("theirs", {
+      key: "theirs", method: "PATCH", path: "/api/v1/roles/r1", body: { name: "Theirs" }, accepted: 1, order: 0, owner: "someone-else",
+    });
+    await send("PATCH", "/api/v1/roles/r1", { rights: ["library.read"] });
+
+    expect([...held.values()].map((one) => one.body)).toEqual([{ name: "Theirs" }, { rights: ["library.read"] }]);
+    expect(await heldBody("PATCH", "/api/v1/roles/r1")).toEqual({ rights: ["library.read"] });
+  });
+
   it("leaves two different things apart", async () => {
     const { send, outbox } = await layer();
     await send("PUT", "/api/v1/notifications/preferences/arrival", { enabled: false });

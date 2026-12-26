@@ -37,6 +37,11 @@ export type Envelope = {
    * `resume` replays backwards and leaves the wrong final state.
    */
   order: number;
+  /**
+   * The account that made it. A held write outlives the session, and the next one opened on this device may be
+   * somebody else's: it leaves under its owner's session or not at all. Absent when the account was not read yet.
+   */
+  owner?: string;
 };
 
 const DATABASE = "tm-outbox";

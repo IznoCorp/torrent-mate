@@ -234,6 +234,9 @@ class TestTheJob:
             {"kind": JobKind.GRAB, "limit": 0},
             {"kind": JobKind.SEARCH, "followed_id": 1, "release": "x"},
             {"kind": JobKind.GRAB, "release": "x"},
+            {"kind": JobKind.CHECK, "followed_id": 7},
+            {"kind": JobKind.CHECK, "limit": 2},
+            {"kind": JobKind.DETECT, "account": "account-a"},
         ],
     )
     def test_a_job_no_pass_can_run_is_refused(self, kwargs: dict[str, object]) -> None:
@@ -301,6 +304,22 @@ class TestCoalescing:
 
         assert (again.joined, again.state) == (False, "queued")
         assert again.uid != running.uid
+
+    def test_a_running_check_absorbs_an_equal_one_and_no_other(
+        self, store: AppStore, runs: RunService, clock: _Clock
+    ) -> None:
+        """A second tap is the same check; another account's, or the scheduled detection, is another ask."""
+        first = runs.ask_acquisition(_ADMIN, AcquisitionJob(JobKind.CHECK))
+        request = store.runs.get(first.uid)
+        assert request is not None
+        request.admit(4000, clock())
+        store.runs.save(request)
+
+        again = runs.ask_acquisition(_ADMIN, AcquisitionJob(JobKind.CHECK))
+
+        assert (again.joined, again.uid, again.state) == (True, first.uid, "running")
+        for other in (AcquisitionJob(JobKind.CHECK, account="account-a"), AcquisitionJob(JobKind.DETECT)):
+            assert runs.ask_acquisition(_ADMIN, other).uid != first.uid
 
     def test_an_acquisition_ask_joins_no_run(self, store: AppStore, runs: RunService) -> None:
         """A pipeline run and an acquisition pass never answer each other."""
@@ -422,6 +441,26 @@ class TestAuthorisation:
 
         assert runs.ask_acquisition(_ordinary(_PILOT_ANY), whole).state == "queued"
         assert runs.ask_acquisition(_ADMIN, AcquisitionJob(kind, limit=2)).state == "queued"
+
+    def test_a_check_needs_the_control_right_and_a_pilot_right_over_what_it_searches(
+        self, store: AppStore, runs: RunService
+    ) -> None:
+        """Every follow asks ``pilot.any``; an account's own ask that account and ``pilot.own``."""
+        whole, mine = AcquisitionJob(JobKind.CHECK), AcquisitionJob(JobKind.CHECK, account="account-a")
+        for rights, job in (
+            ((_CONTROL,), whole),
+            ((_CONTROL, _PILOT_OWN), whole),
+            ((_PILOT_ANY,), whole),
+            ((_CONTROL,), mine),
+            ((_CONTROL, _PILOT_OWN), AcquisitionJob(JobKind.CHECK, account="account-b")),
+        ):
+            with pytest.raises(AppForbidden) as refused:
+                runs.ask_acquisition(_ordinary(*rights), job)
+            assert refused.value.code is RefusalCode.RIGHT_MISSING
+        assert store.runs.queued(Lane.ACQUISITION) == ()
+
+        assert runs.ask_acquisition(_ordinary(_CONTROL, _PILOT_ANY), whole).state == "queued"
+        assert runs.ask_acquisition(_ordinary(_CONTROL, _PILOT_OWN), mine).state == "queued"
 
     def test_an_actor_with_no_right_is_refused_before_any_write(self, store: AppStore, runs: RunService) -> None:
         """No right, no row."""

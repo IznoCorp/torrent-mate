@@ -281,6 +281,8 @@ def read_pipeline_history(
     "/pipeline/history/{runUid}",
     operation_id="readRun",
     response_model=RunDetail,
+    # Every field of the run is set; what is left out is what a check's ``notTaken`` does not say.
+    response_model_exclude_unset=True,
     status_code=200,
     responses={**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]},
 )

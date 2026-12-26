@@ -83,6 +83,7 @@ let depart: Departure | null = null;
 let isFinal: IsFinal = () => false;
 let isUnsent: Unsent = () => null;
 let refreshFor: Refresh = () => undefined;
+let whoIsSignedIn: (() => Promise<string>) | null = null;
 let running: Promise<void> | null = null;
 // A DEPARTURE ASKED FOR WHILE ONE IS RUNNING is not dropped, it is remembered.
 // A mutation held DURING a run is not in that run's snapshot, and the event
@@ -299,6 +300,35 @@ export function setRefresh(refresh: Refresh): void {
 }
 
 /**
+ * Sets what names the account in session, asked before anything departs. Called once, by the boot.
+ *
+ * @param ask Answers the account's id, and throws when nobody can say.
+ */
+export function setHolder(ask: () => Promise<string>): void {
+  whoIsSignedIn = ask;
+}
+
+/**
+ * Drops what another account left waiting on this device.
+ *
+ * A HELD WRITE OUTLIVES ITS SESSION — a tab closed, a session expired — and whoever signs in next would send it
+ * in their own name. It is dropped and not said: it is the other person's act, and none of the reader's business.
+ *
+ * @throws What the server or the network answered, when nobody can say who is signed in: nothing departs then.
+ */
+async function forgetOthersWrites(): Promise<void> {
+  if (whoIsSignedIn === null) return;
+  if (!(await waiting()).some((envelope) => envelope.owner !== undefined)) return;
+  const holder = await whoIsSignedIn();
+  for (const envelope of await waiting()) {
+    if (envelope.owner === undefined || envelope.owner === holder) continue;
+    await forget(envelope.key);
+    pendingCount = Math.max(0, pendingCount - 1);
+    announce();
+  }
+}
+
+/**
  * What a mutation that will never depart leaves behind, oldest first.
  *
  * A replay the layer REFUSES can never succeed, however many times it is sent:
@@ -405,6 +435,12 @@ async function sendWaiting(send: Departure): Promise<void> {
   stoppedBy = undefined;
   do {
     departureWanted = false;
+    try {
+      await forgetOthersWrites();
+    } catch (failure) {
+      stoppedBy = failure;
+      return;
+    }
     for (const { key } of await waiting()) {
       // READ AGAIN: a departure before this one may have amended what it carries.
       const envelope = await inTurn(async () => {

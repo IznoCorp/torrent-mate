@@ -1,15 +1,19 @@
 """What became of the media a detection opened: found available, taken, or not searched yet.
 
-A detection searches nothing: it opens the wanted rows of what is new and records their ids on its step
-(``wanted_ids``). The scheduled search and grab passes take it from there, minutes or hours later. The figures
-« X détectés, Y disponibles, Z récupérés » of a detection are therefore read here, from those very rows, at each
-reading of the run: they say what the passes really did for these media, and start none.
+A detection opens the wanted rows of what is new and records their ids on its step (``wanted_ids``). A check a
+person asked searches and grabs them at once; after a scheduled detection, the scheduled passes take it from
+there, minutes or hours later. The figures « X détectés, Y disponibles, Z récupérés » are therefore read here,
+from those very rows, at each reading of the run, one still running included: they say what the passes really did
+for these media, and start none.
 
 - ``available``: a search found a release that can be taken, whether it has been taken since or not;
 - ``grabbed``: a release was taken;
 - ``unsearched``: no search has reached the medium yet, so the two figures above cannot speak for it.
 
 An episode its season absorbed is read from the season's row, whose release brings it.
+
+What was searched and is not taken says why (``not_taken``): what the search refused (the size ceiling, a
+freeleech-only tracker, the language…), why the grab took nothing, or that the trackers did not answer.
 """
 
 from __future__ import annotations
@@ -21,7 +25,9 @@ from contextlib import closing
 from pathlib import Path
 from typing import Final
 
-from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
+from personalscraper.acquire.domain import grab_failure_of
+from personalscraper.acquire.refusals import SearchRefusals
+from personalscraper.app.history.run_reader import NotTaken, PipelineStepRecord, RunRow
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
@@ -36,6 +42,8 @@ DETECT_COMMAND: Final = "follow-detect"
 _CHUNK: Final = 500
 #: How many hops from an absorbed row to the one that carries it; a chain is one hop, a bound stops a loop.
 _MAX_HOPS: Final = 4
+#: The outcome of a search that found a release to take.
+_FOUND: Final = "available"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -47,12 +55,31 @@ class _Row:
         taken: Whether it holds the torrent of a release taken.
         searched: Whether a search ever reached it.
         absorbed_by: The season row that carries it, if any.
+        outcome: What its last search concluded, if one did.
+        found: How many releases that search kept; ``None`` when it concluded nothing.
+        refusals: What that search refused, as stored.
+        grab_reason: Why its last grab took nothing, if one was tried.
     """
 
     status: str
     taken: bool
     searched: bool
     absorbed_by: int | None
+    outcome: str | None = None
+    found: int | None = None
+    refusals: str | None = None
+    grab_reason: str | None = None
+
+    @property
+    def available(self) -> bool:
+        """Whether a search found it a release: taken since, waiting to be, or being taken right now."""
+        return self.taken or self.status == _FOUND or (self.status == "searching" and self.outcome == _FOUND)
+
+    @property
+    def unsearched(self) -> bool:
+        """Whether no search has concluded on it yet: none started, or its first one is running right now."""
+        waiting = self.status == "pending" and not self.searched
+        return not self.taken and (waiting or (self.status == "searching" and self.outcome is None))
 
 
 def with_what_became(acquire_db: Path, row: RunRow) -> RunRow:
@@ -63,7 +90,8 @@ def with_what_became(acquire_db: Path, row: RunRow) -> RunRow:
         row: A run as ``pipeline_run`` holds it.
 
     Returns:
-        The run with ``available``, ``grabbed`` and ``unsearched`` in its detection's counts; the run itself when
+        The run with ``available``, ``grabbed`` and ``unsearched`` in its detection's counts, and beside them why
+        what was searched is not taken; the run itself when
         it is no detection, when its detection opened nothing or recorded no row (one older than this record), or
         when the store cannot be read: a figure is never invented.
     """
@@ -94,11 +122,73 @@ def _with_figures(conn: sqlite3.Connection, step: PipelineStepRecord) -> Pipelin
     carried = [_carrier(rows, wanted_id) for wanted_id in step.wanted_ids]
     held = [one for one in carried if one is not None]
     figures = {
-        "available": sum(1 for one in held if one.taken or one.status == "available"),
+        "available": sum(1 for one in held if one.available),
         "grabbed": sum(1 for one in held if one.taken),
-        "unsearched": sum(1 for one in held if one.status == "pending" and not one.searched and not one.taken),
+        "unsearched": sum(1 for one in held if one.unsearched),
     }
-    return dataclasses.replace(step, counts={**(step.counts or {}), **figures})
+    return dataclasses.replace(step, counts={**(step.counts or {}), **figures}, not_taken=_not_taken(held))
+
+
+def _not_taken(rows: Sequence[_Row]) -> tuple[NotTaken, ...]:
+    """Why the media searched and still waiting are not taken, one entry per cause.
+
+    Args:
+        rows: The rows that speak for the detected media.
+
+    Returns:
+        The causes, the most frequent first. Two searches the same demands refused are one cause, their counts
+        summed.
+    """
+    causes: dict[object, NotTaken] = {}
+    for one in rows:
+        if one.taken or not one.searched or one.status not in ("pending", _FOUND):
+            continue
+        failure = grab_failure_of(one.grab_reason)
+        refusals = None if one.status == _FOUND else SearchRefusals.from_json(one.refusals)
+        key: object
+        if failure is not None:
+            key, mine = ("grab", failure), NotTaken(1, grab_failure=failure)
+        elif one.status == _FOUND:
+            # Found, and no grab was tried yet: nothing refused it, so nothing is said of it.
+            continue
+        elif refusals is not None:
+            key = (
+                "refused",
+                refusals.raw == 0,
+                frozenset(refusals.causes),
+                refusals.accepted_audio,
+                refusals.max_release_size_gb,
+                refusals.freeleech_only_trackers,
+            )
+            mine = NotTaken(1, refusals=refusals)
+        elif one.found is None:
+            key, mine = "inconclusive", NotTaken(1, inconclusive=True)
+        else:
+            key, mine = "nothing", NotTaken(1)
+        held = causes.get(key)
+        causes[key] = mine if held is None else _together(held, mine)
+    return tuple(sorted(causes.values(), key=lambda cause: -cause.count))
+
+
+def _together(held: NotTaken, more: NotTaken) -> NotTaken:
+    """Two media one cause holds back, as one entry.
+
+    Args:
+        held: The entry so far.
+        more: One more, of the same cause.
+
+    Returns:
+        The entry; what the two searches found and refused is summed.
+    """
+    summed = held.refusals
+    if held.refusals is not None and more.refusals is not None:
+        mine, theirs = held.refusals, more.refusals
+        summed = dataclasses.replace(
+            mine,
+            raw=mine.raw + theirs.raw,
+            causes={cause: count + theirs.causes.get(cause, 0) for cause, count in mine.causes.items()},
+        )
+    return dataclasses.replace(held, count=held.count + more.count, refusals=summed)
 
 
 def _carrier(rows: Mapping[int, _Row], wanted_id: int) -> _Row | None:
@@ -139,10 +229,14 @@ def _rows_of(conn: sqlite3.Connection, wanted_ids: Sequence[int]) -> dict[int, _
             chunk = batch[start : start + _CHUNK]
             marks = ", ".join("?" for _ in chunk)
             found = conn.execute(
-                f"SELECT id, status, grabbed_hash, last_search_at, absorbed_by FROM wanted WHERE id IN ({marks})",  # noqa: S608
+                "SELECT id, status, grabbed_hash, last_search_at, absorbed_by, last_search_outcome, last_search_found,"  # noqa: S608
+                # A search made since a failed grab says its own verdict: the grab's reason is then history.
+                " last_search_refusals_json,"
+                " CASE WHEN last_grab_at >= COALESCE(last_search_at, 0) THEN last_grab_reason END"
+                f" FROM wanted WHERE id IN ({marks})",
                 chunk,
             )
-            for wanted_id, status, grabbed_hash, searched_at, absorbed_by in found:
-                rows[int(wanted_id)] = _Row(str(status), grabbed_hash is not None, searched_at is not None, absorbed_by)
+            for wanted_id, status, grabbed_hash, searched_at, *rest in found:
+                rows[int(wanted_id)] = _Row(str(status), grabbed_hash is not None, searched_at is not None, *rest)
         asked = {one.absorbed_by for one in rows.values() if one.absorbed_by is not None}
     return rows
