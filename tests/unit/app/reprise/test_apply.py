@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import tempfile
+import time
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
@@ -13,7 +14,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper.acquire.store import AcquireMigrationError
+from personalscraper.acquire.delete_authority import DeleteAuthority
+from personalscraper.acquire.store import AcquireMigrationError, build_acquire_store
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.reprise import write as write_module
 from personalscraper.app.reprise.payloads import Destinations
@@ -22,7 +24,9 @@ from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.reprise.report import build_report, render
 from personalscraper.app.reprise.write import apply_reprise, rehearse_reprise
 from personalscraper.cli import app as cli_app
+from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.carried import CarriedAnswer
+from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest.tracker import TrackerUnwritable, tracker_file
 from tests.conftest import make_cli_runner
@@ -356,6 +360,19 @@ def test_two_wanted_rows_of_one_key(ready: World) -> None:
         (End.ALREADY_THERE, True),
     ]
     assert _acquire(ready, "SELECT status FROM wanted") == [("pending",)]
+
+
+def test_the_releases_a_dropped_row_tried_are_kept_by_the_one_carried(ready: World) -> None:
+    """v1 holds one row a key: the release the closed row tried must not be grabbed again."""
+    show = ready.v0.follow("Owned Show", media_ref(tvdb=100))
+    ready.v0.wanted(show, media_ref(tvdb=100), status="absorbed", season=5, tried=["EE01"])
+    ready.v0.wanted(show, media_ref(tvdb=100), status="pending", season=5, tried=["ee02"])
+
+    _apply(ready)
+
+    ((status, tried),) = _acquire(ready, "SELECT status, tried_hashes_json FROM wanted")
+    assert (status, sorted(json.loads(tried))) == ("pending", ["ee01", "ee02"])
+    assert _carried(_apply(ready)) == 0
 
 
 def test_an_open_row_holds_the_key_over_an_older_abandoned_one(ready: World) -> None:
@@ -746,6 +763,38 @@ def test_two_v0_obligations_of_one_torrent_and_tracker(ready: World, second: dic
     # Named under its own heading, not only counted.
     section = render(build_report(first, applied=True)).partition("## Obligations that stop the day")[2]
     assert (f"{KNOWN_TRACKER} AA05" in section.partition("##")[0]) is blocks
+
+
+def test_a_filed_obligation_keeps_holding_its_folder(ready: World, tmp_path: Path) -> None:
+    """v0 knows the folder by the journey, which is left behind: v1 still refuses to delete what owes its seeding."""
+    folders = {name: tmp_path / "library" / name for name in ("owed", "released", "own", "free")}
+    for folder in folders.values():
+        folder.mkdir(parents=True)
+    now = int(time.time())
+    ready.v0.obligation("AA05", added_at=now)
+    ready.v0.journey("aa05", status="dispatched", dispatched_at=now, dispatch_path=str(folders["owed"]))
+    ready.v0.obligation("aa06", released_at=now)
+    ready.v0.journey("aa06", status="dispatched", dispatched_at=now, dispatch_path=str(folders["released"]))
+    ready.v0.obligation("aa07", added_at=now, dispatched_path=str(folders["own"]))
+    ready.v0.journey("aa07", status="dispatched", dispatched_at=now, dispatch_path="/invented/elsewhere")
+    ready.v0.obligation("aa08", added_at=now)
+
+    plan = _apply(ready)
+
+    held = dict(_acquire(ready, "SELECT info_hash, dispatched_path FROM seed_obligation"))
+    assert held == {
+        "aa05": str(folders["owed"]),
+        "aa06": str(folders["released"]),
+        "aa07": str(folders["own"]),
+        "aa08": None,
+    }
+    assert not [line for line in _apply(ready).lines if line.differs]
+    assert {line.end for line in plan.lines if line.table is Table.IN_FLIGHT} == {End.LEFT}
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time="72h", hit_and_run_grace="0h")
+    with closing(build_acquire_store(ready.config.acquire)) as store:
+        authority = DeleteAuthority(store, economy={KNOWN_TRACKER: economy}, event_bus=EventBus())
+        allowed = {name for name, folder in folders.items() if authority.may_delete(folder) is ALLOW}
+    assert allowed == {"released", "free"}
 
 
 def test_an_obligation_v0_finds_absent_keeps_its_clock(ready: World) -> None:

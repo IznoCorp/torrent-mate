@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -167,7 +168,6 @@ def test_a_date_with_a_zone_is_read_in_local_time(switched: World) -> None:
         ("v1 tunnel locked", Refusal.WORKER_RUNNING),
         ("v1 tunnel admitted", Refusal.WORKER_RUNNING),
         ("v1 run admitted, worker not started", Refusal.WORKER_RUNNING),
-        ("v1 run left by a dead worker", Refusal.WORKER_RUNNING),
         ("wrong folder", Refusal.WRONG_ENVIRONMENT),
         ("v0 tracker missing", Refusal.SOURCE_MISSING),
         ("v0 tracker broken", Refusal.SOURCE_UNREADABLE),
@@ -195,9 +195,6 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
     elif break_ == "v1 run admitted, worker not started":
         # Admitted, its worker not started yet.
         _pipeline_run(switched.config, None)
-    elif break_ == "v1 run left by a dead worker":
-        # Not settled while v1 is stopped: it still counts as a writer.
-        _pipeline_run(switched.config, 999_999_999)
     elif break_ == "wrong folder":
         (switched.config.paths.data_dir / ".tm-environment").unlink()
     elif break_ == "v0 tracker missing":
@@ -216,9 +213,12 @@ def test_back_refuses_and_writes_nothing(switched: World, break_: str, refusal: 
     assert list(switched.config.paths.data_dir.glob("reprise-back-*")) == []
 
 
-def test_a_tunnel_left_running_by_a_dead_worker_refuses_nothing(switched: World) -> None:
-    """Nobody is left to ingest, and nothing settles the request while v1 is stopped."""
-    _tunnel_run(switched.config, 999_999_999)
+@pytest.mark.parametrize("left_running", [_tunnel_run, _pipeline_run])
+def test_a_request_left_running_by_a_dead_worker_refuses_nothing(
+    switched: World, left_running: Callable[[Config, int], None]
+) -> None:
+    """Nobody is left to ingest, and nothing settles the request while v1 is stopped: the way back stays open."""
+    left_running(switched.config, 999_999_999)
 
     assert carry_back(switched.config, switched.v0.root, since=SINCE, now=NOW).added
 
@@ -243,6 +243,8 @@ def test_the_command_goes_back(switched: World) -> None:
         ["--since", "2024-03-01"],
         ["--back", "--since", "yesterday"],
         ["--back", "--since", "2024-03-01", "--apply"],
+        ["--verify", "--apply"],
+        ["--undo", "/tmp", "--apply"],
     ],
 )
 def test_the_options_that_do_not_go_together(switched: World, options: list[str]) -> None:

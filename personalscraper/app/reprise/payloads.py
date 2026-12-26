@@ -73,7 +73,7 @@ def _ref(media_ref_json: str | None) -> MediaRef | None:
     return ref
 
 
-def _series(row: Row, ref: MediaRef) -> FollowedSeries:
+def series(row: Row, ref: MediaRef) -> FollowedSeries:
     """A v0 follow as the domain holds one.
 
     Args:
@@ -112,7 +112,7 @@ def follow(row: Row, ref: MediaRef | None) -> Write:
         assert ref is not None
         return carry_follow(
             destinations.open_acquire,
-            _series(row, ref),
+            series(row, ref),
             poster_url=row["poster_url"],
             overview=row["overview"],
             series_status=row["series_status"],
@@ -135,7 +135,7 @@ def requester(row: Row, ref: MediaRef | None, owner: AccountId) -> Write:
 
     def write(destinations: Destinations) -> CarriedAnswer:
         assert ref is not None
-        settings = legacy_settings(_series(row, ref))
+        settings = legacy_settings(series(row, ref))
         return carry_requester(
             destinations.open_acquire,
             destinations.app,

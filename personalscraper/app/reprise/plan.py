@@ -168,12 +168,14 @@ class Plan:
         lines: One line per line read.
         read: Lines read per table, counted apart from the judging.
         left_behind: What is carried nothing of, counted.
+        aside: Where v1's stores were copied before they were written, ``None`` for a dry run.
     """
 
     source: Path
     lines: tuple[Line, ...]
     read: Mapping[Table, int]
     left_behind: Mapping[LeftBehind, int]
+    aside: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -321,7 +323,7 @@ def _shaped(row: Row, follow_kind: str) -> bool:
     return kind == "episode" and season is not None and season >= 0 and episode is not None and episode >= 0
 
 
-def _owned(row: Row, ref: MediaRef, source: V0Data, target: V1Stores) -> bool:
+def owned(row: Row, ref: MediaRef, source: V0Data, target: V1Stores) -> bool:
     """Whether the library holds what a wanted row asks for.
 
     A season is owned when every episode v0's aired cache lists for it is; with none listed,
@@ -387,7 +389,7 @@ def _wanted_verdict(row: Row, follow: _Follow | None, source: V0Data, target: V1
         return End.CANNOT, Reason.NO_PROVIDER_ID
     if not _shaped(row, follow.kind):
         return End.CANNOT, Reason.INVALID_VALUE
-    if closed and _owned(row, ref, source, target):
+    if closed and owned(row, ref, source, target):
         return End.LEFT, Reason.OWNED
     if follow.target is None:
         return End.CANNOT, Reason.FOLLOW_NOT_CARRIED
@@ -408,11 +410,38 @@ def _rank(status: object) -> int:
     return 1 if status == "abandoned" else 2
 
 
+def _tried_together(source: V0Data) -> tuple[Row, ...]:
+    """v0's wanted rows, those of one key each holding every release any of them tried.
+
+    v0 may hold a closed row and an open one of the same episode, and v1 holds one row a key: a
+    release the closed row tried would be grabbed again if the open one did not know it.
+
+    Args:
+        source: v0's rows.
+
+    Returns:
+        The rows, in their order; one alone at its key is v0's own.
+    """
+    by_key: dict[tuple[object, ...], list[Row]] = {}
+    for row in source.wanted:
+        if row["followed_id"] is not None:
+            by_key.setdefault((row["followed_id"], row["kind"], row["season"], row["episode"]), []).append(row)
+    together: dict[int, Row] = {}
+    for rows in by_key.values():
+        tried = [tried_hashes(row["tried_hashes_json"]) for row in rows]
+        every = frozenset().union(*tried)
+        for row, own in zip(rows, tried, strict=True):
+            if own != every:
+                together[row["id"]] = {**row, "tried_hashes_json": json.dumps(sorted(every))}
+    return tuple(together.get(row["id"], row) for row in source.wanted)
+
+
 def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> list[Line]:
     """Judge the wanted rows, in the order they are written.
 
     The seasons come first, as their episodes point at them; in each family the open rows come first,
-    then the abandoned ones, then the other closed ones: the first of a key holds it.
+    then the abandoned ones, then the other closed ones: the first of a key holds it, with the
+    releases all of them tried.
 
     Args:
         source: v0's rows.
@@ -424,7 +453,7 @@ def _wanted(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) -> l
     """
     lines: list[Line] = []
     taken: dict[tuple[object, ...], tuple[str, frozenset[str]]] = {}
-    for row in sorted(source.wanted, key=lambda r: (r["kind"] != "season", _rank(r["status"]), r["id"])):
+    for row in sorted(_tried_together(source), key=lambda r: (r["kind"] != "season", _rank(r["status"]), r["id"])):
         ref, _refused = read_ref(row["media_ref_json"])
         follow = where.get(row["followed_id"])
         end, reason = _wanted_verdict(row, follow, source, target)
@@ -469,6 +498,42 @@ def _torrent_names(source: V0Data) -> dict[str, str]:
     return names
 
 
+def filed_folders(source: V0Data) -> dict[str, str]:
+    """Where v0 filed each torrent's medium.
+
+    Args:
+        source: v0's rows.
+
+    Returns:
+        Hash in lower case to the folder its journey ended in.
+    """
+    return {
+        str(row["info_hash"]).lower(): str(row["dispatch_path"])
+        for row in source.journeys
+        if row["info_hash"] and row["dispatch_path"]
+    }
+
+
+def _with_folders(source: V0Data) -> tuple[Row, ...]:
+    """v0's obligations, each naming the folder its medium was filed into.
+
+    v0 leaves nearly every row without a path and knows the folder by the torrent's journey. A filed
+    journey is left behind, so without this v1 would find no obligation under a folder that still
+    owes its seeding, and would let it be deleted or replaced (``DeleteAuthority``).
+
+    Args:
+        source: v0's rows.
+
+    Returns:
+        The rows, in their order; a path v0 wrote on the row itself is kept.
+    """
+    filed = filed_folders(source)
+    return tuple(
+        {**row, "dispatched_path": row["dispatched_path"] or filed.get(str(row["info_hash"]).lower())}
+        for row in source.obligations
+    )
+
+
 def _obligation_values(row: Row) -> tuple[object, ...]:
     """What an obligation holds beside its key.
 
@@ -505,11 +570,12 @@ def _obligations(source: V0Data, target: V1Stores, trackers: Collection[str]) ->
     lines: list[Line] = []
     taken: dict[tuple[str, str], tuple[object, ...]] = {}
     names = _torrent_names(source)
+    rows = _with_folders(source)
     asked: dict[tuple[str, str], set[tuple[object, ...]]] = {}
-    for row in source.obligations:
+    for row in rows:
         key = (str(row["info_hash"]).lower(), str(row["source_tracker"]))
         asked.setdefault(key, set()).add(_obligation_values(row))
-    for row in sorted(source.obligations, key=lambda r: (r["released_at"] is not None, r["id"])):
+    for row in sorted(rows, key=lambda r: (r["released_at"] is not None, r["id"])):
         info_hash, tracker = str(row["info_hash"]), str(row["source_tracker"])
         values = _obligation_values(row)
         key = (info_hash.lower(), tracker)
@@ -661,7 +727,7 @@ def _journeys(source: V0Data, target: V1Stores, where: Mapping[int, _Follow]) ->
     return lines
 
 
-class _Titles:
+class Titles:
     """v1's titles, found by provider id first, then by folder."""
 
     def __init__(self, titles: list[IndexTitle]) -> None:
@@ -713,7 +779,7 @@ def _entry_dates(source: V0Data, target: V1Stores) -> list[Line]:
     Returns:
         One line per v0 title.
     """
-    titles = _Titles(target.titles())
+    titles = Titles(target.titles())
     lines: list[Line] = []
     taken: set[int] = set()
     for row in source.titles:
@@ -847,9 +913,9 @@ def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
         now: The instant a request's last sign of life is judged at.
 
     Raises:
-        RepriseRefused: A writer is read (a pipeline-lane request the supervisor admitted, alive or not
-            yet settled, even one whose worker has not started; a hand command holding the
-            lease), a tunnel holds its lock, or a tunnel was admitted and its worker is not gone.
+        RepriseRefused: A writer lives (a pipeline-lane request the supervisor admitted, even one
+            whose worker has not started; a hand command holding the lease), a tunnel holds its
+            lock, or a tunnel was admitted and its worker is not gone.
     """
     found = hold.writer_of(
         target.running_pipeline(),
@@ -858,8 +924,9 @@ def check_workers_stopped(data_dir: Path, target: V1Stores, now: float) -> None:
         pid_alive=pid_alive,
         this_host=socket.gethostname(),
     )
-    # A writer not settled still refuses: its row says it ran, and nothing yet says it stopped.
-    if found is not None:
+    # One whose process and child are gone ingests nothing more, and nothing settles its request while v1
+    # is stopped: refusing on it would close the way back. A silent process that still runs refuses.
+    if found is not None and (found.alive or (found.pid is not None and pid_alive(found.pid))):
         raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(found.uid or found.command or data_dir))
     if any_tunnel_active(tunnel_locks_dir_for(data_dir)):
         raise RepriseRefused(Refusal.WORKER_RUNNING, what=str(tunnel_locks_dir_for(data_dir)))
@@ -958,10 +1025,13 @@ __all__ = [
     "Plan",
     "Reason",
     "Table",
+    "Titles",
     "check_environment",
     "check_pipeline_stopped",
     "check_start",
     "check_supervisor_stopped",
     "check_workers_stopped",
+    "filed_folders",
+    "owned",
     "plan_reprise",
 ]
