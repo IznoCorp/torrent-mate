@@ -1,0 +1,91 @@
+"""A pass that fails its job records its step as failed (journeys of 2026-12-25, the run page of a prime).
+
+A prime whose search concluded nothing exits 1, but the search's step was recorded before that, with the
+default « success »: the run's page read « échoué » over three steps « faite ». The step is read as the
+job's recorder receives it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine, run_acquisition_job
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
+
+
+@dataclass
+class _Searched:
+    """What a search pass answers."""
+
+    available: int = 0
+    waiting: int = 0
+    unverified: int = 0
+    abandoned: int = 0
+    skipped: int = 0
+    absorbed: int = 0
+
+
+class _Search:
+    """A search pass that answers what it was built with."""
+
+    def __init__(self, searched: _Searched) -> None:
+        """Keep the answer.
+
+        Args:
+            searched: What every search answers.
+        """
+        self._searched = searched
+
+    def run_search(self, *, limit: int | None, followed_id: int | None) -> _Searched:
+        """Answer the built summary.
+
+        Args:
+            limit: The rows asked.
+            followed_id: The follow asked.
+
+        Returns:
+            The summary.
+        """
+        return self._searched
+
+
+def _steps(searched: _Searched) -> tuple[int, list[tuple[str, str]]]:
+    """Run one search job and return its exit code and the steps it recorded.
+
+    Args:
+        searched: What the search answers.
+
+    Returns:
+        The exit code, and each step's ``(name, status)``.
+    """
+    recorded: list[tuple[str, str]] = []
+
+    def record(command: str, counts: dict[str, int], status: str = "success") -> None:
+        """Keep the step.
+
+        Args:
+            command: Its name.
+            counts: Its numbers.
+            status: Its outcome.
+        """
+        recorded.append((command, status))
+
+    engine = AcquisitionEngine(search=_Search(searched))  # type: ignore[arg-type]
+    code = run_acquisition_job(AcquisitionJob(JobKind.SEARCH, followed_id=1), engine, run_uid="uid", record=record)  # type: ignore[arg-type]
+    return code, recorded
+
+
+def test_a_search_that_concluded_nothing_records_its_step_failed() -> None:
+    """Every row unverified: the job exits 1, and the step that failed it says so."""
+    code, steps = _steps(_Searched(unverified=2))
+
+    assert code == 1
+    assert steps == [("search", "error")]
+
+
+def test_a_search_that_concluded_records_its_step_done() -> None:
+    """A row found and another unverified: the search concluded, the job and its step succeed."""
+    code, steps = _steps(_Searched(available=1, unverified=1))
+
+    assert code == 0
+    assert steps == [("search", "success")]

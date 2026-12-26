@@ -1,7 +1,7 @@
 // « Retirer de qBittorrent » — one entry leaves the download client (ruling 18).
 //
 // THE OPERATOR'S GESTURE IS ON A TORRENT'S ENTRY, never on an obligation: the
-// entry leaves the client, its files deleted by default, and a running
+// entry leaves the client, its files kept unless the box is ticked, and a running
 // obligation it owed is closed by the server as released. Nothing is destroyed
 // without consent (NE-DOIT-PAS-6): the tap opens a confirmation that NAMES the
 // torrent and its tracker, when it runs on one, and only the confirmation calls
@@ -13,6 +13,7 @@ import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../l
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { neverHeldWords } from "../../lib/unsent-words";
+import { sizeOf } from "../../lib/byte-size";
 import { standsOpen, stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 
@@ -186,8 +187,19 @@ function openConfirm(
       ],
     });
   }
-  // THE FILES GO BY DEFAULT, and the box is where the operator keeps them.
-  let deleteFiles = true;
+  // THE FILES STAY UNLESS THE BOX IS TICKED (journeys 2026-12-25): it opened ticked over a body that
+  // named no file and no size, so a confirmation deleted a download nobody had been shown. What ticking
+  // it removes is named with its size, and what the server keeps whatever the box says is said before
+  // the act, not only in the answer. IN A PARAGRAPH, never a manifest row: a release name is one long
+  // word, a manifest row holds a short label on one line, and the name ran past the dialog's edge at
+  // phone width.
+  let deleteFiles = false;
+  body.push({ type: "paragraph", runs: [{ text: say("filesLead") }] });
+  body.push({
+    type: "paragraph",
+    runs: [{ text: entry.name, strong: true }, { text: say("filesSize", { size: sizeOf(entry.sizeBytes) }) }],
+  });
+  body.push({ type: "paragraph", runs: [{ text: say("filesKeptRule") }] });
   body.push({
     type: "check",
     label: say("deleteFiles"),

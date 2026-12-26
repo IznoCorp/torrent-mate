@@ -46,6 +46,7 @@ export function MediaLibraryFacts({
   ownershipKnown,
   inFlight,
   acquiring = false,
+  acquisitionLeft = false,
   followed,
   followTitle,
   seasons,
@@ -97,6 +98,11 @@ export function MediaLibraryFacts({
    * block then says so under « non », which alone read as « nothing is happening ».
    */
   acquiring?: boolean;
+  /**
+   * Whether that acquisition's download is complete and will never be filed as it stands (its torrent kept
+   * for seeding only, or not this instance's): « en cours » would promise an arrival nothing will bring.
+   */
+  acquisitionLeft?: boolean;
   followed: boolean;
   /** Where the follow stands: read by « Informations », which prints « Suivi » once for the whole sheet. */
   standing: FollowStanding;
@@ -193,7 +199,11 @@ export function MediaLibraryFacts({
             {acquiring ? (
               <div className={keyValueRow()} data-part="key-value" data-line="acquisition">
                 <span>{t("screens.media.acquisition")}</span>
-                <span><Chip tone="info" label={t("screens.media.acquisitionInFlight")} /></span>
+                <span>
+                  {acquisitionLeft
+                    ? <Chip tone="warning" label={t("screens.media.acquisitionNotFiled")} />
+                    : <Chip tone="info" label={t("screens.media.acquisitionInFlight")} />}
+                </span>
               </div>
             ) : null}
             {known !== null ? (

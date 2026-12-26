@@ -39,3 +39,19 @@ describe("a journal row's sentence", () => {
       .toBe("supprimé · depuis l'interface");
   });
 });
+
+// Journeys of 2026-12-25: a line's title comes from the live index, so every past line of a medium deleted since
+// has none — and was named by its path's last segment, a sidecar's file name.
+describe("a journal row about a medium the index no longer holds", () => {
+  it("names the medium's folder, not the sidecar regenerated in it", () => {
+    expect(journalRow(row({ title: null, kind: null, path: "/medias/Nosferatu (1922)/Nosferatu.nfo" })).label)
+      .toBe("Nosferatu (1922)");
+    expect(journalRow(row({ title: null, kind: null, path: "/medias/Nosferatu (1922)/poster.jpg" })).label)
+      .toBe("Nosferatu (1922)");
+  });
+
+  it("still names a deleted folder by its own name", () => {
+    expect(journalRow(row({ op: "delete", title: null, kind: null, path: "/medias/Le Kid (1921)" })).label)
+      .toBe("Le Kid (1921)");
+  });
+});

@@ -107,7 +107,7 @@
       "aliases": "Autres noms acceptés",
       "episode_default_name": "Nom donné à un épisode sans titre",
       "folder_name": "Motif du nom de dossier",
-      "encoding_rules": "Règles d'encodage des noms",
+      "encoding_rules": "Règles d'encodage par genre",
       "allow_synthetic_rename_on_unmatched": "Renommer même sans correspondance",
       "long_title_threshold": "Score de ressemblance exigé pour un titre long (0 à 100)",
       "short_title_length": "Longueur jusqu'à laquelle un titre compte comme court",
@@ -330,7 +330,10 @@
       "newItemAria": "Nouvelle valeur",
       "newItemPlaceholder": "Saisir la valeur à ajouter",
       "undefinedPlaceholder": "non défini",
-      "durationFormat": "format 72h"
+      "durationFormat": "format 72h",
+      "scheduleFormat": "minute heure jour mois jour-de-semaine",
+      "scheduleRefused": "Ce passage n'est pas lisible : il s'écrit en cinq champs, minute, heure, jour du mois, mois et jour de la semaine (« 40 3 * * * » pour tous les jours à 3 h 40). Rien n'a été retenu.",
+      "emptyRow": "Saisissez une valeur avant de valider : une ligne vide n'ajoute rien."
     },
     "topics": {
       "rangement": {
@@ -338,8 +341,8 @@
         "line": "Les disques, les dossiers, et la catégorie dans laquelle chaque média atterrit."
       },
       "nommage": {
-        "title": "Comment ils sont nommés",
-        "line": "Les motifs de renommage et l'encodage des noms de fichiers."
+        "title": "Qualité des fichiers et dossiers de tri",
+        "line": "Les codecs, la résolution, les tailles et les pistes voulus dans la médiathèque, et les sous-dossiers de la zone de tri."
       },
       "acquisition": {
         "title": "Ce qu'on va chercher",
@@ -538,6 +541,7 @@
       "seenMark": "Vue",
       "alertThreshold": "Seuil d'alerte du ratio",
       "floorGuidance": "Le ratio à partir duquel un torrent peut être retiré sans dette envers le tracker — un plancher, pas une cible.",
+      "timeOnlyGuidance": "Sur ce tracker, seule la durée de partage libère un torrent : aucun ratio ne le libère avant.",
       "policyUnset": "Aucune politique réglée pour ce tracker.",
       "policyErrorSubject": "la politique de ce tracker",
       "seeTorrents": "Voir les torrents",
@@ -754,7 +758,8 @@
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
-      "openProfile": "Ouvrir le profil de qualité →"
+      "openProfile": "Ouvrir le profil de qualité →",
+      "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -770,6 +775,8 @@
       "acquisition": "Acquisition",
       "acquisitionInFlight": "en cours",
       "seeAcquisition": "Voir l'acquisition en cours",
+      "acquisitionNotFiled": "téléchargée, non rangée",
+      "seeAcquisitionNotFiled": "Voir pourquoi elle n'est pas rangée",
       "episodesNotDetailed": "Épisodes non détaillés pour cette saison.",
       "seasonUpcoming": "à venir",
       "upcomingEpisodes": "{{count}} à venir · dès le {{date}}",
@@ -1309,8 +1316,8 @@
         "library-catalogue-refresh": "Rafraîchissement du catalogue diffusé",
         "cross-seed-sweep": "Rattrapage du cross-seed"
       },
-      "errorsDetail_one": "{{total}} exécution sur {{over}} · la dernière : {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} exécutions sur {{over}} · la dernière : {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "command": {
         "prime": "Amorce d'un suivi",
         "dispatch": "Rangement sur les disques",
@@ -1537,7 +1544,8 @@
       "loadingNoteMiddle": " La médiathèque se lit dans ",
       "loadingNoteDatabase": "library.db",
       "loadingNoteEnd": ", en local : une page de 24 de plus ne coûte ni quota ni réseau externe. La ligne de compte au-dessus dit toujours combien sont affichés sur le total — §8, on ne cache jamais ce qui manque.",
-      "countShownMiddle": " affichés sur ",
+      "countShown_one": " affiché sur ",
+      "countShown_other": " affichés sur ",
       "countResultOne": " résultat pour « {{query}} »",
       "countResultMany": " résultats pour « {{query}} »",
       "countCategory": " · {{category}}",
@@ -1549,7 +1557,7 @@
       "emptySearchElsewhereLead": "Ce titre n'est peut-être pas chez vous : ",
       "emptySearchElsewhereAction": "ajoutez-le",
       "emptySearchElsewhereEnd": " depuis Acquisition.",
-      "emptyCategoryLead": "Aucun média chargé dans {{category}}.",
+      "emptyCategoryLead": "Aucun média dans {{category}}.",
       "emptyCategoryFallback": "cette vue",
       "emptyCategoryMiddle": "Votre médiathèque en compte ",
       "emptyCategoryEnd": ", mais cette maquette n'embarque que les 260 titres les plus récents — cette catégorie n'y figure pas.",
@@ -1924,7 +1932,7 @@
         },
         "notices": {
           "heading": "Avis",
-          "holds": "Cette liste garde les connexions à votre compte et, pour un administrateur, un démarrage refusé du moteur. Les notifications envoyées sur vos appareils (disque plein, pipeline, acquisitions) n'y sont pas listées.",
+          "holds": "Cette liste garde les connexions par Plex à votre compte et, pour un administrateur, un démarrage refusé du moteur. Une connexion par mot de passe n'y laisse pas d'avis, et les notifications envoyées sur vos appareils (disque plein, pipeline, acquisitions) n'y sont pas listées.",
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
@@ -2036,9 +2044,9 @@
       "bodyBefore": "Rien n'est servi à ",
       "bodyFallback": "/inconnu",
       "bodyAfter": " — un lien a vieilli, ou l'adresse a été retapée. Rien n'est cassé pour autant.",
-      "toAcquisition": "Aller à Acquisition",
       "allPages": "Voir toutes les pages ",
-      "menuLink": "Menu →"
+      "menuLink": "Menu →",
+      "toPage": "Aller à {{page}}"
     },
     "maintenance": {
       "errorSubject": "les commandes de maintenance",
@@ -2317,6 +2325,7 @@
       "showPassword": "Afficher le mot de passe",
       "usePassword": "Utiliser un mot de passe",
       "invalid": "Identifiants invalides",
+      "noAnswer": "Le serveur n'a pas répondu : vos identifiants n'ont pas été vérifiés. Réessayez.",
       "email": "Adresse e-mail",
       "plexPending": "En attente de Plex : confirmez la connexion dans la page Plex qui vient de s'ouvrir.",
       "plexReopen": "Rouvrir la page Plex",
@@ -2378,7 +2387,11 @@
         "lockedOwn": "Votre propre compte : son accès ne se coupe pas d'ici.",
         "cutDone": "Accès de {{name}} coupé : ses sessions sont fermées.",
         "restored": "Accès de {{name}} rétabli : il peut se connecter de nouveau.",
-        "refused": "Le changement d'accès a été refusé."
+        "refused": "Le changement d'accès a été refusé.",
+        "cutHeading": "Couper l'accès de {{name}} ?",
+        "cutBody": "Ses sessions seront fermées à l'instant et ce compte ne pourra plus se connecter. Le même interrupteur rétablit l'accès.",
+        "cutConfirm": "Couper l'accès",
+        "cutCancel": "Annuler"
       },
       "back": "Comptes",
       "required": "obligatoire",
@@ -2716,7 +2729,9 @@
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
         "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
         "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
-        "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque."
+        "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque.",
+        "kept_for_seeding": "Téléchargé, mais gardé pour le partage seul : il ne sera pas rangé tant que son torrent porte cette étiquette dans qBittorrent.",
+        "not_own": "Téléchargé, mais son torrent n'est pas classé pour cette instance dans qBittorrent : il ne sera pas rangé tant qu'il ne l'est pas."
       },
       "lifts": {
         "ratio_below_threshold": "Il repart seul dès que ce ratio atteint {{minimum}}.",
@@ -2746,7 +2761,9 @@
         "plex_match": "match Plex à confirmer",
         "step_error": "étape en échec",
         "queued": "en attente de son tour",
-        "medium_held": "dossier du média occupé par une autre saison"
+        "medium_held": "dossier du média occupé par une autre saison",
+        "kept_for_seeding": "torrent gardé pour le partage seul",
+        "not_own": "torrent hors de cette instance"
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
     },
@@ -3132,6 +3149,13 @@
         "otherOne": "et {{count}} autre",
         "otherMany": "et {{count}} autres",
         "exactly": "Voici exactement ce qui serait supprimé :",
+        "exactlyUnlessOwed": "Voici ce que contiennent les dossiers visés ; le serveur peut garder ceux dont le partage est encore dû :",
+        "owedLead": "Un partage est encore dû sur {{trackers}} pour « {{title}} ».",
+        "owedUntil": " Échéance connue : le {{day}} à {{time}}.",
+        "owedUndated": " Son échéance n'est pas connue.",
+        "owedRulesUnwritten": " Les règles de partage de {{tracker}} ne sont pas renseignées.",
+        "owedServerRules": " Le serveur décide à la suppression s'il garde ce dossier, et le dit.",
+        "owedUnread": "Les obligations de partage n'ont pas pu être lues. Le serveur garde tout dossier dont le partage est encore dû, et dit ensuite ce qu'il a gardé.",
         "videoFiles": "Fichiers vidéo",
         "videoFilesValue": "{{files}} · {{size}}",
         "unread": "non mesuré",
@@ -3323,7 +3347,10 @@
         "body": " quitte qBittorrent",
         "sharedElsewhere": "Les mêmes fichiers sont partagés par un autre torrent : ce partage prend fin aussi.",
         "bodyFiles": ".",
-        "deleteFiles": "Supprimer les fichiers",
+        "filesLead": "Ses fichiers restent sur le disque, sauf si vous cochez la case. La cocher supprime la copie téléchargée :",
+        "filesSize": " — {{size}}",
+        "filesKeptRule": "Même cochée, le serveur garde les fichiers rangés dans la bibliothèque, ceux qu'un autre torrent partage encore et ceux qui sont hors des dossiers de cet environnement.",
+        "deleteFiles": "Supprimer aussi les fichiers téléchargés",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
         "obligation": "Obligation en cours sur {{tracker}}.",
         "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
@@ -3601,29 +3628,29 @@
     },
     "holders": {
       "library": {
-        "read": "Par défaut : Admin, Membre du foyer et Invité Plex.",
+        "read": "Par défaut, tous les rôles le détiennent.",
         "delete": "Par défaut, seul le rôle Admin le détient.",
         "rescrape": "Par défaut, seul le rôle Admin le détient."
       },
       "acquisition": {
-        "request": "Par défaut : Admin, Membre du foyer et Invité Plex.",
-        "follow": "Par défaut : Admin, Membre du foyer et Invité Plex.",
+        "request": "Par défaut : Admin, Membre du foyer et Demandeur.",
+        "follow": "Par défaut : Admin, Membre du foyer et Demandeur.",
         "pilot": {
-          "own": "Par défaut : Admin, Membre du foyer et Invité Plex.",
+          "own": "Par défaut : Admin, Membre du foyer et Demandeur.",
           "any": "Par défaut, seul le rôle Admin le détient."
         },
         "see": {
           "others": "Par défaut, seul le rôle Admin le détient."
         },
         "quality": {
-          "own": "Par défaut : Admin et Membre du foyer."
+          "own": "Par défaut, seul le rôle Admin le détient."
         },
         "pause": {
-          "own": "Par défaut : Admin et Membre du foyer."
+          "own": "Par défaut : Admin, Membre du foyer et Demandeur."
         },
         "reassign": "Par défaut, seul le rôle Admin le détient.",
         "todo": {
-          "view": "Par défaut : Admin et Membre du foyer."
+          "view": "Par défaut : Admin, Membre du foyer et Demandeur."
         }
       },
       "pipeline": {

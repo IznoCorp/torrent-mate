@@ -171,3 +171,19 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   if (follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
   return t("screens.acquisition.notSearchedYet");
 }
+
+// The statuses of a follow that wants nothing: every episode aired is held, and nothing is being looked for.
+const WANTS_NOTHING: ReadonlySet<string> = new Set(["up_to_date", "ended"]);
+
+/**
+ * Whether a follow in this status is looking for nothing.
+ *
+ * A search or a release list asked of such a follow can only answer empty: the engine holds no open ask for it.
+ * The surfaces that offer a search or the releases read this, so neither is offered where it can only disappoint.
+ *
+ * @param status The follow's status, as the server serves it.
+ * @returns True when nothing is sought under it.
+ */
+export function nothingSought(status: string): boolean {
+  return WANTS_NOTHING.has(status);
+}

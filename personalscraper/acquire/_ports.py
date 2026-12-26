@@ -947,8 +947,13 @@ class RequesterSubStore(Protocol):
         min_resolution: int | None,
         active: bool,
         scope: FollowScope | None = None,
+        left_ask: FollowRequester | None = None,
     ) -> bool:
         """Write a follow's requesters, projection and scope in one transaction; return the prior ``active``."""
+        ...
+
+    def left_ask(self, followed_id: int) -> FollowRequester | None:
+        """Return the ask the last requester of a removed follow left with, ``None`` when none is kept."""
         ...
 
     def follows_of(self, account_ids: Iterable[str]) -> list[int]:

@@ -88,6 +88,9 @@ const PIPELINE_STEPS = [
 ];
 
 /** Each count a step records, and the phrase it is said in. */
+/** The counter a command's step records its exit code under. */
+const EXIT_CODE = "rc";
+
 const COUNT_KEYS = [
   ["successCount", "screens.run.succeeded"],
   ["skipCount", "screens.run.skipped"],
@@ -136,6 +139,10 @@ function countsInWords(step: StepTiming, say: Translate): string {
     }
   }
   if (parts.length > 0) return parts.join(" · ");
+  // A COMMAND'S EXIT CODE IS NOT A COUNT OF ITEMS: a maintenance step records `rc` alone, and « aucun élément »
+  // under a pass that walked the whole library denied what it did. It has no line.
+  const names = Object.keys(step.counts ?? {});
+  if (names.length > 0 && names.every((name) => name === EXIT_CODE)) return "";
   return failedBlock ? "" : say("screens.run.nothingCounted");
 }
 
@@ -209,7 +216,8 @@ export function StepRow({
     <li className={runStep()} data-part="run/step" data-step={step.name}>
       <span className={runStepHead()}>
         <span>
-          {t(`screens.run.step.${step.name}`, { defaultValue: step.name })}
+          {/* A COMMAND'S STEP CARRIES THE COMMAND'S ID: named as the command is, never by that id. */}
+          {t(`screens.run.step.${step.name}`, { defaultValue: commandName(step.name) })}
         </span>
         <span data-part="run/step-status">
           {known ? (

@@ -195,3 +195,27 @@ describe("what the panel prints of a run's output", () => {
     expect(drawn(run({ outcome: "success", outputTail: LOG }))).toContain(i18next.t("panels.maintenance.outcome.wroteNothing"));
   });
 });
+
+// Journeys of 2026-12-25: right after a trial the panel drew the same run's output twice, under « Lancer pour de
+// vrai » and again under « Terminée à blanc ».
+describe("the outcome of the run that is the open trial", () => {
+  it("leaves the output to the block above, and still says what became of the run", async () => {
+    const { trialDrawnAbove } = await import("./trial");
+    const read = { degraded: false, trial: { runUid: "u1", endedAt: 1_000_000, output: "42 orphans" } };
+    expect(trialDrawnAbove(read, "u1", 1_000_000 + 60_000)).toBe(true);
+    const value = run({ outcome: "success", dryRun: true, outputTail: "42 orphans" });
+    const html = renderToStaticMarkup(createElement(CommandOutcomeView, { uid: "u1", run: value, outputAbove: true }));
+    expect(html).not.toContain("42 orphans");
+    expect(html).not.toContain('data-part="maintenance/outcome-output"');
+    expect(html).toContain('data-part="maintenance/outcome-said"');
+  });
+
+  it("draws the output itself when the run is not the open trial", async () => {
+    const { trialDrawnAbove, TRIAL_VALID_MS } = await import("./trial");
+    const read = { degraded: false, trial: { runUid: "u1", endedAt: 1_000_000, output: "42 orphans" } };
+    expect(trialDrawnAbove(read, "u2", 1_000_000 + 60_000)).toBe(false);
+    expect(trialDrawnAbove(read, "u1", 1_000_000 + TRIAL_VALID_MS + 1)).toBe(false);
+    expect(trialDrawnAbove(undefined, "u1", 0)).toBe(false);
+    expect(drawn(run({ outcome: "success", dryRun: true, outputTail: "42 orphans" }))).toContain("42 orphans");
+  });
+});

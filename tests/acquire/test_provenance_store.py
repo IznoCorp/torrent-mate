@@ -369,7 +369,7 @@ class TestMigration012RunLinkage:
         conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 47  # latest: 047 wanted_outage_streak_carried
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 48  # latest: 048 follow_left_ask
 
 
 class TestRunLinkage:

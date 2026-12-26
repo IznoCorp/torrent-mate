@@ -71,19 +71,30 @@ export function publishBarHeight(changed: () => void): void {
 // kept its last control UNDER the bar — C1's reader, 2026-09-30, on Réglages
 // and on Trackers. A measurement for the same reason as the tab bar's: the bar
 // wraps at 320 px. ONE publisher, like that one.
+//
+// THE LIBRARY'S SELECTION BAR IS THE SLOT'S OTHER OCCUPANT, AND THE SAME RESERVE.
+// In selection mode the tab bar is hidden, so its published height falls to zero,
+// and the bar that replaces it published none: the port reserved a bare margin
+// under a bar taller than it, and the grid's last row ended beneath « Annuler ·
+// Supprimer » (journeys 2026-12-25). The two never show together — the save bar
+// is drawn over the pages that hold edits, the selection bar over the library —
+// so one property carries whichever the slot draws.
 let saveBarObserver: ResizeObserver | null = null;
 
+/** The bars the bottom slot draws over the port: the settings' save bar, the library's selection bar. */
+const SLOT_BARS = '#savebar, [data-part="selection/bar"]';
+
 /**
- * Publishes the save bar's measured height — zero while it is not drawn — and
- * keeps it current while it is.
+ * Publishes the measured height of the bar the bottom slot draws — zero while it
+ * draws none — and keeps it current while it is drawn.
  *
- * Called from the bottom slot's layout effect whenever the bar comes or goes,
+ * Called from the bottom slot's layout effect whenever a bar comes or goes,
  * so the value is the drawn bar's, before the paint.
  */
 export function publishSaveBarHeight(): void {
   saveBarObserver?.disconnect();
   saveBarObserver = null;
-  const bar = document.querySelector<HTMLElement>("#savebar");
+  const bar = document.querySelector<HTMLElement>(SLOT_BARS);
   const publish = () => {
     const height = bar ? Math.ceil(bar.getBoundingClientRect().height) : 0;
     const cur =

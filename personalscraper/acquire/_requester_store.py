@@ -23,6 +23,24 @@ from personalscraper.acquire._store_rows import _row_to_requester
 from personalscraper.acquire.domain import FollowRequester, FollowScope
 
 
+def _ask_json(ask: FollowRequester) -> dict[str, object]:
+    """The keys of an ask kept on its follow's row.
+
+    Args:
+        ask: The requester's ask.
+
+    Returns:
+        Its account, how it asked, its floor, its pause and its date.
+    """
+    return {
+        "account_id": ask.account_id,
+        "via": ask.via,
+        "floor": ask.floor,
+        "paused": ask.paused,
+        "since": ask.since,
+    }
+
+
 class _RequesterSubStore:
     """Writer + reader for the ``acquisition_requester`` table."""
 
@@ -125,6 +143,7 @@ class _RequesterSubStore:
         min_resolution: int | None,
         active: bool,
         scope: FollowScope | None = None,
+        left_ask: FollowRequester | None = None,
     ) -> bool:
         """Write a follow's requesters and what they put in force, in one transaction.
 
@@ -142,6 +161,8 @@ class _RequesterSubStore:
             active: Whether the engine takes work for the follow.
             scope: The row's new scope (a request followed, a removed row asked as a request,
                 DESIGN § 2.7), written in the same transaction; ``None`` keeps it.
+            left_ask: The ask the last requester left with, kept on a removed row (migration 048).
+                ``None`` keeps what a removed row holds; a standing row holds none, whatever is given.
 
         Returns:
             The row's ``active`` flag BEFORE the write.
@@ -188,12 +209,40 @@ class _RequesterSubStore:
                 profile = json.loads(profile_json) if profile_json else {}
                 profile["min_resolution"] = min_resolution
                 profile_json = json.dumps(profile)
+            kept = None if left_ask is None else json.dumps(_ask_json(left_ask))
             self._conn.execute(
                 "UPDATE followed_series SET active = ?, removed_at = ?, quality_profile_json = ?, "
-                "scope = COALESCE(?, scope) WHERE id = ?",
-                (1 if active else 0, removed_at, profile_json, scope, followed_id),
+                "scope = COALESCE(?, scope), "
+                "left_ask_json = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(?, left_ask_json) END WHERE id = ?",
+                (1 if active else 0, removed_at, profile_json, scope, removed_at, kept, followed_id),
             )
         return was_active
+
+    def left_ask(self, followed_id: int) -> FollowRequester | None:
+        """Return the ask the last requester of a removed follow left with.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+
+        Returns:
+            The ask, or ``None`` when the row keeps none (a standing follow, a follow removed
+            before migration 048, an unknown row, or a value that does not read as an ask).
+        """
+        row = self._conn.execute("SELECT left_ask_json FROM followed_series WHERE id = ?", (followed_id,)).fetchone()
+        if row is None or row[0] is None:
+            return None
+        try:
+            held = json.loads(row[0])
+            return FollowRequester(
+                followed_id=followed_id,
+                account_id=str(held["account_id"]),
+                via=held["via"],
+                floor=None if held["floor"] is None else int(held["floor"]),
+                paused=bool(held["paused"]),
+                since=int(held["since"]),
+            )
+        except (ValueError, KeyError, TypeError):
+            return None
 
     def follows_of(self, account_ids: Iterable[str]) -> list[int]:
         """Return the follows any of the given accounts asked for.

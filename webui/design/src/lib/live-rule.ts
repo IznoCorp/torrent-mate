@@ -19,8 +19,8 @@
  *
  * A KEY IS A PREFIX into the cache, and its width is a decision. One element
  * too short covers siblings nobody listed — it compiles, its types agree, and
- * nothing but a measurement against the cache tells the difference. R91 is that
- * measurement.
+ * nothing but a measurement against the cache tells the difference. The unit
+ * tests of `app/live-updates.test.ts` read what each event refreshes.
  */
 export type LiveRule = {
   /** The event types, spelled as the backend's own class names. */
@@ -45,10 +45,10 @@ export type LiveRule = {
    * What an event this rule IS about looks like.
    *
    * REQUIRED WHEREVER `when` IS, and declared beside it so the two cannot
-   * drift. A predicate with no example is untestable: R91 drives every rule by
+   * drift. A predicate with no example is untestable: a rule is driven by
    * emitting an event of its type, and against an empty payload a predicate
    * refuses — so the rule would read as « declared and nothing moved » and the
-   * measurement would be about the harness rather than the map. The example is
+   * measurement would be about the test rather than the map. The example is
    * the smallest payload the predicate accepts.
    */
   sample?: Record<string, string>;
@@ -70,10 +70,10 @@ export type LiveExemptions = {
   /**
    * Addresses this feature READS that no event refreshes.
    *
-   * THE OTHER HALF OF COMPLETENESS, and it is the half R91 cannot see. That
-   * rule holds the implementation against the DECLARATION — measured, not
-   * assumed: pointing an event at the wrong key leaves every per-rule hold
-   * green, because the key it expects is read from the same file the mistake is
+   * THE OTHER HALF OF COMPLETENESS, and it is the half a measurement of the
+   * rules cannot see. Such a measurement holds the implementation against the
+   * DECLARATION: pointing an event at the wrong key leaves it green, because
+   * the key it expects is read from the same file the mistake is
    * in. What catches a surface that has quietly stopped being refreshed is this
    * list: every address a feature's `queries.ts` reads is named by a rule or
    * named here, and `check-live-relay.py --arm map-completeness` refuses one

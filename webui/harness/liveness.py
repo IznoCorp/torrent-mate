@@ -51,7 +51,7 @@ WHAT IT DOES NOT READ, said before what it does:
 
   - It does not read the DRAWN states. R92 reads those, by their text and their
     control. This rule reads the condition the drawing is derived from.
-  - It does not read what an event refreshes. That is R91's.
+  - It does not read what an event refreshes.
   - It does not prove a REAL browser goes half-open. Nothing can, in a harness;
     what is proved is that the client survives a socket that stops speaking,
     which is the behaviour a half-open socket produces.

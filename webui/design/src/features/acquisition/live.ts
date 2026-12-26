@@ -73,6 +73,19 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "too: a removed follow's waiting cards leave it, a restored one's come back",
   },
   {
+    types: ["RunSettled"],
+    keys: [FOLLOWED_KEY, QUEUE_KEY],
+    // A FOLLOW'S FIRST DETECTION IS ASKED AT ITS CREATION AND ENDS LATER: the follow is read again when the write
+    // answers, while that run is still queued, and it reads « verifying ». A detection that finds nothing to want
+    // emits no other event, so its settlement is the only moment the status is known to have moved.
+    when: (data) => data.kind === "acquisition",
+    sample: { kind: "acquisition" },
+    because:
+      "a detection, a search or a grab that ended changes what a follow reads (« verifying » gives way to its "
+      + "verdict, a search's outcome lands) and what waits in the queue; the run that found nothing emits no other "
+      + "event, and the card kept « Vérification en cours » until the page was loaded again",
+  },
+  {
     types: ["AcquisitionChanged"],
     keys: [FOLLOWED_KEY, QUEUE_KEY],
     because:

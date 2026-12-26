@@ -47,6 +47,15 @@ export function useFollowOf(title: string): Schemas["Follow"] | undefined {
   return useFollows()?.find((one) => one.title === title);
 }
 
+/**
+ * Whether the follows were read.
+ *
+ * @returns True once the follows' read answered, whatever it holds.
+ */
+export function useFollowsRead(): boolean {
+  return useFollows() !== undefined;
+}
+
 /** The follow a quality screen is about, and whether its address names more than one. */
 export type FollowAt = {
   /** The follow, or undefined when none answers or several do. */

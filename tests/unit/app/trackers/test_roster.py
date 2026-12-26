@@ -125,6 +125,14 @@ def test_a_tracker_with_no_client_reads_disabled_for_that_reason(test_config: Co
     assert [name for name, tracker in roster.items() if tracker.disabled == no_client] == ["lacale"]
 
 
+def test_a_tracker_with_no_client_never_says_it_publishes_no_ratio(test_config: Config, stores: Stores) -> None:
+    """Journeys 2026-12-25: lacale read « Ce tracker ne publie pas le ratio du compte » for want of a client."""
+    tracker = _read(config_with(test_config), stores)["lacale"]
+
+    assert tracker.figures is None
+    assert tracker.ratio_unknown_reason is RatioUnknownReason.SWITCHED_OFF
+
+
 def test_an_unknown_account_carries_no_figure_and_no_trend(test_config: Config, stores: Stores) -> None:
     """No reading means UNKNOWN: ``figures`` and ``trend`` are absent, never zero."""
     tracker = _read(config_with(test_config), stores)["c411"]

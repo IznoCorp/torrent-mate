@@ -225,8 +225,10 @@ def test_each_right_is_read_from_the_operations_it_follows() -> None:
 def test_the_rights_a_few_events_ask() -> None:
     """The table's anchors, so a change of derivation shows."""
     assert EVENT_RIGHTS["RatioMeasured"] == holds(Right.TRACKERS_VIEW)
-    # A re-scrape's settlement refreshes the media sheet too (row 534, D16): a library reader receives it.
-    assert EVENT_RIGHTS["RunSettled"] == AnyOf(frozenset({Right.LIBRARY_READ, Right.SYSTEM_VIEW}))
+    # An acquisition run's settlement refreshes the follows and the queue, reads any signed-in account
+    # holds: every account receives it, and only its ``kind`` leaves the server (``EVENT_FIELDS``).
+    assert EVENT_RIGHTS["RunSettled"] == SignedIn()
+    assert EVENT_FIELDS["RunSettled"] == ("kind",)
     assert EVENT_RIGHTS["LibraryScanCompleted"] == AnyOf(frozenset({Right.LIBRARY_READ, Right.SYSTEM_VIEW}))
     assert EVENT_RIGHTS["ConfigurationChanged"] == AnyOf(
         frozenset({Right.CONFIGURATION_VIEW, Right.TRACKERS_VIEW, Right.SYSTEM_VIEW})

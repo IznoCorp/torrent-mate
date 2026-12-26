@@ -40,8 +40,10 @@ export function BottomSlot(): ReactElement {
   // A PENDING EDIT IS A STORE BUMP: the count is re-read at each one.
   const waiting = useStoreContent(() => pendingEdits()?.waiting() ?? 0);
   const saveBarShown = holdsEdits && waiting > 0;
+  // THE SELECTION BAR COMES AND GOES WITH THE MODE AND THE PAGE (`features/library/selection-bar.tsx`).
+  const selecting = useStoreContent((content) => content.state.selMode === true);
   // The port reserves the bar's height while it shows, so nothing sits under it.
-  useLayoutEffect(() => publishSaveBarHeight(), [saveBarShown]);
+  useLayoutEffect(() => publishSaveBarHeight(), [saveBarShown, selecting, page]);
   return (
     <>
       <SelectionBar />

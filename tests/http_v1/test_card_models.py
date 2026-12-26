@@ -23,6 +23,7 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     Stage,
     StageState,
+    StageWait,
     StagingBuckets,
 )
 from personalscraper.http_v1.models.cards import QueueCardModel
@@ -317,3 +318,22 @@ def test_a_replacement_s_card_is_served_replacing_and_another_leaves_it_out() ->
 
     assert said.model_dump(by_alias=True, exclude_unset=True)["replacing"] is True
     assert "replacing" not in silent.model_dump(by_alias=True, exclude_unset=True)
+
+
+@pytest.mark.parametrize("reason", [StageWait.KEPT_FOR_SEEDING, StageWait.NOT_OWN])
+def test_a_complete_download_the_triage_keeps_serves_its_reason_on_arrived(reason: StageWait) -> None:
+    """« arrivé » waiting for a hand names the triage's reason, dated by the download's completion."""
+    stage = Stage(LadderRung.ARRIVED, StageState.WAITING, reason=reason, resumes=Resumes.HAND, blocked_since=40)
+
+    body = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["ladder"] == [
+        {
+            "rung": "arrived",
+            "state": "waiting",
+            "at": None,
+            "reason": reason.value,
+            "blockedSince": 40.0,
+            "resumes": "hand",
+        }
+    ]

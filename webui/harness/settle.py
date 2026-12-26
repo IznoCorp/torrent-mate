@@ -57,8 +57,8 @@ WHAT IT DOES NOT READ, said before what it does:
     a line exists, which is not the same as a rule certifying it works.
   - It does not read whether a SURFACE waits. No surface fetches yet. That is
     phase 5's, and it is written into the plan rather than assumed.
-  - It does not read what a delivery INVALIDATES. That is R91's, measured
-    against the query cache itself; this rule reads only whether the signal
+  - It does not read what a delivery INVALIDATES;
+    this rule reads only whether the signal
     knows a delivery is in flight. A rule holding both would answer two
     questions and answer neither clearly.
   - It does not read a real network. The seam replaces `fetch` in process

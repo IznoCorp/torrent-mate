@@ -8,7 +8,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import FR from "../../i18n/fr.json";
-import { secondaryActions } from "./follow-actions";
+import { primaryAction, secondaryActions } from "./follow-actions";
 import type { FollowFacts } from "./follow-facts";
 
 vi.mock("../../lib/shell-doors", () => ({
@@ -41,7 +41,8 @@ function pauseAct(kind: string, status: string, requesters?: { id: string; name:
     takeAcquisitionId: null, setAside: false, hasSheet: false, followOffer: null, fraction: null, origin: null,
     journey: TITLE,
   } as unknown as FollowFacts;
-  const act = secondaryActions(facts).find((one) => one !== null && "pause" in (one.target ?? {}));
+  // A PAUSED FOLLOW IS LED BY ITS RESUME, offered once: the act is the panel's first or one of the others.
+  const act = [primaryAction(facts), ...secondaryActions(facts)].find((one) => one !== null && "pause" in (one.target ?? {}));
   if (act === null || act === undefined) throw new Error("the panel offers no pause act");
   return act;
 }

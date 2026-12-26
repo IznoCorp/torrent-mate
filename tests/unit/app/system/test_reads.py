@@ -1133,6 +1133,46 @@ def test_a_boundary_the_scheduler_skipped_is_no_lateness_for_a_job_never_asked(
     assert (fact.last_at, fact.last_run_uid, fact.state) == (five_days_ago, "detect", "on_time")
 
 
+def test_a_job_switched_back_on_is_not_late_for_the_boundaries_it_was_off(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Journeys of 2026-12-25: a job asked days ago, then switched off and back on, read late for good.
+
+    The scheduler moved its boundary to the moment the job came back and owes nothing before it; the read
+    looked at that boundary only for a job never asked, so the pass asked five days ago made today's boundary
+    read as missed until the next one ran.
+    """
+    _supervisor_up(store, clock)
+    five_days_ago = datetime(2026, 3, 13, 3, 0).timestamp()
+    _run_row(config, "detect", five_days_ago, command="follow-detect")
+    store.schedules.save(ScheduleState("follow-detect", clock.now - 60, five_days_ago + 1, RunUid("detect")))
+
+    fact = _facts(_reads(config, store, clock, _SCHEDULER_ON))["follow-detect"]
+
+    assert (fact.last_at, fact.state) == (five_days_ago, "on_time")
+
+
+def test_a_boundary_skipped_or_refused_since_the_last_ask_reads_late(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A job asked once whose later boundary the scheduler wrote as passed without asking is late.
+
+    ``scheduler.missed`` and ``scheduler.ask_refused`` both write the cron's own boundary as handled and ask
+    nothing: a due pass did not run. Only a boundary MOVED to an instant that is no boundary of the cadence
+    (the job switched back on, another cadence) declares the past not owed; read for both, an instance that
+    refused the scheduler's asks for days showed every job on time.
+    """
+    _supervisor_up(store, clock)
+    five_days_ago = datetime(2026, 3, 13, 3, 0).timestamp()
+    _run_row(config, "detect", five_days_ago, command="follow-detect")
+    todays_boundary = datetime(2026, 3, 18, 3, 0).timestamp()
+    store.schedules.save(ScheduleState("follow-detect", todays_boundary, five_days_ago + 1, RunUid("detect")))
+
+    fact = _facts(_reads(config, store, clock, _SCHEDULER_ON))["follow-detect"]
+
+    assert (fact.last_at, fact.state) == (five_days_ago, "late")
+
+
 def test_a_pass_asked_since_the_boundary_is_on_time(config: Config, store: AppStore, clock: _Clock) -> None:
     """Asked and still waiting: not late, whatever the last run says."""
     _supervisor_up(store, clock)

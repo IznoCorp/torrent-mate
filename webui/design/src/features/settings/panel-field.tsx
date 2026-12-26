@@ -12,10 +12,11 @@
 // above it.
 import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
-import { addListItem, changeSetting, rawValue } from "./pending-edits";
+import { addListItem, rawValue } from "./pending-edits";
 import { SETTINGS_STATE } from "./state";
-import { fileName, typedValue } from "./state";
+import { fileName } from "./state";
 import { settingIdentifier } from "./catalog";
+import { fileTypedText } from "./typed-commit";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
 import { settingLabel, unitOf } from "../../features/settings/labels";
@@ -190,13 +191,8 @@ function FieldBlock({
         // was first drawn for.
         ref={(element) => {
           if (!element) return;
-          const commit = () => {
-            changeSetting(id, typedValue(setting, element.value));
-            // REDRAWN THROUGH THE SEAM: the producer is this feature's
-            // now, and the panel is re-opened by kind rather than by a function
-            // the engine published.
-            panel.produce("setting", id);
-          };
+          // ONE ACT WITH « VALIDER » (`typed-commit.ts`): filed, or refused and said, and the panel re-produced.
+          const commit = () => fileTypedText(setting, id, element.value);
           element.addEventListener("change", commit);
           return () => element.removeEventListener("change", commit);
         }}
@@ -205,6 +201,8 @@ function FieldBlock({
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
         <span className={fieldUnit()}>{t("settings.field.durationFormat")}</span>
+      ) : setting.type === "schedule" ? (
+        <span className={fieldUnit()}>{t("settings.field.scheduleFormat")}</span>
       ) : null}
     </div>
   );

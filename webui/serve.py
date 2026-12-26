@@ -574,7 +574,8 @@ def login_page(
         f"{pwa_head(DESIGN_ROOT, environment)}"
         '<link rel="stylesheet" href="/login.css">'
         f"</head><body>{markup}"
-        f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to)}{doors_script(catalogue)}</body></html>"
+        f"{STARTUP_SWITCH}{v1_door.sign_in_script(return_to, catalogue['screens']['gate']['noAnswer'])}"
+        f"{doors_script(catalogue)}</body></html>"
     ).encode()
 
 

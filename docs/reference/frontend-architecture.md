@@ -802,7 +802,7 @@ the interface exposes, the operator judges. The backend's share is recorded in
 
 **Reshaped 2026-09-27 (organisation ruling 18, round 9 Q7).** The « release » action IS the gesture
 the operator described, not a verb of its own: **« Retirer de qBittorrent »**, on the torrent's
-qBittorrent entry, files deleted by default and decheckable, a confirmation naming every shared
+qBittorrent entry, files kept unless the box is ticked, a confirmation naming every shared
 consequence and every tracker with a running obligation when files ARE deleted. An obligation ends
 when its torrent leaves qBittorrent, by this gesture or by the operator's own hand outside the
 interface; its trace lives in Système's history (ruling 12), never a second « released » list.
@@ -829,7 +829,7 @@ free slot.
 **Done when.** The map's DOIT-13 row and DOIT-2's row (all three deferral kinds — ratio, space,
 missing content, F14) read `served` with a rule; the reads are called and mocked (seeded from the
 running backend's shapes, D7); the alert-threshold key and the removal operation are in the demands
-register; the events are claimed by a rule (R91's fan-out); the ratio shown is the tracker's
+register; the events are claimed by a live rule; the ratio shown is the tracker's
 (NE-DOIT-PAS-1, held by the mock's own value, never a local computation, and computed on the
 torrent's own size for a cross-seeded entry); the ranking editor reads, saves and previews live, and
 the quality screen's toast is gone (B-298).

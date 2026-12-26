@@ -38,7 +38,7 @@ R-L16bis-f — the swipe removes only through its confirmation:
     « Confirmer »; « Annuler » removes nothing;
 12. `torrent-swipe-remove` rests with the right drawer open.
 
-RE-AIMED OUT LOUD — the successor of `trackers_page.py`, `trackers_removal.py`,
+RE-AIMED OUT LOUD — the successor of `trackers_page.py`,
 `trackers_roster.py`, `follow_offered.py` and `paths_to_sheets.py` reads of the old
 row: its title was a text button to the sheet (`torrents/title`), now the poster
 and `card/title`; its « Retirer de qBittorrent » a text button on the row, now the

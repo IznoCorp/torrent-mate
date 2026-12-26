@@ -62,14 +62,16 @@ def test_the_owner_signs_in_with_the_password(app_server: AppServer, context: Br
 
 
 def test_a_wrong_password_keeps_the_gate(app_server: AppServer, context: BrowserContext) -> None:
-    """A refused password leaves the visitor on the sign-in page, which says it, with no session."""
+    """A refused password is said in place: the page stays, the e-mail typed is kept, and no session opens."""
     page = context.new_page()
     page.goto(app_server.origin + "/")
 
     status = _submit_password(page, OWNER_EMAIL, OWNER_PASSWORD + " wrong")
 
     assert status == 401
-    page.wait_for_url("**/?refus=1*")
+    page.locator("#loginerr").wait_for(state="visible")
     assert page.locator(_GATE).is_visible()
-    assert page.locator("#loginerr").is_visible()
+    assert "refus" not in page.url
+    assert page.locator('#loginform input[name="username"]').input_value() == OWNER_EMAIL
+    assert page.locator('#loginform input[name="password"]').input_value() == ""
     assert not any(cookie["name"] == "tm_v1_session" for cookie in context.cookies())

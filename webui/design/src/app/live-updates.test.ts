@@ -85,3 +85,19 @@ describe("a re-scrape's settlement (row 534, D16)", () => {
     expect(refreshedBy("RunSettled", { kind })).not.toContain(SHEETS);
   });
 });
+
+// Journeys of 2026-12-25: a follow's first detection settles after the follow was read, and emits nothing else
+// when it wants nothing — the card kept « verifying » until the page was loaded again.
+describe("an acquisition run's settlement", () => {
+  const FOLLOWED = "/api/v1/acquisition/followed";
+
+  it("reads the follows and the queue again", () => {
+    const refreshed = refreshedBy("RunSettled", { kind: "acquisition" });
+    expect(refreshed).toContain(FOLLOWED);
+    expect(refreshed).toContain(QUEUE);
+  });
+
+  it.each(["pipeline", "maintenance", "rescrape"])("leaves the follows alone when the run that settled was a %s", (kind) => {
+    expect(refreshedBy("RunSettled", { kind })).not.toContain(FOLLOWED);
+  });
+});

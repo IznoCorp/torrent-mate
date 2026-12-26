@@ -107,6 +107,10 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readMediaSheet",
             "readMediaSeasons",
             "readMediaFiles",
+            # An acquisition run that ended (a detection, a search, a grab) moves what a follow reads
+            # and what waits in the queue, and a run that found nothing emits no other event.
+            "readFollows",
+            "readAcquisitionQueue",
         ),
         "WatcherRunTriggered": ("readSchedulers", "readPipelineHistory", "readLocks"),
         "BackfillStarted": ("readSchedulers", "readPipelineHistory", "readLocks"),

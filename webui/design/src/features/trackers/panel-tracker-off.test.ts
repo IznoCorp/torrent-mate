@@ -15,7 +15,7 @@ vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   icons: {},
 }));
 
-const { policyActions, reachabilityLines } = await import("./panel-tracker");
+const { policyActions, policyNote, reachabilityLines, seedTimeOnly } = await import("./panel-tracker");
 
 const on = { ...(TRACKERS[0] as unknown as Tracker), enabled: true, disabled: null, reachable: true, unreachableSince: null };
 const offByOperator: Tracker = { ...on, enabled: false, disabled: { by: "operator", reason: null, since: null } as Tracker["disabled"] };
@@ -51,5 +51,40 @@ describe("a tracker's policy rows", () => {
   it("are found under the tracker's file as before", () => {
     const rows = policyActions(on.name, [{ file: "tracker", key, type: "number", raw: 1, precision: 1 }] as Setting[]);
     expect(rows.map((row) => row.target)).toEqual([{ setting: `tracker:${key}` }]);
+  });
+});
+
+describe("the policy of a tracker whose obligations seed time alone meets", () => {
+  // Journeys 2026-12-25, draupnirr and v3x: `seed_time_only` is on, no `min_ratio` is written, and the panel
+  // drew « Ratio plancher : 1,0 » (the catalogue's default) under « le ratio à partir duquel un torrent peut
+  // être retiré sans dette ».
+  const economy = `tracker.providers.${on.name}.economy`;
+  const settings = (timeOnly: boolean) => [
+    { file: "tracker", key: `${economy}.min_ratio`, type: "number", raw: 1, precision: 1 },
+    { file: "tracker", key: `${economy}.min_seed_time`, type: "duration", raw: 259200 },
+    { file: "tracker", key: `${economy}.seed_time_only`, type: "boolean", raw: timeOnly },
+  ] as Setting[];
+  // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
+  const TIME_ONLY = "seule la durée de partage libère un torrent"; // french-ok: the time-only note, as rendered
+  const FLOOR = "Le ratio à partir duquel un torrent peut être retiré sans dette"; // french-ok: the floor's note
+
+  it("draws no ratio floor: no ratio frees a torrent there", async () => {
+    await i18next.changeLanguage("fr");
+    expect(seedTimeOnly(on.name, settings(true))).toBe(true);
+    expect(policyActions(on.name, settings(true)).map((row) => row.target)).toEqual([
+      { setting: `tracker:${economy}.min_seed_time` },
+    ]);
+    expect(policyNote([], 1, true)).toContain(TIME_ONLY);
+    expect(policyNote([], 1, true)).not.toContain(FLOOR);
+  });
+
+  it("keeps the ratio floor and its note on a tracker a ratio frees too", async () => {
+    await i18next.changeLanguage("fr");
+    expect(seedTimeOnly(on.name, settings(false))).toBe(false);
+    expect(policyActions(on.name, settings(false)).map((row) => row.target)).toEqual([
+      { setting: `tracker:${economy}.min_ratio` },
+      { setting: `tracker:${economy}.min_seed_time` },
+    ]);
+    expect(policyNote([], 2, false)).toContain(FLOOR);
   });
 });

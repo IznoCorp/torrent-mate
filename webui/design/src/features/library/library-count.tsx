@@ -67,7 +67,7 @@ export function CountLine(): ReactElement {
       {query === "" ? (
         <>
           <b>{shown}</b>
-          {t("screens.library.countShownMiddle")}
+          {t("screens.library.countShown", { count: shown })}
           <b>{universe}</b>
           {suffix}
         </>

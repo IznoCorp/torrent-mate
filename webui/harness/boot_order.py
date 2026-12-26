@@ -55,8 +55,7 @@ WHAT THIS RULE DOES NOT READ, said before it says what it does:
     rendering; this rule holds only that the pieces are called in order.
   - It does not read the engine's own boot writes. Those are `bridge.py`'s.
   - It does not read whether the relay CONNECTS, or what an event refreshes.
-    Those are R93's and R91's, in a browser, against a real socket and a real
-    cache. This rule reads the order of the call sites and nothing else.
+    The first is R93's, in a browser, against a real socket. This rule reads the order of the call sites and nothing else.
   - It reads the ORDER of the call sites, not the order they EXECUTE in. A
     conditional wrapping one of them would satisfy this rule and change the
     boot — so the rule also refuses a call site that is not at the top level
