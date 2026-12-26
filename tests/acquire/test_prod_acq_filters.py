@@ -611,28 +611,52 @@ class _Registry:
         return {}
 
 
-class TestSpinOffIsNotTheParent:
-    """Row 798: a release named after a spin-off is not taken for the followed parent show."""
+class TestAddedWordsNeverRefuseTheShow:
+    """Words a release adds to the followed show's title never refuse it (row 798).
+
+    A French programme's releases carry the season's place, its subtitle, its number or the country
+    beside the show's title; no spelling rule tells those words from a spin-off's name, so none refuses.
+    """
 
     @pytest.mark.parametrize(
-        ("release", "parent"),
+        ("release", "season", "episode", "titles"),
         [
-            ("NCIS.Sydney.S01E03.MULTi.1080p.WEB.H264", "NCIS"),
-            ("NCIS.Origins.S01E03.VFF.1080p.WEB.H264", "NCIS"),
-            ("Vikings.Valhalla.S01E03.MULTi.1080p.WEB.H264", "Vikings"),
-            ("Dexter.New.Blood.S01E03.MULTi.1080p.WEB.H264", "Dexter"),
-            ("The.Rookie.Feds.S01E03.VFF.1080p.WEB.H264", "The Rookie"),
-            ("The.Walking.Dead.Daryl.Dixon.S01E03.MULTi.1080p.WEB.H264", "The Walking Dead"),
-            ("9-1-1.Lone.Star.S01E03.MULTi.1080p.WEB.H264", "9-1-1"),
-            ("Criminal.Minds.Evolution.S01E03.MULTi.1080p.WEB.H264", "Criminal Minds"),
+            ("Koh.Lanta.Cambodge.S18E03.FRENCH.1080p.WEB.H264-GRP", 18, 3, ["Koh-Lanta", "Koh-Lanta"]),
+            ("Koh.Lanta.Fidji.S18E03.FRENCH.1080p.WEB.H264-GRP", 18, 3, ["Koh-Lanta", "Koh-Lanta"]),
+            ("Koh.Lanta.Le.Totem.Maudit.S23E03.FRENCH.1080p.WEB.H264-GRP", 23, 3, ["Koh-Lanta", "Koh-Lanta"]),
+            (
+                "Pekin.Express.Duos.De.Choc.S14E03.FRENCH.1080p.WEB.H264-GRP",
+                14,
+                3,
+                ["Pekin Express", "Pekin Express"],
+            ),
+            (
+                "Pekin.Express.La.Route.Des.Tribus.S19E03.FRENCH.1080p.WEB.H264-GRP",
+                19,
+                3,
+                ["Pekin Express", "Pekin Express"],
+            ),
+            ("Top.Chef.Saison.15.S15E03.FRENCH.1080p.WEB.H264-GRP", 15, 3, ["Top Chef", "Top Chef"]),
+            ("Top.Chef.FRA.S15E03.FRENCH.1080p.WEB.H264-GRP", 15, 3, ["Top Chef", "Top Chef"]),
+            ("Top.Chef.France.S15E01.FRENCH.1080p.WEB.H264-GRP", 15, 1, ["Top Chef", "Top Chef"]),
+            (
+                "Star.Academy.Saison.12.S12E03.FRENCH.1080p.WEB.H264-GRP",
+                12,
+                3,
+                ["Star Academy", "Star Academy"],
+            ),
+            ("Mask.Singer.France.S01E03.FRENCH.1080p.WEB.H264-GRP", 1, 3, ["Mask Singer", "Mask Singer"]),
+            ("Lego.Masters.France.S01E03.FRENCH.1080p.WEB.H264-GRP", 1, 3, ["Lego Masters", "LEGO Masters"]),
         ],
     )
-    def test_a_spin_off_episode_and_pack_are_refused(self, release: str, parent: str) -> None:
-        """The parent's title followed by a subtitle names another show."""
-        pack = release.replace("S01E03", "S01")
+    def test_a_release_naming_its_season_or_country_is_kept(
+        self, release: str, season: int, episode: int, titles: list[str]
+    ) -> None:
+        """The episode and the season pack of the followed show are kept, both titles known."""
+        pack = release.replace(f"S{season:02d}E{episode:02d}", f"S{season:02d}")
 
-        assert filter_to_episode([_result(release)], 1, 3, titles=[parent, parent]) == []
-        assert filter_to_season([_result(pack)], 1, titles=[parent, parent]) == []
+        assert _titles(filter_to_episode([_result(release)], season, episode, titles=titles)) == [release]
+        assert _titles(filter_to_season([_result(pack)], season, titles=titles)) == [pack]
 
     @pytest.mark.parametrize(
         ("release", "titles"),
@@ -648,26 +672,8 @@ class TestSpinOffIsNotTheParent:
             ("Suits.LA.S01E03.VFF.1080p.WEB.H264", ["Suits", None]),
         ],
     )
-    def test_the_show_itself_is_kept(self, release: str, titles: list[str | None]) -> None:
+    def test_a_country_a_year_a_prefix_or_the_own_subtitle_is_kept(
+        self, release: str, titles: list[str | None]
+    ) -> None:
         """A country, a year, a studio's prefix or the follow's own subtitle name the same show."""
         assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]
-
-    @pytest.mark.parametrize(
-        ("release", "titles"),
-        [
-            ("Top.Chef.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Top Chef", "Top Chef"]),
-            ("Mask.Singer.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Mask Singer", "Mask Singer"]),
-            ("Lego.Masters.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Lego Masters", "LEGO Masters"]),
-            (
-                "Pekin.Express.La.Route.Des.Tribus.S01E03.FRENCH.1080p.WEB.H264-GRP",
-                ["Pekin Express", "Pekin Express"],
-            ),
-            ("Koh.Lanta.Le.Totem.Maudit.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Koh-Lanta", "Koh-Lanta"]),
-        ],
-    )
-    def test_a_show_named_with_its_country_or_its_season_is_kept(self, release: str, titles: list[str]) -> None:
-        """A French programme's release spells its country out, or carries the season's subtitle."""
-        pack = release.replace("S01E03", "S01")
-
-        assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]
-        assert _titles(filter_to_season([_result(pack)], 1, titles=titles)) == [pack]

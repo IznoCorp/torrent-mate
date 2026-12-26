@@ -568,11 +568,7 @@ def filter_to_episode(
                 guard_active
                 and parsed_title
                 and not _names_wanted_title(
-                    parsed_title,
-                    parsed_year,
-                    known_titles,
-                    year_window is not None and _original_title_known(titles),
-                    spin_off_guard=_original_title_known(titles),
+                    parsed_title, parsed_year, known_titles, year_window is not None and _original_title_known(titles)
                 )
             ):
                 log.debug(
@@ -730,11 +726,7 @@ def filter_to_season(
                 guard_active
                 and parsed_title
                 and not _names_wanted_title(
-                    parsed_title,
-                    parsed_year,
-                    known_titles,
-                    year_window is not None and _original_title_known(titles),
-                    spin_off_guard=_original_title_known(titles),
+                    parsed_title, parsed_year, known_titles, year_window is not None and _original_title_known(titles)
                 )
             ):
                 log.debug(
@@ -1186,57 +1178,6 @@ def _drops_distinct_words(release_title: str, wanted_title: str) -> bool:
     )
 
 
-#: Words a release may ADD after the wanted series' title and still name that series: the country of a
-#: remake's original, as a code (``The.Office.US``) or spelled out (``Top.Chef.France``, the way the
-#: trackers name a French programme), beside the articles and a year.
-_COUNTRY_WORDS = frozenset(
-    {"us", "uk", "fr", "au", "ca", "nz", "de", "es", "it", "jp", "kr"}
-    | {"usa", "france", "australia", "canada", "quebec", "belgique", "germany", "spain", "italy", "japan"}
-    | {"australie", "allemagne", "espagne", "italie", "japon"}
-)
-
-#: First words of a SEASON's subtitle: a French programme's release carries the name of its season
-#: (``Pekin.Express.La.Route.Des.Tribus.S19E01``, ``Koh.Lanta.Le.Totem.Maudit``), which opens with a
-#: French article or preposition; a spin-off's subtitle is a name (« Sydney », « Valhalla », « Feds »).
-_SEASON_SUBTITLE_OPENERS = frozenset(
-    {"le", "la", "les", "l", "un", "une", "des", "du", "au", "aux", "sur", "dans", "chez"}
-)
-
-
-def _adds_distinct_words(release_title: str, wanted_title: str) -> bool:
-    """Tell whether a release names the wanted series' title followed by a subtitle of its own.
-
-    The reverse of :func:`_drops_distinct_words`: the follow is the PARENT, and a release whose title is
-    the parent's followed by other words is a spin-off's — ``NCIS.Sydney`` for « NCIS »,
-    ``Vikings.Valhalla`` for « Vikings », ``The.Rookie.Feds`` for « The Rookie » (row 798: each passed
-    :func:`_titles_match`, its added words a minority, and was taken for the parent). An article, a year
-    or a country added changes nothing (``The.Office.US``, ``Top.Chef.France``), and neither do words
-    added in front (``Marvels.Daredevil`` for « Daredevil »), which a spin-off and a studio's prefix
-    share. Words that open with a French article or preposition are the season's subtitle or the show's
-    localized one (:data:`_SEASON_SUBTITLE_OPENERS`), not a spin-off's name: the release is the show's.
-
-    Args:
-        release_title: The release's parsed title.
-        wanted_title: One known title of the wanted series, matched by :func:`_titles_match`.
-
-    Returns:
-        ``True`` when *wanted_title*'s words are the first words of the release's and what follows,
-        countries and years aside, is a name that does not open as a season's subtitle does.
-    """
-    release_words = _title_words(release_title)
-    wanted_words = _title_words(wanted_title)
-    if release_words[: len(wanted_words)] != wanted_words:
-        return False
-    added = [
-        word
-        for word in release_words[len(wanted_words) :]
-        if word not in _COUNTRY_WORDS and not _YEAR_WORD.fullmatch(word)
-    ]
-    if not added or added[0] in _SEASON_SUBTITLE_OPENERS:
-        return False
-    return any(word not in _ARTICLE_WORDS for word in added)
-
-
 def _original_title_known(titles: Sequence[str | None] | None) -> bool:
     """Tell whether the caller resolved BOTH titles of the follow, display and original.
 
@@ -1260,8 +1201,6 @@ def _names_wanted_title(
     parsed_year: int | None,
     known_titles: Sequence[str],
     year_wanted: bool,
-    *,
-    spin_off_guard: bool = False,
 ) -> bool:
     """Tell whether a release's parsed identity names the wanted media.
 
@@ -1280,17 +1219,11 @@ def _names_wanted_title(
         year_wanted: Whether the caller holds a year (movie) or window (season,
             episode) to check the release against, and the follow's original
             title is known (:func:`_original_title_known`).
-        spin_off_guard: A series is wanted and both its titles are known: a title the release matches
-            only by adding a subtitle of its own (:func:`_adds_distinct_words`) does not count. With one
-            title unknown the guard stays off: a release may carry the localized subtitle the follow
-            does not hold yet. A film never takes it: its year tells a sequel apart.
 
     Returns:
         ``True`` when the release may be the wanted media.
     """
     matching = [t for t in known_titles if _titles_match(parsed_title, t)]
-    if spin_off_guard:
-        matching = [t for t in matching if not _adds_distinct_words(parsed_title, t)]
     if not matching:
         return False
     if parsed_year is not None or not year_wanted:

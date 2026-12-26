@@ -34,7 +34,7 @@ Nothing known.
 
 | Defect | Where |
 | --- | --- |
-| A release that puts words BEFORE the followed show's title is still taken for it (« Fear the Walking Dead » for « The Walking Dead »): a spin-off and a studio's prefix (« Marvel's Daredevil ») read alike there. The other direction, the parent's title followed by a subtitle (« NCIS Sydney » for « NCIS »), is refused, a country (« Top Chef France ») or a subtitle opening with a French article (« Pékin Express : La Route des tribus ») aside; a season's subtitle that opens otherwise (« True Detective Night Country » for season 4 of « True Detective ») is refused with the spin-offs, and a spin-off named by a country or a French article is taken [798] | code: `acquire/_filters.py` (`_adds_distinct_words` reads the words added after the title only, by their spelling); telling a spin-off from a season's subtitle or a studio's prefix needs the provider's list of a show's own titles and seasons |
+| A release titled as a spin-off, or with words before the title, can be taken for the followed show (« Fear the Walking Dead » for « The Walking Dead », « NCIS Sydney » for « NCIS »): established. A spelling rule cannot tell it from a season's subtitle (« Koh-Lanta Cambodge ») [798] | code: `acquire/_filters.py` (`_titles_match`); the fix needs the catalogue (refuse only when the release's title is the exact title of ANOTHER known series of the provider), not built |
 
 ## 3. Seen, or to be seen, on a main journey
 
