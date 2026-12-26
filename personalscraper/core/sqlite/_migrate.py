@@ -124,6 +124,37 @@ def _restore(conn: sqlite3.Connection, bak_path: Path) -> None:
         source.close()
 
 
+def refuse_shared_numbers(conn: sqlite3.Connection, dir_: Path) -> None:
+    """Refuse a directory in which two scripts share a number.
+
+    The runner applies the scripts above the store's version in number order: of two scripts
+    sharing a number, the first raised the version and the second was skipped, saying nothing.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` to the store; closed before the refusal.
+        dir_: Directory that holds the store's ``*.sql`` scripts.
+
+    Raises:
+        SqliteMigrationError: Two scripts share a number; the message names them, and nothing
+            was snapshotted, migrated or written.
+    """
+    by_number: dict[int, list[str]] = {}
+    for path in sorted(dir_.glob("*.sql")):
+        if not path.is_file():
+            continue
+        try:
+            by_number.setdefault(_migration_version(path), []).append(path.name)
+        except (ValueError, IndexError):
+            continue  # the runner warns of an unparseable name and skips it
+    shared = [names for names in by_number.values() if len(names) > 1]
+    if not shared:
+        return
+    named = "; ".join(" and ".join(names) for names in shared)
+    log.error("core.sqlite.migration.shared_number", scripts=named)
+    conn.close()
+    raise SqliteMigrationError(f"Migration scripts share a number, one would be skipped: {named}")
+
+
 def refuse_newer_schema(conn: sqlite3.Connection, dir_: Path) -> None:
     """Refuse a store whose schema is newer than the code's highest migration.
 
@@ -277,6 +308,8 @@ def apply_migrations(
     Raises:
         SqliteSchemaNewerError: When the store's ``user_version`` is higher than
             the highest script number in *dir_*.
+        SqliteMigrationError: Also when two scripts of *dir_* share a number
+            (:func:`refuse_shared_numbers`), whatever ``error_factory`` is: none was attempted.
         SqliteBaselineError: When *dir_* holds a baseline (``<NNN>_baseline.sql``) and the store
             is neither empty nor at ``NNN``; it is refused whole, before any snapshot.
         SqliteMigrationError: When a migration script fails and no
@@ -304,6 +337,7 @@ def apply_migrations(
 
     refuse_newer_schema(conn, dir_)
     refuse_unbaselined(conn, dir_)
+    refuse_shared_numbers(conn, dir_)
 
     # A store with no schema object at all (a file just created, or left empty) has nothing a
     # snapshot could protect: judged once, before the first script, so the later scripts of the

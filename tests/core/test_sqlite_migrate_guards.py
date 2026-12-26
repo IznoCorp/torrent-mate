@@ -336,3 +336,39 @@ def test_every_migration_runs_inside_one_transaction(script: Path) -> None:
     assert statements[0] in {"BEGIN;", "BEGIN TRANSACTION;", "BEGIN IMMEDIATE;", "BEGIN IMMEDIATE TRANSACTION;"}
     assert statements[-1] in {"COMMIT;", "COMMIT TRANSACTION;", "END;", "END TRANSACTION;"}
     assert statements[-2].startswith("PRAGMA USER_VERSION")
+
+
+class TestNumbering:
+    """A script the runner would skip in silence is refused, at boot or in CI (BUGS.md, old row 926)."""
+
+    def test_two_scripts_sharing_a_number_are_refused_before_anything_is_applied(self, tmp_path: Path) -> None:
+        """The runner applied the first of two scripts sharing a number and skipped the second, saying nothing."""
+        migrations = _write_scripts(
+            tmp_path / "migrations",
+            {
+                "001_a.sql": "BEGIN;\nCREATE TABLE a (id INTEGER);\nPRAGMA user_version = 1;\nCOMMIT;\n",
+                "002_b.sql": "BEGIN;\nCREATE TABLE b (id INTEGER);\nPRAGMA user_version = 2;\nCOMMIT;\n",
+                "002_c.sql": "BEGIN;\nCREATE TABLE c (id INTEGER);\nPRAGMA user_version = 2;\nCOMMIT;\n",
+            },
+        )
+        db_path = tmp_path / "store.db"
+        conn = sqlite3.connect(db_path)
+
+        with pytest.raises(SqliteMigrationError, match="002_b.sql.*002_c.sql"):
+            apply_migrations(conn, migrations)
+
+        with sqlite3.connect(db_path) as opened:
+            assert opened.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0
+
+    @pytest.mark.parametrize("store", sorted(_MIGRATION_DIRS))
+    def test_every_store_s_scripts_are_numbered_one_by_one(self, store: str) -> None:
+        """No gap in any of the three stores: a script merged after a higher number would be skipped on a store past it.
+
+        A pull request that takes a number while a lower one is still open leaves a gap, and is red here until
+        the lower one merges: the numbers merge in order.
+
+        Args:
+            store: The store whose directory is read.
+        """
+        numbers = sorted(int(path.name.split("_")[0]) for path in _MIGRATION_DIRS[store].glob("*.sql"))
+        assert numbers == list(range(numbers[0], numbers[0] + len(numbers))), numbers
