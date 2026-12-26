@@ -38,13 +38,15 @@ function useFollows(): Schemas["Follow"][] | undefined {
 }
 
 /**
- * The follow one title names, as the follows' read answers it.
+ * The follow a screen is about, as the follows' read answers it: by its key where the screen holds one, else by
+ * the title.
  *
  * @param title The acquisition.
- * @returns The follow, or undefined when none carries that title.
+ * @param followKey The follow's key (`provider:id`), when the screen's address carries it.
+ * @returns The follow, or undefined when none answers.
  */
-export function useFollowOf(title: string): Schemas["Follow"] | undefined {
-  return useFollows()?.find((one) => one.title === title);
+export function useFollowOf(title: string, followKey = ""): Schemas["Follow"] | undefined {
+  return useFollows()?.find((one) => (followKey === "" ? one.title === title : followKeyOf(one) === followKey));
 }
 
 /**

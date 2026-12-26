@@ -271,7 +271,7 @@ describe("a follow's card whose last search kept nothing", () => {
       },
     });
     // french-ok: the ruled sentence, refused.over_size.aboveCeiling_other
-    expect(await textOf(tooLarge)).toContain("2 releases au-dessus de la taille maximale (1,5 Go).");
+    expect(await textOf(tooLarge)).toContain("2 releases au-dessus de la taille maximale (1,5 Gio).");
     expect(await markupOf(tooLarge)).not.toContain("data-profile=");
   });
 
@@ -303,7 +303,7 @@ describe("a follow's card whose last search kept nothing", () => {
       },
     });
     // The two ruled sentences, refused.over_size.aboveCeiling_other and refused.not_freeleech.onTrackers_one.
-    const said = "2 releases au-dessus de la taille maximale (2 Go), 1 release hors freeleech sur C411, V3X."; // french-ok: the two ruled sentences
+    const said = "2 releases au-dessus de la taille maximale (2 Gio), 1 release hors freeleech sur C411, V3X."; // french-ok: the two ruled sentences
     expect(await textOf(both)).toContain(said);
   });
 

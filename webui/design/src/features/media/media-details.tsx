@@ -145,6 +145,13 @@ export function MediaDetails({
               className={actionButton({ kind: "panelAction" })}
               data-part="sheet/action"
               data-rescrape={title}
+              // BY THE IDENTITY THE SHEET'S OWN ADDRESS NAMES (rows 736, 643), as the follow panel's act carries
+              // it: two media of one title are never told apart by which the cache answers first.
+              {...(removalRef === null ? {} : {
+                "data-provider": removalRef.provider,
+                "data-provider-id": removalRef.providerId,
+                "data-kind": isFilm ? "movie" : "show",
+              })}
             >
               <Icon paths={icons.refresh} />
               {t("screens.media.rescrape")}

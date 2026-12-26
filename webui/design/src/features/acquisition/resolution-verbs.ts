@@ -27,7 +27,7 @@ import { idOn } from "../../lib/act-ids";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
-import { answerMatch, heldMatch } from "./plex-verbs";
+import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { pendingMediumOf } from "./decision-queries";
 
 /**
@@ -90,15 +90,27 @@ export function resolveMedium(): string | null | undefined {
   return pendingMediumOf(String(resolveTarget), cards);
 }
 
+/**
+ * The staged medium the card that opened the arbitration carried, if one did.
+ *
+ * @returns The `mediaId`; undefined where no card opened the screen.
+ */
+export function carriedMedium(): string | undefined {
+  const carried = store.read().state.resolveMedium;
+  return typeof carried === "string" && carried !== "" ? carried : undefined;
+}
+
 // A candidate picked: the folder becomes it, and the pick waits out its undo.
 // ON A PLEX MATCH, the pick IS the correction: it is sent now, carrying the
 // identity picked — the one held when it is the one picked.
 registerVerb("resolve", (choice, element) => {
   const target = store.read().state.resolveTarget as string;
   bridge.back();
-  const held = heldMatch(target);
+  // THE MATCH OF THE STAGED MEDIUM THE SCREEN WAS OPENED ON (rows 736, 643), never the first of the title.
+  const medium = carriedMedium();
+  const held = heldMatch(target, medium);
   if (held !== null) {
-    void answerMatch("correct", target, held.title === choice ? held : { title: choice });
+    void answerMatch("correct", target, held.title === choice ? held : { title: choice }, journeyOfMatch(target, medium));
     return;
   }
   // THE CANDIDATE TAPPED IS NAMED BY ITS PROVIDER AND ID, which its card carries: never by its title, which
@@ -119,8 +131,9 @@ registerVerb("resolve", (choice, element) => {
 registerVerb("leave", () => {
   const target = store.read().state.resolveTarget as string;
   bridge.back();
-  if (heldMatch(target) !== null) {
-    void answerMatch("confirm", target);
+  const medium = carriedMedium();
+  if (heldMatch(target, medium) !== null) {
+    void answerMatch("confirm", target, undefined, journeyOfMatch(target, medium));
     return;
   }
   if (!queueActions?.leave(target, resolveMedium())) return;

@@ -6,7 +6,7 @@
 // drawn as moving, and into no « Mis de côté ».
 import { describe, expect, it } from "vitest";
 import type { QueueCard } from "./engine-queue";
-import { inFlightCards, setAsideCards, todoCards } from "./arrival-slots";
+import { inFlightCards, liveCards, plexCheckOwed, setAsideCards, todoCards, triageWait } from "./arrival-slots";
 
 /**
  * A card on one rung.
@@ -45,5 +45,52 @@ describe("a tunnel stopped by an unreachable tracker", () => {
     const queue = { blocked: [], arrivals: [held], inFlight: [] };
     expect({ now: inFlightCards(queue).includes(held), todo: todoCards(queue).includes(held) })
       .toEqual({ now: true, todo: false });
+  });
+});
+
+describe("a film filed whose Plex check is still owed", () => {
+  // The film journey: the filing removes the film's follow, and for about fifty seconds the three tabs read
+  // « Rien en cours. » and « Aucun suivi. » while the tunnel waits on Plex.
+  const filed = (verified: string): QueueCard => ({
+    ...card("Dune", "done"),
+    kind: "movie",
+    ladder: [
+      { rung: "shelved", at: null, state: "done" },
+      { rung: "verified", at: null, state: verified },
+    ] as QueueCard["ladder"],
+  } as QueueCard);
+
+  it("stays in « En cours » until Plex agrees, and is said to wait on the check", () => {
+    const waiting = filed("waiting");
+    const queue = { blocked: [], arrivals: [waiting], inFlight: [] };
+
+    expect(inFlightCards(queue)).toEqual([waiting]);
+    expect(plexCheckOwed(waiting)).toBe(true);
+  });
+
+  it("is no live acquisition of its medium: the library holds it", () => {
+    const queue = { blocked: [], arrivals: [filed("now")], inFlight: [] };
+
+    expect(liveCards(queue)).toEqual([]);
+  });
+
+  it("leaves the tab once Plex agreed", () => {
+    const agreed = filed("done");
+    const queue = { blocked: [], arrivals: [agreed], inFlight: [] };
+
+    expect(inFlightCards(queue)).toEqual([]);
+    expect(plexCheckOwed(agreed)).toBe(false);
+  });
+});
+
+describe("a complete download the arrival watch passes by", () => {
+  it.each(["kept_for_seeding", "not_own", "already_taken", "superseded"])("is said left alone for %s", (reason) => {
+    const left = {
+      ...card("Dune", "done"),
+      ladder: [{ rung: "arrived", at: null, state: "waiting", reason, resumes: "hand" }] as QueueCard["ladder"],
+    } as QueueCard;
+
+    expect(triageWait(left)).toBe(reason);
+    expect(todoCards({ blocked: [], arrivals: [], inFlight: [left] })).toEqual([left]);
   });
 });

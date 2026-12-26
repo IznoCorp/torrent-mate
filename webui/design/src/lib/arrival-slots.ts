@@ -11,11 +11,30 @@ import type { components } from "../contract/types";
 import { type QueueCard } from "./engine-queue.ts";
 import { isSetAside } from "./set-aside.ts";
 
-/** The three lists an arrival can join. */
-export type ArrivalSection = { blocked: QueueCard[]; inFlight: QueueCard[]; setAside: QueueCard[] };
+/** The lists an arrival can join; `checking` holds the arrivals filed whose Plex check is still owed. */
+export type ArrivalSection = { blocked: QueueCard[]; inFlight: QueueCard[]; setAside: QueueCard[]; checking: QueueCard[] };
 
 // The rung « rangé »: an arrival past it is in the library.
 const SHELVED = "shelved";
+// The rung « vérifié dans Plex », the last one: until it is done the journey is not over.
+const VERIFIED = "verified";
+// The states of a rung that asks nothing more.
+const SETTLED_STATES: ReadonlySet<string> = new Set(["done", "skipped"]);
+
+/**
+ * Whether a card is filed in the library and its Plex check is still owed.
+ *
+ * The filing ends a film's follow, and the tunnel then waits on Plex: for that time the card stays on « En
+ * cours », said « vérification Plex en cours », so no tab reads empty over a journey still running.
+ *
+ * @param card A card of any list of the queue's answer.
+ * @returns True when « rangé » is done and « vérifié dans Plex » is not.
+ */
+export function plexCheckOwed(card: { ladder?: readonly { rung: string; state: string }[] | null }): boolean {
+  const ladder = card.ladder ?? [];
+  return ladder.some((rung) => rung.rung === SHELVED && rung.state === "done")
+    && ladder.some((rung) => rung.rung === VERIFIED && !SETTLED_STATES.has(rung.state));
+}
 
 /**
  * Whether a card stands in « À traiter » (Q7): a rung stopped for his hand
@@ -49,8 +68,12 @@ export function waitsOnAnOutage(card: QueueCard): boolean {
   return (card.ladder ?? []).some((rung) => rung.reason === TRACKER_OUTAGE);
 }
 
-// The triage's reasons a complete download is left alone by (the contract's `BlockReason`).
-const TRIAGE_WAITS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own"]);
+// The reasons a complete download is left alone by (the contract's `BlockReason`): the triage's two, and the
+// arrival watch's two other refusals (the torrent was taken once already, a later release superseded it).
+export const TRIAGE_WAITS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own", "already_taken", "superseded"]);
+
+/** What the triage reading asks of a card: the states and reasons of its rungs. */
+type Laddered = { ladder?: readonly { state: string; reason?: string | null }[] | null };
 
 /**
  * Whether a card's download is complete and will never be taken: « arrivé » waits on the triage, its torrent
@@ -60,7 +83,7 @@ const TRIAGE_WAITS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own"
  * @param card A card of any list of the queue's answer.
  * @returns True when a rung of its ladder waits on the triage.
  */
-export function leftByTheTriage(card: Pick<QueueCard, "ladder">): boolean {
+export function leftByTheTriage(card: Laddered): boolean {
   return triageWait(card) !== null;
 }
 
@@ -73,7 +96,7 @@ export function leftByTheTriage(card: Pick<QueueCard, "ladder">): boolean {
  * @param card A card of any list of the queue's answer.
  * @returns The triage's reason, or null when no rung of the card waits on the triage.
  */
-export function triageWait(card: Pick<QueueCard, "ladder">): string | null {
+export function triageWait(card: Laddered): string | null {
   const rung = (card.ladder ?? []).find((one) => one.state === "waiting" && TRIAGE_WAITS.has(one.reason ?? ""));
   return rung?.reason ?? null;
 }
@@ -98,12 +121,14 @@ export function outageCards(queue: { outages?: TrackerOutage[] }): TrackerOutage
  * @returns The cards each list gains; a shelved arrival joins neither.
  */
 export function slotArrivals(arrivals: QueueCard[]): ArrivalSection {
-  const section: ArrivalSection = { blocked: [], inFlight: [], setAside: [] };
+  const section: ArrivalSection = { blocked: [], inFlight: [], setAside: [], checking: [] };
   for (const card of arrivals) {
     const ladder = card.ladder ?? [];
     if (isSetAside(card)) section.setAside.push(card);
     else if (isBlock(card)) section.blocked.push(card);
     else if (!ladder.some((rung) => rung.rung === SHELVED && rung.state === "done")) section.inFlight.push(card);
+    // FILED, AND PLEX HAS NOT AGREED YET: the journey still runs, and « En cours » keeps its card.
+    else if (plexCheckOwed(card)) section.checking.push(card);
   }
   return section;
 }
@@ -238,7 +263,8 @@ function sameMedium(one: QueueCard, other: QueueCard): boolean {
  * @returns The cards, in the order the tab draws them.
  */
 function onTheirWay(queue: { inFlight: QueueCard[]; arrivals: QueueCard[] }): QueueCard[] {
-  const arrivals = slotArrivals(queue.arrivals).inFlight;
+  const slots = slotArrivals(queue.arrivals);
+  const arrivals = [...slots.inFlight, ...slots.checking];
   const drawn = queue.inFlight.map((row) => arrivals.find((arrival) => sameMedium(row, arrival)) ?? row);
   return [...drawn, ...arrivals.filter((arrival) => !drawn.includes(arrival))];
 }
@@ -288,5 +314,6 @@ export function tabHolding(
  * @returns The cards.
  */
 export function liveCards(queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }): QueueCard[] {
-  return [...inFlightCards(queue), ...todoCards(queue)];
+  // A CARD FILED, ITS PLEX CHECK OWED, IS NO LIVE ACQUISITION: the library holds its medium already.
+  return [...inFlightCards(queue).filter((card) => !plexCheckOwed(card)), ...todoCards(queue)];
 }

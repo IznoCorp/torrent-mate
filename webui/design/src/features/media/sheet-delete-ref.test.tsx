@@ -35,3 +35,25 @@ describe("the media sheet's deletion", () => {
     expect((await deleteButtonOf({ tmdb: "9202" }))?.["del-ref"]).toBe("tmdb:9202");
   });
 });
+
+/** The `data-*` attributes of the sheet's « Re-scraper » button, for a medium the sheet is addressed by. */
+async function rescrapeButtonOf(prov: Record<string, string>): Promise<Record<string, string> | null> {
+  const { MediaDetails } = await import("./media-details");
+  const html = renderToStaticMarkup(createElement(MediaDetails, {
+    title: TITLE, isFilm: true, owns: true, followed: false, standing: "inactive", prov,
+    inFlight: false, identified: true, metadataRefreshedAt: null,
+  }));
+  const button = /<button[^>]*data-rescrape="[^"]*"[^>]*>/.exec(html)?.[0];
+  if (button === undefined) return null;
+  return Object.fromEntries([...button.matchAll(/data-([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+}
+
+describe("the media sheet's « Re-scraper » (rows 736, 643)", () => {
+  it("names the medium by the identity its own address carries, for each of two media of one title", async () => {
+    const first = await rescrapeButtonOf({ tmdb: "9101" });
+    const second = await rescrapeButtonOf({ tmdb: "9202" });
+
+    expect([first?.provider, first?.["provider-id"], first?.kind]).toEqual(["tmdb", "9101", "movie"]);
+    expect([second?.provider, second?.["provider-id"], second?.kind]).toEqual(["tmdb", "9202", "movie"]);
+  });
+});

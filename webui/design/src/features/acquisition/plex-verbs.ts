@@ -47,10 +47,38 @@ let heldClient: QueryClient | null = null;
  * Plex match only while the queue still holds one for that medium.
  *
  * @param title The medium.
+ * @param medium The staged medium the screen was opened on, when a card opened it (`mediaId`).
  * @returns The identity Plex matched it to, or null.
  */
-export function heldMatch(title: string): Identity | null {
-  return queueNow().settled.find((card) => card.title === title)?.plexMatch ?? null;
+export function heldMatch(title: string, medium?: string | null): Identity | null {
+  return matchCard(title, medium)?.plexMatch ?? null;
+}
+
+/**
+ * The card whose Plex match a resolution screen answers.
+ *
+ * BY THE STAGED MEDIUM ITS CARD CARRIED (rows 736, 643), where a card opened the screen: two folders of one
+ * title each wait on their own match, and the first of the title is not the one tapped. A medium named that
+ * waits on no match answers none, never its namesake's. Only a screen opened from no card reads by the title.
+ *
+ * @param title The folder's title, as the screen's address names it.
+ * @param medium The staged medium the screen was opened on, when a card opened it.
+ * @returns The card, or undefined where the queue holds none.
+ */
+function matchCard(title: string, medium?: string | null) {
+  const settled = queueNow().settled;
+  return medium == null ? settled.find((card) => card.title === title) : settled.find((card) => card.mediaId === medium);
+}
+
+/**
+ * The journey a resolution screen's Plex answer is sent to.
+ *
+ * @param title The folder's title, as the screen's address names it.
+ * @param medium The staged medium the screen was opened on, when a card opened it.
+ * @returns The journey's key, or null where the queue serves none.
+ */
+export function journeyOfMatch(title: string, medium?: string | null): string | null {
+  return matchCard(title, medium)?.journeyId ?? null;
 }
 
 /**

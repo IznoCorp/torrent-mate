@@ -25,6 +25,7 @@ const reads = vi.hoisted(() => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ title: reads.title }),
+  useSearch: () => ({}),
 }));
 vi.mock("../../lib/own-quality", () => ({
   useFollowOf: (title: string) =>

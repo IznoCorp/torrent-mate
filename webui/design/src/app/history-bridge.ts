@@ -59,7 +59,7 @@ type Screens = {
   // contract as `mediaSheet`/`profile` above. Unlike them, it also writes
   // `state.relatedTitle` (the legacy first line of `openReleases`, still read by
   // the `data-take` click-delegation branch) BEFORE navigating.
-  releases: (title: string) => void;
+  releases: (title: string, followKey?: string) => void;
   // The arbitration screen — the folder crosses as a plain string, and the
   // ARGUMENT IS OPTIONAL: the legacy `openResolve()` was called with nothing
   // from two call sites and picked the first stuck folder itself, so the
@@ -293,12 +293,14 @@ fillScreensDoor({
   // wrote it before drawing the screen. This file is SHELL code — the seam
   // itself — so it writes the store directly rather than through
   // `data.ts`'s `writeUiState` component door.
-  releases: (title: string) => {
+  releases: (title: string, followKey?: string) => {
     store.write({ relatedTitle: title });
     go(
       {
         to: "/releases/$title",
         params: { title: title.normalize("NFC") },
+        // THE MEDIUM'S KEY, when the door knows it: the screen reads, lists and takes by it (rows 736, 643).
+        search: followKey === undefined || followKey === "" ? {} : { key: followKey },
       },
       leavePanel,
     );

@@ -9,7 +9,8 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
+import { plexCheckOwed, seasonCode, TRIAGE_WAITS, type TrackerOutage } from "../../lib/arrival-slots";
+import { heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
@@ -103,6 +104,10 @@ export type MediumCard = {
   allFiltered?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
+  /** Why the release a person picked for it was not taken, while its row is held for that pick. */
+  pickHeld?: Schemas["HeldPick"];
+  /** What its OWN last search found and which demand refused it (row 886). */
+  searchRefusals?: Schemas["SearchRefusals"];
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
   searchStopped?: boolean;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
@@ -134,8 +139,8 @@ export const AWAITING_ANSWER_TONE = RUNG_TONE.waiting;
 const SEARCHED_RUNG = "searched";
 // The reason a rung waits for the operator's answer rather than for his hand — the contract's token (K4b-G8).
 const TO_CONFIRM = "plex_match";
-// The triage's reasons a complete download is left alone by (the contract's `BlockReason`).
-const TRIAGE_REASONS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own"]);
+// The reasons a complete download is left alone by: the triage's and the arrival watch's (one set, one reading).
+const TRIAGE_REASONS = TRIAGE_WAITS;
 // The engine's token for a ratio deferral.
 const RATIO_DEFERRAL = "ratio_below_threshold";
 // Where a door lands: the Trackers page, its « Trackers » tab, the tracker named
@@ -280,11 +285,17 @@ function dayAside(at: number | null | undefined): string {
  * @param filtered Releases exist and his profile rejects them all: the verdict says that, never « rien trouvé ».
  * @returns The sentence.
  */
-function searchVerdict(nextAt: number | null | undefined, filtered = false): string {
-  const verdict = filtered ? "searchFiltered" : "searchVerdict";
-  if (nextAt == null) return i18next.t(`surfaces.card.${verdict}Bare`);
-  if (nextAt * 1000 <= Date.now()) return i18next.t(`surfaces.card.${verdict}Due`);
-  return i18next.t(`surfaces.card.${verdict}`, { day: dayOf(nextAt) });
+function searchVerdict(
+  nextAt: number | null | undefined, filtered = false, refusals?: Schemas["SearchRefusals"],
+): string {
+  // THE ROW'S OWN CAUSE, where its search names one (row 886): « 3 trouvées, aucune en français », never the
+  // one sentence every refused request shared.
+  const cause = refusals === undefined || refusals.rawCount === 0 ? null : refusalVerdict(refusals, i18next.t);
+  const verdict = cause !== null ? "searchRefused" : filtered ? "searchFiltered" : "searchVerdict";
+  const words = cause === null ? {} : { verdict: cause };
+  if (nextAt == null) return i18next.t(`surfaces.card.${verdict}Bare`, words);
+  if (nextAt * 1000 <= Date.now()) return i18next.t(`surfaces.card.${verdict}Due`, words);
+  return i18next.t(`surfaces.card.${verdict}`, { ...words, day: dayOf(nextAt) });
 }
 
 /**
@@ -531,11 +542,15 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       // says its cause, never nothing — and the step outranks the bare token
       // `step_error` its rung carries (K4b-G8).
       : medium.failedStep ? escapeMarkup(failedStepSaid(medium.failedStep, medium.failedReason))
+      // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the limit, on the card, never in the log alone.
+      : medium.pickHeld ? escapeMarkup(heldPickSentence(medium.pickHeld, i18next.t) ?? "")
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
+      // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
+      : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(i18next.t("surfaces.card.plexChecking"))
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
       : medium.foundNothing
-      ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true))
+      ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
       : undefined,
     overview: medium.overview,
     // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read

@@ -84,7 +84,7 @@ describe("the take's list of a series", () => {
 describe("the release page of a series", () => {
   it("heads each season's candidates with its season", async () => {
     vi.resetModules();
-    vi.doMock("@tanstack/react-router", () => ({ useParams: () => ({ title: "Show" }) }));
+    vi.doMock("@tanstack/react-router", () => ({ useParams: () => ({ title: "Show" }), useSearch: () => ({}) }));
     vi.doMock("./queries", () => ({ useReleases: () => ({ data: [release("p", null), release("a", 1), release("b", 2), release("c", 2)] }) }));
     vi.doMock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
     vi.doMock("../../ui/icon", () => ({ Icon: () => null }));

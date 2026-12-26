@@ -246,7 +246,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // OMITTED WHEN THE PRIMARY ACT IS THE PROFILE: the releases screen lists none then, and the panel never draws the
     // same door twice.
     sought && !facts.toProfile
-      ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title } }
+      ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title, ...onFollow(facts) } }
       : null,
     beingAcquired && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }

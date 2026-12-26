@@ -13,8 +13,9 @@ import type { Release } from "./types";
 import type { WantedItem } from "./open-items";
 
 /** The cache key of one title's releases, the items asked last when there are any; the empty title is every release. */
-const releasesKey = (title: string, items = "") =>
-  items === "" ? ["/api/v1/acquisition/releases", title] : ["/api/v1/acquisition/releases", title, items];
+export const releasesKey = (title: string, items = "", followKey = "") =>
+  followKey !== "" ? ["/api/v1/acquisition/releases", title, items, followKey]
+    : items === "" ? ["/api/v1/acquisition/releases", title] : ["/api/v1/acquisition/releases", title, items];
 
 /** The items, written as one key: `season:episode`, comma-separated. */
 const itemsKey = (items: readonly WantedItem[]) => items.map((item) => `${item.season}:${item.episode ?? ""}`).join(",");
@@ -47,14 +48,15 @@ const drawnItems = new Map<string, string>();
  *     while they are not known — nothing is asked then.
  * @returns The query, holding the releases in the engine's own shape.
  */
-export function useReleases(title = "", items: readonly WantedItem[] | null = []) {
+export function useReleases(title = "", items: readonly WantedItem[] | null = [], followKey = "") {
   const asked = items === null ? "" : itemsKey(items);
-  if (title !== "" && items !== null) drawnItems.set(title, asked);
+  if (title !== "" && items !== null) drawnItems.set(`${title}\n${followKey}`, asked);
   return useQuery({
-    queryKey: releasesKey(title, asked),
+    queryKey: releasesKey(title, asked, followKey),
     enabled: items !== null,
     queryFn: async () => {
-      const key = title === "" ? null : await followKeyOfTitle(title);
+      // THE KEY THE ADDRESS CARRIES IS THE MEDIUM (rows 736, 643): the title is crossed only where none came.
+      const key = followKey !== "" ? followKey : title === "" ? null : await followKeyOfTitle(title);
       if (title !== "" && key === null) return [] as Release[];
       const base: Record<string, string> = key === null ? {} : { followedId: key };
       if (items === null || items.length === 0)
@@ -83,16 +85,17 @@ export function useReleases(title = "", items: readonly WantedItem[] | null = []
  * @param queryClient The cache the surfaces read.
  */
 export function installReleasesLookup(queryClient: QueryClient): void {
-  releases = (title) => {
+  releases = (title, followKey = "") => {
     const base = baseTitle(title);
-    return queryClient.getQueryData<Release[]>(releasesKey(base, drawnItems.get(base) ?? "")) ?? [];
+    const asked = drawnItems.get(`${base}\n${followKey}`) ?? "";
+    return queryClient.getQueryData<Release[]>(releasesKey(base, asked, followKey)) ?? [];
   };
 }
 
 declare global {
   interface Window {
     /** One title's releases, read synchronously by the dying engine. */
-    __releases?: (title: string) => Release[];
+    __releases?: (title: string, followKey?: string) => Release[];
   }
 }
 
