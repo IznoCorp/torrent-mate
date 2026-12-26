@@ -1555,14 +1555,13 @@ def _build_library_services(
     from personalscraper.app.library.sheets import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         MediaSheets,
     )
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
     )
     from personalscraper.indexer.ownership import (  # noqa: PLC0415 — defers the indexer's SQLite machinery (see above) — the library tree loads when these services are built (see above)
         IndexerOwnershipChecker,
     )
-
-    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
 
     index_db = config.indexer.db_path
     acquire_db = config.acquire.db_path

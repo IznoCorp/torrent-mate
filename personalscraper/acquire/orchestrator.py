@@ -90,7 +90,6 @@ from personalscraper.acquire.domain import (
     unhashable_token,
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
-from personalscraper.api.tracker._language import AudioTier
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held
 from personalscraper.acquire.refusals import RefusalCause
@@ -98,6 +97,7 @@ from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
+from personalscraper.api.tracker._language import AudioTier
 from personalscraper.api.tracker._ranking import rank
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
 from personalscraper.core._contracts import CircuitOpenError

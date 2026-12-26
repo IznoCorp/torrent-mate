@@ -416,7 +416,7 @@ _TRACKER_NO_ECONOMY = """{
 def test_a_tracker_without_its_economy_block_is_offered_the_block_s_required_keys(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """Row 887: no ``economy`` block showed no economy setting at all, so Réglages could never give one.
+    """Row 887: no ``economy`` block showed no economy setting at all, so the settings screen could never give one.
 
     The two keys the block cannot exist without are listed, with no value; the others are not: their
     defaults apply to nothing while the block is absent.

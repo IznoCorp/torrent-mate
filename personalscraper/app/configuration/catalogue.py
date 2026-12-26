@@ -317,7 +317,7 @@ def _walk(
     Yields:
         One setting per leaf. Under an optional object that is not set: none, or, for an object marked
         ``offered_unset``, its required keys alone, each with no value (row 887: a tracker with no
-        ``economy`` block showed no economy setting, so the block could not be given from Réglages; its
+        ``economy`` block showed no economy setting, so the block could not be given from the settings screen; its
         other keys are not listed, their defaults apply to nothing while the block is absent).
     """
     base = _unwrap(annotation)

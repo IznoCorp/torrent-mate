@@ -1286,7 +1286,7 @@ def test_a_relative_path_is_refused_where_the_path_must_be_absolute(rig: Rig, wr
 
 
 def test_an_absent_economy_block_is_created_by_its_two_required_keys_written_together(rig: Rig, writer: Actor) -> None:
-    """Row 887: the keys Réglages now offers for a tracker with no ``economy`` create the block in one save."""
+    """Row 887: the keys now offered for a tracker with no ``economy`` create the block in one save."""
     economy = "tracker.providers.draupnirr.economy"
 
     outcome = rig.save.update(

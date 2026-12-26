@@ -865,7 +865,7 @@ def test_a_veto_for_unwritten_rules_lifts_once_the_rules_are_written_with_no_res
 ) -> None:
     """Row 914: a deletion kept because its tracker's rules are not written is lifted by writing them.
 
-    No screen lifted that veto: Réglages listed no economy key for a tracker without the block (row 887),
+    No screen lifted that veto: the settings screen listed no economy key for a tracker without the block (row 887),
     and the web's permit held the rules of its start (row 868). The permit now asks the rules at each
     decision: the block written, the same permit judges the row under it.
     """

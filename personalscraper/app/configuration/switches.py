@@ -73,7 +73,9 @@ class LiveEconomies:
         """
         self._config_dir = config_dir
         self._current: dict[str, TrackerEconomyConfig] = {
-            name: provider.economy for name, provider in loaded.tracker.providers.items() if provider.economy is not None
+            name: provider.economy
+            for name, provider in loaded.tracker.providers.items()
+            if provider.economy is not None
         }
         self._digest = _files_digest(config_dir)
         # The web's threadpool reads it from several threads.

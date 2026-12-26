@@ -355,9 +355,8 @@ def _run_dry(
                 # Mirror the real grab's season narrowing (#489 identity guard
                 # + F4 coverage): a wrong-show pack must not green-light in the
                 # preview while the run would drop it — the same lie F4 is about.
-                from personalscraper.acquire.orchestrator import filter_to_season  # noqa: PLC0415
-
                 from personalscraper.acquire.domain import aired_of_season  # noqa: PLC0415
+                from personalscraper.acquire.orchestrator import filter_to_season  # noqa: PLC0415
 
                 aired = store.aired.list_for_followed(item.followed_id)
                 expected_count = len(aired_of_season(aired, item.season)) or None

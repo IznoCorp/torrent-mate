@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException

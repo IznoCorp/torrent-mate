@@ -120,7 +120,7 @@ class TestProviderOtherSeries:
 
     def test_a_longer_title_of_another_series_is_not_exact(self) -> None:
         """A series whose title only holds the release's is not that release's show."""
-        tvdb = _tvdb(_series("990154", "Koh-Lanta Cambodge : le retour"))
+        tvdb = _tvdb(_series("990154", "Koh-Lanta Cambodge Extra"))
         assert ProviderOtherSeries(_registry(tvdb=tvdb))(SHOW, "Koh Lanta Cambodge") is False
 
     def test_the_follow_s_own_alias_is_never_other(self) -> None:

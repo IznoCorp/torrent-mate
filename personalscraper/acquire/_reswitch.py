@@ -96,7 +96,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from personalscraper.acquire._stall_watch import CONNECTION_READ_GAP_S
 from personalscraper.acquire._stall import (
     DEAD_SWARM_MIN_AGE_S,
     DeadReason,
@@ -104,6 +103,7 @@ from personalscraper.acquire._stall import (
     classify_stall_reason,
     is_stalled,
 )
+from personalscraper.acquire._stall_watch import CONNECTION_READ_GAP_S
 from personalscraper.acquire.delete_authority import FilesReading, obligation_state
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
