@@ -416,7 +416,7 @@ class RunHistoryReader:
             "SELECT COUNT(*), COALESCE(SUM(outcome IS 'error'), 0) FROM pipeline_run WHERE started_at >= ?", (since,)
         ).fetchone()
         row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE started_at >= ? AND outcome = 'error'"  # noqa: S608 — fixed column names
+            f"SELECT {_RUN_COLUMNS}, error_code FROM pipeline_run WHERE started_at >= ? AND outcome = 'error'"  # noqa: S608 — fixed column names
             " ORDER BY started_at DESC, id DESC LIMIT 1",
             (since,),
         ).fetchone()

@@ -324,7 +324,9 @@
       "bytes": "bytes",
       "ratio": "ratio",
       "tracker.timeout_per_tracker": "seconds",
-      "thresholds.circuit_breaker_cooldown": "seconds"
+      "thresholds.circuit_breaker_cooldown": "seconds",
+      "thresholds.min_free_space_staging_gb": "GiB",
+      "thresholds.min_free_space_disk_gb": "GiB"
     },
     "genre": "Genre",
     "field": {
@@ -1121,9 +1123,9 @@
         "dependencies": "Redis and the providers could not be queried.",
         "errors": "The errors could not be read."
       },
-      "codeErrors": "Code errors",
-      "errorsRaised": "Code raised",
-      "errorsValue": "errors",
+      "codeErrors": "Failed passes",
+      "errorsRaised": "Passes",
+      "errorsValue": "failed",
       "settings": "Settings",
       "settingsSubtitle": "What the pipeline does, and how — including the time of the scheduled passes. Grouped by what you want to change, not by file.",
       "arrow": "→",
@@ -1238,7 +1240,7 @@
       },
       "diskSpace": "{{free}} free of {{total}} · floor {{floor}}",
       "diskSpaceNoTotal": "{{free}} free · floor {{floor}}",
-      "diskFloor": "{{figure}} GB",
+      "diskFloor": "{{figure}} GiB",
       "diskUnmounted": "the volume is not mounted",
       "indexFact": {
         "items": "Library",
@@ -1306,8 +1308,21 @@
       "errorsNone": "none of the {{over}} runs failed",
       "errorStep": "step “{{step}}”",
       "errorCode": {
-        "step_error": "a step crashed"
+        "step_error": "a step crashed",
+        "health_anomalies": "the health check found anomalies",
+        "config_invalid": "the providers' configuration is invalid",
+        "job_failed": "the task stopped on an error",
+        "engine_error": "the engine met an unexpected error",
+        "queue_timeout": "the pipeline's lock stayed held too long",
+        "requeue_timeout": "the pipeline's lock stayed held too long",
+        "step_timeout": "a step ran past its time limit"
       },
+      "schedulerFailed": "last pass failed",
+      "schedulerIncomplete": "last pass incomplete",
+      "outboxWaiting": "waiting",
+      "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",
+      "watchNow": "Check for new releases now",
+      "watchSeeRun": "See this pass →",
       "lockHolder": {
         "pipeline": "held by a pipeline pass",
         "rescrape": "held by a re-identification",

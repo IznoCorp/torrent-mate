@@ -1481,3 +1481,29 @@ def test_the_journal_names_the_engine_s_own_actors_never_the_command_line(
         "web",
         "cli",
     ]
+
+
+def test_the_latest_failure_carries_its_own_code(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A run that recorded why it failed says that code, a step failed or not.
+
+    Preprod reading of 2026-12-26: 33 refusals of the providers' configuration and 25 health checks ending on an
+    anomaly all read « une étape a planté », the constant every failed step was given.
+    """
+    _run_row(config, "health", clock.now - 120, outcome="error", command="health-check")
+    _sql(config, "UPDATE pipeline_run SET error_code = ? WHERE run_uid = ?", "health_anomalies", "health", app=True)
+
+    assert _reads(config, store, clock).errors().latest.code == "health_anomalies"  # type: ignore[union-attr]
+
+    _run_row(
+        config,
+        "refused",
+        clock.now - 60,
+        outcome="error",
+        command="follow-detect",
+        steps=[{"name": "follow-detect", "status": "error"}],
+    )
+    _sql(config, "UPDATE pipeline_run SET error_code = ? WHERE run_uid = ?", "config_invalid", "refused", app=True)
+
+    latest = _reads(config, store, clock).errors().latest
+    assert latest is not None
+    assert (latest.run_uid, latest.step, latest.code) == ("refused", "follow-detect", "config_invalid")

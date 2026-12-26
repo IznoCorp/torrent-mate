@@ -200,7 +200,9 @@ const WHOLE_FROM = 100;
  */
 function inFloorUnits(bytes: number): string {
   const gigabytes = bytes / FLOOR_UNIT;
-  const [value, unit] = gigabytes >= NEXT_UNIT ? [gigabytes / NEXT_UNIT, "tb"] : [gigabytes, "gb"];
+  // THE DIVISION IS BINARY, SO IS THE NAME: « 2,9 To » for 2,86 Tio (3,15 To) named a unit the figure is not in,
+  // where Trackers writes the same division « Gio » and « Tio ».
+  const [value, unit] = gigabytes >= NEXT_UNIT ? [gigabytes / NEXT_UNIT, "tib"] : [gigabytes, "gib"];
   return i18next.t("screens.torrents.size", {
     value: written(value, value >= WHOLE_FROM ? 0 : 1), unit: i18next.t(`screens.torrents.units.${unit}`),
   });
@@ -294,6 +296,16 @@ export function indexRow(fact: IndexFact): FactRow {
     : fact.state === null
       ? i18next.t("screens.run.outcome.running")
       : i18next.t(`states.${fact.state}`, { context });
+  // WRITES WAITING TO BE PROPAGATED ARE NOT « TO CLEAN »: no maintenance act cleans them (« Nettoyer les écritures
+  // traitées » removes the processed ones only); the index's next write propagates them, and the row says which.
+  if (fact.id === "outbox" && fact.state === "to_clean") {
+    return {
+      label: i18next.t("screens.system.indexFact.outbox"),
+      value: i18next.t("screens.system.outboxWaiting"),
+      tone: factTone(fact) ?? "info",
+      secondaryLine: `${indexLine(fact)} — ${i18next.t("screens.system.outboxPropagatedBy")}`,
+    };
+  }
   return {
     label: i18next.t(`screens.system.indexFact.${fact.id}`),
     value,
@@ -340,6 +352,13 @@ function jobName(fact: SchedulerFact): string {
   return mode === "" ? name : `${name} · ${mode}`;
 }
 
+/** What a job's pill says when its last pass did not go well, by how it ended. */
+const LAST_PASS_PILL: Readonly<Record<string, { words: string; tone: string }>> = {
+  error: { words: "screens.system.schedulerFailed", tone: "alert" },
+  killed: { words: "screens.system.schedulerFailed", tone: "alert" },
+  incomplete: { words: "screens.system.schedulerIncomplete", tone: "warning" },
+};
+
 /**
  * One scheduled job's row: its name, its state, its cadence and its last pass. A job that is off
  * reads « disabled » with the switch that stopped it, and promises no hours.
@@ -357,6 +376,17 @@ export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): Fac
       value: i18next.t("states.disabled"),
       tone: "neutral",
       secondaryLine: `${cause} · ${lastPass(fact, now)}`,
+    };
+  }
+  // A JOB ON TIME WHOSE LAST PASS FAILED IS NOT FINE: the pill said punctuality alone, green over a failure the
+  // grey line carried. The failure takes the pill, and the punctuality goes to the line. A late job is late first.
+  const ended = fact.state === "on_time" ? LAST_PASS_PILL[fact.lastOutcome ?? ""] : undefined;
+  if (ended !== undefined) {
+    return {
+      label,
+      value: i18next.t(ended.words),
+      tone: ended.tone,
+      secondaryLine: `${scheduleInWords(fact.cron)} · ${i18next.t(`states.${fact.state}`)} · ${lastPass(fact, now)}`,
     };
   }
   return {
@@ -391,9 +421,13 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
       : i18next.t("screens.system.runCommand", { command: commandName(latest.command) }),
     // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named, as in the history.
     step === "" ? null : i18next.t("screens.system.errorStep", { step }),
+    // THE FAILURE'S OWN CAUSE, in short words; a code with none is no word to print — a failed step then says it
+    // crashed, and anything else names its command alone.
     latest.code === null
       ? null
-      : i18next.t(`screens.system.errorCode.${latest.code}`, { defaultValue: latest.code }),
+      : i18next.t(`screens.system.errorCode.${latest.code}`, {
+        defaultValue: step === "" ? "" : i18next.t("screens.system.errorCode.step_error"),
+      }),
   ].filter(Boolean).join(", ");
   return [{
     label,

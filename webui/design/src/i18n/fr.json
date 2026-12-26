@@ -324,7 +324,9 @@
       "bytes": "octets",
       "ratio": "ratio",
       "tracker.timeout_per_tracker": "secondes",
-      "thresholds.circuit_breaker_cooldown": "secondes"
+      "thresholds.circuit_breaker_cooldown": "secondes",
+      "thresholds.min_free_space_staging_gb": "Gio",
+      "thresholds.min_free_space_disk_gb": "Gio"
     },
     "genre": "Genre",
     "field": {
@@ -1121,9 +1123,9 @@
         "dependencies": "Redis et les fournisseurs n'ont pas pu être interrogés.",
         "errors": "Les erreurs n'ont pas pu être lues."
       },
-      "codeErrors": "Erreurs de code",
-      "errorsRaised": "Du code a levé",
-      "errorsValue": "des erreurs",
+      "codeErrors": "Passages en échec",
+      "errorsRaised": "Des passages",
+      "errorsValue": "ont échoué",
       "settings": "Réglages",
       "settingsSubtitle": "Ce que le pipeline fait, et comment — l'heure des passages programmés comprise. Rangés par ce qu'on veut changer, pas par fichier.",
       "arrow": "→",
@@ -1238,7 +1240,7 @@
       },
       "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
       "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
-      "diskFloor": "{{figure}} Go",
+      "diskFloor": "{{figure}} Gio",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1306,8 +1308,21 @@
       "errorsNone": "aucune des {{over}} exécutions n'a échoué",
       "errorStep": "étape « {{step}} »",
       "errorCode": {
-        "step_error": "une étape a planté"
+        "step_error": "une étape a planté",
+        "health_anomalies": "le contrôle de santé a relevé des anomalies",
+        "config_invalid": "la configuration des fournisseurs est invalide",
+        "job_failed": "la tâche s'est arrêtée sur une erreur",
+        "engine_error": "le moteur a rencontré une erreur inattendue",
+        "queue_timeout": "le verrou du pipeline est resté tenu trop longtemps",
+        "requeue_timeout": "le verrou du pipeline est resté tenu trop longtemps",
+        "step_timeout": "une étape a dépassé son délai"
       },
+      "schedulerFailed": "dernier passage en échec",
+      "schedulerIncomplete": "dernier passage incomplet",
+      "outboxWaiting": "en attente",
+      "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
+      "watchNow": "Vérifier les nouveautés maintenant",
+      "watchSeeRun": "Voir ce passage →",
       "lockHolder": {
         "pipeline": "tenu par un passage du pipeline",
         "rescrape": "tenu par une nouvelle identification",
