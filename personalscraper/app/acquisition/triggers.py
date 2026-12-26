@@ -129,7 +129,7 @@ class AcquisitionRuns:
 
         The search and the grab need what a manual search needs (``searchForFollow``). An account that may
         pilot every acquisition checks every follow; one that may pilot its own checks the follows it asked
-        for, and no other; one that may pilot none asks the detection alone, as the schedule does.
+        for and has not paused, and no other; one that may pilot none asks the detection alone, as the schedule does.
 
         Args:
             actor: Who asks; needs ``pipeline.control``.

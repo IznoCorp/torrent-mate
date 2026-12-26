@@ -790,7 +790,7 @@ export interface paths {
         put?: never;
         /**
          * Look now for everything new, and search and take it at once
-         * @description Detects what the follows have new, then searches and takes, in the same run, the media it has just detected and no other: what waits from an earlier detection stays with the scheduled passes. The search and the grab are the scheduled ones, under the same limits (size ceiling, freeleech-only trackers, quality profile, language), so a tap can start downloads. They need what a manual search needs: `acquisition.pilot.any` checks every follow, `acquisition.pilot.own` the follows the account asked for; an account with neither asks the detection alone. A second ask while the same check waits or runs answers the same run.
+         * @description Detects what the follows have new, then searches and takes, in the same run, the media it has just detected and no other: what waits from an earlier detection stays with the scheduled passes. The search and the grab are the scheduled ones, under the same limits (size ceiling, freeleech-only trackers, quality profile, language), so a tap can start downloads. They need what a manual search needs: `acquisition.pilot.any` checks every follow, `acquisition.pilot.own` the follows the account asked for and has not paused; an account with neither asks the detection alone. A second ask while the same check waits or runs answers the same run.
          */
         post: operations["runDetection"];
         delete?: never;

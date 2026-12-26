@@ -9,9 +9,11 @@ Every title, group and hash below is invented.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -35,6 +37,7 @@ from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
 from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine, run_acquisition_job
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
+from personalscraper.app.supervisor.worker import _follows_of
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -48,20 +51,28 @@ _OTHER = MediaRef(tvdb_id=9_300_002)
 _TITLES = {_SHOW: "Quiet Harbour", _OTHER: "Paper Lanterns"}
 
 
+@dataclass
 class _Library:
-    """A library that owns nothing."""
+    """A library that owns the episodes of a first season it is given, and nothing else.
 
-    def owns(self, media_ref: MediaRef, **_: object) -> bool:
+    Attributes:
+        episodes: The episodes it owns, by show and number.
+    """
+
+    episodes: set[tuple[MediaRef, int]]
+
+    def owns(self, media_ref: MediaRef, *, episode: int | None = None, **_: object) -> bool:
         """Say whether it owns a medium.
 
         Args:
             media_ref: The medium.
-            **_: Its kind, season and episode.
+            episode: Its episode, if it is one.
+            **_: Its kind and season.
 
         Returns:
-            False.
+            Whether it does.
         """
-        return False
+        return episode is not None and (media_ref, episode) in self.episodes
 
 
 def _release(
@@ -125,6 +136,7 @@ class _World:
         limits: The cost limits of the configuration.
         client: Whether the torrent client answers.
         now: The clock.
+        owned: The episodes the library owns.
     """
 
     store: ConcreteAcquireStore
@@ -135,6 +147,7 @@ class _World:
     limits: CostLimits = NO_COST_LIMITS
     client: bool = True
     now: int = _NOW
+    owned: set[tuple[MediaRef, int]] = field(default_factory=set)
     searched: list[tuple[int | None, int | None, int | None]] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     steps: list[PipelineStepRecord] = field(default_factory=list)
@@ -215,7 +228,7 @@ class _World:
         service = AcquisitionService(store=self.store, orchestrator=orchestrator, event_bus=bus, config=config)  # type: ignore[arg-type]
         detect = DetectService(
             store=self.store,
-            ownership=_Library(),  # type: ignore[arg-type]
+            ownership=_Library(self.owned),  # type: ignore[arg-type]
             registry=MagicMock(),
             event_bus=bus,
             config=config,  # type: ignore[arg-type]
@@ -224,7 +237,7 @@ class _World:
             detect=detect,
             search=service,
             grab=service if self.client else None,
-            follows_of=lambda account: frozenset(self.store.requesters.follows_of([account])),
+            follows_of=partial(_follows_of, self.store),
             progressed=lambda uid: self.during.append(self.figures()),
         )
 
@@ -650,6 +663,22 @@ def test_a_check_held_to_an_account_looks_at_its_own_follows_alone(world: _World
     assert world.store.wanted.list_for_followed(theirs, kind="episode") == []
 
 
+def test_a_check_held_to_an_account_leaves_what_it_paused_itself(world: _World) -> None:
+    """Another requester keeps the follow at work: the pause of the one who taps still holds for its own tap."""
+    followed = world.follow(_SHOW, account="acc-theirs")
+    world.store.requesters.upsert(
+        FollowRequester(followed_id=followed, account_id="acc-mine", via="follow", floor=None, paused=True, since=_NOW)
+    )
+    world.catalogue = _airing(_SHOW, 1)
+    world.releases = [_release(_SHOW, 1)]
+
+    world.check(account="acc-mine")
+    assert (world.searched, world.added) == ([], [])
+
+    world.check("check-2", account="acc-theirs")
+    assert world.added == ["hash-9300001-1"]
+
+
 def _finished(show: MediaRef, *numbers: int) -> list[AiredEpisode]:
     """The whole first season of a show, over for a month.
 
@@ -675,7 +704,83 @@ def test_a_season_that_stands_for_an_older_request_is_left_to_the_schedule(world
     (season,) = world.store.wanted.list_for_followed(followed, kind="season")
     assert season.status == "pending" and season.last_search_at is None
     assert world.searched == []
-    assert world.figures()["unsearched"] > 0
+    # One episode is new, the other was already asked for: the season row is no third medium.
+    assert world.figures() == {"enqueued": 1, "available": 0, "grabbed": 0, "unsearched": 1}
+
+
+def _pack(show: MediaRef) -> TrackerResult:
+    """The pack of a show's whole first season.
+
+    Args:
+        show: The show.
+
+    Returns:
+        The release.
+    """
+    name = _TITLES[show].replace(" ", ".")
+    return dataclasses.replace(
+        _release(show, 0, size_gb=30.0), title=f"{name}.S01.MULTi.1080p.WEB.x264-DEMO", info_hash="pack"
+    )
+
+
+def test_a_season_the_library_holds_in_part_is_left_to_the_schedule(world: _World) -> None:
+    """Its pack would bring the episodes the library kept, which this check did not detect: nothing is taken."""
+    followed = world.follow()
+    world.catalogue = _finished(_SHOW, 1, 2, 3, 4, 5, 6)
+    world.owned = {(_SHOW, number) for number in (1, 2, 3)}
+    world.releases = [_pack(_SHOW), *(_release(_SHOW, number) for number in range(1, 7))]
+
+    assert world.check() == 0
+
+    (season,) = world.store.wanted.list_for_followed(followed, kind="season")
+    assert season.status == "pending" and season.last_search_at is None
+    assert (world.searched, world.added) == ([], [])
+    assert world.figures() == {"enqueued": 3, "available": 0, "grabbed": 0, "unsearched": 3}
+
+
+def test_a_season_taken_whole_counts_its_episodes_and_not_itself(world: _World) -> None:
+    """One pack for two episodes: two detected, two available, two taken."""
+    world.follow()
+    world.catalogue = _finished(_SHOW, 1, 2)
+    world.releases = [_pack(_SHOW)]
+
+    assert world.check() == 0
+
+    assert world.added == ["pack"]
+    assert world.figures() == {"enqueued": 2, "available": 2, "grabbed": 2, "unsearched": 0}
+
+
+def test_a_season_deleted_since_it_was_acquired_is_taken_whole_again(world: _World) -> None:
+    """The rows of its first acquisition are history, no older request: every episode is this check's own."""
+    followed = world.follow()
+    world.catalogue = _finished(_SHOW, 1, 2)
+    world.releases = [_pack(_SHOW)]
+    world.check()
+    (season,) = world.store.wanted.list_for_followed(followed, kind="season")
+    assert season.id is not None
+    world.store.wanted.set_status(season.id, "done")
+    world.added.clear()
+
+    world.check("check-2")
+
+    assert world.added == ["pack"]
+
+
+def test_a_season_reopened_with_its_episodes_is_searched_and_counted_once(world: _World) -> None:
+    """An abandoned season is reopened after its episodes were opened: one pack, and two media."""
+    followed = world.follow()
+    world.catalogue = _finished(_SHOW, 1, 2)
+    world.check()
+    (season,) = world.store.wanted.list_for_followed(followed, kind="season")
+    assert season.id is not None
+    world.store.wanted.set_status(season.id, "abandoned")
+    world.releases = [_pack(_SHOW)]
+
+    world.check("check-2")
+
+    assert world.added == ["pack"]
+    assert (world.read().counts or {})["resurrected"] == 0
+    assert world.figures() == {"enqueued": 2, "available": 2, "grabbed": 2, "unsearched": 0}
 
 
 def test_a_season_detected_whole_by_this_check_is_searched_as_one(world: _World) -> None:

@@ -310,7 +310,7 @@ class AcquisitionEngine:
         grab: The grab pass.
         before_search: Runs before a search; answers what it reconciled.
         before_grab: Runs before a grab; answers what it reconciled.
-        follows_of: The follows an account asked for, which a check held to that account looks at alone.
+        follows_of: The follows an account asked for and has not paused, which a check held to it looks at alone.
         progressed: Told, during a check, that its figures moved: a pass was recorded, or an item is behind.
     """
 
@@ -473,7 +473,8 @@ def _check(
     The two passes are the scheduled ones, called with the rows they may take: their gates, their limits and
     what they record are the same, so the next scheduled pass finds these rows searched. A detect that opened
     nothing starts no search, and a search that found nothing takeable starts no grab. The rows that wait
-    from an earlier detection are never taken here, nor is a season that stands for one
+    from an earlier detection are never taken here, nor is a season whose pack would bring one of them, or an
+    episode the library holds
     (:attr:`~personalscraper.acquire.detect.DetectSummary.fresh`): the scheduled passes see to them.
 
     A search that concluded on nothing, and a grab with no torrent client or refused by its scope, end the

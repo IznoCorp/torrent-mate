@@ -244,11 +244,12 @@ class _RequesterSubStore:
         except (ValueError, KeyError, TypeError):
             return None
 
-    def follows_of(self, account_ids: Iterable[str]) -> list[int]:
+    def follows_of(self, account_ids: Iterable[str], *, unpaused: bool = False) -> list[int]:
         """Return the follows any of the given accounts asked for.
 
         Args:
             account_ids: The accounts to look for.
+            unpaused: Leave out an ask its own account paused, which another requester may keep at work.
 
         Returns:
             The distinct ``followed_series`` rowids, ascending; empty when no account is
@@ -260,7 +261,7 @@ class _RequesterSubStore:
         placeholders = ", ".join("?" for _ in accounts)
         rows = self._conn.execute(
             "SELECT DISTINCT followed_id FROM acquisition_requester "  # noqa: S608 — placeholders only
-            f"WHERE account_id IN ({placeholders}) ORDER BY followed_id",
+            f"WHERE account_id IN ({placeholders}) {'AND paused = 0 ' if unpaused else ''}ORDER BY followed_id",
             accounts,
         ).fetchall()
         return [int(r[0]) for r in rows]

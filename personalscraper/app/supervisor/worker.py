@@ -418,7 +418,7 @@ def _streaming(bus: EventBus, config: Config) -> Iterator[None]:
 
 
 def _follows_of(store: AcquireStore, account: str) -> frozenset[int]:
-    """The follows an account asked for.
+    """The follows an account asked for and has not paused itself: what a check held to it looks at.
 
     Args:
         store: The open acquire store.
@@ -427,7 +427,7 @@ def _follows_of(store: AcquireStore, account: str) -> frozenset[int]:
     Returns:
         Their rows.
     """
-    return frozenset(store.requesters.follows_of([account]))
+    return frozenset(store.requesters.follows_of([account], unpaused=True))
 
 
 def _announce_progress(bus: EventBus, uid: RunUid) -> None:
