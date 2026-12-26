@@ -45,7 +45,6 @@ Nothing known.
 | Acquisition | A download complete the arrival watch will not take for another cause than the triage (the ingest record already lists its hash, or its tunnel is done or closed « superseded ») and no open tunnel carries stays « En cours » at « arrivée » with no reason | code: `app/tunnels/arrivals.py:550` (`is_ingested`, `_free`), not seen on the application |
 | Acquisition | A film filed leaves the three tabs while its Plex check is still owed: about 50 s of « Rien en cours. » and « Aucun suivi. », with nothing saying the check is pending [film journey] | seen on dev: the engine removes the film's follow at the filing, before Plex agrees (log `tunnel.waiting` `rung=plex`, then `tunnel.plex_agrees`) |
 | Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
-| Sign-in | Plex sign-in on the preprod, never played end to end [741] | to play on the preprod with a Plex account: the door's refusals are tested, an unconfigured server now says so, but no session was opened through plex.tv by an agent (2026-12-26: it holds no Plex account to claim a PIN with) |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
@@ -78,15 +77,7 @@ Screens and words: [895] « À jour » beside a pending
 ask · [811, 813] two titles for one medium, no date
 on an announced film · [886] no refusal cause per request · [987] the rescrape
 toast when the guard skips (the toast is said when the ask is accepted, `features/media/media-verbs.ts:94`;
-the guard skips the item later, inside the run, and no event carries that outcome to the sheet) · [551] « En file » on a season is kept in the
-browser only (`features/media/queued-seasons.ts`): the server serves no queued state of a season's ask,
-so the mark is lost on a reload; needs a contract field, not built on 2026-12-26 · [554] a read no
-stream event names stays as first read until a reload: no refetch on focus (`lib/query-client.ts:56-68`);
-a reconnection replays the missed events by cursor (`lib/relay.ts`), and no false screen was
-established from it on 2026-12-26 · [765] the journey panel may keep an empty answer under the infinite
-stale time (the old `panel-journey.ts:230`; the file has moved since and the case was not reproduced on
-2026-12-26) · [850] a write the outbox holds is announced as done by the verbs that do not read the held
-answer; the system levers and « Vu » now say it, the other call sites of `send` were not read again ·
+the guard skips the item later, inside the run, and no event carries that outcome to the sheet) ·
 [preprod reading] two posters for
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
 default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
@@ -95,11 +86,11 @@ Settings and accounts: [887] no economy fields for a tracker without its block: 
 (`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do
 (`app/configuration/catalogue.py` `_walk`) · [868] the delete permit reads the tracker rules once at start
 (`app/composition.py`, `tracker_economies(config.tracker.providers)` at composition; the live re-read
-covers the cross-seed switches only, `app/configuration/switches.py`) · [947, 948, 888] a refused provider or tracker key said as an outage, but on the add screen's search, an identifier's lookup and a media sheet, which now answer `provider.key_refused`: Système's card and the push still say a provider that refuses its key « ne répond pas » (`app/tunnels/probes.py:139`, no key-refused state in the component watch), the run row carries the provider's raw English text, TVDB alone refusing is silent on the add screen, and a tracker's refusal is said only on Trackers after its switch-off, the blocked card giving no reason and the follow the outage's sentence (the served `lastSearchOutcome` is read by no screen) · [976] an obligation no sweep reads (its torrent in another category of the client, or left it less than
+covers the cross-seed switches only, `app/configuration/switches.py`) · [976] an obligation no sweep reads (its torrent in another category of the client, or left it less than
 half an hour ago) is freed by the delete permit's wall clock on its writing while the panel says it owed
 (`acquire/obligations.py` `judge`; a row the sweep reads is now judged on that reading by both) · [849] a
 ratio deferral serves neither the floor compared nor the ratio observed (a dead path while
-`ingest.min_ratio` is 0 everywhere) · [914] a deletion veto no screen lifts · [212] a dead push token on a real device: not established without one (tried 2026-12-26: the dev store holds no failed nor revoked `push_subscription`, and the re-registration after `device.token_dead` is covered by `lib/push-registration.test.ts`; what a real device's SDK hands back after its token died is the part no test reaches).
+`ingest.min_ratio` is 0 everywhere) · [914] a deletion veto no screen lifts.
 
 ## 5. Not defects: not built
 

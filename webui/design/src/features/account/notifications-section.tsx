@@ -27,9 +27,9 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { HELD, read, send } from "../../lib/query-client";
-import { sayWriteHeld } from "../../lib/say-write-failure";
-import { toast } from "../../lib/shell-doors";
+import { read } from "../../lib/query-client";
+import { useFlights } from "../../lib/acts-in-flight";
+import { PREFERENCES_KEY, preferenceAct, togglePreference, type NotificationType, type Preferences } from "./preference-toggle";
 import { Switch } from "../../ui/switch";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
 import { chipTone } from "../../ui/fact-rows";
@@ -50,10 +50,7 @@ import { useAccount } from "./queries";
 import { actionRow } from "./variants";
 import type { components } from "../../contract/types";
 
-type Preferences = components["schemas"]["NotificationPreferences"];
-type NotificationType = components["schemas"]["NotificationType"];
 
-const PREFERENCES_KEY = ["/api/v1/notifications/preferences"];
 const PUSH_CONFIGURATION_KEY = ["/api/v1/notifications/web-config"];
 
 /**
@@ -200,19 +197,13 @@ export function NotificationsSection(): ReactElement | null {
   const { t } = useTranslation();
   const client = useQueryClient();
   const { data } = usePreferences();
+  // THE SWITCHES WHOSE WRITE IS OUT: each waits for its own answer before it is tapped again.
+  const flights = useFlights();
   if (!data || data.preferences.length === 0) return null;
 
   function toggle(type: NotificationType, enabled: boolean): void {
-    // OPTIMISTIC, and on a refusal SAID refused, then rolled back by a fresh read.
-    client.setQueryData<Preferences>(PREFERENCES_KEY, (held) =>
-      held && { preferences: held.preferences.map((one) => (one.type === type ? { ...one, enabled } : one)) });
-    send("PUT", `/api/v1/notifications/preferences/${encodeURIComponent(type)}`, { enabled })
-      // KEPT BY THE OUTBOX ([850]): the switch shows the choice, and the words say it has not left yet.
-      .then((answer) => { if (answer === HELD) sayWriteHeld(); })
-      .catch(() => {
-        toast?.show({ message: t("screens.accountPage.notifications.refused", { type: t(`${typeKey(type)}.label`) }) });
-        return client.invalidateQueries({ queryKey: PREFERENCES_KEY });
-      });
+    void togglePreference(client, type, enabled,
+      t("screens.accountPage.notifications.refused", { type: t(`${typeKey(type)}.label`) }));
   }
 
   return (
@@ -231,6 +222,7 @@ export function NotificationsSection(): ReactElement | null {
               <div className={qualityHint()}>{t(`${typeKey(one.type)}.description`)}</div>
             </div>
             <Switch checked={one.enabled} label={t(`${typeKey(one.type)}.label`)} data-part="switch"
+              disabled={flights.has(preferenceAct(one.type))}
               onClick={() => toggle(one.type, !one.enabled)} />
           </div>
         ))}
