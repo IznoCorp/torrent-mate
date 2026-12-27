@@ -4523,7 +4523,8 @@
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
       "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
-      "paused": "This follow is paused: no search was started. Resume it to search for it."
+      "paused": "This follow is paused: no search was started. Resume it to search for it.",
+      "not_released": "This film is not out yet: no release can exist, no search was started. It will be searched once it is out."
     },
     "replacement": {
       "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",

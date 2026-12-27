@@ -213,7 +213,7 @@ class TestFilmYearGate:
         """A second pass reads the stored year: no second provider read."""
         fid = _follow_undated_sequel(store)
         registry = _registry([])
-        film_year = _FilmYear(2031)
+        film_year = _FilmYear(2023)
 
         with patch("personalscraper.acquire.service.time.time", return_value=_PINNED_NOW):
             _service(store, registry, film_year).run_search(limit=10)

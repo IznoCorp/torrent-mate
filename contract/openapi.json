@@ -2557,7 +2557,7 @@
             }
           },
           "409": {
-            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.ambiguous` when two rows hold the key",
+            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `follow.ambiguous` when two rows hold the key",
             "content": {
               "application/json": {
                 "schema": {
@@ -16282,6 +16282,7 @@
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",
+          "follow.not_released",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

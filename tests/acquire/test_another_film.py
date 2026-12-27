@@ -1,0 +1,318 @@
+"""A film's search never takes another film: another year, another part of its saga, a film not out.
+
+Seen on the preprod (2026-12-23): the request for « Avatar 5 » (announced for 2031) took a release of
+« Avatar » (2009), and forty gigabytes of the operator's ratio with it. The follow held no year then, and
+the title guard let a release leave a word out. Every way in goes through the same chain: the scheduled
+search and « Chercher maintenant » (:meth:`AcquisitionService.run_search`), the scheduled grab and a
+release picked by hand (:meth:`AcquisitionService.run`), and the list a pick is made from
+(:class:`ReleaseReads`). These tests drive the real matcher over real release names, the real orchestrator
+and a real store; the tracker registry and the provider read are fakes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from personalscraper.acquire._dedup import SearchOutcome
+from personalscraper.acquire._factory import build_orchestrator_resolvers
+from personalscraper.acquire.domain import FollowedSeries, WantedCandidate, WantedItem
+from personalscraper.acquire.film_release import release_can_exist
+from personalscraper.acquire.orchestrator import GrabOrchestrator, filter_to_movie
+from personalscraper.acquire.refusals import RefusalCause
+from personalscraper.acquire.service import AcquisitionService
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.app.acquisition.releases import ReleaseReads
+from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
+
+#: The release the preprod took for « Avatar 5 », word for word.
+TAKEN = "Avatar.2009.Extended.Collector's.Edition.BluRay.1080p.DTS-HD.MA.5.1.AVC.HYBRID.REMUX-FraMeSToR"
+#: The other candidates its search kept: the films of 2009, 2022 and 2025.
+KEPT_THEN = [
+    TAKEN,
+    "Avatar (2009) Extended Collector's Edition (1080p BDRip x265 10bit DTS-HD MA 5.1 - WEM)[TAoE]",
+    "Avatar- Fire and Ash 2025 2160p iT WEB-DL DDP 5.1 Atmos DV HDR10 H.265-BYNDR",
+    "Avatar- The Way of Water 2022 2160p UHD BluRay DD 5.1 HDR x265-Rob74",
+    "Avatar.2009.Extended.1080p.(Multi).BluRay.HEVC.x265.5.1.BONE",
+]
+_REF = MediaRef(tmdb_id=393209)
+_TODAY = date(2026, 12, 27)
+#: Noon of :data:`_TODAY`.
+_NOW = 1_798_369_200
+
+DUNE_2 = ["Dune : Deuxième partie", "Dune: Part Two"]
+HARRY_1 = [
+    "Harry Potter et les reliques de la mort : 1ère partie",
+    "Harry Potter and the Deathly Hallows: Part 1",
+]
+HARRY_2 = [
+    "Harry Potter et les reliques de la mort : 2ème partie",
+    "Harry Potter and the Deathly Hallows: Part 2",
+]
+KILL_BILL_2 = ["Kill Bill : Volume 2", "Kill Bill: Vol. 2"]
+WICKED_2 = ["Wicked : Partie II", "Wicked: For Good"]
+SPACE_ODYSSEY = ["2001 : L'Odyssée de l'espace", "2001: A Space Odyssey"]
+
+
+def _result(title: str, seeders: int = 50) -> TrackerResult:
+    """A conforming French 1080p release of a fake tracker."""
+    return TrackerResult(
+        provider="c411",
+        tracker_id=str(abs(hash(title))),
+        title=title,
+        size=ByteSize(5_000_000_000),
+        seeders=seeders,
+        leechers=0,
+        resolution="1080p",
+        info_hash=f"{abs(hash(title)):040x}"[:40],
+        download_url="https://tracker.test/torrent/1",
+        language="MULTI",
+        tracker_language="FRENCH",
+    )
+
+
+def _kept(titles: list[str | None], year: int | None, release: str) -> bool:
+    """Tell whether the real matcher keeps *release* for the film."""
+    return filter_to_movie([_result(release)], titles, year) != []
+
+
+# --- the matcher -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("release", KEPT_THEN)
+@pytest.mark.parametrize(("titles", "year"), [(["Avatar 5", "Avatar 5"], None), (["Avatar 5", None], 2031)])
+def test_no_avatar_already_out_is_avatar_5(titles: list[str | None], year: int | None, release: str) -> None:
+    """The releases the preprod's search kept for « Avatar 5 » are refused, its year known or not."""
+    assert not _kept(titles, year, release)
+
+
+@pytest.mark.parametrize(
+    ("titles", "year", "release"),
+    [
+        # Another year.
+        (["Dune", "Dune"], 2021, "Dune.1984.MULTi.1080p.BluRay"),
+        (["Wicker", "Wicker"], 2026, "The.Wicker.Man.2006.1080p.BluRay"),
+        # The part before or after, one year away: inside the tolerance the year is given.
+        (DUNE_2, 2024, "Dune.Part.One.2023.MULTi.1080p"),
+        (HARRY_2, 2011, "Harry.Potter.And.The.Deathly.Hallows.Part.1.2010.MULTi.1080p"),
+        (HARRY_1, 2010, "Harry.Potter.And.The.Deathly.Hallows.Part.2.2011.MULTi.1080p"),
+        (KILL_BILL_2, 2004, "Kill.Bill.Vol.1.2003.MULTi.1080p.BluRay"),
+        (KILL_BILL_2, 2004, "Kill.Bill.Volume.1.2003.MULTi.1080p.BluRay"),
+        (["Kill Bill : Volume 1", "Kill Bill: Vol. 1"], 2003, "Kill.Bill.Vol.2.2004.MULTi.1080p"),
+        (["Back in Action 2", "Back in Action 2"], 2026, "Back.in.Action.2025.MULTi.1080p.WEB"),
+        (WICKED_2, 2025, "Wicked.2024.MULTi.1080p.WEB"),
+        (WICKED_2, 2025, "Wicked.Part.I.2024.MULTi.1080p.WEB"),
+        (["Wicked", "Wicked"], 2024, "Wicked.For.Good.2025.MULTi.1080p.WEB"),
+        # Another part, its release naming no year.
+        (["Avatar 5", None], 2031, "Avatar.MULTi.1080p.BluRay.x264-GRP"),
+        (["Avatar", "Avatar"], 2009, "Avatar.3.MULTi.1080p.WEB-GRP"),
+        (["Rocky", "Rocky"], 1976, "Rocky.II.MULTi.1080p.BluRay"),
+        (["Rocky", "Rocky"], 1976, "Rocky.Balboa.MULTi.1080p.BluRay"),
+        (["Ocean's Eleven", "Ocean's Eleven"], 2001, "Oceans.12.MULTi.1080p.BluRay"),
+        (KILL_BILL_2, 2004, "Kill.Bill.Vol.1.MULTi.1080p.BluRay"),
+        (["Kill Bill", "Kill Bill"], None, "Kill.Bill.Vol.2.MULTi.1080p.BluRay"),
+        (["Wonder Woman 1984", "Wonder Woman 1984"], 2020, "Wonder.Woman.MULTi.1080p.BluRay"),
+    ],
+)
+def test_another_film_is_refused(titles: list[str | None], year: int | None, release: str) -> None:
+    """A release naming another year or another part of the saga is never the wanted film."""
+    assert not _kept(titles, year, release)
+
+
+@pytest.mark.parametrize(
+    ("titles", "year", "release"),
+    [
+        # The film itself, its year one off between two countries, or not named.
+        (["Dune", "Dune"], 2021, "Dune.2020.MULTi.1080p.WEB"),
+        (["Dune", "Dune"], 2021, "Dune.Part.One.2021.MULTi.1080p.BluRay"),
+        (["Avatar", "Avatar"], 2009, "Avatar.MULTi.1080p.BluRay.x264-GRP"),
+        (["Avatar", "Avatar"], 2009, TAKEN),
+        # Its number, written any way, its year named or not.
+        (DUNE_2, 2024, "Dune.Part.Two.2024.MULTi.1080p"),
+        (DUNE_2, 2024, "Dune.Part.Two.MULTi.1080p.WEB"),
+        (DUNE_2, 2024, "Dune.Deuxieme.Partie.2024.FRENCH.1080p"),
+        (HARRY_2, 2011, "Harry.Potter.et.les.reliques.de.la.mort.Partie.2.2011.FRENCH"),
+        (KILL_BILL_2, 2004, "Kill.Bill.Vol.2.2004.MULTi.1080p.BluRay"),
+        (KILL_BILL_2, 2004, "Kill.Bill.Vol.2.MULTi.1080p.BluRay"),
+        (["Rocky II", "Rocky II"], 1979, "Rocky.2.MULTi.1080p.BluRay"),
+        # The exact year vouches for a number or a subtitle one side leaves out.
+        (WICKED_2, 2025, "Wicked.Part.Two.2025.MULTi.1080p.WEB"),
+        (HARRY_2, 2011, "Harry.Potter.And.The.Deathly.Hallows.2011.MULTi.1080p"),
+        (["Les Trois Mousquetaires : Milady"] * 2, 2023, "Les.Trois.Mousquetaires.Partie.2.Milady.2023.FRENCH"),
+        # A title that holds a number, or a year.
+        (["Blade Runner 2049", "Blade Runner 2049"], 2017, "Blade.Runner.2049.MULTi.1080p.BluRay"),
+        (["Blade Runner 2049", "Blade Runner 2049"], 2017, "Blade.Runner.2049.2017.MULTi.1080p"),
+        (["1917", "1917"], 2019, "1917.MULTi.1080p.BluRay"),
+        (["1917", "1917"], 2019, "1917.2019.MULTi.1080p.BluRay"),
+        (["2012", "2012"], 2009, "2012.MULTi.1080p.BluRay"),
+        (["Wonder Woman 1984", "Wonder Woman 1984"], 2020, "Wonder.Woman.1984.MULTi.1080p.BluRay"),
+        (SPACE_ODYSSEY, 1968, "2001.A.Space.Odyssey.MULTi.1080p.BluRay"),
+        (["127 heures", "127 Hours"], 2010, "127.Heures.2010.FRENCH.1080p.BluRay"),
+        (["Ocean's Eleven", "Ocean's Eleven"], 2001, "Oceans.11.2001.MULTi.1080p.BluRay"),
+    ],
+)
+def test_the_film_itself_is_kept(titles: list[str | None], year: int, release: str) -> None:
+    """What is legitimate is not refused: a year one off, no year, a title holding a number or a year."""
+    assert _kept(titles, year, release)
+
+
+# --- a film not out ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("release_date", "unreleased", "year", "lead", "exists"),
+    [
+        ("2031-12-19", True, 2031, 0, False),
+        ("2031-12-19", True, 2031, 30, False),
+        (None, True, None, 30, False),
+        (None, False, 2031, 30, False),
+        ("2027-01-10", True, 2027, 0, False),
+        ("2027-01-10", True, 2027, 30, True),
+        ("2026-12-27", True, 2026, 0, True),
+        ("2009-12-16", False, 2009, 0, True),
+        (None, False, 2009, 0, True),
+        (None, False, None, 0, True),
+    ],
+)
+def test_when_a_release_can_exist(
+    release_date: str | None, unreleased: bool, year: int | None, lead: int, exists: bool
+) -> None:
+    """A film ahead or announced has none, a person's lead aside; nothing known refuses nothing."""
+    assert release_can_exist(release_date, unreleased, year, _TODAY, lead_days=lead) is exists
+
+
+# --- every way in, over the real chain -----------------------------------------------
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """Yield a real acquire store on a temp acquire.db, closed afterwards."""
+    s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield s
+    finally:
+        s.close()
+
+
+def _follow(store: ConcreteAcquireStore, *, year: int | None = None) -> int:
+    """Follow « Avatar 5 » as the preprod held it."""
+    return store.follow.add(
+        FollowedSeries(
+            media_ref=_REF, title="Avatar 5", original_title="Avatar 5", added_at=1, kind="movie", year=year
+        )  # fmt: skip
+    )
+
+
+def _want(store: ConcreteAcquireStore, fid: int, status: str = "pending") -> int:
+    """Add the film's wanted row."""
+    return store.wanted.add(
+        WantedItem(media_ref=_REF, kind="movie", status=status, enqueued_at=_NOW - 3600, followed_id=fid)  # type: ignore[arg-type]
+    )
+
+
+def _service(
+    store: ConcreteAcquireStore, releases: list[str], *, year: int | None = 2031
+) -> tuple[AcquisitionService, MagicMock, MagicMock]:
+    """The acquisition service over the real orchestrator; the trackers answer *releases*."""
+    registry = MagicMock()
+    registry.search_candidates.return_value = SearchOutcome(
+        results=[_result(one) for one in releases], trackers_queried=1, trackers_errored=0
+    )
+    registry.transports.return_value = {"c411": MagicMock()}
+    client = MagicMock()
+    orchestrator = GrabOrchestrator(
+        torrent_client=client,
+        tracker_registry=registry,
+        event_bus=EventBus(),
+        ranking=RankingConfig(min_seeders=0),
+        bandwidth=BandwidthConfig(),
+        **build_orchestrator_resolvers(store, {}, film_year=lambda ref: year),
+    )
+    config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+    service = AcquisitionService(store=store, orchestrator=orchestrator, event_bus=EventBus(), config=config)  # type: ignore[arg-type]
+    return service, registry, client
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("year", [None, 2031])
+def test_a_search_never_finds_avatar_for_avatar_5(store: ConcreteAcquireStore, by_hand: bool, year: int | None) -> None:
+    """Scheduled or asked by hand, with its release never read, the search keeps nothing and says why."""
+    fid = _follow(store)
+    wid = _want(store, fid)
+    service, _registry, _client = _service(store, KEPT_THEN, year=year)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        summary = service.run_search(followed_id=fid if by_hand else None, before_release=by_hand)
+
+    assert summary.available == 0
+    row = store.wanted.get(wid)
+    assert row is not None and row.status == "pending"
+    assert store.candidates.list_for(wid) == []
+    refusals = row.last_search_refusals
+    assert refusals is not None and refusals.causes == {RefusalCause.TITLE: len(KEPT_THEN)}
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_film_announced_for_2031_asks_no_tracker(store: ConcreteAcquireStore, by_hand: bool) -> None:
+    """Its date known, or announced with none, no search of it reaches a tracker."""
+    fid = _follow(store, year=2031)
+    _want(store, fid)
+    service, registry, _client = _service(store, ["Avatar.5.2031.MULTi.1080p.WEB-FAKE"])
+
+    for release_date in ("2031-12-19", None):
+        store.follow.set_release(fid, release_date=release_date, unreleased=True, read_at=_NOW)
+        with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+            summary = service.run_search(followed_id=fid if by_hand else None, before_release=by_hand)
+        assert summary.skipped == 1
+
+    registry.search_candidates.assert_not_called()
+
+
+def _keep_the_old_set(store: ConcreteAcquireStore, wid: int) -> None:
+    """Keep on the row what the preprod's search of 2026-12-23 kept."""
+    store.candidates.replace(
+        wid,
+        [
+            WantedCandidate(
+                rank=rank, provider="c411", title=title, info_hash=None, size_bytes=5_000_000_000,
+                seeders=10, resolution="1080p", source="BluRay", language=None, score=100,
+                season=None, episode=None, searched_at=_NOW,
+            )  # fmt: skip
+            for rank, title in enumerate(KEPT_THEN, start=1)
+        ],
+    )
+
+
+@pytest.mark.parametrize("picked", [None, TAKEN])
+def test_no_grab_takes_avatar_for_avatar_5(store: ConcreteAcquireStore, picked: str | None) -> None:
+    """An older search left the row takeable: neither the scheduled grab nor a hand pick adds the release."""
+    fid = _follow(store)
+    wid = _want(store, fid, status="available")
+    _keep_the_old_set(store, wid)
+    service, _registry, client = _service(store, KEPT_THEN)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        summary = service.run(followed_id=fid, release=picked, wanted_id=wid if picked else None)
+
+    assert summary.grabbed == 0
+    client.add.assert_not_called()
+
+
+def test_the_pick_list_offers_no_other_film(store: ConcreteAcquireStore) -> None:
+    """The set an older search kept is not offered to a hand pick: every one of it is another film."""
+    fid = _follow(store)
+    wid = _want(store, fid, status="available")
+    _keep_the_old_set(store, wid)
+    row = store.wanted.get(wid)
+
+    assert ReleaseReads(store, owner=MagicMock())._offers_of_row(row) == ()

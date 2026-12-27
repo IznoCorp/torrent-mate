@@ -9,6 +9,7 @@ Registered against the shared Typer ``app`` (imported side-effect in cli.py).
 
 from __future__ import annotations
 
+from datetime import date
 from typing import TYPE_CHECKING
 
 import typer
@@ -223,6 +224,7 @@ def _run_dry(
         cost_limits: The overlay's size ceiling and freeleech-only trackers, as the real grab
             reads them (F4); ``None`` is no limit, the default.
     """
+    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist  # noqa: PLC0415
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
 
     store = acquire.store
@@ -234,6 +236,14 @@ def _run_dry(
     pending = store.wanted.list_pending()
     if followed_id is not None:
         pending = [item for item in pending if item.followed_id == followed_id]
+    # A film no release can exist of yet is not grabbed: the preview leaves it out as the run does.
+    today = date.today()
+    pending = [
+        item
+        for item in pending
+        if item.kind != "movie"
+        or followed_film_can_exist(store, item.followed_id, today, lead_days=SEARCH_LEAD_DAYS)
+    ]
     if limit is not None:
         pending = pending[:limit]
 

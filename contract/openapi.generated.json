@@ -7470,6 +7470,7 @@
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",
+          "follow.not_released",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

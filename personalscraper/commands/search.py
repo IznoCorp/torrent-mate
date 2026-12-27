@@ -29,6 +29,7 @@ Registered against the shared Typer ``app`` (imported side-effect in cli.py).
 from __future__ import annotations
 
 import time
+from datetime import date
 from typing import TYPE_CHECKING
 
 import typer
@@ -211,6 +212,7 @@ def _run_dry(
     """
     from personalscraper.acquire.cadence import is_due_by_cadence, is_past_cutoff  # noqa: PLC0415
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415
+    from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS  # noqa: PLC0415
 
     store = acquire.store
     if store is None:
@@ -225,8 +227,14 @@ def _run_dry(
     # helper both passes use — reusing it is what makes the preview faithful (a paused
     # follow's rows are not listed: the real pass would not search them); a
     # re-implementation here would be free to drift from the real pass.
-    pass_queue = service._build_queue(
+    # The films no release can exist of yet leave the queue here as they do in the real pass.
+    head, _unreleased = service._without_unreleased_films(
         store.wanted.list_pending(),
+        date.fromtimestamp(now),
+        lead_days=SEARCH_LEAD_DAYS if followed_id is not None else 0,
+    )
+    pass_queue = service._build_queue(
+        head,
         now=now,
         limit=limit,
         followed_id=followed_id,

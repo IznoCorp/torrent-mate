@@ -4,8 +4,8 @@ No store held a film's release date: a film followed before its release read « 
 every pass searched the trackers for a film none can hold. The provider's answer is now kept on the
 follow's row (migration 052), read by the detection for the rows that never had it and again while the
 film is ahead, and the search pass leaves a film whose date is ahead alone, unless a person asks the
-search of that one acquisition. These tests drive a real store, a real :class:`DetectService` and a real
-:class:`AcquisitionService`.
+search of that one acquisition in its last month. These tests drive a real store, a real
+:class:`DetectService` and a real :class:`AcquisitionService`.
 """
 
 from __future__ import annotations
@@ -244,10 +244,10 @@ def test_the_search_pass_does_not_search_a_film_before_its_release(store: Concre
 
 
 def test_the_search_a_person_asks_runs_before_the_release(store: ConcreteAcquireStore) -> None:
-    """« Chercher maintenant » on that film searches it whatever its date."""
+    """« Chercher maintenant » on a film out within the month searches it: another country may have it first."""
     fid = _follow(store)
     _want(store, fid)
-    store.follow.set_release(fid, release_date="2027-03-12", unreleased=True, read_at=_NOW)
+    store.follow.set_release(fid, release_date="2027-01-12", unreleased=True, read_at=_NOW)
     service, orch = _search_service(store)
 
     with patch("personalscraper.acquire.service.time.time", return_value=_NOW):

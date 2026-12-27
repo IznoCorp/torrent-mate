@@ -218,6 +218,28 @@ def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
     assert _jobs(client, JobKind.SEARCH) == []
 
 
+def test_a_search_of_a_film_not_out_is_a_409_and_queues_nothing(v1_client: ClientFactory) -> None:
+    """A film announced for 2099 has no release to find: refused by its own code, never « en file »."""
+    client = v1_client()
+    asked = {"title": "Avatar 5", "kind": "movie", "year": 2099, "provider": "tmdb", "providerId": 393209}
+    assert client.post("/acquisition/followed", json=asked).status_code == 200
+    store = _services(client).acquisition.triggers._open_store()
+    try:
+        (row,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=393209), kind="movie")
+        store.wanted.add(
+            WantedItem(
+                media_ref=row.media_ref, kind="movie", status="pending", enqueued_at=1_700_000_000, followed_id=row.id
+            )
+        )
+    finally:
+        store.close()
+
+    response = client.post("/acquisition/followed/tmdb:393209/search")
+
+    assert (response.status_code, response.json().get("code")) == (409, "follow.not_released")
+    assert _jobs(client, JobKind.SEARCH) == []
+
+
 def test_a_grab_is_queued_and_asked_twice_answers_one_run(v1_client: ClientFactory) -> None:
     """``grabForFollow`` with no body: 202 ``{runUid}``, a grab of the follow naming no release."""
     client = v1_client()

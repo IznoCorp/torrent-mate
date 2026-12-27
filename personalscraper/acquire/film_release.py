@@ -9,13 +9,31 @@ and by the detection (for the rows that never had them, and again while the film
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from typing import TYPE_CHECKING
 
-__all__ = ["RELEASED_STATUS", "Awaited", "FilmRelease", "awaited_of", "film_release_of"]
+if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+
+__all__ = [
+    "RELEASED_STATUS",
+    "SEARCH_LEAD_DAYS",
+    "Awaited",
+    "FilmRelease",
+    "awaited_of",
+    "film_release_of",
+    "followed_film_can_exist",
+    "release_can_exist",
+]
 
 #: The provider's status of a film that is out (TMDB ``status``). Any other named status (« Rumored »,
 #: « Planned », « In Production », « Post Production », « Canceled ») is a film not released.
 RELEASED_STATUS = "Released"
+
+#: How many days before a film's date a person's own search still runs: the date kept is one country's, and a
+#: release can come out of another a little earlier. Further ahead no true release exists, and what a tracker
+#: answers to its title is another film (« Avatar 5 », announced for 2031, took « Avatar » of 2009).
+SEARCH_LEAD_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -91,3 +109,53 @@ def awaited_of(release_date: str | None, unreleased: bool, today: date) -> Await
     except ValueError:
         return None
     return Awaited(release_date) if ahead else None
+
+
+def release_can_exist(
+    release_date: str | None, unreleased: bool, year: int | None, today: date, *, lead_days: int = 0
+) -> bool:
+    """Tell whether a tracker can hold a release of a film yet, from what is known of its release.
+
+    A film announced with no date is not out. A film whose release was never read is judged by its year: a
+    later year than this one is not out either. Nothing known refuses nothing.
+
+    Args:
+        release_date: The release date kept, ISO-8601, or ``None``.
+        unreleased: Whether the provider says the film is not released yet.
+        year: The film's year, or ``None``.
+        today: The reference day.
+        lead_days: How many days before the date a release is accepted to exist (:data:`SEARCH_LEAD_DAYS` for a
+            person's own search, none for a scheduled one).
+
+    Returns:
+        ``False`` when the film is not out, the lead aside.
+    """
+    awaited = awaited_of(release_date, unreleased, today)
+    if awaited is None:
+        return release_date is not None or year is None or year <= (today + timedelta(days=lead_days)).year
+    if awaited.release_date is None:
+        return False
+    return date.fromisoformat(awaited.release_date) <= today + timedelta(days=lead_days)
+
+
+def followed_film_can_exist(store: AcquireStore, followed_id: int, today: date, *, lead_days: int = 0) -> bool:
+    """Tell whether a release of a followed film can exist yet, from its row (:func:`release_can_exist`).
+
+    Args:
+        store: The acquire store.
+        followed_id: The film's follow.
+        today: The reference day.
+        lead_days: How many days before its date a release is accepted to exist.
+
+    Returns:
+        ``False`` when the film is not out; ``True`` when it is, or when nothing is known of it.
+    """
+    card = store.follow.card(followed_id)
+    row = store.follow.get(followed_id)
+    return release_can_exist(
+        card.release_date if card is not None else None,
+        card.unreleased if card is not None else False,
+        row.year if row is not None else None,
+        today,
+        lead_days=lead_days,
+    )

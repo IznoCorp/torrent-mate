@@ -86,6 +86,7 @@ from personalscraper.acquire.desired import (
     effective_cadence,
 )
 from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS
+from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -389,6 +390,11 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         else:
             held = self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
             head = self._without_held(self._store.wanted.list_available(), held)
+        # A FILM NOT OUT HAS NOTHING TO TAKE, whatever an older search kept for it: what the trackers name
+        # after it is another film, or a fake. A person's own search may have found one a little early.
+        head, unreleased = self._without_unreleased_films(
+            head, date.fromtimestamp(now), lead_days=SEARCH_LEAD_DAYS
+        )
         pass_queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids)
         # The queue adds the follow's stale-'searching' rows after the head: a named run asks only the rows
         # the release was chosen for, and an unnamed one leaves a held row alone, whichever list it came from.
@@ -403,7 +409,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
 
         # A paused follow's rows were dropped by the queue: they count as skipped, untouched.
         grabbed = retried = abandoned = absorbed = release_gone = 0
-        skipped = pass_queue.paused
+        skipped = pass_queue.paused + unreleased
 
         for item in _each(queue, on_item):
             assert item.id is not None  # ensured by the SELECTs above
@@ -624,10 +630,12 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             followed_id: When set, restrict the pass to wanted items belonging
                 to that followed series. Applied BEFORE ``limit`` so the cap
                 counts only the targeted series' items.
-            before_release: Search a film whose release date is still ahead (row 813). Off for
-                every pass the schedule or a follow's amorce runs: no tracker holds a film that is
-                not out, and each such search is a request on the operator's accounts for nothing.
-                On only for the search a person asks of one acquisition by hand.
+            before_release: Search a film whose release date is a little ahead (row 813), up to
+                :data:`~personalscraper.acquire.film_release.SEARCH_LEAD_DAYS`. Off for every pass
+                the schedule or a follow's amorce runs: no tracker holds a film that is not out, and
+                each such search is a request on the operator's accounts for nothing. On only for the
+                search a person asks of one acquisition by hand; a film further ahead, or announced
+                with no date, is not searched even then: every release found is another film's.
             wanted_ids: The only rows the pass may take, a stale claim included; ``None`` for the whole queue.
                 Applied BEFORE ``limit``.
             on_item: Called after each item, whatever became of it.
@@ -640,8 +648,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         unreleased = 0
         if wanted_ids is not None:
             head = [item for item in head if item.id in wanted_ids]
-        if not before_release:
-            head, unreleased = self._without_unreleased_films(head, date.fromtimestamp(now))
+        head, unreleased = self._without_unreleased_films(
+            head, date.fromtimestamp(now), lead_days=SEARCH_LEAD_DAYS if before_release else 0
+        )
         pass_queue = self._build_queue(
             head,
             now=now,
@@ -726,39 +735,38 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             absorbed=absorbed,
         )
 
-    def _without_unreleased_films(self, head: list[WantedItem], today: date) -> tuple[list[WantedItem], int]:
-        """Drop from a search queue the films whose release date is still ahead (row 813).
+    def _without_unreleased_films(
+        self, head: list[WantedItem], today: date, *, lead_days: int
+    ) -> tuple[list[WantedItem], int]:
+        """Drop from a queue the films no release can exist of yet (row 813).
 
-        The row is not written: it stays ``pending`` and is searched by the first pass on or after
-        the date. A film whose date is unknown, today or past is searched as before.
+        The row is not written: it stays as it is and is taken by the first pass on or after the
+        date. A film whose release is unknown, today or past is taken as before
+        (:func:`~personalscraper.acquire.film_release.release_can_exist`).
 
         Args:
-            head: The pending rows.
+            head: The rows of the pass.
             today: The reference day.
+            lead_days: How many days before its date a film is taken all the same.
 
         Returns:
             The rows kept, and how many films were dropped.
         """
         kept: list[WantedItem] = []
         dropped = 0
-        awaited: dict[int, str | None] = {}
+        out: dict[int, bool] = {}
         for item in head:
             if item.kind != "movie":
                 kept.append(item)
                 continue
-            if item.followed_id not in awaited:
-                card = self._store.follow.card(item.followed_id)
-                awaited[item.followed_id] = card.awaited_release(today) if card is not None else None
-            release = awaited[item.followed_id]
-            if release is None:
+            if item.followed_id not in out:
+                out[item.followed_id] = followed_film_can_exist(
+                    self._store, item.followed_id, today, lead_days=lead_days
+                )
+            if out[item.followed_id]:
                 kept.append(item)
                 continue
-            log.info(
-                "acquire.service.film_unreleased_skip",
-                wanted_id=item.id,
-                followed_id=item.followed_id,
-                release_date=release,
-            )
+            log.info("acquire.service.film_unreleased_skip", wanted_id=item.id, followed_id=item.followed_id)
             dropped += 1
         return kept, dropped
 

@@ -76,6 +76,42 @@ describe("the follow panel of a follow that is not searched", () => {
     expect(verbs(secondaryActions(facts("up_to_date", { incomplete: true })))).toContain("releases");
   });
 
+  /** The facts of a followed film the server serves with a release still ahead. */
+  const awaited = (release: { releaseDate?: string; releaseUndated?: boolean }) => {
+    const base = facts("pending", { isFilm: true });
+    return { ...base, follow: { ...base.follow, kind: "movie", ...release } } as FollowFacts;
+  };
+
+  // THE MATTER: « Avatar 5 », announced for 2031, was searched and took « Avatar » of 2009.
+  it.each([
+    ["announced with no date", { releaseUndated: true }],
+    ["out in years", { releaseDate: "2031-12-19" }],
+  ])("offers neither a search nor a choice of release of a film %s", (_, release) => {
+    const film = awaited(release);
+    expect(Object.keys(primaryAction(film)?.target ?? {})).toEqual(["mediasheet"]);
+    expect(verbs(secondaryActions(film))).not.toContain("releases");
+    // ITS PROFILE AND ITS REMOVAL STAY: they hold for the day it is out.
+    expect(verbs(secondaryActions(film))).toEqual(expect.arrayContaining(["profile", "remove"]));
+  });
+
+  it("still offers the search of a film out within the month", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-27T10:00:00Z") });
+    try {
+      expect(Object.keys(primaryAction(awaited({ releaseDate: "2027-01-10" }))?.target ?? {})).toContain("sheetprim");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // THE DEAD ENDS READ ON THE PREPROD: the releases screen said nothing was being acquired, the profile that the
+  // medium is not followed.
+  it("offers a held series nobody follows neither another release nor a quality profile", () => {
+    const offered = verbs(secondaryActions(facts("to_grab", { isFollowed: false, incomplete: true, followKey: null })));
+    expect(offered).not.toContain("releases");
+    expect(offered).not.toContain("profile");
+    expect(offered).toContain("mediasheet");
+  });
+
   it("draws the pause with the pause glyph, not the cross", () => {
     const pause = secondaryActions(facts("pending")).find((act) => act !== null && "pause" in (act.target ?? {}));
     expect(pause?.icone).toBe("pause");
