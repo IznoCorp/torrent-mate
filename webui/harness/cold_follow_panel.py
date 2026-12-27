@@ -24,9 +24,9 @@ WHAT IT READS, and each reading is the ELEMENT, never a box or a count:
     about a medium no identity names (B-503).
 
 THE TYPED ADDRESS, SINCE SERVED-STATE P2 (auditor, 2026-12-23, ruling on finding 11 a of torrent-mate#1416).
-A medium nobody follows has no id an address can carry: its typed `?panel=media:<title>` is LOST until P3
-serves its kind and provider id (owed by the served-state plan, review-archive d87040a § P3) — a title is not
-an id. Meanwhile that typed address is SAID on the screen, never a silent nothing. The panel above is opened
+A title is no id: a typed `?panel=media:<title>` opens nothing, and that is SAID on the screen, never a silent
+nothing. A medium nobody follows is addressed by its kind and provider id, `?panel=media:<kind>:<provider>:<id>`,
+which its panel writes and a reload reopens (`src/app/panel-addresses-reopen.test.ts`). The panel above is opened
 by its producer away from the Médiathèque, which holds the same cold reads. The typed half the rule held
 stays held where an id is served: `?panel=follow:<key>` of a FOLLOWED medium reopens cold with its identity.
 
@@ -51,8 +51,7 @@ TITLE = "Les aventures de Tintin"  # french-ok: a media title the seeds hold
 WARM_STATE = "followsheet-gaps"
 # A page that does not ask the incomplete shows for itself. THE PANEL IS OPENED ON IT BY ITS PRODUCER,
 # no longer by a typed address (served-state P2): a medium nobody follows has no follow key, and a typed
-# `follow:<title>` opens nothing by ruling — its `media:<title>` reopens cold again with P3's kind and
-# provider id. The defect held is the same: the panel opened away from the Médiathèque, its reads cold.
+# `follow:<title>` opens nothing by ruling. The defect held is the same: the panel opened away from the Médiathèque, its reads cold.
 TYPED_PATH = "acquisition"
 SHEET_ACTION = "Voir la fiche"  # french-ok: the interface text this hold asserts
 IDENTITY_DEADLINE = 4000
@@ -210,7 +209,7 @@ async def main():
             f"cells={len(keyed['cells'])} image={keyed['image']}")
         await context.close()
 
-        # TYPED, BY A TITLE: lost until P3, and SAID on the screen.
+        # TYPED, BY A TITLE: no address, and SAID on the screen.
         context = await browser.new_context(**PHONE)
         page = await context.new_page()
         await page.goto(urllib.parse.urljoin(PROTOTYPE, f"{TYPED_PATH}?panel=media:{urllib.parse.quote(TITLE)}"),

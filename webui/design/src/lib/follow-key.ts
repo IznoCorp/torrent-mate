@@ -10,7 +10,7 @@
 // subject and a verb's value carry nothing else. The title is crossed to the key
 // at the act's door, here, from what the cache already knows (a follow, then any
 // landed answer carrying the identity) and from the follows' own read otherwise.
-import { heldIdentity } from "./held-identity";
+import { asMediaKind, heldIdentity, type MediaKind } from "./held-identity";
 import { mediaRefOf, refKey } from "./membership";
 import { read } from "./query-client";
 import { baseTitle } from "./titles";
@@ -28,6 +28,22 @@ const FOLLOWS_ADDRESS = "/api/v1/acquisition/followed";
 export function followKeyOf(medium: { ids?: Record<string, number | string> | null; kind?: string | null }): string | null {
   const ref = mediaRefOf(medium.ids, medium.kind);
   return ref === null ? null : refKey(ref);
+}
+
+/**
+ * Whether a follow or a card is of the medium a key and a kind name.
+ *
+ * THE KIND COUNTS: TMDB numbers films and shows apart, so one key can name a film and a show. A kind nobody says,
+ * on either side, tells nothing apart: the key alone decides.
+ *
+ * @param medium Anything carrying the medium's provider identifiers and its kind.
+ * @param key The medium's key.
+ * @param kind The medium's kind, null where nothing says it.
+ * @returns True when the key is the medium's and the kinds do not differ.
+ */
+export function isOfMedium(medium: Parameters<typeof followKeyOf>[0], key: string, kind: MediaKind | null): boolean {
+  const own = asMediaKind(medium.kind);
+  return followKeyOf(medium) === key && (own === null || kind === null || own === kind);
 }
 
 /**

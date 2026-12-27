@@ -171,6 +171,11 @@ class _Budget:
         self._left -= 1
         return True
 
+    @property
+    def left(self) -> int:
+        """The calls not spent."""
+        return self._left
+
     def stop(self) -> None:
         """Spend what is left: TMDB asked us to slow down (429), and hammering it would only prolong that."""
         self._left = 0
@@ -193,6 +198,7 @@ class SuggestionsRefreshReport:
         fresh: Whether the run asked nobody because the deck is younger than the interval.
         details_remaining: Cards holding a TMDB id whose title and poster TMDB has not answered for yet (the
             run's bound reached, or a failed call): the next run takes them.
+        calls_left: What the run did not spend of ``max_details``: the library's synopses are asked with it.
     """
 
     asked: int = 0
@@ -201,6 +207,7 @@ class SuggestionsRefreshReport:
     remaining: int = 0
     fresh: bool = False
     details_remaining: int = 0
+    calls_left: int = 0
 
 
 @dataclass(frozen=True)
@@ -346,15 +353,21 @@ def refresh_suggestions(
             at every card and every run (see :func:`_complete_ids` and :func:`_complete_details` for what stands).
     """
     budget = _Budget(max_details)
+
+    def settled(report: SuggestionsRefreshReport) -> SuggestionsRefreshReport:
+        """Complete the deck's cards, then report the run with the calls it has left."""
+        details_remaining = _complete_details(store, cards, now, budget)
+        return replace(report, details_remaining=details_remaining, calls_left=budget.left)
+
     last = store.suggestions.refreshed_at()
     if not force and last is not None and now - last < min_interval_s:
-        return SuggestionsRefreshReport(fresh=True, details_remaining=_complete_details(store, cards, now, budget))
+        return settled(SuggestionsRefreshReport(fresh=True))
     if not providers:
         # A WARNING, NOT AN INFO: a run that asked nobody must not read as a quiet success (dev audit D25). The run
         # itself stays a success (a job red for good on an instance without Trakt would be a false defect);
         # the deck read tells the reader why it stays empty.
         log.warning("acquire.suggestions_refresh.no_provider")
-        return SuggestionsRefreshReport(details_remaining=_complete_details(store, cards, now, budget))
+        return settled(SuggestionsRefreshReport())
 
     last_asked = store.suggestions.seeds_asked_at()
     # Least recently asked first; the sort is stable, so seeds never asked keep the follows-first order.
@@ -376,19 +389,11 @@ def refresh_suggestions(
         rows += _kept_for_failed_seeds(provider, source, previous, rows)
         _record_outcomes(store, tallies, now)
         store.suggestions.replace_deck(rows, asked_seeds=source.asked_seeds)
-        return SuggestionsRefreshReport(
-            asked=asked,
-            failed=failed,
-            stored=len(rows),
-            remaining=remaining,
-            details_remaining=_complete_details(store, cards, now, budget),
-        )
+        return settled(SuggestionsRefreshReport(asked, failed, len(rows), remaining))
     _record_outcomes(store, tallies, now)
     # THE DECK STANDS, THE SEEDS ANSWERED FOR MOVE ON: the next run asks the others rather than the same head again.
     store.suggestions.remember_seeds(answered_seeds)
-    return SuggestionsRefreshReport(
-        asked=asked, failed=failed, remaining=remaining, details_remaining=_complete_details(store, cards, now, budget)
-    )
+    return settled(SuggestionsRefreshReport(asked, failed, remaining=remaining))
 
 
 def _record_outcomes(store: AcquireStore, tallies: dict[str, _Tally], now: int) -> None:

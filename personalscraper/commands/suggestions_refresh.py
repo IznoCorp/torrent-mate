@@ -51,15 +51,16 @@ def acquisition_suggestions_refresh(
 ) -> None:
     """Rebuild the suggestions deck from the providers' recommendations, at most ``--max`` seeds.
 
-    Prints a JSON summary (asked, failed, stored, remaining, fresh, details_remaining). A provider failure on one
-    seed is counted and the run goes on; a run in which no provider answered leaves the previous
-    deck as it was.
+    Prints a JSON summary (asked, failed, stored, remaining, fresh, details_remaining,
+    synopses_stored, synopses_remaining). A provider failure on one seed is counted and the run goes on; a run
+    in which no provider answered leaves the previous deck as it was.
 
     Args:
         ctx: Typer context carrying the loaded configuration.
         max_seeds: The most seeds asked in this run.
         force: Ask even when the deck was refreshed less than six days ago.
-        max_details: The most TMDB calls spent giving the cards their title and poster (rows 941, 942).
+        max_details: The most provider calls spent giving the cards their title and poster (rows 941, 942), then the
+            library its synopses in the metadata language.
 
     Raises:
         typer.Exit: Code 1 when ``acquire.db_path`` or ``indexer.db_path`` is not configured, or when calls

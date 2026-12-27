@@ -3941,7 +3941,7 @@
       },
       "LibraryItem": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryItem``: a listing row with its category and its synopsis.\n\nAttributes:\n    title: The title the library files it under.\n    category: The engine leaf category it is filed under.\n    overview: The NFO's synopsis, or ``None``.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    year: Its year, or ``None``.\n    kind: ``movie`` or ``show``.",
+        "description": "The contract's ``LibraryItem``: a listing row with its category and its synopsis.\n\nAttributes:\n    title: The title the library files it under.\n    category: The engine leaf category it is filed under.\n    overview: The synopsis in the metadata language where one is held, else the NFO's, or ``None``.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    year: Its year, or ``None``.\n    kind: ``movie`` or ``show``.",
         "properties": {
           "category": {
             "title": "Category",

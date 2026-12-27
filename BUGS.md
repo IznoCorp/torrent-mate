@@ -40,18 +40,6 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- **The library's list still gives an NFO's English synopsis** (code). A medium's sheet says the provider's text in
-  the configured language first, but `LibraryItem.overview` (`GET /api/v1/library/items`) is the index's copy of the
-  NFO, English where the medium was scraped before the translation existed. The media sheet shows it for the second
-  before its own read lands. Not a wording fix: nothing stored says which language an NFO's text is in, and the list
-  cannot ask the provider for each row. It takes a stored synopsis per medium in the configured language (a column of
-  `library.db`) and a pass that fills it, one provider request per medium. A rescrape rewrites the NFO of one medium.
-- On dev the interface cannot restart the server: `torrentmate-v1-dev` runs without `PERSONALSCRAPER_PM2_NAME` and
-  `PERSONALSCRAPER_PM2_SUPERVISOR`, and no committed PM2 declaration holds that app. The interface now says so and offers
-  no button; the two variables are set by hand on the machine (`docs/reference/operations.md`).
-- **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
-  page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
-  which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
 - « Retirer de la liste » seen once to do nothing: the button dimmed under two taps 200 ms apart, no request left, the
   panel stayed open (played on dev, 2026-12-26, right after another act and the panel opened; nine more tries removed
   the follow). Not reproduced. What the code can do there: `lib/tap-guard.ts` refuses a tap while the panel slides, and

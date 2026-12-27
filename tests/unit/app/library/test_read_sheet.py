@@ -9,14 +9,17 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.catalogue import ProviderClients
 from personalscraper.api.metadata._base import ArtworkItem, CastMember, MediaDetails, SeasonInfo
 from personalscraper.app.composition import LazyProviders, build_app_services
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import CastFact, GenreId, MediaStatus
+from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.library.world import World, catalogued
 
 
@@ -503,3 +506,19 @@ def test_a_held_show_says_the_trailer_its_folder_holds(world: World, tmp_path: P
     sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
 
     assert (sheet.trailer_key, sheet.trailer_filed) == (None, True)
+
+
+def test_a_sheet_whose_provider_holds_no_translation_says_the_stored_one(world: World) -> None:
+    """TVDB has no text in the language, TMDB's is stored: the sheet says what the library's list says."""
+    show = world.index.item("Outer Range", kind="show", tvdb="391101", tmdb="113985", overview="An English synopsis.")
+    world.index.episodes(show, 1, [1])
+    world.tvdb.shows["391101"] = _show_details()
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
+        language_synopses=lambda media: {(kind, "tvdb", str(ids["tvdb"])): "Un synopsis." for kind, ids in media},
+    )
+
+    assert sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).overview == "Un synopsis."
+    assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).overview == "An English synopsis."

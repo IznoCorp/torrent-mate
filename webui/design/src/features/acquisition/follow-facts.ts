@@ -170,7 +170,7 @@ export type FollowFacts = {
  *
  * A follow's panel (`follow:<followKey>`) names the served follow; a card's (`journey:`,
  * `acquisition:`, `dossier:`) names the one card its id serves. A medium named by its title alone
- * (`media:<title>`, until P3 gives it its kind and provider id) is the title, as every panel was.
+ * (`media:<title>`, what a tap says of it) is the title, as every panel was.
  */
 export type MediumTarget = {
   /** The medium's title, as its follow or its card serves it: the panel's words. */
@@ -181,6 +181,8 @@ export type MediumTarget = {
   follow?: Follow | null;
   /** The card the address names, when it names one. */
   card?: QueueCard;
+  /** The medium's own identity, where the address names it by its ids (`medium-address.ts`). */
+  identity?: { ids: Record<string, string | number> | null; kind: string };
   /**
    * A library folder named by its title (`dossier:<title>`, until row 704), with what its own listing row
    * serves: the panel withholds every act addressed by the title alone, and says only what that row says.
@@ -197,7 +199,7 @@ export type LibraryFolderRow = {
 };
 
 /**
- * The target a title names: every card and follow of that title (`media:<title>`, until P3).
+ * The target a title names: every card and follow of that title (`media:<title>`).
  *
  * @param title The medium's title.
  * @returns The target.
@@ -224,7 +226,7 @@ function stagingHeld(staging: Staging | undefined): Staging | undefined {
  * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
  * card in the queue or the staging, and so no id of a card. Its decision names the journey its
  * folder's tunnel is: the one waiting on that folder, else its latest settled decision. Read by the
- * title the panel is named by, as a `media:<title>` panel is until P3.
+ * title the panel is named by, as a `media:<title>` panel is.
  *
  * @param decisions The decisions read, both lists.
  * @param title The medium's title, or its folder.
@@ -319,7 +321,7 @@ function oneKeyOf(cards: readonly QueueCard[], subject: MediumTarget): string | 
 
 /**
  * The provider identity a panel's medium is read by: its card's own where the address names a card,
- * else what a held read says of its title (`media:<title>`, until P3).
+ * else what a held read says of its title (`media:<title>`).
  *
  * Args:
  *     target: What the panel is about.
@@ -331,6 +333,7 @@ export function identityOf(target: MediumTarget): { ids?: Record<string, string 
   // A LIBRARY FOLDER HAS NO IDENTITY: its title names no other item's.
   if (target.libraryFolder !== undefined) return null;
   if (target.card !== undefined) return target.card.ids == null ? null : target.card;
+  if (target.identity !== undefined) return target.identity.ids === null ? null : target.identity;
   return heldIdentity(target.title);
 }
 
@@ -358,7 +361,7 @@ export function followOf(target: MediumTarget, followed: readonly Follow[]): Fol
  *
  * Args:
  *     addressed: What the panel is about, resolved from its address — a bare title names every card
- *         and follow of that title (`media:<title>`, until P3).
+ *         and follow of that title (`media:<title>`).
  *     cache: What the query cache holds.
  *
  * Returns:
@@ -421,7 +424,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
   const carried = (acquisition ?? arrival ?? subject.card)?.kind ?? membership.kind ?? null;
   // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
-  // another medium's of the same title (served-state P2); a bare title looks it up by title until P3.
+  // another medium's of the same title (served-state P2); a bare title looks it up by title.
   const served = followOf(subject, followed);
   const known = carried !== null || served !== undefined
     || incompleteShows.some((show) => show.title === title);
