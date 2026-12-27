@@ -150,6 +150,8 @@ def make_torrent_bytes(
 # Config builder
 # ---------------------------------------------------------------------------
 
+pytestmark = pytest.mark.usefixtures("far_from_midnight")
+
 _TRACKER_C411 = "c411"
 _TRACKER_DRAUPNIRR = "draupnirr"
 
