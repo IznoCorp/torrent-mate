@@ -58,7 +58,7 @@ played for real.
 
 | Journey | Not played for real |
 | --- | --- |
-| Sign-in: password, Plex | a whole Plex sign-in, his to play |
+| Sign-in: password, Plex | nothing: he played and validated the Plex sign-in on the preprod on 2026-12-26 |
 | Add a film: search, download, filing, Plex | played whole on dev; « Remplacer » a held film; a film refused by the size ceiling or the freeleech-only list |
 | Follow a show and receive its episodes | played on dev; an episode that airs, is taken, filed and seen in Plex on the preprod |
 | Acquisition's three tabs tell the truth | « Vérifier maintenant » against real trackers; the pause and removal of a running download |
@@ -163,9 +163,6 @@ of his replaced, is not here.
 - **The follow module** (a followed list, detection, automatic grab of new episodes on every tracker)
   — asked on 2026-06-01. Built and wired, and its journey played on dev (§ 3); missing: the same on the
   preprod, by him (follow a show, an episode airs, it is grabbed, filed, seen in Plex).
-- **Plex sign-in** — « je peux pas me connecté avec le SSO plex, c'est un bug » (2026-12-23). Missing:
-  one whole sign-in played by him on the preprod. (A Plex server that is not configured is said in
-  its own words since torrent-mate#1550.)
 - **A push on his phone for a real filing on the preprod** — « quand ce sera prêt, pour le test, sur
   staging, tu pourrais m envoyer une notification à travers justement l app de staging, une
   notification push » (2026-12-23). The sender is merged (torrent-mate#1445); missing: the push
