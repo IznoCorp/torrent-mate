@@ -13,7 +13,8 @@ import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
-import { followKeyOf } from "../../lib/follow-key";
+import { isOfMedium } from "../../lib/follow-key";
+import { asMediaKind, type MediaKind } from "../../lib/held-identity";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere } from "../../lib/queue";
 import { sendVerb } from "./verb-outcome";
 import { icons, panel, toast } from "../../lib/shell-doors";
@@ -89,25 +90,29 @@ export function reassignOffered(cache: PanelCache, title: string): boolean {
 /** An acquisition the chooser moves, as the answer that serves it carries it. */
 type Moved = { title: string; requesters?: readonly { id: string; name: string; removed?: boolean }[] };
 
+/** The subject: what is moved, the medium's kind where its card says one, the medium's key. */
+const SUBJECT = /^(follow|card):(?:(movie|show):)?([^:]+:[^:]+)$/;
+
 /**
  * The acquisition a chooser's subject names, among the served follows and cards.
  *
- * BY SERVED IDS, NEVER BY A TITLE (served-state P2): `follow:tvdb:1` or `card:tvdb:1`, the kind the move is
- * sent with and the medium's key. A reload finds the acquisition again from that alone, and its title is
- * read off what the server serves.
+ * BY SERVED IDS, NEVER BY A TITLE (served-state P2): `follow:show:tvdb:1` or `card:movie:tmdb:1`, the kind the move
+ * is sent with, the medium's kind — a film and a show can share a key — and its key. A reload finds the
+ * acquisition again from that alone, and its title is read off what the server serves.
  *
- * @param subject `<kind>:<provider>:<providerId>`.
+ * @param subject `<kind>:<movie|show>:<provider>:<providerId>`, the medium's kind left out where nothing says it.
  * @param cache What the query cache holds.
  * @returns The kind, the key and the acquisition, or null where no held answer serves it.
  */
 function movedOf(subject: string, cache: PanelCache): { kind: "follow" | "card"; key: string; moved: Moved } | null {
-  const separator = subject.indexOf(":");
-  const kind = subject.slice(0, separator);
-  const key = subject.slice(separator + 1);
-  if (kind !== "follow" && kind !== "card") return null;
+  const named = SUBJECT.exec(subject);
+  if (named === null) return null;
+  const kind = named[1] as "follow" | "card";
+  const medium = (named[2] ?? null) as MediaKind | null;
+  const key = named[3];
   const follow: Moved | undefined = cache.held<Follow[]>(followsQuery().queryKey)
-    ?.find((one) => followKeyOf(one) === key);
-  const card: Moved | undefined = heldCardWhere(cache.held, (one) => followKeyOf(one) === key);
+    ?.find((one) => isOfMedium(one, key, medium));
+  const card: Moved | undefined = heldCardWhere(cache.held, (one) => isOfMedium(one, key, medium));
   const [own, other] = kind === "follow" ? [follow, card] : [card, follow];
   // THE ANSWER THAT NAMES WHO ASKED comes first: a card may serve no requester where its follow does.
   const moved = [own, other].find((one) => (one?.requesters ?? []).length > 0) ?? own ?? other;
@@ -117,7 +122,7 @@ function movedOf(subject: string, cache: PanelCache): { kind: "follow" | "card";
 /**
  * The chooser's descriptor.
  *
- * @param subject `<kind>:<provider>:<providerId>` — a follow or a card, by its medium's key.
+ * @param subject `<kind>:<movie|show>:<provider>:<providerId>` — a follow or a card, by its medium's kind and key.
  * @param cache What the query cache holds.
  * @returns The descriptor, or null while the roster has not landed, and where no held answer serves the acquisition.
  */
@@ -172,14 +177,15 @@ registerProducer("reassign", {
  * @param kind A follow or a card.
  * @param followKey The acquisition's medium key (K3-G4), which the chooser and the move are addressed by; the
  *   caller offers the act only where it holds one.
+ * @param mediumKind The medium's kind, as its follow or its card serves it.
  * @returns The action.
  */
-export function reassignAction(kind: "follow" | "card", followKey: string) {
+export function reassignAction(kind: "follow" | "card", followKey: string, mediumKind: string | null | undefined) {
   return {
     text: i18next.t("panels.reassign.act"),
     // THE ACT'S ICON, like its neighbours' (the person: the move is to another account).
     icone: icons.user,
-    target: { panel: ["reassign", kind, followKey].join(":") },
+    target: { panel: ["reassign", kind, asMediaKind(mediumKind), followKey].filter((part) => part !== null).join(":") },
   };
 }
 

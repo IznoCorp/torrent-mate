@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import requests
 
 from personalscraper.acquire.library_synopses import (
     EMPTY_ASKED_AGAIN_S,
@@ -20,7 +21,10 @@ from personalscraper.acquire.library_synopses import (
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.suggestions_refresh import HeldTitle
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
+from personalscraper.api.metadata.tvdb import TVDBClient
+from personalscraper.api.transport._policy import RetryPolicy
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 
 _NOW = 1_800_000_000
@@ -117,13 +121,15 @@ def test_the_bound_leaves_the_rest_to_the_next_run(store: ConcreteAcquireStore) 
         (ApiError(provider="tmdb", http_status=503, message="down"), (1, 1), ["1", "2"]),
         (ApiError(provider="tmdb", http_status=429, message="slow down"), (0, 2), ["1"]),
         (CircuitOpenError("tmdb", 0.0), (0, 2), ["1"]),
+        (ApiError(provider="tmdb", http_status=401, message="bad key"), (0, 2), ["1"]),
+        (ApiError(provider="tmdb", http_status=403, message="forbidden"), (0, 2), ["1"]),
     ],
-    ids=["outage", "too-many", "circuit-open"],
+    ids=["outage", "too-many", "circuit-open", "key-refused", "forbidden"],
 )
 def test_a_provider_that_does_not_answer_leaves_the_medium_waiting(
     store: ConcreteAcquireStore, raised: Exception, answer: tuple[int, int], asked: list[str]
 ) -> None:
-    """An outage records nothing for the medium; a 429 and an open circuit stop the calls of the run."""
+    """An outage records nothing for the medium; a 429, an open circuit and a refused key stop the run's calls."""
     client = _Client({"1": "One.", "2": "Two."}, raises={"1": raised})
     titles: list[HeldTitle] = [(MediaRef(tmdb_id=1), "movie"), (MediaRef(tmdb_id=2), "movie")]
 
@@ -131,6 +137,62 @@ def test_a_provider_that_does_not_answer_leaves_the_medium_waiting(
     assert [one for one, _ in client.calls] == asked
     client.raises.clear()
     assert _fill(store, titles, {"tmdb": client}) == (answer[1], 0)
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        ApiError(provider="tvdb", http_status=503, message="down"),
+        ApiError(provider="tvdb", http_status=0, message="no JSON object"),
+        requests.ConnectTimeout("no answer"),
+    ],
+    ids=["server-error", "unreadable", "timeout"],
+)
+def test_a_provider_down_is_left_after_a_few_failures_in_a_row(store: ConcreteAcquireStore, raised: Exception) -> None:
+    """Every show failing: TVDB is asked three times, not once per show; TMDB is still asked for each."""
+    ids = range(1, 11)
+    tvdb, tmdb = _Client(raises={str(n): raised for n in ids}), _Client({str(n): "Localized." for n in ids})
+    titles: list[HeldTitle] = [(MediaRef(tvdb_id=n, tmdb_id=n), "show") for n in ids]
+
+    assert _fill(store, titles, {"tvdb": tvdb, "tmdb": tmdb}) == (10, 0)
+    assert (len(tvdb.calls), len(tmdb.calls)) == (3, 10)
+
+
+@pytest.mark.parametrize("answer", ["1", "404", "400"], ids=["text", "not-found", "bad-request"])
+def test_failures_apart_do_not_leave_the_provider(store: ConcreteAcquireStore, answer: str) -> None:
+    """Two failures, an answer (a text, a 404, a 400), two failures: the provider is asked to the end."""
+    raises: dict[str, Exception] = {
+        n: ApiError(provider="tmdb", http_status=status, message="no")
+        for n, status in {"404": 404, "400": 400, "10": 503, "11": 503, "12": 503, "13": 503}.items()
+    }
+    client = _Client({"1": "One."}, raises=raises)
+    order = ["10", "11", answer, "12", "13"]
+
+    _fill(store, [(MediaRef(tmdb_id=int(n)), "movie") for n in order], {"tmdb": client})
+
+    assert [asked for asked, _ in client.calls] == order
+
+
+@pytest.mark.parametrize(("status", "logins"), [(401, 1), (500, 3)], ids=["key-refused", "server-error"])
+def test_a_failed_tvdb_login_is_not_tried_for_every_show(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, status: int, logins: int
+) -> None:
+    """The real client logs in at its first call, on a new circuit each time: the pass itself must stop."""
+    asked: list[str] = []
+
+    def request(_session: requests.Session, method: str, url: str, **_kwargs: object) -> requests.Response:
+        """Refuse every request, and record it."""
+        asked.append(f"{method} {url}")
+        response = requests.Response()
+        response.status_code, response._content, response.url = status, b"{}", url
+        return response
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    client = TVDBClient("invented-key", event_bus=EventBus(), retry=RetryPolicy(max_attempts=1))
+    titles: list[HeldTitle] = [(MediaRef(tvdb_id=n), "show") for n in range(1, 11)]
+
+    assert complete_synopses(store, titles, {"tvdb": client}, language=_LANGUAGE, now=_NOW, calls=100) == (0, 10)
+    assert asked == ["POST https://api4.thetvdb.com/v4/login"] * logins
 
 
 def test_a_defect_is_raised_never_taken_for_an_outage(store: ConcreteAcquireStore) -> None:

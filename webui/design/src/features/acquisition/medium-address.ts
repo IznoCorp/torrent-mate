@@ -4,7 +4,7 @@
 // address made of SERVED IDS, `media:<kind>:<provider>:<providerId>`, so a reload finds it again. The
 // title is no address (served-state P2): two media share one, and nothing says which was meant. It is
 // read back off the medium's sheet, the one read the server answers by that identity.
-import { followKeyOf } from "../../lib/follow-key";
+import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import type { MediaKind } from "../../lib/held-identity";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import type { PanelCache } from "../../ui/panel/contract";
@@ -43,7 +43,7 @@ export function sheetOfSubject(subject: string): { key: string; kind: MediaKind;
 }
 
 /**
- * The target an address of ids names: the medium its sheet says, its follow and its cards by its key.
+ * The target an address of ids names: the medium its sheet says, its follow and its cards by its key and its kind.
  *
  * @param subject What the panel was asked about.
  * @param followed The follows held.
@@ -57,8 +57,8 @@ export function targetOfSubject(subject: string, followed: readonly Follow[] | u
   if (typeof answer?.title !== "string" || answer.title === "") return null;
   return {
     title: answer.title,
-    own: (card) => followKeyOf(card) === named.key,
-    follow: followed?.find((one) => followKeyOf(one) === named.key) ?? null,
+    own: (card) => isOfMedium(card, named.key, named.kind),
+    follow: followed?.find((one) => isOfMedium(one, named.key, named.kind)) ?? null,
     identity: { ids: answer.ids ?? null, kind: named.kind },
   };
 }

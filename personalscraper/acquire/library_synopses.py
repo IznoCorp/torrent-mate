@@ -54,8 +54,13 @@ _ORDER: Final[Mapping[str, tuple[str, str]]] = {"show": ("tvdb", "tmdb"), "movie
 #: « No such id », or no text in that language: an answer, not an outage.
 _NOT_FOUND: Final[int] = 404
 
-#: « Too many requests »: that provider is asked nothing more in the run.
-_TOO_MANY: Final[int] = 429
+#: Our key refused, or « too many requests »: the next medium would be answered the same, so that provider is
+#: asked nothing more in the run.
+_ASK_NO_MORE: Final[frozenset[int]] = frozenset({401, 403, 429})
+
+#: The failures in a row after which a provider is taken for down and asked nothing more in the run. Its circuit
+#: does not say it alone: a TVDB login that fails is tried again by the next call, on a circuit of its own.
+_DOWN_AFTER: Final[int] = 3
 
 
 class SynopsisClient(Protocol):
@@ -91,8 +96,8 @@ def complete_synopses(
 
     Each medium not answered for yet is asked by its ids, the provider its sheet prefers first, until one holds the
     text. A medium none holds a text for is recorded as such and asked again after :data:`EMPTY_ASKED_AGAIN_S`. An
-    outage leaves the medium for the next run; a provider that asks to slow down (429) or whose circuit is open is
-    asked nothing more in this one.
+    outage leaves the medium for the next run; a provider that refuses our key (401, 403), asks to slow down (429),
+    has its circuit open or fails :data:`_DOWN_AFTER` times in a row is asked nothing more in this one.
 
     Args:
         store: The acquire store.
@@ -107,6 +112,7 @@ def complete_synopses(
     """
     settled = store.synopses.settled(language, empty_since=now - EMPTY_ASKED_AGAIN_S)
     asking = dict(clients)
+    failures = dict.fromkeys(clients, 0)
     left = calls
     stored = waiting = 0
 
@@ -117,21 +123,20 @@ def complete_synopses(
             raise _Unanswered
         left -= 1
         try:
-            return asking[provider].get_synopsis(provider_id, MediaType.MOVIE if kind == "movie" else MediaType.TV)
-        except ApiError as exc:
-            if exc.http_status == _NOT_FOUND:
+            text = asking[provider].get_synopsis(provider_id, MediaType.MOVIE if kind == "movie" else MediaType.TV)
+        except (ApiError, CircuitOpenError, requests.RequestException) as exc:
+            status = exc.http_status if isinstance(exc, ApiError) else None
+            # ANY OTHER 4xx IS ABOUT THIS ID: the provider is up. A 5xx, an unreadable body (0) or no answer is not.
+            failures[provider] = 0 if status is not None and 400 <= status < 500 else failures[provider] + 1
+            if status == _NOT_FOUND:
                 return None
-            if exc.http_status == _TOO_MANY:
+            log.warning("acquire.library_synopses.unread", provider=provider, provider_id=provider_id, error=str(exc))
+            if isinstance(exc, CircuitOpenError) or status in _ASK_NO_MORE or failures[provider] >= _DOWN_AFTER:
                 del asking[provider]  # NO HAMMERING
-            log.warning("acquire.library_synopses.unread", provider=provider, provider_id=provider_id, error=str(exc))
+                log.warning("acquire.library_synopses.provider_left", provider=provider, error=str(exc))
             raise _Unanswered from exc
-        except CircuitOpenError as exc:
-            del asking[provider]
-            log.warning("acquire.library_synopses.unread", provider=provider, provider_id=provider_id, error=str(exc))
-            raise _Unanswered from exc
-        except requests.RequestException as exc:
-            log.warning("acquire.library_synopses.unread", provider=provider, provider_id=provider_id, error=str(exc))
-            raise _Unanswered from exc
+        failures[provider] = 0
+        return text
 
     for ref, kind in titles:
         known = {"tvdb": ref.tvdb_id, "tmdb": ref.tmdb_id}

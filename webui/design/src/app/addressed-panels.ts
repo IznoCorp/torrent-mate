@@ -56,8 +56,8 @@ const REOPEN: Readonly<Record<string, Opener | undefined>> = {
      by its card's or its decision's. Each feature answers whether it holds that id — and starts the
      read it answers from, so a cold load waits rather than refuses. A title is NOT an id: `follow:Silo`
      opens nothing, with no compatibility (ruling). A medium nobody follows is named by its kind and its
-     provider id (`media:show:tvdb:1`), and a reassignment by the kind it moves and the medium's key
-     (`reassign:follow:tvdb:1`). */
+     provider id (`media:show:tvdb:1`), and a reassignment by what it moves, then the medium the same way
+     (`reassign:follow:show:tvdb:1`). */
   follow: servedId("follow"),
   journey: servedId("journey"),
   acquisition: servedId("acquisition"),

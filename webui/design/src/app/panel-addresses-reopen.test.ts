@@ -107,8 +107,8 @@ beforeEach(async () => {
 
 describe("a panel opened by a tap, then reloaded", () => {
   it.each([
-    ["a follow's reassignment", "reassign", "follow:tvdb:1", "Silo"],
-    ["a card's reassignment", "reassign", "card:tmdb:3", "Asked once"],
+    ["a follow's reassignment", "reassign", "follow:show:tvdb:1", "Silo"],
+    ["a card's reassignment", "reassign", "card:movie:tmdb:3", "Asked once"],
     ["a library medium nobody follows", "media", "Held", "Held"],
   ])("reopens %s from the address it wrote", async (_, kind, subject, title) => {
     // THE LIST THE CARD WAS DRAWN FROM is held at the tap, and only then.

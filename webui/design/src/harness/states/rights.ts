@@ -194,8 +194,8 @@ export function rightsStates(): NamedState[] {
         window.__mocks?.setInventedRequests(true);
         reread();
         applyState({ page: "acq", acqTab: "todo", phase: "ready" });
-        // THE CHOOSER IS ADDRESSED BY THE MEDIUM'S KEY alone: this folder's, a series' TVDB id.
-        window.__panel.produce("reassign", "card:tvdb:382389");
+        // THE CHOOSER IS ADDRESSED BY THE MEDIUM'S KIND AND KEY: this folder's, a series' TVDB id.
+        window.__panel.produce("reassign", "card:show:tvdb:382389");
       },
     ],
     [

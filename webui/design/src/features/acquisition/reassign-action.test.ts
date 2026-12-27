@@ -15,6 +15,6 @@ vi.mock("../../lib/shell-doors", () => ({
 
 describe("reassignAction", () => {
   it.each(["follow", "card"] as const)("carries the person icon on a %s", (kind) => {
-    expect(reassignAction(kind, "tvdb:1").icone).toBe("user");
+    expect(reassignAction(kind, "tvdb:1", "show").icone).toBe("user");
   });
 });
