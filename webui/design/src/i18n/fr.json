@@ -1275,7 +1275,7 @@
       "noteRest": "la liste qu'on lisait : au téléphone, on ne la voyait jamais.",
       "noMediaIdentified": "Aucun média identifié. Voici ce que les fournisseurs proposent pour ce nom.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
-      "plexNotFound": "Plex ne montre aucun élément pour ce dossier : il n'y a rien à confirmer.",
+      "plexNotFound": "Plex ne montre pas ce qui a été rangé : il n'y a rien à confirmer.",
       "plexSearched": "Titre cherché",
       "noCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
@@ -3168,7 +3168,7 @@
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
-      "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
+      "plexNotFound": "Plex ne montre pas ce qui a été rangé. Recherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
@@ -3301,7 +3301,9 @@
         "superseded": "release remplacée par une autre",
         "not_own": "torrent hors de cette instance"
       },
-      "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
+      "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint.",
+      "verifiedEpisode": "épisode vérifié dans Plex",
+      "verifiedSeason": "épisodes vérifiés dans Plex"
     },
     "withheld": {
       "chip": "Remplacement suspendu",
@@ -4806,7 +4808,7 @@
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."
     },
     "plex_correction": {
-      "no_match": "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
+      "no_match": "La correction n'a pas été faite : Plex ne montre pas ce qui a été rangé.",
       "plex_unreachable": "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
       "identity_not_held": "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
       "ambiguous": "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
@@ -4820,7 +4822,7 @@
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier du staging.",
-      "nothing_to_confirm": "Rien à confirmer : Plex ne montre aucun élément pour ce dossier."
+      "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
       "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans le staging."

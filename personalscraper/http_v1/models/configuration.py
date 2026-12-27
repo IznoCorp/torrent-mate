@@ -71,7 +71,15 @@ class SettingModel(ContractModel):
             "raw": setting.raw,
             "written": setting.written,
         }
-        for name in ("precision", "minimum", "maximum", "exclusive_minimum", "exclusive_maximum", "fallback", "default_number"):
+        for name in (
+            "precision",
+            "minimum",
+            "maximum",
+            "exclusive_minimum",
+            "exclusive_maximum",
+            "fallback",
+            "default_number",
+        ):
             if (stated := getattr(setting, name)) is not None:
                 fields[name] = stated
         for name, holds in (("integer", setting.whole), ("required", setting.required), ("absolute", setting.absolute)):

@@ -125,6 +125,19 @@ function stageLine(stage: Stage, name: string, lived = true, closed = false) {
   };
 }
 
+/**
+ * What a rung is called on the sheet; the Plex check says what it checks, the episode itself or a season's.
+ *
+ * @param rung The rung.
+ * @param own The sheet's card, if any.
+ * @returns Its name.
+ */
+export function stageName(rung: string, own: QueueCard | undefined): string {
+  if (rung === "verified" && own?.episode != null) return i18next.t("surfaces.ladder.verifiedEpisode");
+  if (rung === "verified" && own?.season != null) return i18next.t("surfaces.ladder.verifiedSeason");
+  return i18next.t(`surfaces.ladder.rungs.${rung}`);
+}
+
 // The requesters' `via` that say the asking was withdrawn, each with the sheet's line saying what follows.
 const REMOVED_LINE: Readonly<Record<string, string>> = {
   followRemoved: "surfaces.card.requester.followRemovedLine",
@@ -423,7 +436,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
-          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing, closed),
+          stageLine(stage, stageName(stage.rung, own), index >= standing, closed),
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,

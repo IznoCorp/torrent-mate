@@ -1275,7 +1275,7 @@
       "noteRest": "the list being read: on a phone, you never saw it.",
       "noMediaIdentified": "No title identified. Here is what the providers suggest for this name.",
       "plexHeld": "Plex recognised it as “{{title}}”. If it is the right one, choose it; otherwise, look for the right identity.",
-      "plexNotFound": "Plex shows no item for this folder: there is nothing to confirm.",
+      "plexNotFound": "Plex does not show what was filed: there is nothing to confirm.",
       "plexSearched": "Title searched",
       "noCandidates": "The providers returned no candidate for this name. There is nothing to choose: manual search is the only way.",
       "emptyTitle": "None of these?",
@@ -3168,7 +3168,7 @@
       },
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexTitleSuspect": "Plex holds the right identifier, under another title: “{{title}}”. Confirm if it is this medium.",
-      "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
+      "plexNotFound": "Plex does not show what was filed. Searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
       "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
@@ -3301,7 +3301,9 @@
         "superseded": "release replaced by another",
         "not_own": "torrent outside this instance"
       },
-      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
+      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it.",
+      "verifiedEpisode": "episode verified in Plex",
+      "verifiedSeason": "episodes verified in Plex"
     },
     "withheld": {
       "chip": "Replacement suspended",
@@ -4806,7 +4808,7 @@
       "current": "This is the session you are using: sign out to close it."
     },
     "plex_correction": {
-      "no_match": "The correction was not made: Plex shows no item for this folder.",
+      "no_match": "The correction was not made: Plex does not show what was filed.",
       "plex_unreachable": "The correction was not made: Plex is not answering. Try again later.",
       "identity_not_held": "The correction was not made: the choice sent is not the identity held for this title.",
       "ambiguous": "The correction was not made: Plex offers several matches for this identity, and none is picked for you.",
@@ -4820,7 +4822,7 @@
       "not_closed": "This journey is not closed: there is nothing to mark as seen.",
       "running": "This journey is running: it can be abandoned once it stops.",
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
-      "nothing_to_confirm": "Nothing to confirm: Plex shows no item for this folder."
+      "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
       "medium_filed": "This title is already filed in the library: it is no longer in the staging."

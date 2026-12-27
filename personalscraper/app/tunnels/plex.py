@@ -9,6 +9,9 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - another guid, or a title Plex displays that is neither the held one nor the original one:
   ``plex_match``, which waits for the operator (``TunnelService.resolve_plex``);
 - an item Plex lists with no provider guid yet: it waits as below, then ``plex_match``;
+- for a show, the match is the show's, which Plex knew before this filing: each episode the tunnel carries
+  and the folder holds must be among the files Plex lists for it. One that is not is waited for as an
+  unknown folder is; its title in Plex is its own business and is not compared;
 - Plex does not know the folder yet: the tunnel waits on the rung
   (:class:`~personalscraper.app.tunnels.steps.RungWaiting`), asked again by the lift watch, for
   :data:`PLEX_WAIT_S` from its entry; then ``plex_match``;
@@ -29,7 +32,7 @@ read by the card and the correction), what is held (``held_title``, ``held_key``
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -38,8 +41,10 @@ from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
 from personalscraper.app.tunnels.steps import RungWaiting
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.dispatch import covered_episodes
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
 from personalscraper.maintenance.plex_guard import (
@@ -189,6 +194,68 @@ def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]
     return finding.state != STATE_PLEX_ERROR, finding.rating_key
 
 
+def _episodes_named(names: Iterable[str]) -> set[tuple[int, int]]:
+    """Read the episodes file names cover, by the marker the filing reads.
+
+    Args:
+        names: The names, or paths, of media files.
+
+    Returns:
+        The ``(season, episode)`` pairs.
+    """
+    return {pair for name in names for pair in covered_episodes(Path(name).name, marked_only=True)}
+
+
+def _episodes_unseen(tunnel: Tunnel, folder: Path, finding: PlexGuardFinding) -> list[tuple[int, int]]:
+    """Find the episodes a tunnel filed that Plex does not list for the show it matched.
+
+    Args:
+        tunnel: The tunnel.
+        folder: The show's filed folder.
+        finding: The comparison, with the files Plex lists.
+
+    Returns:
+        The episodes the tunnel carries, that the folder holds and Plex does not list, in order. One the folder
+        no longer holds has nothing left to check.
+    """
+    carried = set(tunnel.carried)
+    if not carried and tunnel.season is not None and tunnel.episode is not None:
+        carried = {(tunnel.season, tunnel.episode)}
+    if not carried:
+        return []
+    on_disk = _episodes_named(
+        path.name
+        for path in folder.rglob("*")
+        if path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and path.is_file()
+    )
+    return sorted((carried & on_disk) - _episodes_named(finding.plex_files))
+
+
+def _require_episodes(tunnel: Tunnel, folder: Path, finding: PlexGuardFinding, held: _Held, *, within: bool) -> None:
+    """Require that Plex lists the episodes a tunnel filed, once their show agrees; a film has none.
+
+    Args:
+        tunnel: The tunnel.
+        folder: The show's filed folder.
+        finding: The comparison, with the files Plex lists.
+        held: The identity held.
+        within: Whether the rung still waits for Plex's scan.
+
+    Raises:
+        RungWaiting: Plex does not list one yet, within the bound.
+        RungBlocked: ``plex_match``, not found, past the bound: the title looked for names the episodes.
+    """
+    unseen = _episodes_unseen(tunnel, folder, finding) if held.kind == "show" else []
+    if not unseen:
+        return
+    named = ", ".join(f"S{season:02d}E{episode:02d}" for season, episode in unseen)
+    if within:
+        raise RungWaiting(f"Plex has not scanned the filed episode yet: {named}")
+    details = _details(CAUSE_NOT_FOUND, finding, held, folder)
+    details["held_title"] = f"{details['held_title']} {named}"
+    raise RungBlocked(BlockReason.PLEX_MATCH, details, f"plex_match: {CAUSE_NOT_FOUND}")
+
+
 class PlexMatchRung:
     """The kernel of the Plex rung: the filed folder scanned, then Plex's match compared."""
 
@@ -252,10 +319,11 @@ class PlexMatchRung:
             )
         if finding.state == STATE_PLEX_ERROR:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")
+        within = int(self._clock()) - tunnel.rungs[-1].entered_at < PLEX_WAIT_S
         if finding.state == STATE_ALIGNED and not finding.title_suspect:
+            _require_episodes(tunnel, folder, finding, held, within=within)
             log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
             return
-        within = int(self._clock()) - tunnel.rungs[-1].entered_at < PLEX_WAIT_S
         if finding.state == STATE_NOT_FOUND:
             if within:
                 raise RungWaiting("Plex has not scanned the filed folder yet")

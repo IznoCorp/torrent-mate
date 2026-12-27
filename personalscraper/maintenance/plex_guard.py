@@ -165,6 +165,8 @@ class PlexGuardFinding:
             title. An informational flag, NOT a repair target: the id is the
             identity, and the repair API could not fix a title that already
             carries the right guid. The operator decides.
+        plex_files: The media files Plex lists for the item, a show's being its episodes': what tells
+            an episode Plex shows from one it has not scanned.
     """
 
     item_id: int
@@ -177,6 +179,7 @@ class PlexGuardFinding:
     plex_title: str | None = None
     dispatch_path: str | None = None
     title_suspect: bool = False
+    plex_files: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass
@@ -554,6 +557,7 @@ def _check_target(
         base.state = STATE_NOT_FOUND
         return base
     base.rating_key = item.rating_key
+    base.plex_files = tuple(item.files)
 
     # The path index entry may come from a LISTING (movies), which carries the
     # rating_key but never the provider guids — the item endpoint is the only

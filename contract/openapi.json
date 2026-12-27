@@ -13227,7 +13227,7 @@
           },
           "found": {
             "type": "boolean",
-            "description": "false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
+            "description": "false when Plex shows no item for the filed folder after the wait, or knows the show and not the episode filed (`title` then names it): nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
           },
           "titleSuspect": {
             "type": "boolean",

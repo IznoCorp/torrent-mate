@@ -3386,7 +3386,7 @@ export interface components {
         /** @description the medium Plex matched a shelved folder to — what « Confirmer » and « Corriger » act on */
         PlexMatch: {
             title: string;
-            /** @description false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
+            /** @description false when Plex shows no item for the filed folder after the wait, or knows the show and not the episode filed (`title` then names it): nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
             found?: boolean;
             /** @description true when Plex's item carries the identifier held under ANOTHER TITLE: the match is the right one, a correction would change nothing, and the card offers « Confirmer » alone. Absent otherwise (a match on another identifier, or nothing found) */
             titleSuspect?: boolean;

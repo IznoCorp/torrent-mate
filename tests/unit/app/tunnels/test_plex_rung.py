@@ -411,6 +411,53 @@ def test_a_show_is_compared_on_its_tvdb_id(world: _World) -> None:
     assert world.run() is TunnelRunOutcome.DONE
 
 
+def _filed_episode(world: _World, *, in_plex: tuple[str, ...]) -> None:
+    """File S01E13 of a show Plex already knows by an earlier episode.
+
+    Args:
+        world: The world.
+        in_plex: The names of the episode files Plex lists.
+    """
+    (world.folder / "Inception.nfo").unlink()
+    (world.folder / "tvshow.nfo").write_text(
+        '<tvshow><title>Inception</title><uniqueid type="tvdb">81189</uniqueid></tvshow>', encoding="utf-8"
+    )
+    season = world.folder / "Saison 01"
+    season.mkdir()
+    for name in ("S01E12 - Before.mkv", "S01E13 - Filed.mkv"):
+        (season / name).write_bytes(b"x")
+    files = [str(season / name) for name in in_plex]
+    world.plex.items["42"] = PlexItem("42", "Inception", ["tvdb://81189"], files, [str(world.folder)])
+    world.store.tunnels.save(Tunnel(id=_ID, created_at=900, updated_at=900, season=1, episode=13, carried=((1, 13),)))
+
+
+def test_an_episode_plex_has_not_scanned_is_not_verified_by_its_show(world: _World) -> None:
+    """The show was known before the filing: the episode itself is waited for, then said not found."""
+    _filed_episode(world, in_plex=("S01E12 - Before.mkv",))
+
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    details = world.tunnel().block_details
+    assert (details["cause"], details["held_title"]) == ("not_found", "Inception S01E13")
+
+
+def test_an_episode_plex_lists_is_verified_whatever_its_title_there(world: _World) -> None:
+    """Plex may show another title for the episode: its file is there, it is verified."""
+    _filed_episode(world, in_plex=("S01E12 - Before.mkv", "S01E13 - Filed.mkv"))
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_an_episode_deleted_before_its_check_is_not_waited_for(world: _World) -> None:
+    """Nothing of it is left in the library: there is nothing Plex could show."""
+    _filed_episode(world, in_plex=("S01E12 - Before.mkv",))
+    (world.folder / "Saison 01" / "S01E13 - Filed.mkv").unlink()
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
 @pytest.mark.parametrize("uniqueid", ["", '<uniqueid type="imdb">tt1375666</uniqueid>'])
 def test_a_filed_folder_without_its_identity_is_a_step_error(world: _World, uniqueid: str) -> None:
     """No NFO id of the compared provider: nothing to compare with, the rung failed."""
