@@ -27,10 +27,13 @@ from personalscraper.app.composition import build_ownership_checker
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine
+from personalscraper.app.supervisor.events import RunProgressed
+from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
     JobKind,
     RequestState,
+    RunKind,
     RunTrigger,
     Settlement,
 )
@@ -515,6 +518,25 @@ class TestOpenEngineSurroundings:
             assert engine.before_grab() == ReconcileSummary(closed_owned=1)
 
         assert order == ["redis_built", "reconcile_before_run", "reswitch_before_run", "redis_closed"]
+
+    def test_a_check_reconciles_and_never_reswitches(self, test_config: Config) -> None:
+        """A reswitch moves torrents a check did not detect: it stays with the scheduled grab."""
+        order: list[str] = []
+        with _opened(test_config, AcquisitionJob(JobKind.CHECK), order) as engine:
+            assert engine.detect is not None and engine.search is not None and engine.grab is not None
+            assert engine.before_grab() == ReconcileSummary(closed_owned=1)
+
+        assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
+
+    def test_a_check_says_on_its_own_bus_that_its_figures_moved(self, test_config: Config) -> None:
+        """The screen that is open reads the figures again at each of them."""
+        context = _Context(_Acquire(grab=_GrabCore()))
+        heard: list[RunProgressed] = []
+        context.event_bus.subscribe(RunProgressed, heard.append)
+        with _opened(test_config, AcquisitionJob(JobKind.CHECK), [], context=context) as engine:
+            engine.progressed(RunUid("check-1"))
+
+        assert [(one.uid, one.kind) for one in heard] == [("check-1", RunKind.ACQUISITION)]
 
     @pytest.mark.parametrize("kind_", [JobKind.GRAB, JobKind.PRIME])
     def test_a_blind_reconcile_is_not_followed_by_the_reswitch(self, test_config: Config, kind_: JobKind) -> None:

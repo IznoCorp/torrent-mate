@@ -67,6 +67,7 @@ ANSWERS: Final[dict[RequestState, PipelineAnswer]] = {
 #: or lift the pause of a follow, grab a season), under theirs.
 _JOB_OPERATIONS: Final[dict[JobKind, tuple[str, ...]]] = {
     JobKind.DETECT: ("runDetection",),
+    JobKind.CHECK: ("runDetection",),
     JobKind.SEARCH: ("searchForFollow",),
     JobKind.GRAB: ("grabForFollow",),
     JobKind.PRIME: (
@@ -242,7 +243,9 @@ class RunService:
         opens it (:data:`_JOB_OPERATIONS`), then a search, a grab or a prime must be the actor's own to
         act on: scoped to a follow, the actor is among its requesters or holds ``acquisition.pilot.any``;
         a whole-queue pass (no follow) needs ``acquisition.pilot.any``. A detect is the pipeline's, whole
-        or scoped: ``runDetection`` opens it.
+        or scoped: ``runDetection`` opens it. A check searches and grabs what it detects, so it needs what a
+        manual search needs beside it: ``acquisition.pilot.any`` over every follow, or
+        ``acquisition.pilot.own`` when it is held to the actor's own.
 
         Args:
             actor: Who asks.
@@ -419,6 +422,9 @@ class RunService:
         """
         if job.kind is JobKind.DETECT or actor.holds(Right.ACQUISITION_PILOT_ANY):
             return
+        if job.kind is JobKind.CHECK and job.account is not None:
+            if job.account == actor.account_id and actor.holds(Right.ACQUISITION_PILOT_OWN):
+                return
         if job.followed_id is not None and self._requesters is not None:
             if actor.is_requester(self._requesters.requesters_of(job.followed_id)):
                 return
@@ -516,7 +522,7 @@ class RunService:
                 # Only a pipeline run or a rescrape carries options; every other ask joins on its job.
                 item_id = asked.options.item_id if asked.kind in (RunKind.PIPELINE, RunKind.RESCRAPE) else None
                 joinable = runs.queued_like(asked.kind, asked.options_json, item_id)
-                if joinable is None and asked.kind is RunKind.RESCRAPE:
+                if joinable is None and (asked.kind is RunKind.RESCRAPE or asked.is_check):
                     joinable = next((request for request in runs.running() if asked.joins(request)), None)
                 if joinable is not None and not asked.joins(joinable):
                     joinable = None

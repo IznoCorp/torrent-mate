@@ -41,6 +41,8 @@ PASS_COMMANDS: Final[dict[JobKind, str]] = {
     JobKind.SEARCH: "search",
     JobKind.GRAB: "grab",
     JobKind.PRIME: "prime",
+    # A detection a person asked, with what became of what it opened: the same row, read by the same screens.
+    JobKind.CHECK: "follow-detect",
 }
 
 #: Records one pass's numbers on the job's row: the pass's command, then its counts.
@@ -186,6 +188,26 @@ def _nothing_reconciled() -> ReconcileSummary:
     return ReconcileSummary()
 
 
+def _no_follow(account: str) -> frozenset[int]:
+    """The default of an engine that cannot say whose a follow is: nobody's, so a check held to one looks at none.
+
+    Args:
+        account: The account.
+
+    Returns:
+        No follow.
+    """
+    return frozenset()
+
+
+def _told_nobody(uid: RunUid) -> None:
+    """Say a check's progress to nobody.
+
+    Args:
+        uid: The request's uid.
+    """
+
+
 class AcquisitionUnavailable(RuntimeError):
     """The engine cannot run the pass asked: a service it needs is not wired (no store, no torrent client)."""
 
@@ -193,7 +215,15 @@ class AcquisitionUnavailable(RuntimeError):
 class DetectPass(Protocol):
     """What the worker asks of the detect service (:meth:`DetectService.run`)."""
 
-    def run(self, *, series: str | None, dry_run: bool, today: date, now: int) -> DetectResult:
+    def run(
+        self,
+        *,
+        series: str | None,
+        dry_run: bool,
+        today: date,
+        now: int,
+        followed_ids: frozenset[int] | None = None,
+    ) -> DetectResult:
         """Run one detect pass over the active followed set.
 
         Args:
@@ -201,6 +231,7 @@ class DetectPass(Protocol):
             dry_run: Preview without writing.
             today: The reference date for the airing poll.
             now: The epoch stamped on new rows.
+            followed_ids: The only follows looked at; passed only for a check held to one account's.
 
         Returns:
             The pass's result: its status, its actions and its counts.
@@ -212,7 +243,13 @@ class SearchPass(Protocol):
     """What the worker asks of the acquisition service for a search (:meth:`AcquisitionService.run_search`)."""
 
     def run_search(
-        self, *, limit: int | None = None, followed_id: int | None = None, before_release: bool = False
+        self,
+        *,
+        limit: int | None = None,
+        followed_id: int | None = None,
+        before_release: bool = False,
+        wanted_ids: frozenset[int] | None = None,
+        on_item: Callable[[], None] | None = None,
     ) -> SearchRunSummary:
         """Run the search pass over the pending wanted items.
 
@@ -220,6 +257,8 @@ class SearchPass(Protocol):
             limit: The most items attempted; ``None`` for all.
             followed_id: Restrict the pass to one follow; ``None`` for the whole queue.
             before_release: Search a film whose release date is still ahead: a person's own ask only.
+            wanted_ids: The only rows searched; passed only by a check, with what it detected.
+            on_item: Called after each item; passed only by a check.
 
         Returns:
             The pass's counts.
@@ -239,6 +278,8 @@ class GrabPass(Protocol):
         release: str | None = None,
         wanted_id: int | None = None,
         release_id: str | None = None,
+        wanted_ids: frozenset[int] | None = None,
+        on_item: Callable[[], None] | None = None,
     ) -> RunSummary:
         """Run the grab pass over the available wanted items.
 
@@ -250,6 +291,8 @@ class GrabPass(Protocol):
                 job names one, so a grab without it is called exactly as before.
             wanted_id: The one row the named release is asked of; passed only when the job names one.
             release_id: The handle of the very release picked on that row; passed only when the job names one.
+            wanted_ids: The only rows grabbed; passed only by a check, with what it detected.
+            on_item: Called after each item; passed only by a check.
 
         Returns:
             The pass's counts.
@@ -267,6 +310,8 @@ class AcquisitionEngine:
         grab: The grab pass.
         before_search: Runs before a search; answers what it reconciled.
         before_grab: Runs before a grab; answers what it reconciled.
+        follows_of: The follows an account asked for and has not paused, which a check held to it looks at alone.
+        progressed: Told, during a check, that its figures moved: a pass was recorded, or an item is behind.
     """
 
     detect: DetectPass | None = None
@@ -274,13 +319,15 @@ class AcquisitionEngine:
     grab: GrabPass | None = None
     before_search: Callable[[], ReconcileSummary] = _nothing_reconciled
     before_grab: Callable[[], ReconcileSummary] = _nothing_reconciled
+    follows_of: Callable[[str], frozenset[int]] = _no_follow
+    progressed: Callable[[RunUid], None] = _told_nobody
 
 
 #: Opens the engine for one job, and closes it after: the worker's boundary (the CLI's ``per_step_boundary``).
 EngineOpener = Callable[["Config", "Settings", AcquisitionJob], "AbstractContextManager[AcquisitionEngine]"]
 
 #: Whether a pass needs a connected torrent client, which only a grab adds a torrent through.
-NEEDS_TORRENT_CLIENT = frozenset({JobKind.GRAB, JobKind.PRIME})
+NEEDS_TORRENT_CLIENT = frozenset({JobKind.GRAB, JobKind.PRIME, JobKind.CHECK})
 
 
 def _unnamed(code: RunErrorCode) -> None:
@@ -310,6 +357,8 @@ def run_acquisition_job(
     (every item unverified: « panne ≠ absence »). A pass that raises ends the job: the exception goes to the
     caller, which turns it into an exit 1.
 
+    A ``check`` detects, then searches and grabs the rows that detect opened, and no other: see :func:`_check`.
+
     A grab that names a release (a person's choice, DESIGN O-14) asks the engine for that release alone. When
     it was not taken the request ends with exit 1 and says why: ``worker.acquisition_release_gone`` when the
     release is no longer offered (the wanted row records ``chosen_release_gone``, nothing was added, no other
@@ -333,7 +382,9 @@ def run_acquisition_job(
         AcquisitionUnavailable: If a service the job needs is not in *engine* (a prime's grab excepted).
     """
     code = 0
-    if job.kind in (JobKind.DETECT, JobKind.PRIME) and not _detect(job, engine, clock, run_uid, record):
+    if job.kind is JobKind.CHECK:
+        return _check(job, engine, clock, run_uid, record, on_failure)
+    if job.kind in (JobKind.DETECT, JobKind.PRIME) and _detect(job, engine, clock, run_uid, record) is None:
         on_failure(RunErrorCode.FOLLOW_NOT_ACTIVE)
         return 1
     if job.kind in (JobKind.SEARCH, JobKind.PRIME):
@@ -358,33 +409,128 @@ def run_acquisition_job(
             on_failure(RunErrorCode.SEARCH_INCONCLUSIVE)
             code = 1
     if job.kind in (JobKind.GRAB, JobKind.PRIME):
-        if engine.grab is None:
-            if job.kind is not JobKind.PRIME:
-                raise AcquisitionUnavailable("the engine has no grab service")
-            log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
-            on_failure(RunErrorCode.NO_TORRENT_CLIENT)
-            return 1
-        reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
-        grabbed = _grab(job, engine.grab, run_uid)
-        _log_pass("grab", job, run_uid, asdict(grabbed))
-        not_taken = job.release is not None and not grabbed.grabbed
-        failed = grabbed.refused is not None or not_taken
-        record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(failed))
-        if grabbed.refused is not None:
-            # No pass ran: zero counts are no « nothing to grab ». The row closes ``error`` and names why.
-            log.error(
-                "worker.acquisition_pass_refused", uid=run_uid, followed_id=job.followed_id, reason=grabbed.refused
-            )
-            raise AcquisitionUnavailable(refused_error(grabbed.refused))
-        if not_taken:
-            # What a person chose was not taken, and no other release stands in for it (DESIGN O-14).
-            event = (
-                "worker.acquisition_release_gone" if grabbed.release_gone else "worker.acquisition_release_not_taken"
-            )
-            log.error(event, uid=run_uid, followed_id=job.followed_id, release=job.release, gone=grabbed.release_gone)
-            on_failure(RunErrorCode.RELEASE_GONE if grabbed.release_gone else RunErrorCode.RELEASE_NOT_TAKEN)
-            code = 1
+        code = _run_grab(job, engine, run_uid, record, on_failure) or code
     return code
+
+
+def _run_grab(
+    job: AcquisitionJob,
+    engine: AcquisitionEngine,
+    run_uid: RunUid,
+    record: CountsRecorder,
+    on_failure: Callable[[RunErrorCode], None],
+) -> int:
+    """Run the grab pass of a grab or a prime, and judge it.
+
+    Args:
+        job: The job.
+        engine: The services.
+        run_uid: The request's uid.
+        record: Receives the pass's numbers.
+        on_failure: Told why the pass fails its job.
+
+    Returns:
+        The pass's exit code.
+
+    Raises:
+        AcquisitionUnavailable: If a grab has no grab service, or the pass was refused.
+    """
+    if engine.grab is None:
+        if job.kind is not JobKind.PRIME:
+            raise AcquisitionUnavailable("the engine has no grab service")
+        log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
+        on_failure(RunErrorCode.NO_TORRENT_CLIENT)
+        return 1
+    reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
+    grabbed = _grab(job, engine.grab, run_uid)
+    _log_pass("grab", job, run_uid, asdict(grabbed))
+    not_taken = job.release is not None and not grabbed.grabbed
+    failed = grabbed.refused is not None or not_taken
+    record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(failed))
+    if grabbed.refused is not None:
+        # No pass ran: zero counts are no « nothing to grab ». The row closes ``error`` and names why.
+        log.error("worker.acquisition_pass_refused", uid=run_uid, followed_id=job.followed_id, reason=grabbed.refused)
+        raise AcquisitionUnavailable(refused_error(grabbed.refused))
+    if not_taken:
+        # What a person chose was not taken, and no other release stands in for it (DESIGN O-14).
+        event = "worker.acquisition_release_gone" if grabbed.release_gone else "worker.acquisition_release_not_taken"
+        log.error(event, uid=run_uid, followed_id=job.followed_id, release=job.release, gone=grabbed.release_gone)
+        on_failure(RunErrorCode.RELEASE_GONE if grabbed.release_gone else RunErrorCode.RELEASE_NOT_TAKEN)
+        return 1
+    return 0
+
+
+def _check(
+    job: AcquisitionJob,
+    engine: AcquisitionEngine,
+    clock: Callable[[], float],
+    run_uid: RunUid,
+    record: CountsRecorder,
+    on_failure: Callable[[RunErrorCode], None],
+) -> int:
+    """Run a person's check: the detect, then the search and the grab of the rows it opened, and of no other.
+
+    The two passes are the scheduled ones, called with the rows they may take: their gates, their limits and
+    what they record are the same, so the next scheduled pass finds these rows searched. A detect that opened
+    nothing starts no search, and a search that found nothing takeable starts no grab. The rows that wait
+    from an earlier detection are never taken here, nor is a season whose pack would bring one of them, or an
+    episode the library holds
+    (:attr:`~personalscraper.acquire.detect.DetectSummary.fresh`): the scheduled passes see to them.
+
+    A search that concluded on nothing, and a grab with no torrent client or refused by its scope, end the
+    check as they end a prime: what it detected is recorded, and why the rest was not done is said.
+
+    Args:
+        job: The check.
+        engine: The services.
+        clock: The epoch clock.
+        run_uid: The request's uid.
+        record: Receives each pass's numbers.
+        on_failure: Told why the check exits 1.
+
+    Returns:
+        The exit code.
+
+    Raises:
+        AcquisitionUnavailable: If a service is missing, or a pass was refused.
+    """
+    detected = _detect(job, engine, clock, run_uid, record)
+    engine.progressed(run_uid)
+    if detected is None or not detected.fresh:
+        return 0
+    mine = frozenset(detected.fresh)
+
+    def _on_item() -> None:
+        """Say that one more item is behind."""
+        engine.progressed(run_uid)
+
+    if engine.search is None:
+        raise AcquisitionUnavailable("the engine has no search service")
+    reconciled = _reconciled_or_blind(engine.before_search, "search", run_uid)
+    searched = engine.search.run_search(wanted_ids=mine, on_item=_on_item)
+    _log_pass("search", job, run_uid, asdict(searched))
+    inconclusive = bool(searched.unverified) and not (searched.available or searched.waiting or searched.abandoned)
+    record(PASS_COMMANDS[JobKind.SEARCH], search_counts(searched, reconciled), _step_status(inconclusive))
+    engine.progressed(run_uid)
+    if inconclusive:
+        log.error("worker.acquisition_search_inconclusive", uid=run_uid, followed_id=None)
+        on_failure(RunErrorCode.SEARCH_INCONCLUSIVE)
+        return 1
+    if not searched.available:
+        return 0
+    if engine.grab is None:
+        log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=None, reason="no_client")
+        on_failure(RunErrorCode.NO_TORRENT_CLIENT)
+        return 1
+    reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
+    grabbed = engine.grab.run(run_uid=run_uid, wanted_ids=mine, on_item=_on_item)
+    _log_pass("grab", job, run_uid, asdict(grabbed))
+    record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(grabbed.refused is not None))
+    engine.progressed(run_uid)
+    if grabbed.refused is not None:
+        log.error("worker.acquisition_pass_refused", uid=run_uid, followed_id=None, reason=grabbed.refused)
+        raise AcquisitionUnavailable(refused_error(grabbed.refused))
+    return 0
 
 
 def _reconciled_or_blind(before: Callable[[], ReconcileSummary], pass_name: str, run_uid: RunUid) -> ReconcileSummary:
@@ -459,7 +605,7 @@ def _detect(
     clock: Callable[[], float],
     run_uid: RunUid,
     record: CountsRecorder,
-) -> bool:
+) -> DetectSummary | None:
     """Run the detect pass of *job* and judge its result.
 
     Args:
@@ -470,8 +616,8 @@ def _detect(
         record: Receives the pass's numbers.
 
     Returns:
-        ``False`` when the job names a follow the pass did not find at work (``no_match``: it does not
-        exist, or ``no_active``: it is not active), so nothing further can be done for it; ``True`` otherwise.
+        ``None`` when the job names a follow the pass did not find at work (``no_match``: it does not
+        exist, or ``no_active``: it is not active), so nothing further can be done for it; its counts otherwise.
 
     Raises:
         AcquisitionUnavailable: If *engine* has no detect service.
@@ -479,19 +625,21 @@ def _detect(
     if engine.detect is None:
         raise AcquisitionUnavailable("the engine has no detect service")
     now = clock()
-    result = engine.detect.run(
-        series=None if job.followed_id is None else str(job.followed_id),
-        dry_run=False,
-        today=date.fromtimestamp(now),
-        now=int(now),
-    )
+    today = date.fromtimestamp(now)
+    if job.account is not None:
+        result = engine.detect.run(
+            series=None, dry_run=False, today=today, now=int(now), followed_ids=engine.follows_of(job.account)
+        )
+    else:
+        series = None if job.followed_id is None else str(job.followed_id)
+        result = engine.detect.run(series=series, dry_run=False, today=today, now=int(now))
     _log_pass("detect", job, run_uid, {"status": result.status.value, **asdict(result.summary)})
     if result.status is DetectStatus.OK:
         record(PASS_COMMANDS[JobKind.DETECT], detect_counts(result.summary), wanted_ids=result.summary.opened)
     if job.followed_id is not None and result.status is not DetectStatus.OK:
         log.error("worker.acquisition_follow_not_found", uid=run_uid, followed_id=job.followed_id, status=result.status)
-        return False
-    return True
+        return None
+    return result.summary
 
 
 def _log_pass(name: str, job: AcquisitionJob, run_uid: RunUid, counts: dict[str, object]) -> None:

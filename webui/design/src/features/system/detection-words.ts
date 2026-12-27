@@ -52,10 +52,10 @@ export function detectionWords(
 }
 
 /**
- * « X détectés, Y disponibles, Z récupérés » : what was found new, and what the search and the grab did with it since.
+ * « X détectés, Y disponibles, Z récupérés » : what was found new, and what the search and the grab did with it.
  *
- * ONLY WHAT IS KNOWN IS SAID (§13). A check searches nothing itself: until the scheduled search has reached what it
- * found, « 0 disponible » would be a search nobody ran, so the media are said not searched yet instead. A row that
+ * ONLY WHAT IS KNOWN IS SAID (§13). Until a search has reached what was found (the check's own, or the scheduled one
+ * after a scheduled detection), « 0 disponible » would be a search nobody ran: the media are said not searched yet. A row that
  * carries no such figures (an older check) answers none.
  *
  * @param found How many were found new.

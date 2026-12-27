@@ -39,6 +39,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.AUTH_PLEX_ONLY: "This account signs in with Plex and holds no password here.",
     RefusalCode.AUTH_RATE_LIMITED: "Too many failed attempts; try again later.",
     RefusalCode.AUTH_ACCESS_DISABLED: "This account's access is cut.",
+    RefusalCode.AUTH_ACCOUNT_DELETED: "This session's account was deleted.",
+    RefusalCode.AUTH_PASSWORD_RESET: "An administrator changed this account's password.",
     RefusalCode.RIGHT_MISSING: "A right is missing.",
     RefusalCode.INSTANCE_READ_ONLY: "This instance is read-only.",
     RefusalCode.INSTANCE_FORBIDDEN_WRITE: "This instance forbids this write.",

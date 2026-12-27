@@ -16,6 +16,7 @@ from personalscraper.app.accounts.events import AccountRightsChanged, RightsChan
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, Grantor, RemovedAccount, Role, is_email
 from personalscraper.app.accounts.passwords import hash_password, policy_refusal
+from personalscraper.app.accounts.session_repository import SessionEndReason
 from personalscraper.app.accounts.views import (
     AccountSummaryView,
     AccountView,
@@ -178,7 +179,9 @@ class RosterService:
                 raise password_refusal
             now = self._clock()
             store.accounts.set_password_hash(account.id, password_hash, now=now)
-            revoked = store.sessions.revoke_sessions_of(account.id, except_id=None, now=now)
+            revoked = store.sessions.revoke_sessions_of(
+                account.id, except_id=None, now=now, because=SessionEndReason.PASSWORD_RESET
+            )
         log.info("account_password_reset", account_id=account.id, sessions_revoked=revoked, by=actor.account_id)
 
     @requires("setAccountAccess")
@@ -263,7 +266,10 @@ class RosterService:
             account.check_deletable(
                 by=actor.account_id, role=role, admins=store.accounts.count_on_role_kind(RoleKind.ADMIN)
             )
-            store.accounts.delete_account(RemovedAccount.of(account, role), now=self._clock())
+            now = self._clock()
+            # Its sessions' rows go with it: why they ended is kept first, for the browsers that hold their cookies.
+            store.sessions.record_account_deleted(account.id, now=now)
+            store.accounts.delete_account(RemovedAccount.of(account, role), now=now)
         log.info("account_deleted", account_id=account.id, role_id=role.id, by=actor.account_id)
 
     @staticmethod

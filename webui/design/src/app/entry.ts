@@ -25,16 +25,16 @@
 // is the one that can move at any time, and moving it is forty lines of copy
 // into `fr.json` for no property this lot owes. WHO IS PROPOSED IT, AND WHEN, is
 // `install-state.ts`'s: once, right after the first sign-in.
-import { emptyForm, forgetPlace, installGate, keepPlace, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
+import { emptyForm, forgetPlace, installGate, keepPlace, leaveAccount, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
+import { hideLayers } from "./layers";
 import i18next from "../i18n";
 import { forgetOutbox } from "./outbox";
 import { store } from "../lib/store-access";
 import { bridge, panel, toast } from "../lib/shell-doors";
 import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
-import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
+import { onSessionLost, onSessionLostBecause, readAgain, sharedQueryClient } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
-import { pendingEdits } from "../lib/pending-edits-door";
 import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
 import { whileTaken } from "../lib/act-taken";
@@ -189,6 +189,8 @@ export function showSignIn(withError: boolean, silent = false, reason?: string):
 export function hideSignIn(silent = false): void {
   const gate = node("#login");
   const wasShown = gate !== null && !gate.hidden;
+  // A GATE LIFTED WITH NO SIGN-IN (a named state, a rule) finds the reads as a session's end left them: closed.
+  if (readAgain()) void sharedQueryClient?.resetQueries();
   if (gate) gate.hidden = true;
   const refusal = node("#loginerr");
   if (refusal) refusal.hidden = true;
@@ -253,25 +255,17 @@ async function signedOut(): Promise<void> {
   // cache that does, one artefact along: queued offline by one operator, it
   // would otherwise depart under the next one's session.
   await forgetOutbox();
-  forgetUnsaved();
+  // AND WHAT A SCREEN HELD UNSAVED: a sign-out is a leave, and its drafts go with it.
+  forgetDrafts();
   // AND THE ACCOUNT'S LANGUAGE. Nobody is signed in any more, so the sign-in
-  // page speaks the browser's (before sign-in, the browser's). The account's
-  // entry is left as it is: emptied, the frame behind the gate would read it
-  // again, and the server's 401 would put « session expired » on a sign-out.
+  // page speaks the browser's (before sign-in, the browser's).
   speakAsNobody();
+  // AND WHAT THE ACCOUNT READ: the frame behind the gate held it all, ready for whoever signs in next.
+  leaveAccount();
   showSignIn(false, false, confirmed ? undefined : SIGN_OUT_UNCONFIRMED);
   // A SIGN-OUT IS A LEAVE, not a lost session: whoever signs in next starts at
   // their own entry page, not at the place the previous person left.
   forgetPlace();
-}
-
-/**
- * Drops what the session typed and did not save, a screen's draft and the settings' pending edits, whichever way the
- * session ends: it is not the next account's to see, to be asked about, nor to save.
- */
-function forgetUnsaved(): void {
-  forgetDrafts();
-  pendingEdits()?.drop();
 }
 
 /**
@@ -374,19 +368,23 @@ function proposeInstall(): void {
  *
  * A SESSION GONE UNDER THE INTERFACE — expired, or ended by an Admin's cut
  * (the operator, 2026-10-04) — leaves nothing it drew as the account's any
- * more, and the next sign-in reads everything again. Does nothing when the
- * gate is already up. A named function rather than a closure in
+ * more, so all of it is emptied, and the next sign-in reads again. WHAT WAS TYPED AND NOT SAVED STAYS for
+ * the same person signing in again; another one starts from a fresh document (`gate.ts`, `land`). Does nothing when
+ * the gate is already up. A named function rather than a closure in
  * `installEntry`, so the exits rule's upward scan stops at its own body and
  * does not read the later install timer as a wait after this `close()`.
  */
 function landOnGate(): void {
   const gate = node("#login");
   if (gate && !gate.hidden) return;
-  panel?.close();
-  forgetUnsaved();
+  // EVERY LAYER, AND WITHOUT A STEP OF HISTORY: a close that unwinds its entry lands after the gate has written
+  // its address, and takes that address off again.
+  hideLayers();
+  toast?.hide();
   // NOBODY IS SIGNED IN: the gate speaks the browser's language, as after a sign-out.
   speakAsNobody();
   showSignIn(false);
+  leaveAccount();
 }
 
 /**

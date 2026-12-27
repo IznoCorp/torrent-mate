@@ -191,14 +191,10 @@ def library_init_canonical(
     conn = open_db(db_path, event_bus=event_bus)
     apply_migrations(conn, _Path(migrations_dir_path))
 
-    from personalscraper.cli_state import state  # noqa: PLC0415
-
-    console = state["console"]
-
     if dry_run:
         stats = init_canonical_from_nfo(conn, dry_run=True)
         conn.close()
-        console.print(
+        typer.echo(
             _json.dumps(
                 {
                     "dry_run": True,
@@ -230,7 +226,7 @@ def library_init_canonical(
     # Surface the per-outcome breakdown so the operator can see WHY items
     # were skipped (silent populated=0 on 1491 items was a real prod incident
     # 2026-05-23). The JSON-style dict is grepable + machine-readable.
-    console.print(
+    typer.echo(
         _json.dumps(
             {
                 "status": "ok",

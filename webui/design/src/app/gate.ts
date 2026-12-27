@@ -41,7 +41,7 @@ import { entryPageFor, opensFor, rowFor } from "./navigation";
 import { addressSeam, NOT_FOUND_PAGE } from "../lib/addresses";
 import type { Rights } from "../lib/rights";
 import { rightsOf } from "../lib/rights";
-import { postJson, sharedQueryClient } from "../lib/query-client";
+import { forgetServerState, postJson, readAgain, sharedQueryClient, signedInId } from "../lib/query-client";
 import { landSignedIn } from "./frame-verbs";
 import type { Schemas } from "../lib/contract-schemas";
 import { refusalWords } from "../lib/refusal";
@@ -55,6 +55,8 @@ import {
   passwordRevealHost,
 } from "../ui/variants";
 import { icons } from "./icons";
+import { markSignedIn } from "./install-state";
+import { forgetOutbox } from "./outbox";
 import { svgIcon } from "../lib/markup-text";
 
 // The statuses the two doors answer with.
@@ -93,6 +95,19 @@ export function keepPlace(address: string): void {
 /** Forgets the place kept: a sign-out is a leave, and the next person starts at their own entry. */
 export function forgetPlace(): void {
   keptPlace = null;
+}
+
+// WHO WAS SIGNED IN BEFORE THE GATE CAME UP, so the next sign-in knows whether it is the same person.
+let leaver: string | undefined;
+
+/**
+ * Empties the interface of what the ended session read, and keeps who held it.
+ *
+ * The frame stays mounted behind the gate: nothing of it asks the server again until the next sign-in.
+ */
+export function leaveAccount(): void {
+  leaver = signedInId() ?? leaver;
+  forgetServerState();
 }
 
 /**
@@ -332,6 +347,8 @@ export const SIGN_OUT_UNCONFIRMED = "signout.unconfirmed";
 const REASONS: Readonly<Record<string, string>> = {
   "auth.required": "reasonExpired",
   "auth.access_disabled": "reasonDisabled",
+  "auth.account_deleted": "reasonAccountDeleted",
+  "auth.password_reset": "reasonPasswordReset",
   // Not a server code: the interface's own, for a sign-out v1 never confirmed (`entry.ts`).
   [SIGN_OUT_UNCONFIRMED]: "reasonSignOutUnconfirmed",
 };
@@ -422,6 +439,7 @@ async function land(): Promise<void> {
   if (client === undefined) return ending();
   // SOMEBODY IS SIGNED IN AGAIN: the interface follows the account this landing reads.
   followTheSignedIn();
+  readAgain();
   await client.resetQueries();
   let account: Schemas["Account"];
   try {
@@ -433,6 +451,18 @@ async function land(): Promise<void> {
   } catch (failure) {
     if (failure instanceof CancelledError) return;
     throw failure;
+  }
+  // ANOTHER PERSON STARTS FROM A FRESH DOCUMENT, never in the previous one's: what was typed, ticked, searched or
+  // left waiting lives in the memory of every surface, and the only place that empties all of it is a new page.
+  // The same account goes on where it was.
+  const previous = leaver;
+  leaver = undefined;
+  if (previous !== undefined && previous !== account.id) {
+    forgetPlace();
+    await forgetOutbox();
+    markSignedIn();
+    location.replace("/");
+    return;
   }
   // THE DEVICE GOES WITH THE SESSION just opened: nothing starts again after the gate to send its token.
   installPushRefresh(client);

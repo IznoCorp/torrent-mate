@@ -16,6 +16,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.history.reads import QUIET_COMMANDS
@@ -33,6 +36,7 @@ from personalscraper.app.tunnels.blocks import PARAM_STEP_REASON, step_reason_js
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.identity import MediaRef
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 _VIEW = frozenset({Right.SYSTEM_VIEW})
@@ -358,6 +362,61 @@ class TestReadOneRun:
         # A count stays an integer: the interface words « 3 », never « 3.0 ».
         assert '"params":{"count":3}' in response.text
         assert (clean["startedAt"], clean["endedAt"], clean["elapsedS"], clean["reasons"]) == (None, None, None, None)
+
+    def test_a_check_still_running_serves_its_figures_and_why_media_are_not_taken(
+        self, v1_client: Callable[..., TestClient], library: Path, test_config: Config
+    ) -> None:
+        """One taken, one the size ceiling refused, one its search did not reach: nothing null, no row named."""
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            ref = MediaRef(tvdb_id=9_300_001)
+            followed = store.follow.add(FollowedSeries(media_ref=ref, title="Quiet Harbour", added_at=1))
+            taken, refused, waiting = (
+                store.wanted.add(
+                    WantedItem(
+                        media_ref=ref,
+                        kind="episode",
+                        status="pending",
+                        enqueued_at=1,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for number in (1, 2, 3)
+            )
+        over = SearchRefusals(raw=2, causes={RefusalCause.OVER_SIZE: 2}, accepted_audio=("VF",), max_release_size_gb=5)
+        with closing(sqlite3.connect(test_config.acquire.db_path)) as conn, conn:
+            conn.execute(
+                "UPDATE wanted SET status = 'grabbed', grabbed_hash = ?, last_search_at = 5 WHERE id = ?",
+                ("a" * 40, taken),
+            )
+            conn.execute(
+                "UPDATE wanted SET last_search_at = 5, last_search_outcome = 'all_filtered', last_search_found = 0,"
+                " last_search_refusals_json = ? WHERE id = ?",
+                (over.to_json(), refused),
+            )
+        step = {
+            "name": "follow-detect",
+            "status": "success",
+            "counts": {"enqueued": 3},
+            "wanted_ids": [taken, refused, waiting],
+        }
+        _row(library, "check", outcome="running", kind="maintenance", command="follow-detect", steps=[step])
+
+        (served,) = v1_client(rights=_VIEW).get("/pipeline/history/check").json()["steps"]
+
+        assert served["counts"] == {"enqueued": 3, "available": 1, "grabbed": 1, "unsearched": 1}
+        assert served["notTaken"] == [
+            {
+                "count": 1,
+                "refusals": {
+                    "rawCount": 2,
+                    "acceptedAudio": ["VF"],
+                    "causes": [{"cause": "over_size", "count": 2}],
+                    "maxReleaseSizeGigabytes": 4.66,
+                },
+            }
+        ]
 
     def test_a_failure_the_engine_composed_is_a_code_with_its_facts(
         self, v1_client: Callable[..., TestClient], library: Path

@@ -1033,8 +1033,8 @@ class RequesterSubStore(Protocol):
         """Return the ask the last requester of a removed follow left with, ``None`` when none is kept."""
         ...
 
-    def follows_of(self, account_ids: Iterable[str]) -> list[int]:
-        """Return the follows any of the given accounts asked for, ascending."""
+    def follows_of(self, account_ids: Iterable[str], *, unpaused: bool = False) -> list[int]:
+        """Return the follows any of the accounts asked for, ascending; *unpaused* drops the asks they paused."""
         ...
 
 

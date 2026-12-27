@@ -63,6 +63,9 @@ const DETECTION_RUN_PREFIX = "detection-";
 // that wants the figures at once sends it sooner. A read never ends a run —
 // reading a run is not a reason for it to be over.
 const RUN_ENDED = "PipelineEnded";
+// WHAT SAYS A CHECK'S FIGURES MOVED while it still goes, and the kind of the run that says it.
+const RUN_PROGRESSED = "RunProgressed";
+const CHECK_KIND = "acquisition";
 
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -187,20 +190,39 @@ function endDetection(state: ReturnType<typeof mockState>, run: RunDetail): void
   run.outcome = SUCCEEDED;
   run.endedAt = run.startedAt;
   run.durationS = ageSince(run.startedAt);
-  run.steps = [{
+  const found = state.takeable.length + state.inFlight.length;
+  // WHAT IS TAKEN WAS AVAILABLE FIRST: the server counts it in both.
+  run.steps = [detectionStep(found, { available: found, grabbed: state.inFlight.length, unsearched: 0 })];
+}
+
+/**
+ * A detection's step, as the server serves it.
+ *
+ * @param found How many media it found new.
+ * @param done What the search and the grab have done with them.
+ * @returns The step.
+ */
+function detectionStep(found: number, done: { available: number; grabbed: number; unsearched: number }): RunDetail["steps"][number] {
+  return {
     name: DETECTION_COMMAND,
     status: SUCCEEDED,
-    counts: {
-      // THE SERVER'S `detected` IS EVERYTHING CONSIDERED; what was found new is what it enqueued (row 536 D17).
-      detected: state.takeable.length + state.inFlight.length,
-      enqueued: state.takeable.length + state.inFlight.length,
-      skipped_owned: 0,
-      // WHAT IS TAKEN WAS AVAILABLE FIRST: the server counts it in both.
-      available: state.takeable.length + state.inFlight.length,
-      grabbed: state.inFlight.length,
-      unsearched: 0,
-    },
-  }];
+    // THE SERVER'S `detected` IS EVERYTHING CONSIDERED; what was found new is what it enqueued (row 536 D17).
+    counts: { detected: found, enqueued: found, skipped_owned: 0, ...done },
+  };
+}
+
+/**
+ * Moves a check on: what it detected is known, and its search has begun.
+ *
+ * @param state The layer's state.
+ * @param runUid The check.
+ */
+function searchBegins(state: ReturnType<typeof mockState>, runUid: string): void {
+  const run = state.pipelineRuns.find((one) => one.runUid === runUid && one.outcome === STILL_RUNNING);
+  const found = state.takeable.length + state.inFlight.length;
+  if (run === undefined || found === 0) return;
+  run.steps = [detectionStep(found, { available: 1, grabbed: 0, unsearched: found - 1 })];
+  emit(RUN_PROGRESSED, { uid: runUid, kind: CHECK_KIND });
 }
 
 /**
@@ -247,6 +269,9 @@ export function launchDetection(): { runUid: string } {
     },
     ...state.pipelineRuns,
   ];
+  setTimeout(() => {
+    if (mockState() === state) searchBegins(state, runUid);
+  }, DETECTION_MILLISECONDS / 2);
   setTimeout(() => {
     if (mockState() === state) emit(RUN_ENDED, {});
   }, DETECTION_MILLISECONDS);

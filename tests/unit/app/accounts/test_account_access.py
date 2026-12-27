@@ -501,16 +501,16 @@ def test_no_password_reaches_a_refusal_or_a_log(
 
 
 class TestAccessWasCut:
-    """``SessionService.access_was_cut``: what tells a cut access from a session that merely ended."""
+    """``SessionService.end_told``: what tells a cut access from a session that merely ended."""
 
     def test_only_a_session_of_a_cut_account_says_so(self, store: AppStore, sessions: SessionService) -> None:
         """A value of a cut account says it, revoked or not; another account's, or an unknown one, does not."""
         cut, kept = (sessions.open(AccountId(name), user_agent=None) for name in ("local", "other"))
-        assert not sessions.access_was_cut(cut)
+        assert not sessions.end_told(cut)
 
         store.accounts.set_sign_in_allowed(AccountId("local"), allowed=False, now=2.0)
         sessions.close(cut)
 
-        assert sessions.access_was_cut(cut)
-        assert not sessions.access_was_cut(kept)
-        assert not sessions.access_was_cut("a-value-nobody-holds")
+        assert sessions.end_told(cut)
+        assert not sessions.end_told(kept)
+        assert not sessions.end_told("a-value-nobody-holds")

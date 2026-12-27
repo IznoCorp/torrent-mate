@@ -41,6 +41,8 @@ class RefusalCode(StrEnum):
     AUTH_PLEX_ONLY = "auth.plex_only"
     AUTH_RATE_LIMITED = "auth.rate_limited"
     AUTH_ACCESS_DISABLED = "auth.access_disabled"
+    AUTH_ACCOUNT_DELETED = "auth.account_deleted"
+    AUTH_PASSWORD_RESET = "auth.password_reset"
     RIGHT_MISSING = "right.missing"
     INSTANCE_READ_ONLY = "instance.read_only"
     INSTANCE_FORBIDDEN_WRITE = "instance.forbidden_write"

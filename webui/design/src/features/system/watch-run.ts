@@ -15,7 +15,9 @@ import { useQuery } from "@tanstack/react-query";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { toast } from "../../lib/shell-doors";
-import { sayWriteHeld } from "../../lib/say-write-failure";
+import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
+import { heldRights } from "../../lib/account";
+import { checkScope } from "../../lib/check-scope";
 import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
 
 /** « Vérifier maintenant »'s act: in flight from the tap until the server names the run or refuses. */
@@ -41,9 +43,10 @@ type Launched = { runUid?: string; failed?: boolean };
  * and with no success word anywhere near it — so it is recorded here rather
  * than swallowed into a promise nobody reads.
  *
+ * @param refused Told why the server refused, for a surface that draws no block.
  * @returns Whether the server accepted the veille.
  */
-async function launchTheWatch(): Promise<boolean> {
+async function launchTheWatch(refused?: (failure: unknown) => void): Promise<boolean> {
   try {
     const answer = await send<{ runUid: string }>("POST", "/api/v1/acquisition/detect");
     // KEPT BY THE OUTBOX ([850]): no veille started, and a press answered by nothing read as one not taken.
@@ -53,8 +56,9 @@ async function launchTheWatch(): Promise<boolean> {
     }
     if (answer === undefined) return false;
     sharedQueryClient?.setQueryData(LAUNCHED, { runUid: answer.runUid } satisfies Launched);
-  } catch {
+  } catch (failure) {
     sharedQueryClient?.setQueryData(LAUNCHED, { failed: true } satisfies Launched);
+    refused?.(failure);
     return false;
   }
   // THE HISTORY IS A PREFIX OF THE RUN'S OWN KEY, so invalidating it reaches
@@ -68,14 +72,16 @@ async function launchTheWatch(): Promise<boolean> {
   return true;
 }
 
-// THE ACT ANSWERS WHERE THE FINGER PRESSED (DOIT-4). The « ⋮ » sheet draws no
-// run, so without a message a press there changed nothing a person could see;
-// the message is the verb's, so it says the same from either emitter. A named
+// THE ACT ANSWERS WHERE THE FINGER PRESSED (DOIT-4). The message is the
+// verb's, so it says the same from either emitter — a refusal too. A named
 // state launching a veille goes through `watchNow` and raises none.
 registerVerb("watch-now", () => {
   // ONE ASK AT A TIME, drawn busy by the block while it is out: a second press launched a second veille.
-  void fly(WATCH_NOW, "", launchTheWatch).then((launched) => {
-    if (launched !== IN_FLIGHT && launched) toast?.show({ message: i18next.t("verbs.system.watchLaunched") });
+  void fly(WATCH_NOW, "", () => launchTheWatch(sayWriteFailure)).then((launched) => {
+    if (launched === IN_FLIGHT || !launched) return;
+    // AN ACCOUNT THAT MAY NOT SEARCH IS TOLD OF A DETECTION, never of a search its tap does not start.
+    const detectsOnly = checkScope(heldRights()) === "detects";
+    toast?.show({ message: i18next.t(detectsOnly ? "verbs.system.watchLaunchedDetects" : "verbs.system.watchLaunched") });
   });
 });
 

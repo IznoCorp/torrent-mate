@@ -1,4 +1,4 @@
-"""The supervisor's domain events: a run was queued, admitted, settled.
+"""The supervisor's domain events: a run was queued, admitted, moved on, settled.
 
 Codes and ids only, no text (the stream carries them as they are). Registered by being imported
 (``Event.__init_subclass__``), which ``personalscraper.app.services`` does like the accounts' E8.
@@ -37,6 +37,19 @@ class RunAdmitted(Event):
     Attributes:
         uid: The request admitted.
         kind: A pipeline run or an item rescrape.
+    """
+
+    uid: RunUid
+    kind: RunKind
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunProgressed(Event):
+    """A running check moved on: what its run reads (what was detected, found, taken) is no longer the same.
+
+    Attributes:
+        uid: The request that runs.
+        kind: What it is.
     """
 
     uid: RunUid

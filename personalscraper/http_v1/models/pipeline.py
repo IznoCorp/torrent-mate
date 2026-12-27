@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import WithJsonSchema
 
+from personalscraper.app.acquisition.follows import RefusedSearch
 from personalscraper.app.history import reads
+from personalscraper.app.history.run_reader import NotTaken as NotTakenRecord
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.acquisition import GrabFailure, SearchRefusalsModel
 
 
 class RunAnswer(ContractModel):
@@ -310,6 +313,42 @@ class StepReason(ContractModel):
     params: dict[str, ReasonFact]
 
 
+class NotTaken(ContractModel):
+    """Why some of what a detection opened was searched and is not taken (the contract's ``NotTaken``).
+
+    Attributes:
+        count: How many media this holds back.
+        refusals: What their searches found and refused, summed; left out when that is not the cause.
+        grab_failed: Why their grab took nothing; left out when none was tried.
+        inconclusive: Their search concluded nothing, the trackers did not answer; left out otherwise.
+    """
+
+    count: int
+    refusals: SearchRefusalsModel | None = None
+    grab_failed: GrabFailure | None = None
+    inconclusive: bool | None = None
+
+    @classmethod
+    def of(cls, cause: NotTakenRecord) -> NotTaken:
+        """The wire of one cause.
+
+        Args:
+            cause: The cause.
+
+        Returns:
+            The body.
+        """
+        held: dict[str, Any] = {"count": cause.count}
+        if cause.refusals is not None:
+            # Of several media at once: the sentence names no row and no hour.
+            held["refusals"] = SearchRefusalsModel.from_refusals(RefusedSearch(cause.refusals, None, None, None))
+        if cause.grab_failure is not None:
+            held["grab_failed"] = cause.grab_failure
+        if cause.inconclusive:
+            held["inconclusive"] = True
+        return cls(**held)
+
+
 class StepTiming(StepCounts):
     """One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.
 
@@ -317,11 +356,14 @@ class StepTiming(StepCounts):
         started_at: When it started.
         elapsed_s: How long it lasted, in seconds.
         reasons: Why it did what it did; ``None`` for a run that kept no code.
+        not_taken: On a detection's step, why media it opened were searched and are not taken; left out when
+            nothing is held back.
     """
 
     started_at: str | None = None
     elapsed_s: float | None = None
     reasons: list[StepReason] | None = None
+    not_taken: list[NotTaken] | None = None
 
     @classmethod
     def of(cls, step: reads.PipelineStepRecord) -> StepTiming:
@@ -339,11 +381,15 @@ class StepTiming(StepCounts):
             if step.reasons is None
             else [StepReason(code=reason.code, params=reason.params) for reason in step.reasons]
         )
+        held_back: dict[str, Any] = {}
+        if step.not_taken:
+            held_back["not_taken"] = [NotTaken.of(cause) for cause in step.not_taken]
         return cls(
             **StepCounts.of(step).model_dump(),
             started_at=_iso(step.started_at),
             elapsed_s=elapsed,
             reasons=reasons,
+            **held_back,
         )
 
 

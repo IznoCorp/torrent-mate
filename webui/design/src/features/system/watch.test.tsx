@@ -18,6 +18,7 @@ const held = vi.hoisted(() => ({
   launched: undefined as { runUid?: string; failed?: boolean } | undefined,
   run: undefined as object | undefined,
   schedulers: undefined as object[] | undefined,
+  account: undefined as object | undefined,
   read: [] as unknown[],
 }));
 
@@ -31,7 +32,8 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
     if (run) held.read.push(options.queryKey[1]);
     const data = address === "veille/launched" ? held.launched
       : run ? (options.queryKey[1] === undefined ? undefined : held.run)
-        : address === "/api/v1/maintenance/schedulers" ? held.schedulers : undefined;
+        : address === "/api/v1/maintenance/schedulers" ? held.schedulers
+          : address === "/api/v1/auth/me" ? held.account : undefined;
     return { data, isError: false, isPending: false, isFetching: false, error: null, refetch: vi.fn() };
   },
 }));
@@ -146,6 +148,94 @@ describe("what became of what the check found", () => {
     const text = await block();
     expect(text).toContain("La configuration des fournisseurs de métadonnées est invalide"); // french-ok: the rendered line
     expect(text).not.toContain("raw");
+  });
+});
+
+// THE OPERATOR, 2026-12-26: « il lance aussitôt la recherche et la récupération, uniquement des épisodes qu'il vient de
+// détecter ». One run detects, searches and takes: its figures fill in while it goes, and its end says what was not taken.
+describe("a check that searches and takes what it detects", () => {
+  const FOUND = { ...NEW, available: 1, grabbed: 0, unsearched: 2 };
+  const going = { outcome: "running", endedAt: null, durationS: null };
+  const next = { id: "search", lastAt: null, lastOutcome: null, lastRunUid: null, nextAt: Date.parse("2026-12-22T14:40:00Z") / 1000 };
+  /** A detection's run whose step says why media are not taken. */
+  const heldBack = (counts: object, notTaken: object[], extra: object = {}) =>
+    detection({}, { steps: [{ name: "follow-detect", status: "success", counts, notTaken }], ...extra });
+  const refusals = (extra: object) => ({ rawCount: 2, acceptedAudio: ["VF"], ...extra });
+
+  it.each([
+    ["launched here", { runUid: "r" }],
+    ["launched elsewhere", undefined],
+  ])("draws its figures while it still runs, %s", async (_where, launched) => {
+    held.launched = launched;
+    held.run = detection(FOUND, going);
+    held.schedulers = [...job({ lastOutcome: "running" }), next];
+    const { html, text } = await drawn();
+    expect(text).toContain("En cours… 3 nouveaux films ou épisodes détectés, 1 disponible, 0 récupéré, 2 pas encore cherchés"); // french-ok: the rendered line
+    expect(text).not.toContain("Prochaine recherche"); // french-ok: the rendered line
+    expect(html).toContain('data-part="levers/live-dot"');
+  });
+
+  it.each([
+    ["the size ceiling", refusals({ maxReleaseSizeGigabytes: 5, causes: [{ cause: "over_size", count: 2 }] }),
+      "2 releases au-dessus de la taille maximale (5 Gio)."], // french-ok: the rendered words
+    ["a freeleech-only tracker", refusals({ freeleechOnlyTrackers: ["c411"], causes: [{ cause: "not_freeleech", count: 2 }] }),
+      "2 releases hors freeleech sur C411."], // french-ok: the rendered words
+    ["the language", refusals({ causes: [{ cause: "language", count: 2 }] }), "2 trouvées, aucune en français."], // french-ok: the rendered words
+  ])("says what %s refused, once the check has ended", async (_cause, refused, words) => {
+    held.launched = { runUid: "r" };
+    held.run = heldBack({ ...NEW, available: 2, grabbed: 2, unsearched: 0 }, [{ count: 1, refusals: refused }]);
+    held.schedulers = [...job(), next];
+    expect(await block()).toContain(`2 récupérés. 1 non récupéré — ${words}`); // french-ok: the rendered line
+  });
+
+  it("says a grab that took nothing in the words of the follow's card", async () => {
+    held.launched = { runUid: "r" };
+    held.run = heldBack({ ...NEW, available: 1, grabbed: 0, unsearched: 0 }, [{ count: 1, grabFailed: "client_refused" }]);
+    held.schedulers = job();
+    expect(await block()).toContain(i18next.t("screens.acquisition.grabFailed.client_refused"));
+  });
+
+  it("says a failed search once, beside what was detected, and leaves no figure waiting", async () => {
+    held.launched = { runUid: "r" };
+    held.run = heldBack({ ...NEW, available: 0, grabbed: 0, unsearched: 0 }, [{ count: 3, inconclusive: true }],
+      { outcome: "error", error: "raw", errorCode: "search_inconclusive", errorParams: null });
+    held.schedulers = job();
+    const text = await block();
+    expect(text).toContain("elle a échoué"); // french-ok: the rendered line
+    expect(text).toContain("La recherche n'a rien pu conclure"); // french-ok: the rendered line
+    expect(text).toContain("3 nouveaux films ou épisodes détectés, 0 disponible, 0 récupéré."); // french-ok: the rendered line
+    expect(text).not.toContain("La dernière recherche n'a rien conclu"); // french-ok: the rendered line
+    expect(text).not.toContain("En cours"); // french-ok: the rendered line
+  });
+
+  it("says a check cut on its way interrupted, with what it had done and what is left to the next search", async () => {
+    held.launched = { runUid: "r" };
+    held.run = detection(FOUND, { outcome: "killed" });
+    held.schedulers = [...job(), next];
+    const text = await block();
+    expect(text).toContain("elle a été interrompue."); // french-ok: the rendered line
+    expect(text).toContain("1 disponible, 0 récupéré, 2 pas encore cherchés. Prochaine recherche automatique"); // french-ok: the rendered line
+    expect(text).not.toContain("En cours"); // french-ok: the rendered line
+  });
+});
+
+describe("what a tap does, above the button", () => {
+  const account = (...rights: string[]) => ({ id: "a", forbiddenWrites: [], role: { id: "r", name: "R", kind: "ordinary", rights } });
+
+  it.each([
+    ["any", ["pipeline.control", "acquisition.pilot.any"], true],
+    ["own", ["pipeline.control", "acquisition.pilot.own"], true],
+    ["detects", ["pipeline.control"], true],
+    ["refused", ["acquisition.pilot.any"], false],
+  ])("is « %s » for the rights %j", async (scope, rights, offered) => {
+    held.launched = undefined;
+    held.run = detection(OWNED);
+    held.schedulers = job();
+    held.account = account(...rights);
+    const { html, text } = await drawn();
+    held.account = undefined;
+    expect(text).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    expect(html.includes("data-watch-now")).toBe(offered);
   });
 });
 

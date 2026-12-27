@@ -165,13 +165,15 @@ class DetectSummary:
     """Counts of one detect run (feeds the run row + CLI summary line).
 
     Attributes:
-        enqueued: Wanted items newly enqueued (films + episodes).
+        enqueued: Wanted items newly enqueued (films + episodes). A season's row is not one: its episodes are
+            counted each, and a pack that stands for them is no further medium.
         skipped_owned: Items skipped because the library owns them (includes
             retired films).
         skipped_dup: Items skipped because a live wanted row already exists.
         skipped_covered: Episodes not enqueued because an open season wanted
             covers their season (SR3) — counted, never written.
-        resurrected: Abandoned film, episode or season rows of an active follow re-opened to pending.
+        resurrected: Abandoned film or episode rows of an active follow re-opened to pending (a season's row is
+            not counted, as in :attr:`enqueued`).
         closed_owned: Grabbed rows closed ``done`` by the pre-pass reconcile.
         ownership_unknown: Items left untouched because the library could not say whether it owns
             them (its index cannot be read): nothing enqueued, resurrected, closed or absorbed.
@@ -181,8 +183,13 @@ class DetectSummary:
             item: it is not part of :attr:`detected`.
         skipped_set_aside: Episodes left alone because a person stopped waiting for them: no row written
             nor reopened until « Reprendre » lifts the mark.
-        opened: The wanted rows this run opened or reopened; empty for a dry run. The run's row keeps them, so
-            what the search and grab passes do with them later can be told of this detection.
+        opened: The film and episode rows this run opened or reopened; empty for a dry run. The run's row keeps
+            them, so what the search and grab passes do with them later can be told of this detection; an episode
+            its season absorbed is read from the season's row.
+        fresh: The rows that ask for nothing but what this run detected: :attr:`opened`, and the rows of the
+            seasons it opened whose every episode is among them. A season the library holds in part, or that
+            stands for an episode another run had already asked for, is left out: a check searches and grabs
+            the fresh rows alone, and that season waits for the scheduled search like any older request.
     """
 
     enqueued: int = 0
@@ -196,6 +203,7 @@ class DetectSummary:
     skipped_partial: int = 0
     skipped_set_aside: int = 0
     opened: tuple[int, ...] = ()
+    fresh: tuple[int, ...] = ()
 
     @property
     def detected(self) -> int:
@@ -301,7 +309,15 @@ class DetectService:
         self._config = config
         self._season_recovery = SeasonRecovery(store)
 
-    def run(self, *, series: str | None, dry_run: bool, today: date, now: int) -> DetectResult:
+    def run(
+        self,
+        *,
+        series: str | None,
+        dry_run: bool,
+        today: date,
+        now: int,
+        followed_ids: frozenset[int] | None = None,
+    ) -> DetectResult:
         """Run one detect pass over the active followed set.
 
         Args:
@@ -311,6 +327,7 @@ class DetectService:
                 actions still reflect what would occur.
             today: The reference date for the airing poll.
             now: Unix-epoch timestamp stamped on new/resurrected rows.
+            followed_ids: The only follows the pass looks at (an account's own); ``None`` for every one.
 
         Returns:
             A :class:`DetectResult` — ``NO_ACTIVE`` / ``NO_MATCH`` (empty
@@ -320,6 +337,9 @@ class DetectService:
         # A one-off request (DESIGN O-2 A) is polled for its aired cache and series status and
         # never enqueued: it is no follow, and its season wanted row is its whole work.
         requests = self._store.follow.list_requests()
+        if followed_ids is not None:
+            active = [s for s in active if s.id in followed_ids]
+            requests = [s for s in requests if s.id in followed_ids]
         if not active and not requests:
             return DetectResult(DetectStatus.NO_ACTIVE, [], DetectSummary())
 
@@ -465,8 +485,36 @@ class DetectService:
             skipped_partial=len(partial),
             skipped_set_aside=counts.skipped_set_aside,
             opened=() if dry_run else tuple(counts.opened),
+            fresh=() if dry_run else (*counts.opened, *counts.whole_seasons),
         )
         return DetectResult(DetectStatus.OK, actions, summary)
+
+    def _keep_opened_season(
+        self, season_id: int, followed_id: int, season: int, eps: list[AiredEpisode], counts: _MutableCounts
+    ) -> None:
+        """Keep a season row this run opened among the fresh ones, when its pack brings only what the run opened.
+
+        A pack brings every episode of its season: one the library holds, one already waiting or taken under a row
+        this run did not open, would come with it.
+
+        Args:
+            season_id: The season's row.
+            followed_id: Its follow.
+            season: Its number.
+            eps: Every episode of the season, all aired.
+            counts: Running counters (mutated).
+        """
+        mine = set(counts.opened)
+        rows = [
+            one for one in self._store.wanted.list_for_followed(followed_id, kind="episode") if one.season == season
+        ]
+        opened = {one.episode for one in rows if one.id in mine}
+        # A row still open for an episode the catalogue no longer lists is an older request too.
+        older = any(one.status in OPEN_WANTED_STATUSES and one.id not in mine for one in rows)
+        if older or not {ep.episode for ep in eps} <= opened:
+            log.info("acquire.detect.season_covers_more", season_wanted_id=season_id, season=season)
+            return
+        counts.whole_seasons.append(season_id)
 
     def _poll(self, show_follows: list[FollowedSeries], *, today: date) -> list[SeriesCatalog]:
         """Poll every active show's catalogue (fail-soft → empty).
@@ -1466,8 +1514,8 @@ class DetectService:
                 actions.append(
                     DetectAction("season", fs_title, season_num, None, str(last_air), None, DetectOutcome.RESURRECTED)
                 )
-                counts.resurrected += 1
-                counts.opened.append(reopen.id)
+                if not dry_run:
+                    self._keep_opened_season(reopen.id, followed_id, season_num, eps, counts)
                 log.info("acquire.detect.resurrected", series=fs_title, season=season_num, kind="season")
                 continue
             if existing is None:
@@ -1500,7 +1548,6 @@ class DetectService:
                     DetectOutcome.ENQUEUED,
                 )
             )
-            counts.enqueued += 1
 
             if dry_run:
                 continue
@@ -1517,7 +1564,7 @@ class DetectService:
                     trigger="automatic",
                 )
             )
-            counts.opened.append(season_wid)
+            self._keep_opened_season(season_wid, followed_id, season_num, eps, counts)
             self._event_bus.emit(
                 WantedEnqueued(
                     media_ref=fs.media_ref,
@@ -1598,6 +1645,7 @@ class _MutableCounts:
     ownership_unknown_reason: str = ""
     skipped_set_aside: int = 0
     opened: list[int] = field(default_factory=list)
+    whole_seasons: list[int] = field(default_factory=list)
 
 
 __all__ = [

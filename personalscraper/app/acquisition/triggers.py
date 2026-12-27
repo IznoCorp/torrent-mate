@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
@@ -124,7 +125,11 @@ class AcquisitionRuns:
 
     @requires("runDetection")
     def detect(self, actor: Actor) -> str:
-        """Ask a detection of every follow.
+        """Ask a check: a detection, then the search and the grab of what it detects, and of nothing else.
+
+        The search and the grab need what a manual search needs (``searchForFollow``). An account that may
+        pilot every acquisition checks every follow; one that may pilot its own checks the follows it asked
+        for and has not paused, and no other; one that may pilot none asks the detection alone, as the schedule does.
 
         Args:
             actor: Who asks; needs ``pipeline.control``.
@@ -135,7 +140,13 @@ class AcquisitionRuns:
         Raises:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
-        return str(self._runs.ask_acquisition(actor, AcquisitionJob(JobKind.DETECT)).uid)
+        if actor.holds(Right.ACQUISITION_PILOT_ANY):
+            job = AcquisitionJob(JobKind.CHECK)
+        elif actor.holds(Right.ACQUISITION_PILOT_OWN):
+            job = AcquisitionJob(JobKind.CHECK, account=str(actor.account_id))
+        else:
+            job = AcquisitionJob(JobKind.DETECT)
+        return str(self._runs.ask_acquisition(actor, job).uid)
 
     @requires("searchForFollow")
     def search(self, actor: Actor, key: AcquisitionKey) -> str:

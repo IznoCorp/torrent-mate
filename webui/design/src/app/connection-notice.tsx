@@ -22,8 +22,7 @@ import { createPortal } from "react-dom";
 import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { SIGN_IN_PATH } from "../lib/addresses";
-import { go } from "../lib/navigate";
+import { leaveEndedSession } from "../lib/query-client";
 import {
   readCondition,
   subscribeToCondition,
@@ -196,7 +195,7 @@ export async function sendNow(): Promise<void> {
  * @param refused How many were refused when they finally left.
  * @returns The button's name, its words, and what it does — one decision.
  */
-function whatToOffer(
+export function whatToOffer(
   condition: RelayCondition,
   owed: boolean,
   waiting: number,
@@ -206,7 +205,9 @@ function whatToOffer(
     return {
       name: "signin",
       words: "connection.refused.action",
-      act: () => go({ to: SIGN_IN_PATH }),
+      // THE GATE ITSELF, NOT ITS ADDRESS: the gate is a layer no route draws, so going to `/login` left the page
+      // as it was under another address, and the button read as dead (played on dev, 2026-12-26).
+      act: () => void leaveEndedSession(),
     };
   }
   // THE CONNECTION FIRST — and NOT because a queued mutation cannot depart over

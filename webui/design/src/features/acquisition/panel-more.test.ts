@@ -28,7 +28,7 @@ function strings(node: unknown, path: string): [string, string][] {
 
 /** The cache the sheet reads its two facts from: the detection job, as the scheduler read answers it. */
 const SCHEDULERS = {
-  held: () => [{ id: "follow-detect", enabled: true, cron: "30 3 * * *", lastAt: 1_786_323_600, lastOutcome: "success", lastRunUid: null, nextAt: 1_786_410_000, state: "on_time" }],
+  held: ([address]: readonly unknown[]) => address !== "/api/v1/maintenance/schedulers" ? undefined : [{ id: "follow-detect", enabled: true, cron: "30 3 * * *", lastAt: 1_786_323_600, lastOutcome: "success", lastRunUid: null, nextAt: 1_786_410_000, state: "on_time" }],
 } as never;
 
 /** The sheet's descriptor, asked the way the panel engine asks for it. */
@@ -38,14 +38,13 @@ function sheet() {
   return descriptor;
 }
 
-/** The sheet's text, as a person reads it: title, explanation, facts and buttons. */
+/** The words the sheet and its live block (`features/system/detection-block.tsx`) are written with. */
 function sheetText(): string[] {
   const descriptor = sheet();
-  const words: string[] = [descriptor.title ?? "", String(descriptor.meta ?? "")];
-  for (const block of descriptor.blocs as { lignes?: { c: string }[]; actions?: { text: string }[] }[]) {
-    words.push(...(block.lignes ?? []).map((ligne) => ligne.c), ...(block.actions ?? []).map((action) => action.text));
-  }
-  return words;
+  return [
+    descriptor.title, String(descriptor.meta), i18next.t("panels.standby.nextPass"), i18next.t("panels.standby.runNow"),
+    i18next.t("screens.system.watchLast"), i18next.t("screens.system.watchFailed"),
+  ];
 }
 
 describe("the « ⋮ » sheet", () => {
@@ -54,8 +53,9 @@ describe("the « ⋮ » sheet", () => {
     expect(descriptor.title).toBe("Détection des nouveautés"); // french-ok: the engine's own output, asserted
     expect(descriptor.meta).toBe(i18next.t("panels.standby.meta"));
     expect(sheetText()).toEqual(
-      expect.arrayContaining(["Dernière vérification", "Prochaine vérification", "Vérifier maintenant"]), // french-ok: the engine's own output, asserted
+      expect.arrayContaining(["Prochaine vérification", "Vérifier maintenant"]), // french-ok: the engine's own output, asserted
     );
+    expect(descriptor.blocs).toEqual([{ type: "detection" }]);
   });
 
   it("keeps no « veille » and no « Second rang » on the sheet", () => {

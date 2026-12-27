@@ -4924,6 +4924,65 @@
         "title": "MissingSourceModel",
         "type": "object"
       },
+      "NotTaken": {
+        "additionalProperties": false,
+        "description": "Why some of what a detection opened was searched and is not taken (the contract's ``NotTaken``).\n\nAttributes:\n    count: How many media this holds back.\n    refusals: What their searches found and refused, summed; left out when that is not the cause.\n    grab_failed: Why their grab took nothing; left out when none was tried.\n    inconclusive: Their search concluded nothing, the trackers did not answer; left out otherwise.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "grabFailed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fetch_failed",
+                  "client_refused",
+                  "key_refused",
+                  "already_in_client",
+                  "unverifiable",
+                  "no_seeders",
+                  "trackers_silent",
+                  "gone_from_client",
+                  "switched",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grabfailed"
+          },
+          "inconclusive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inconclusive"
+          },
+          "refusals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRefusalsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "NotTaken",
+        "type": "object"
+      },
       "NoticeModel": {
         "additionalProperties": false,
         "description": "The contract's ``Notice``: one in-app notice of the signed-in account.\n\nAttributes:\n    id: Its key.\n    code: What it tells, as a code the interface words (``NoticeCode``): an account's own notice, or a\n        ``system.*`` push kept under its push code.\n    params: The code's parameters \u2014 facts, never words.\n    created_at: When it was raised (epoch seconds).\n    read_at: When the account marked it read (epoch seconds); absent while unread.",
@@ -7295,6 +7354,8 @@
           "auth.plex_only",
           "auth.rate_limited",
           "auth.access_disabled",
+          "auth.account_deleted",
+          "auth.password_reset",
           "right.missing",
           "instance.read_only",
           "instance.forbidden_write",
@@ -10257,7 +10318,7 @@
       },
       "StepTiming": {
         "additionalProperties": false,
-        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.",
+        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.\n    not_taken: On a detection's step, why media it opened were searched and are not taken; left out when\n        nothing is held back.",
         "properties": {
           "counts": {
             "anyOf": [
@@ -10328,6 +10389,20 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "notTaken": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NotTaken"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nottaken"
           },
           "reasons": {
             "anyOf": [
