@@ -142,10 +142,12 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
       ranking ? { type: "note", text: translate("panels.setting.rankingElsewhere"), spacedAbove: true } : null,
       readOnly || byHand || ranking ? null : { type: "field", setting },
       // WHAT AN EMPTIED FIELD REMOVES is said before it is emptied, where the setting may hold nothing: a ceiling or a
-      // floor that goes is a guard on the ratio that goes.
+      // floor that goes is a guard on the ratio that goes. A default no file writes is called by its name, as its fact is.
       readOnly || byHand || !["number", "duration"].includes(setting.type) || setting.required === true
         || setting.raw === null || setting.raw === undefined || setting.raw === "" ? null : {
-        type: "note", text: translate("panels.setting.emptyRemoves", { value: words(setting.raw) }), spacedAbove: true,
+        type: "note",
+        text: translate(setting.written === false ? "panels.setting.emptyDropsDefault" : "panels.setting.emptyRemoves", { value: words(setting.raw) }),
+        spacedAbove: true,
       },
       {
         type: "faits",

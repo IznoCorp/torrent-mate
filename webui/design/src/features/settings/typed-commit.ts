@@ -2,7 +2,7 @@
 import i18next from "i18next";
 import { changeSetting } from "./pending-edits";
 import { dropRefusal, sayRefusal } from "./refusal-toast";
-import { refusalOf, typedValue, UNREADABLE_NUMBER } from "./state";
+import { refusalOf, typedValue, unreadableNumber } from "./state";
 import type { Setting } from "./types";
 
 /**
@@ -22,7 +22,7 @@ export function fileTypedText(setting: Setting, identifier: string, text: string
   // A TEXT THE SETTING CANNOT HOLD is filed nowhere, and the reader is told why where it was typed.
   // AN ENTRY NOBODY CAN READ IS NOT AN EMPTIED FIELD: taken as « no value », it took a ceiling off the releases
   // (preprod reading, 2026-12-27).
-  const refusal = unreadable ? UNREADABLE_NUMBER : refusalOf(setting, text);
+  const refusal = unreadable ? unreadableNumber(setting) : refusalOf(setting, text);
   if (refusal !== null) {
     sayRefusal(i18next.t(refusal.key, refusal.values ?? {}));
     return false;
