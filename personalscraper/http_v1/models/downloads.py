@@ -258,6 +258,7 @@ class DownloadModel(ContractModel):
             ``None`` unless it still downloads and the last reswitch pass held it back.
         freeleech: What its tracker stated of the release when the grab that took it searched again;
             ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.
+        asked_for: The film it was grabbed for, when it holds another one; ``None`` otherwise.
     """
 
     info_hash: str
@@ -294,6 +295,7 @@ class DownloadModel(ContractModel):
     replacement_withheld: ReplacementWithheldModel | None
     freeleech: bool | None = None
     ratio_cost: RatioCostModel | None = None
+    asked_for: str | None = None
 
     @classmethod
     def from_download(cls, download: Download) -> DownloadModel:
@@ -339,6 +341,7 @@ class DownloadModel(ContractModel):
             else TorrentCrossSeedModel.model_validate(download.cross_seed, from_attributes=True),
             replacement_withheld=ReplacementWithheldModel.from_record(download.replacement_withheld),
             freeleech=download.freeleech,
+            asked_for=download.asked_for,
             ratio_cost=None if download.ratio_cost is None else RatioCostModel.from_cost(download.ratio_cost),
         )
 

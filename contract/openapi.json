@@ -13734,6 +13734,13 @@
               }
             ],
             "description": "what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand)"
+          },
+          "askedFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the film this torrent was grabbed for, when its release names another one: `title` then says what it holds. Null when its name contradicts nothing"
           }
         },
         "required": [

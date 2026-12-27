@@ -21,7 +21,7 @@ import { read } from "../../lib/query-client";
 import { sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
 import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
-import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
+import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, notAskedOf, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { stateOf } from "./obligation-state";
@@ -315,6 +315,7 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     ? null
     : { text: say("seeOrigin"), icone: icons.eye, target: { mediasheet: origin.title, ...identityTarget(origin.media, entry.kind) } };
   const message = messageOf(owed);
+  const notAsked = notAskedOf(entry);
   return {
     address: `torrent:${subject}`,
     title: entry.title,
@@ -322,6 +323,8 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE OUTCOME LEADS: it is what the push sent the reader here to read.
       message === null ? null : { type: "obligationOutcome", message },
+      // ANOTHER FILM THAN THE ONE ASKED FOR, said as the request's own panel says it.
+      notAsked === null ? null : { type: "note", text: notAsked },
       // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — the cause last read, with its date (row 954).
       ...(entry.replacementWithheld
         ? withheldSentences(entry.replacementWithheld, dayOf).map((text) => ({ type: "note" as const, text }))

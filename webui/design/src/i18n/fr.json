@@ -831,6 +831,7 @@
       "sourcesUnknown": "Sources inconnues",
       "added": "Ajouté le {{date}}",
       "addedUnknown": "Date d'ajout inconnue",
+      "notAsked": "Ce n'est pas le film demandé ({{asked}}).",
       "swipeRemove": "Retirer",
       "panel": {
         "name": "Nom",

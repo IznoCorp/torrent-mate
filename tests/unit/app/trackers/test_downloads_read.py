@@ -1214,4 +1214,6 @@ def test_a_torrent_of_another_film_is_named_by_what_it_holds(
     (wanted,) = wanted_by_hash(stores.seeding, [HASH_A]).values()
 
     assert (row.title, row.kind, row.ids, row.poster) == ("Avatar (2009)", "movie", None, None)
+    # AND ITS ROW SAYS WHICH FILM IT WAS TAKEN FOR, as the request's own card does.
+    assert row.asked_for == "Avatar 5"
     assert composed_title(stores.seeding, wanted, None) == "Avatar (2009)"
