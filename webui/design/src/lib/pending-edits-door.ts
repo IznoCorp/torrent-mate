@@ -11,20 +11,25 @@ import type { RequestFailure } from "./query-client";
 // WHO HEARS A SAVE: a page drawing what a setting governs re-reads it once the
 // setting is written, whichever page wrote it, and once the restart it waited for
 // is done — the door names no feature.
-const saveListeners: (() => void)[] = [];
+const saveListeners: (() => unknown)[] = [];
 
 /**
  * Asks to hear every save of the pending edits.
  *
- * @param listener Called once a save has landed, and once the service restarted on what was saved.
+ * @param listener Called once a save has landed, and once the service restarted on what was saved; it hands back
+ *     the promise of its read, if it makes one.
  */
-export function onEditsWritten(listener: () => void): void {
+export function onEditsWritten(listener: () => unknown): void {
   saveListeners.push(listener);
 }
 
-/** Says a save of the pending edits has landed, or that the service now runs it, from the feature that saved them. */
-export function editsWritten(): void {
-  for (const listener of saveListeners) listener();
+/**
+ * Says a save of the pending edits has landed, or that the service now runs it, from the feature that saved them.
+ *
+ * @returns When every page it told has read again, or failed to.
+ */
+export async function editsWritten(): Promise<void> {
+  await Promise.allSettled(saveListeners.map(async (listener) => listener()));
 }
 
 /** The failure a setting's last write earned: the layer's own answer, kept whole so a surface can say its code. */

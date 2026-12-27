@@ -40,6 +40,7 @@ beforeEach(async () => {
   LIST.raw = ["VF"];
   SETTINGS_STATE.modifs.clear();
   SETTINGS_STATE.adding = null;
+  SETTINGS_STATE.draft = null;
   await import("./verbs");
 });
 
@@ -58,7 +59,7 @@ describe("« Ajouter » on a list setting", () => {
     expect(await field()).not.toContain('data-part="field/list-input"');
   });
 
-  it("does not file an empty row, and files the typed value", async () => {
+  it("takes no empty row, and takes the typed value into the list drawn, filed by nothing yet", async () => {
     const { addListItem } = await import("./pending-edits");
     verbs.get("addfield")!(IDENTIFIER, {} as HTMLElement);
 
@@ -66,18 +67,19 @@ describe("« Ajouter » on a list setting", () => {
     expect([...SETTINGS_STATE.modifs]).toEqual([]);
 
     addListItem(IDENTIFIER, " VOSTFR ");
-    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["VF", "VOSTFR"]);
+    expect(SETTINGS_STATE.draft?.value).toEqual(["VF", "VOSTFR"]);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
     expect(SETTINGS_STATE.adding).toBeNull();
   });
 
-  it("files a number in a list of numbers the person has just emptied", async () => {
+  it("takes a number in a list of numbers the person has just emptied", async () => {
     const { addListItem } = await import("./pending-edits");
     LIST.raw = [10, 20];
     SETTINGS_STATE.modifs.set(IDENTIFIER, []);
 
     addListItem(IDENTIFIER, "5");
 
-    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual([5]);
+    expect(SETTINGS_STATE.draft?.value).toEqual([5]);
   });
 
   it("keeps a typed text as text in a list of texts, emptied or not", async () => {
@@ -86,7 +88,7 @@ describe("« Ajouter » on a list setting", () => {
 
     addListItem(IDENTIFIER, "5");
 
-    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["5"]);
+    expect(SETTINGS_STATE.draft?.value).toEqual(["5"]);
   });
 });
 
@@ -100,6 +102,7 @@ describe("a list setting's members", () => {
 
     expect(addListItem(IDENTIFIER, " VF ")).toBe(false);
     expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    expect(SETTINGS_STATE.draft).toBeNull();
     expect(SETTINGS_STATE.adding).toBe(IDENTIFIER);
     expect(toast?.show).toHaveBeenCalledWith({ message: i18next.t("settings.field.alreadyInList", { value: "VF" }) });
   });
@@ -107,9 +110,10 @@ describe("a list setting's members", () => {
   it("moves a member up and down, one place at a time", async () => {
     LIST.raw = ["VF", "VOSTFR", "MULTI"];
     verbs.get("movefield")!(IDENTIFIER, { dataset: { index: "2", by: "-1" } } as unknown as HTMLElement);
-    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["VF", "MULTI", "VOSTFR"]);
+    expect(SETTINGS_STATE.draft?.value).toEqual(["VF", "MULTI", "VOSTFR"]);
     verbs.get("movefield")!(IDENTIFIER, { dataset: { index: "0", by: "1" } } as unknown as HTMLElement);
-    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["MULTI", "VF", "VOSTFR"]);
+    expect(SETTINGS_STATE.draft?.value).toEqual(["MULTI", "VF", "VOSTFR"]);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
   });
 
   it("moves nothing past either end", async () => {
@@ -126,6 +130,7 @@ describe("a list setting's members", () => {
     // THE ENDS OFFER NO MOVE THAT DOES NOTHING: the first cannot go up, the last cannot go down.
     expect(several.match(/data-movefield="[^"]*"[^>]*disabled/g)).toHaveLength(2);
     LIST.raw = ["VF"];
+    SETTINGS_STATE.draft = null;
     expect(await field()).not.toContain("data-movefield=");
   });
 });

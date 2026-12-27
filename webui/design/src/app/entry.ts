@@ -25,7 +25,7 @@
 // is the one that can move at any time, and moving it is forty lines of copy
 // into `fr.json` for no property this lot owes. WHO IS PROPOSED IT, AND WHEN, is
 // `install-state.ts`'s: once, right after the first sign-in.
-import { forgetPlace, installGate, keepPlace, leaveAccount, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
+import { emptyForm, forgetPlace, installGate, keepPlace, leaveAccount, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
 import { hideLayers } from "./layers";
 import i18next from "../i18n";
 import { forgetOutbox } from "./outbox";
@@ -35,6 +35,7 @@ import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause, readAgain, sharedQueryClient } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
+import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
 import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
@@ -164,8 +165,8 @@ export function showSignIn(withError: boolean, silent = false, reason?: string):
   // WHY THE GATE IS UP — and no line at all for a plain visit, which also takes a previous reason down.
   sayReason(reason);
   if (refusal) refusal.hidden = !withError;
-  if (withError)
-    (document.querySelector("#loginform") as HTMLFormElement | null)?.reset();
+  // WHOEVER STANDS AT THE GATE STARTS FROM AN EMPTY FORM: what was typed in it is the person's who typed it.
+  emptyForm();
   if (silent) return;
   // THE PLACE IS KEPT BEFORE THE ADDRESS BECOMES THE GATE'S, so the sign-in
   // returns to it (the deep link is kept). Not the gate's own address: a gate
@@ -254,6 +255,8 @@ async function signedOut(): Promise<void> {
   // cache that does, one artefact along: queued offline by one operator, it
   // would otherwise depart under the next one's session.
   await forgetOutbox();
+  // AND WHAT A SCREEN HELD UNSAVED: a sign-out is a leave, and its drafts go with it.
+  forgetDrafts();
   // AND THE ACCOUNT'S LANGUAGE. Nobody is signed in any more, so the sign-in
   // page speaks the browser's (before sign-in, the browser's).
   speakAsNobody();
@@ -365,8 +368,9 @@ function proposeInstall(): void {
  *
  * A SESSION GONE UNDER THE INTERFACE — expired, or ended by an Admin's cut
  * (the operator, 2026-10-04) — leaves nothing it drew as the account's any
- * more, so all of it is emptied, and the next sign-in reads again. Does nothing when the
- * gate is already up. A named function rather than a closure in
+ * more, so all of it is emptied, and the next sign-in reads again. WHAT WAS TYPED AND NOT SAVED STAYS for
+ * the same person signing in again; another one starts from a fresh document (`gate.ts`, `land`). Does nothing when
+ * the gate is already up. A named function rather than a closure in
  * `installEntry`, so the exits rule's upward scan stops at its own body and
  * does not read the later install timer as a wait after this `close()`.
  */

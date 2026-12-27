@@ -30,6 +30,7 @@ import {
 } from "../lib/relay-condition";
 import { reconnectNow } from "../lib/relay";
 import { failureWords } from "../lib/refusal";
+import { restartUnderWay, subscribeToRestart } from "../lib/restart-under-way";
 import { toast } from "../lib/shell-doors";
 import { connectionDot, connectionMark, connectionNotice, connectionNoticeAction } from "../ui/variants";
 import {
@@ -259,7 +260,10 @@ export function ConnectionNotice(): ReactElement | null {
   const refused = useRefused();
   const unsent = useUnsentCount();
   const sending = useSyncExternalStore(subscribeToOutbox, departing);
-  const owed = NOTICE_CONDITIONS.includes(condition);
+  const restarting = useSyncExternalStore(subscribeToRestart, restartUnderWay);
+  // A CONNECTION LOST TO THE RESTART THE READER ASKED is that restart, already said where it was asked: one message.
+  // A session refused is another fact, and stays.
+  const owed = NOTICE_CONDITIONS.includes(condition) && !(restarting && condition === "lost");
   // SOMETHING WAITING IS ENOUGH ON ITS OWN. A mutation can be held while the
   // stream is perfectly healthy — a request refused by a network the socket
   // survived — and that is the case where saying nothing is worst: the screen

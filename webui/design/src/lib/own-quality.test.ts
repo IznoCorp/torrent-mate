@@ -102,6 +102,14 @@ describe("saving a follow's own floor", () => {
     expect(client.refetchQueries).not.toHaveBeenCalled();
   });
 
+  it("says a server that broke down as such, never as a choice refused", async () => {
+    const { saveOwnQuality } = await import("./own-quality");
+    wire.failure = { status: 502, title: "Bad Gateway" };
+
+    expect(await saveOwnQuality(client as never, "tvdb:42", "720p"))
+      .toEqual({ kind: "refused", words: i18next.t("refusals.internal") });
+  });
+
   it("says a write the outbox holds as held, never as saved", async () => {
     const { saveOwnQuality } = await import("./own-quality");
     wire.answer = Symbol.for("held");

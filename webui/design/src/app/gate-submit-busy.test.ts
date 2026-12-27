@@ -44,6 +44,8 @@ function element(): FakeElement {
 let form: FakeElement;
 let button: FakeElement;
 let asked: number;
+/** How many times the form was emptied. */
+let emptied: number;
 let answer: (response: Response) => void;
 
 /** Submits the password form. */
@@ -58,6 +60,8 @@ beforeEach(async () => {
   button = element();
   button.textContent = i18next.t("screens.gate.submit");
   const login = element();
+  emptied = 0;
+  form.reset = () => { emptied += 1; };
   const refusal = element();
   asked = 0;
   vi.stubGlobal("document", {
@@ -97,5 +101,29 @@ describe("the password door's button, while the sign-in is asked", () => {
     await settled();
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe(i18next.t("screens.gate.submit"));
+  });
+});
+
+// The form outlives the session it opened: hidden with the e-mail and the password still in it, it offered both to
+// whoever held the phone at the next sign-out.
+describe("what was typed in the password door", () => {
+  it("is emptied once it signed in, and kept by a refusal, to be corrected", async () => {
+    submit();
+    await settled();
+    answer(new Response(JSON.stringify({ code: "auth.refused" }), { status: 401 }));
+    await settled();
+    expect(emptied).toBe(0);
+
+    submit();
+    await settled();
+    answer(new Response("{}", { status: 200 }));
+    await settled();
+    expect(emptied).toBe(1);
+  });
+
+  it("is emptied whenever the gate comes up, for a sign-out or a lost session as for a refusal", async () => {
+    const { showSignIn } = await import("./entry");
+    showSignIn(false, true);
+    expect(emptied).toBe(1);
   });
 });

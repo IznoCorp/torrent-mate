@@ -132,7 +132,7 @@ class Setting:
             on a decimal (a whole number's strict bound is served as ``minimum``).
         exclusive_maximum: The number its value must stay strictly under, likewise.
         whole: Whether its field takes whole numbers only.
-        required: Whether its field has no default and takes no ``None``: it cannot be emptied.
+        required: Whether it cannot be emptied: its field takes no ``None``, which an emptied field is saved as.
         absolute: Whether its path must be absolute.
         choices: The only values a list's items may take, when the model draws them from another
             key; ``None`` where any value is taken.
@@ -243,6 +243,12 @@ def _type_of(annotation: Any, value: Any, marks: Mapping[str, Any]) -> SettingTy
     if kind is type(None):
         return SettingType.EMPTY
     return SettingType.TEXT
+
+
+#: The kinds whose value is typed in a field, which can be left empty.
+_TYPED: Final = frozenset(
+    {SettingType.NUMBER, SettingType.TEXT, SettingType.PATH, SettingType.DURATION, SettingType.SCHEDULE}
+)
 
 
 @dataclass(frozen=True)
@@ -358,8 +364,9 @@ def _walk(
         exclusive_minimum=bounds.exclusive_minimum,
         exclusive_maximum=bounds.exclusive_maximum,
         whole=kind is SettingType.NUMBER and base is int,
-        # ``None`` is a value an optional field takes: only a field with neither default nor ``None`` is required.
-        required=required and base is annotation,
+        # A field emptied is saved as ``None``, whatever its default: one that takes no ``None`` refuses it. A kind
+        # that is not typed is never emptied so.
+        required=(required or kind in _TYPED) and base is annotation,
         absolute=kind is SettingType.PATH and bool(marks.get("absolute")),
         # The catalogue fills ``choices`` in: it holds the other key's value.
         choices_from=marks.get("choices_from"),

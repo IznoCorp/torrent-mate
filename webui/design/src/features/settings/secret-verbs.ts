@@ -16,6 +16,7 @@
 import i18next from "i18next";
 import { sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { configurationStatusQuery, secretsQuery, writeSecret } from "./queries";
 import { dialog, panel, toast, redraw } from "../../lib/shell-doors";
@@ -43,6 +44,7 @@ async function writeTheKey(act: Act, key: string, value: string): Promise<void> 
   // UNDER WAY FROM THE TAP: the panel is drawn again with its act busy (`panel-secret.ts`), and given back its
   // acts if the write fails. The field keeps what was typed through both.
   SETTINGS_STATE.writingSecrets.set(key, act);
+  const tappedIn = currentPanel();
   panel?.redraw();
   try {
     await writeSecret(key, value);
@@ -55,7 +57,8 @@ async function writeTheKey(act: Act, key: string, value: string): Promise<void> 
     await sharedQueryClient?.invalidateQueries({
       queryKey: configurationStatusQuery.queryKey });
     SETTINGS_STATE.writingSecrets.delete(key);
-    panel?.close();
+    // ONLY THIS SECRET'S PANEL: another one opened meanwhile keeps the value being typed in it.
+    closePanelOf(tappedIn);
     redraw();
     toast?.show({ message: say("Done") });
   } catch (failure) {

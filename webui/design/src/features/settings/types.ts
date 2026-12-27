@@ -47,10 +47,18 @@ export type SettingsState = {
   writingSecrets: Map<string, "replace" | "remove">;
   /** The list setting whose panel holds an empty row being typed, if any: the row is no pending edit. */
   adding: string | null;
+  /** How many rows were taken into a list so far: what tells the next empty row from the one just taken. */
+  rowsTaken: number;
+  /** What a switch or a list was changed to in the panel on screen, and not validated: no pending edit, dropped
+   * when the panel is left. A typed text needs none, the field holds it. */
+  draft: SettingDraft | null;
   /** Per setting, the failure its last write earned — its status and the layer's
    * words — kept until it is written again. */
   refused: Map<string, WriteRefusal>;
 };
+
+/** A change made in a setting's panel: the setting, its value, and the version of its file it was made over. */
+export type SettingDraft = { identifier: string; value: unknown; digest: string };
 
 /** One file's write as it left: the version it was made over, and each setting's value. */
 export type SentWrite = { digest: string; values: Map<string, unknown> };

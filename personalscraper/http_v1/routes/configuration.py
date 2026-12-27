@@ -21,6 +21,7 @@ from personalscraper.http_v1.models.configuration import (
     ConfigurationFileModel,
     ConfigurationStatus,
     RestartAnswer,
+    RestartEffects,
     SaveAnswer,
     SaveBody,
     SecretModel,
@@ -224,6 +225,33 @@ def read_configuration_status(
         The status.
     """
     return ConfigurationStatus.of(app_services.configuration.restart.status(signed_in))
+
+
+@router.get(
+    "/config/restart-web",
+    operation_id="readRestartEffects",
+    response_model=RestartEffects,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_restart_effects(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> RestartEffects:
+    """What a restart would do to the work under way, for the question asked before it.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The runs under way, each with what becomes of it.
+
+    Raises:
+        AppForbidden: ``right.missing`` or ``instance.forbidden_write``.
+        AppConflict: ``restart.not_configured``.
+    """
+    return RestartEffects.of(app_services.configuration.restart.effects(signed_in))
 
 
 @router.post(

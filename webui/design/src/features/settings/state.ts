@@ -23,6 +23,8 @@ export const SETTINGS_STATE: SettingsState = {
   restarting: false,
   writingSecrets: new Map(),
   adding: null,
+  rowsTaken: 0,
+  draft: null,
 };
 
 // HOW A FILE IS NAMED is `lib/setting-files`'s answer: other features name one too.
@@ -63,7 +65,8 @@ export function typedValue(setting: Setting, text: string): unknown {
     const number = Number(text);
     return text.trim() === "" ? null : Number.isNaN(number) ? setting.raw : number;
   }
-  return text === "" ? null : text;
+  // AN EMPTY TEXT THE FILE HOLDS stays that text: written as nothing it would read as a change, and be refused.
+  return text === "" && setting.raw !== "" ? null : text;
 }
 
 /** Why a typed text is refused: the catalogue key of the sentence, and what it names. */
@@ -130,14 +133,15 @@ function numberRefusal(setting: Setting, number: number): TextRefusal | null {
  * schedule is five cron fields, each in its range, on a date that comes; a number stays inside the bounds the
  * catalogue serves for it, strict ones included (none served, none checked), and is whole where its field is; a
  * duration is a whole number and one unit; a path the catalogue says absolute starts at the root. An emptied
- * field asks the value removed, and is refused only where the catalogue says the setting has no default.
+ * field asks the value removed, and is refused where the catalogue says the setting takes none (`required`) —
+ * unless the file holds that empty text itself, which is then no change.
  *
  * @param setting The setting edited.
  * @param text What the field holds.
  * @returns The refusal, or null when the text is a value.
  */
 export function refusalOf(setting: Setting, text: string): TextRefusal | null {
-  if (text.trim() === "") return setting.required === true ? { key: "settings.field.required" } : null;
+  if (text.trim() === "") return setting.required === true && setting.raw !== text ? { key: "settings.field.required" } : null;
   if (setting.type === "schedule") return scheduleRefusal(text);
   if (setting.type === "duration") return validDuration(text) ? null : { key: "settings.field.durationRefused" };
   // THE SERVER READS « ~ » AS A FOLDER'S NAME, never as the home: it is a relative path too.

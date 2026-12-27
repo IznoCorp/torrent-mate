@@ -60,6 +60,24 @@ export function refusalKey(code: RefusalCode): string {
   return `${NAMESPACE}.${code}`;
 }
 
+/** What a server failure that carries no code the interface knows is said with. */
+const SERVER_FAILED = refusalKey("internal");
+
+/** The first status by which a server says IT failed, whatever was asked. */
+const SERVER_ERROR = 500;
+
+/**
+ * Whether a server broke down rather than refuse: a proxy's 502 was said « Ce réglage a été refusé » (played on dev,
+ * 2026-12-26).
+ *
+ * @param body What the server answered.
+ * @returns True for a status that says so.
+ */
+function brokeDown(body: unknown): boolean {
+  const status = (body as { status?: unknown } | null | undefined)?.status;
+  return typeof status === "number" && status >= SERVER_ERROR;
+}
+
 /**
  * Says why a request was refused.
  *
@@ -70,7 +88,7 @@ export function refusalKey(code: RefusalCode): string {
  */
 export function refusalWords(body: unknown, fallback: string): string {
   const code = refusalCode(body);
-  if (code === undefined || !i18next.exists(refusalKey(code))) return i18next.t(fallback);
+  if (code === undefined || !i18next.exists(refusalKey(code))) return i18next.t(brokeDown(body) ? SERVER_FAILED : fallback);
   const params = { ...(body as { params?: Record<string, string | number | string[]> }).params } as Record<string, unknown>;
   const invalid = code === INVALID ? invalidReason(params) : undefined;
   if (invalid !== undefined) return i18next.t(`settings.invalidReasons.${invalid}`);
@@ -98,9 +116,6 @@ export function writeRefusalWords(
   if (code === undefined && failure.status === REFUSED_WRITE) return failure.detail;
   return failureWords(failure);
 }
-
-/** What a server failure that carries no code the interface knows is said with. */
-const SERVER_FAILED = refusalKey("internal");
 
 /**
  * Says why a read failed, when a server answered it.

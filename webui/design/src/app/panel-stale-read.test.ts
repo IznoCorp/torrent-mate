@@ -8,7 +8,7 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
   vi.stubGlobal("window", { addEventListener: () => undefined, history: { state: null } });
-  vi.stubGlobal("document", { activeElement: null, addEventListener: () => undefined });
+  vi.stubGlobal("document", { activeElement: null, addEventListener: () => undefined, querySelectorAll: () => [] });
 });
 vi.mock("./artwork-arrival", () => ({ installArtworkArrival: () => undefined }));
 vi.mock("./layers", () => ({ registerLayer: () => undefined, unwindLayer: () => undefined }));

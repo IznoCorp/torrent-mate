@@ -94,7 +94,7 @@ registerVerb("tracker-switch", (tracker) => {
 /* A SETTING SAVED, from Réglages or from this page: the trackers' summary carries
    each tracker's alert threshold, so it is asked again — the chip and the bar's
    badge move in the render that follows, never at the next ratio measured. */
-onEditsWritten(() => void sharedQueryClient?.invalidateQueries({ queryKey: trackersKey }));
+onEditsWritten(() => sharedQueryClient?.invalidateQueries({ queryKey: trackersKey }));
 
 /**
  * Lands on the « Torrents » tab filtered to one tracker, or to none: both dials

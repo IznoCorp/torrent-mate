@@ -206,6 +206,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   updateSecrets: "configuration.write",
   updateConfigurationFile: "configuration.write",
   restartWeb: "configuration.write",
+  readRestartEffects: "configuration.write",
   previewRanking: "configuration.write",
 };
 
