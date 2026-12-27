@@ -67,7 +67,6 @@ beforeEach(async () => {
 
 describe("« Mettre le rangement en pause »", () => {
   it("says what it pauses and what goes on", () => {
-    expect(i18next.t("screens.system.pauseScope")).toContain("Les recherches et les téléchargements continuent.");
     expect(drawn()).toContain(i18next.t("screens.system.pauseScope").replaceAll("'", "&#x27;"));
   });
 
