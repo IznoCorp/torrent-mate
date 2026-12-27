@@ -47,7 +47,7 @@ from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.model import IllegalMove, Reclassification, Tunnel, TunnelState
-from personalscraper.app.tunnels.read_model import media_id_for, staging_media_id, superseded_holds
+from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
@@ -482,6 +482,31 @@ class StagedMedia:
         if tunnel is None:
             raise NotInTunnel(f"no tunnel carries staged medium {media_id}")
         return self._tunnels.resume(actor, tunnel.id, trigger=RunTrigger.WEB)
+
+    @requires("continueStagedMedia")
+    def leave(self, actor: Actor, media_id: str, dismiss: Callable[[Actor, Path], bool]) -> RunAsked | None:
+        """Leave a medium as it is (« Laisser tel quel »): its waiting decision dismissed, and it holds.
+
+        Resuming its tunnel would scrape it again and ask the same question. A folder no decision waits
+        on has no question to leave: its tunnel is resumed, with the result it has.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+            dismiss: Dismisses the decision waiting on a folder; ``False`` when none waits.
+
+        Returns:
+            The request answering the resume; ``None`` when a decision was dismissed.
+
+        Raises:
+            StagedMediumNotFound: No staged folder has that id.
+            NotInTunnel: No decision waits on it and no tunnel on its way carries it.
+            AppConflict: ``decision.started``: a tunnel carrying it runs, nothing moved.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        if dismiss(actor, self._find(media_id).folder):
+            return None
+        return self.continue_(actor, media_id)
 
     def _announce_moved(self, media_id: str) -> None:
         """Publish that a staged folder was moved or removed by hand.
@@ -1023,7 +1048,7 @@ class StagedMedia:
         """The tunnel that can say what a listed folder is: the latest on its path, carrying or holding it.
 
         An ended or filed tunnel still on a path says nothing of another folder put there: only the one that
-        holds the folder (``superseded``, :func:`~personalscraper.app.tunnels.read_model.superseded_holds`)
+        holds the folder (``superseded``, :func:`~personalscraper.app.tunnels.read_model.ended_holds`)
         does, and not while a reclassification keeps the held folder away from that name
         (``folder_taken_by``; the staging read's own rule).
 
@@ -1139,7 +1164,7 @@ class StagedMedia:
         Returns:
             By ``mediaId``, the tunnel holding each.
         """
-        return superseded_holds(self._store.tunnels.listed(), self._config.paths.staging_dir)
+        return ended_holds(self._store.tunnels.listed(), self._config.paths.staging_dir)
 
     def _held_at(self, folder: Path) -> Tunnel | None:
         """The closed tunnel holding a folder's name.

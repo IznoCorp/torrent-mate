@@ -210,7 +210,7 @@ class _SearchChainResult:
         offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
             Set on the ``"available"`` and ``"all_filtered"`` paths, where a person's picked release is
             looked for.
-        raw_count: How many releases the trackers returned for the query that stood, before any
+        raw_count: How many releases of the item the trackers returned for the query that stood, before any
             filter; ``None`` on a path where the search did not conclude.
         refusals: How many results each profile demand refused; set on ``"all_filtered"`` alone.
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
@@ -259,6 +259,15 @@ class _QueryAttempt:
     raw_hits: int = 0
     identity_dropped: int = 0
     partly_unread: bool = False
+
+    @property
+    def own_hits(self) -> int:
+        """How many releases are of this request's own medium, those of another film counted under ``title``.
+
+        A show's query brings back its other episodes, which answer other requests: no filter is asked about
+        them, so counted here they hid the one cause that refused every release of THIS episode.
+        """
+        return len(self.results) + self.identity_dropped
 
 
 #: High-level bucket a search verdict falls into. Kept as a named alias so the
@@ -1409,7 +1418,7 @@ class GrabOrchestrator:
                 ranked=[],
                 top=None,
                 offered=tuple(results),
-                raw_count=chosen.raw_hits,
+                raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
                 **self._cost_context(screened),
@@ -1436,7 +1445,7 @@ class GrabOrchestrator:
                 exit_path="no_seeders",
                 ranked=[],
                 top=None,
-                raw_count=chosen.raw_hits,
+                raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
                 **self._cost_context(screened),
@@ -1466,7 +1475,7 @@ class GrabOrchestrator:
                 ranked=[],
                 top=None,
                 offered=tuple(results),
-                raw_count=chosen.raw_hits,
+                raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
                 **self._cost_context(screened),
@@ -1495,7 +1504,7 @@ class GrabOrchestrator:
             ranked=ranked,
             top=ranked[0],
             offered=tuple(results),
-            raw_count=chosen.raw_hits,
+            raw_count=chosen.own_hits,
             refusals=refusals,
             accepted_audio=accepted_audio,
             **self._cost_context(screened),

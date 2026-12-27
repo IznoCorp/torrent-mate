@@ -1895,6 +1895,42 @@ def test_a_row_whose_releases_all_failed_the_profile_stays_blocked_and_says_it_s
     assert (card.found_nothing, card.all_filtered, card.next_search_at) == (True, True, 999)
 
 
+@pytest.mark.parametrize("outcome", ["all_filtered", "no_candidates", None])
+@pytest.mark.parametrize(("queued", "state"), [(True, StageState.WAITING), (False, StageState.NOW)])
+def test_a_row_searched_again_is_in_flight_and_says_no_old_verdict(
+    reads: CardReads, acquisitions: FakeAcquisitions, outcome: str | None, queued: bool, state: StageState
+) -> None:
+    """While 21 episodes were searched, « En cours » was empty and « À traiter » kept their old refusals.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        outcome: What the row's older search concluded.
+        queued: The search asked waits in the queue, or runs.
+        state: What « cherché » reads.
+    """
+    row = _acquisition(
+        1,
+        ALICE,
+        status="pending",
+        grabbed_hash=None,
+        grabbed_at=None,
+        last_search_outcome=outcome,
+        last_search_found=0,
+        next_search_at=999,
+        search_queued=queued,
+        search_under_way=True,
+    )
+    acquisitions.add(row)
+
+    queue = reads.queue(_actor(ALICE))
+
+    card = _only(queue.in_flight)
+    assert queue.blocked == ()
+    assert (card.found_nothing, card.all_filtered, card.next_search_at) == (False, False, None)
+    assert next(stage for stage in card.ladder if stage.rung is LadderRung.SEARCHED).state is state
+
+
 def test_a_pending_row_whose_ask_waits_in_the_queue_says_so_on_its_card(
     reads: CardReads, acquisitions: FakeAcquisitions
 ) -> None:

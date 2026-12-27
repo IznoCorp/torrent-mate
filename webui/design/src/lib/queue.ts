@@ -696,6 +696,19 @@ export const REPLAY_REFRESHES: readonly {
 ];
 
 /**
+ * Says why an act was refused, in the refusal's own words: a card coming back with no reason says nothing.
+ *
+ * @param refusal What the send threw.
+ */
+function sayRefused(refusal: unknown): void {
+  toast?.show({
+    message: isRequestFailure(refusal)
+      ? refusalWords(refusal, "verbs.acquisition.refused")
+      : i18next.t("verbs.acquisition.failed"),
+  });
+}
+
+/**
  * Installs the queue's four actions, for the dying engine to call.
  *
  * WHY A SEAM RATHER THAN A HOOK. The engine's document-level delegation is what
@@ -866,8 +879,13 @@ export function installQueueActions(queryClient: QueryClient): void {
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), ofMedium(mediaId)),
       };
-      void deliver(scenario, mediaId, "left", () =>
+      deliver(scenario, mediaId, "left", () =>
         putBack(queryClient, scenario, held),
+      ).then(
+        // THE DECISION IT ANSWERED IS SETTLED: the arbitration reads its list again.
+        () => void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY }),
+        // SAID: the card came back, and « laissé tel quel » was already on screen.
+        sayRefused,
       );
       return true;
     },
@@ -890,12 +908,7 @@ export function installQueueActions(queryClient: QueryClient): void {
           ))
         .catch((refusal) => {
           putBack(queryClient, scenario, held);
-          // SAID, in the refusal's own words: a card coming back with no reason says nothing.
-          toast?.show({
-            message: isRequestFailure(refusal)
-              ? refusalWords(refusal, "verbs.acquisition.refused")
-              : i18next.t("verbs.acquisition.failed"),
-          });
+          sayRefused(refusal);
           throw refusal;
         })
         .then(

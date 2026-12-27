@@ -127,6 +127,7 @@ class SearchPassMixin(PassGatesMixin):
         *,
         cadence: Cadence,
         season_probed: set[tuple[int, int]],
+        at_once: bool = False,
     ) -> _SearchItemOutcome:
         """Gate, claim and search ONE queued item, persisting its verdict.
 
@@ -146,6 +147,7 @@ class SearchPassMixin(PassGatesMixin):
                 probed for a season pack. Bounds the starvation escalation (D1) to
                 ONE extra tracker query per season per pass — ten starved siblings
                 must not produce ten identical season searches.
+            at_once: The pass was asked for this item's follow: its cadence holds nothing back.
 
         Returns:
             A one-word outcome tag mapped onto a :class:`SearchRunSummary`
@@ -166,7 +168,7 @@ class SearchPassMixin(PassGatesMixin):
         if SeasonRecovery(self._store).absorb_if_covered(item, event_bus=self._event_bus, door="search"):
             return "absorbed"
 
-        gate = self._apply_cadence_gates(item, now, cadence=cadence)
+        gate = self._apply_cadence_gates(item, now, cadence=cadence, at_once=at_once)
         if gate != "proceed":
             return gate
 

@@ -998,6 +998,7 @@ def _build_tunnel_services(
         ProvenanceGrabDates,
         SharedTorrentClient,
         queued_follow_passes,
+        searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
@@ -1055,6 +1056,7 @@ def _build_tunnel_services(
                 search_fire=search_fire,
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
+                searches=lambda: searches_under_way(app_store.runs),
                 titles=titles,
             ),
             client if client is not None else _NoDownloads(),

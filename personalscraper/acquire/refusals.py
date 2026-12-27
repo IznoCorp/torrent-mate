@@ -77,9 +77,9 @@ class SearchRefusals:
 
     Attributes:
         raw: How many releases the trackers returned for the query that stood, before
-            any filter.
-        causes: How many of them each filter refused. A release narrowed out before the
-            filters (another episode or season of the show) is in ``raw`` and in no count.
+            any filter. Another episode or season of the show answers another request and is
+            counted only when nothing answered this one.
+        causes: How many of them each filter refused.
         accepted_audio: The audio tiers the search accepted (``VF``, ``VOSTFR``,
             ``VO``), as the profile or the overlay held them at the search.
         max_release_size_gb: The size ceiling the search ran under, in decimal gigabytes, when it

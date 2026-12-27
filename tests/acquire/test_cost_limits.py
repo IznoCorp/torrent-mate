@@ -12,6 +12,7 @@ Every title, group and hash below is invented.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -323,6 +324,25 @@ def test_a_search_whose_releases_are_all_above_the_ceiling_names_the_size() -> N
     assert verdict.raw_count == 2
     assert dict(verdict.refusals) == {RefusalCause.OVER_SIZE: 2}
     assert verdict.max_release_size_gb == 1.5
+
+
+def test_another_episode_in_the_results_is_not_counted_against_this_one() -> None:
+    """Both releases of the episode are above the ceiling: the size alone refused them (the play of 2026-12-27).
+
+    The query brought another episode back too, which answers another request: counted here, the size no longer
+    accounted for every release, and the card read « hors profil » and opened the profile.
+    """
+    offered = [
+        _release("Quiet.Harbour.S01E02.1080p.WEB.x264-AAA", size_gb=8.0),
+        _release("Quiet.Harbour.S01E02.720p.WEB.x264-BBB", size_gb=2.4),
+        _release("Quiet.Harbour.S01E05.1080p.WEB.x264-AAA", size_gb=1.0),
+    ]
+    episode = replace(_item(), media_ref=MediaRef(tvdb_id=9), kind="episode", season=1, episode=2)
+
+    verdict = _orchestrator(offered, CostLimits(max_size_gb=1.5)).search(episode, QualityProfile())
+
+    assert (verdict.outcome, verdict.raw_count) == ("all_filtered", 2)
+    assert dict(verdict.refusals) == {RefusalCause.OVER_SIZE: 2}
 
 
 def test_a_search_refused_by_a_freeleech_only_tracker_names_the_tracker() -> None:
