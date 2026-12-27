@@ -4350,7 +4350,7 @@
     "about": {
       "from": "These titles resemble what you follow and what your library holds. The list is rebuilt every week.",
       "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds. The list is rebuilt every week.",
-      "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
+      "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
     },
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
