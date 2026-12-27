@@ -356,6 +356,7 @@
       "ambiguous": "une autre ligne d'index porte cet id",
       "disk_unmounted": "une copie est sur un disque non monté",
       "folder_unresolved": "un dossier n'est pas un simple répertoire d'un disque monté",
+      "another_medium": "le fichier NFO d'un dossier nomme un autre média : indexez la médiathèque, puis relancez",
       "folder_shared": "un autre média tient des fichiers dans l'un des dossiers",
       "files_differ": "les vidéos sur le disque ne sont pas celles de l'index",
       "other_files": "une copie à supprimer contient un fichier qui serait perdu avec elle",

@@ -85,7 +85,7 @@ function said(): string {
 beforeEach(() => {
   for (const list of [opened, toasts, shown, sent]) list.length = 0;
   held = ["library.delete", "pipeline.control", "acquisition.see.others"];
-  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0 };
+  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
   client = new QueryClient();
   installSameIdVerbs(client);
 });
@@ -143,7 +143,7 @@ describe("an identifier several folders hold", () => {
   it("says why every folder was kept, never that one went", async () => {
     const medium = show(FIRST, SECOND);
     drawn(medium);
-    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 };
+    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
     await tap("same-id-keep", medium, FIRST);
     opened[0].actions[0].run?.();
     await vi.waitFor(() => expect(opened).toHaveLength(2));
@@ -160,7 +160,7 @@ describe("an identifier several folders hold", () => {
     drawn(medium);
     answer = {
       ref: medium.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null,
-      foldersDeleted: gone, foldersPartlyDeleted: partly,
+      foldersDeleted: gone, foldersPartlyDeleted: partly, foldersOfAnotherMedium: [],
     };
     await tap("same-id-keep", medium, FIRST);
     opened[0].actions[0].run?.();

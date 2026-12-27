@@ -18,7 +18,7 @@ import { dialog, screens, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { keptReason } from "./delete-dialog";
+import { keptReason, sayAnotherStays } from "./delete-dialog";
 
 export type SameIdMedium = Schemas["SameIdMedium"];
 export type SameIdFolder = Schemas["SameIdFolder"];
@@ -80,14 +80,15 @@ export function episodesMissingFrom(held: readonly SameIdFolder[], without: read
 }
 
 /**
- * Whether « keep this one » can be offered on a folder: every folder is readable, and the others would go.
+ * Whether « keep this one » can be offered on a folder: every folder is readable, the others would go, and the one
+ * that stays is this medium (one whose NFO names another is no copy of the others).
  *
  * @param medium The medium.
  * @param folder The folder.
  * @returns True when the server would take it as it is read now.
  */
 export function keepable(medium: SameIdMedium, folder: SameIdFolder): boolean {
-  return medium.folders.every((one) => one.block === null && (one === folder || one.kept === null));
+  return folder.kept !== "another_medium" && medium.folders.every((one) => one.block === null && (one === folder || one.kept === null));
 }
 
 /**
@@ -161,7 +162,8 @@ async function keepOne(client: QueryClient, medium: SameIdMedium, kept: SameIdFo
     const answer = await send<Schemas["LibraryDeletion"]>(
       "POST", "/api/v1/library/duplicates/keep", { ...asked(medium), keep: kept.id });
     if (answer === HELD || answer === undefined) return;
-    if (answer.outcome === "deleted") toast?.show({ message: say("deleted", { title: medium.title }) });
+    if (answer.outcome === "deleted" && answer.foldersOfAnotherMedium.length > 0) sayAnotherStays(medium.title, answer.foldersOfAnotherMedium);
+    else if (answer.outcome === "deleted") toast?.show({ message: say("deleted", { title: medium.title }) });
     else
       dialog?.open({
         heading: say("keptHeading", { title: medium.title }),

@@ -452,10 +452,19 @@ def _replaced_since_the_last_scan(shelf: Shelf) -> None:
     os.utime(best, (later, later))
 
 
+def _corrected_by_hand(shelf: Shelf) -> None:
+    """The NFO of the lesser folder was corrected outside the application: it is another film."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv")
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD)
+    lesser.with_name("movie.nfo").write_text('<movie><uniqueid type="tmdb">12</uniqueid></movie>')
+
+
 @pytest.mark.parametrize(
     ("seed", "reason"),
     [
         (_tie, "tie"),
+        (_corrected_by_hand, "another_medium"),
         (_unknown_codec, "facts_missing"),
         (_language_only_the_lesser_holds, "audio_language_lost"),
         (_french_subtitle_only_the_lesser_holds, "french_subtitle_lost"),

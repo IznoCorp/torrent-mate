@@ -60,6 +60,8 @@ class KeptWhole(StrEnum):
     """A copy is on a disk the index says is not mounted."""
     FOLDER_UNRESOLVED = "folder_unresolved"
     """A folder is not a plain directory of a mounted volume, or two copies are one directory."""
+    ANOTHER_MEDIUM = "another_medium"
+    """The NFO in one of the folders names another medium: the library must be indexed first."""
     FOLDER_SHARED = "folder_shared"
     """Another index row holds files in one of the folders."""
     FILES_DIFFER = "files_differ"

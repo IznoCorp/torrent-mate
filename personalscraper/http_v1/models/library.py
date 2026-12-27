@@ -372,6 +372,8 @@ class LibraryDeletion(ContractModel):
             a later folder's removal failed after an earlier one went.
         folders_partly_deleted: How many of its media folders are still there with part of their files
             gone, their removal having failed on the way.
+        folders_of_another_medium: Its media folders left in place because their NFO names another medium,
+            ``<category>/<media folder>``; on ``deleted`` as on ``kept``.
     """
 
     ref: MediaRefModel
@@ -381,6 +383,7 @@ class LibraryDeletion(ContractModel):
     tracker: str | None
     folders_deleted: int
     folders_partly_deleted: int
+    folders_of_another_medium: list[str]
 
     @classmethod
     def from_deletion(cls, deletion: MediaDeletion) -> LibraryDeletion:
@@ -402,6 +405,7 @@ class LibraryDeletion(ContractModel):
             tracker=deletion.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
             folders_deleted=deletion.folders_deleted,
             folders_partly_deleted=deletion.folders_partial,
+            folders_of_another_medium=list(deletion.folders_of_another),
         )
 
 
@@ -431,6 +435,7 @@ class LibraryDeletionPreview(ContractModel):
         tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.
         folders: Its media folders on the disks, ``<category>/<media folder>``.
         folders_gone: Its media folders the index holds and the disks no longer list.
+        folders_of_another_medium: Its media folders that would stay because their NFO names another medium.
     """
 
     ref: MediaRefModel
@@ -440,6 +445,7 @@ class LibraryDeletionPreview(ContractModel):
     tracker: str | None
     folders: list[str]
     folders_gone: int
+    folders_of_another_medium: list[str]
 
     @classmethod
     def from_preview(cls, preview: DeletionPreview) -> LibraryDeletionPreview:
@@ -460,6 +466,7 @@ class LibraryDeletionPreview(ContractModel):
             tracker=preview.tracker,
             folders=list(preview.folders),
             folders_gone=preview.folders_gone,
+            folders_of_another_medium=list(preview.folders_of_another),
         )
 
 

@@ -14,6 +14,9 @@ BOTH ACTS CARRY THE STATE THEY WERE DECIDED ON (``seen``): a fingerprint of the 
 Folders that changed since refuse the act, before the locks and again under them: a confirmation covers what was
 shown, never what came after.
 
+A folder whose NFO names another medium is never deleted (:mod:`~personalscraper.app.library.deleting`), and never kept
+in place of another: the two are no copies of each other, whatever the index says until it is refreshed.
+
 A folder that cannot be read whole, or whose videos on disk are not the index's, is never deleted nor kept in place
 of another: what is there is not what the screen would say.
 """
@@ -55,7 +58,8 @@ from personalscraper.app.library.listing import open_reader
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
-from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
+from personalscraper.indexer.folder_identity import names_another_medium
+from personalscraper.indexer.library_view import LibraryIndex, LibraryReader, parse_ids
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import parse_title_year
 
@@ -183,6 +187,32 @@ def _ref(group: DuplicateGroup) -> MediaRef:
     if group.provider == Provider.TVDB.value:
         return MediaRef(tvdb_id=int(group.provider_id))
     return MediaRef(tmdb_id=int(group.provider_id))
+
+
+def _ids(group: DuplicateGroup, item_id: int) -> dict[str, int | str]:
+    """The provider ids an entry of a group holds.
+
+    Args:
+        group: The group.
+        item_id: The entry.
+
+    Returns:
+        Its ids, by provider.
+    """
+    return parse_ids(next((row.external_ids_json for row in group.rows if row.item_id == item_id), None))
+
+
+def _of_another(group: DuplicateGroup, one: _Held) -> bool:
+    """Whether a folder's NFO, read now, names another medium than its entry.
+
+    Args:
+        group: The group.
+        one: The folder.
+
+    Returns:
+        ``True`` when it does; ``False`` for a folder that does not resolve.
+    """
+    return one.target is not None and names_another_medium(one.target[1], group.kind, _ids(group, one.item_id))
 
 
 def _block(reader: LibraryReader, item_id: int, copy: IndexCopy) -> _Held:
@@ -358,6 +388,20 @@ class SameIdFolders:
             self._deletion._hold(locks, plans)
             # THE FOLDERS ARE HELD NOW: what was filed into them while the locks were awaited refuses the act.
             self._as_seen(provider, provider_id, kind, seen)
+            if _of_another(group, kept):
+                # What stays is another medium: the others are no copies of it, and may be the only ones of theirs.
+                log.warning("app.library.same_id_kept_is_another", provider=provider, kept=keep)
+                return MediaDeletion(
+                    ref=_ref(group),
+                    folders_deleted=0,
+                    folders_vetoed=0,
+                    folders_failed=0,
+                    folders_unreachable=0,
+                    parents_removed=0,
+                    rows_removed=0,
+                    plex=PlexOutcome.NOT_NEEDED,
+                    folders_of_another=(kept.copy.folder,),
+                )
             decided = _Decided.read(permit, plans)
             done = self._deletion._delete_together(actor, plans, decided)
         log.info(
@@ -529,8 +573,11 @@ class SameIdFolders:
             )
             named = tuple(one.copy.folder for one in going)
             item_id = ItemId(row.item_id)
+            ids = _ids(group, row.item_id)
             if row.item_id != kept.item_id:
-                plans.append(_DeletionPlan(ref, item_id, targets, 0, 0, spelled=spelled, named=named))
+                plans.append(
+                    _DeletionPlan(ref, item_id, targets, 0, 0, spelled=spelled, named=named, kind=group.kind, ids=ids)
+                )
             elif targets:
                 assert kept.copy.mount_path is not None  # it can be acted on
                 plans.append(
@@ -550,6 +597,8 @@ class SameIdFolders:
                         kept_disk=kept.copy.disk_label,
                         kept_folder=Path(kept.copy.mount_path) / kept.copy.spellings[0],
                         origin="web",
+                        kind=group.kind,
+                        ids=ids,
                     )
                 )
         return plans
@@ -607,7 +656,11 @@ class SameIdFolders:
         """
         if self._deletion.permit is None or one.target is None:
             return replace(shown, kept=KeptReason.FAILED)
-        plan = _DeletionPlan(_ref(group), ItemId(one.item_id), (one.target,), 0, 0)
+        if _of_another(group, one):
+            return replace(shown, kept=KeptReason.ANOTHER_MEDIUM)
+        plan = _DeletionPlan(
+            _ref(group), ItemId(one.item_id), (one.target,), 0, 0, kind=group.kind, ids=_ids(group, one.item_id)
+        )
         refused, unjudged = self._deletion._judged_in_sandbox(plan, Provider(group.provider))
         if refused or unjudged:
             return replace(shown, kept=KeptReason.OUTSIDE_SANDBOX if refused else KeptReason.FAILED)

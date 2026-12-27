@@ -356,6 +356,7 @@
       "ambiguous": "another index row holds this id",
       "disk_unmounted": "a copy is on a disk that is not mounted",
       "folder_unresolved": "a folder is not a plain directory of a mounted disk",
+      "another_medium": "a folder's NFO names another medium: index the library, then run this again",
       "folder_shared": "another medium holds files in one of the folders",
       "files_differ": "the videos on disk are not those the index holds",
       "other_files": "a copy to delete holds a file that would be lost with it",

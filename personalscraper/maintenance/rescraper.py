@@ -1522,7 +1522,12 @@ def publish_rescrape_to_index(conn: sqlite3.Connection, config: Config, result: 
             continue
         try:
             scan_and_stage_dir(
-                conn, folder, disk, action.category, "show" if action.media_type == "tvshow" else "movie"
+                conn,
+                folder,
+                disk,
+                action.category,
+                "show" if action.media_type == "tvshow" else "movie",
+                disks=config.disks,
             )
             conn.commit()
         except Exception:  # noqa: BLE001 — idem: the next scan reads the folder

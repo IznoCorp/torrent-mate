@@ -16468,9 +16468,10 @@
               "disk_unreachable",
               "failed",
               "outside_sandbox",
+              "another_medium",
               null
             ],
-            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
+            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718); `another_medium`: none of its folders went, because the NFO in them, read on the disk as they were about to go, names another medium than the one the index files them under (corrected outside the application): the library must be indexed first. When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
           },
           "owedUntil": {
             "type": [
@@ -16495,6 +16496,13 @@
             "type": "integer",
             "minimum": 0,
             "description": "how many of its media folders are still on the disks with part of their files gone, their removal having failed on the way: 0 on `deleted`"
+          },
+          "foldersOfAnotherMedium": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "its media folders left on the disks, whole, because the NFO in them, read as they were about to go, names another medium (a provider both name with two different ids), each `<category>/<media folder>`. On `deleted`, the medium's own folders went and these stay, in no library row until the library is indexed; on `kept` with `another_medium`, nothing went"
           }
         },
         "required": [
@@ -16504,7 +16512,8 @@
           "owedUntil",
           "tracker",
           "foldersDeleted",
-          "foldersPartlyDeleted"
+          "foldersPartlyDeleted",
+          "foldersOfAnotherMedium"
         ]
       },
       "LibraryDeletionPreview": {
@@ -16536,6 +16545,7 @@
               "disk_unreachable",
               "failed",
               "outside_sandbox",
+              "another_medium",
               "media.not_found",
               "media.ambiguous",
               "library.obligations_unreadable",
@@ -16568,6 +16578,13 @@
             "type": "integer",
             "minimum": 0,
             "description": "its media folders the library index holds and the disks no longer list. On `deletes` with no folder, only its library row would be removed"
+          },
+          "foldersOfAnotherMedium": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "its media folders that would stay whatever the verdict, because the NFO in them names another medium, each `<category>/<media folder>`: never listed in `folders` on `deletes`"
           }
         },
         "required": [
@@ -16577,7 +16594,8 @@
           "owedUntil",
           "tracker",
           "folders",
-          "foldersGone"
+          "foldersGone",
+          "foldersOfAnotherMedium"
         ]
       },
       "ComponentState": {
@@ -17206,9 +17224,10 @@
               "disk_unreachable",
               "failed",
               "outside_sandbox",
+              "another_medium",
               null
             ],
-            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
+            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718); `another_medium`: none of its folders went, because the NFO in them, read on the disk as they were about to go, names another medium than the one the index files them under (corrected outside the application): the library must be indexed first. When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
           },
           "owedUntil": {
             "type": [

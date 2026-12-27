@@ -66,7 +66,7 @@ const SAMBRE = { title: "Sambre", ref: { provider: "tvdb", providerId: "421555" 
 
 /** One medium's verdict, going from one folder unless told otherwise. */
 function verdict(one: { ref: MediaRef }, over: Record<string, unknown> = {}): Record<string, unknown> {
-  return { ref: one.ref, verdict: "deletes", reason: null, owedUntil: null, tracker: null, folders: ["films/One (2023)"], foldersGone: 0, ...over };
+  return { ref: one.ref, verdict: "deletes", reason: null, owedUntil: null, tracker: null, folders: ["films/One (2023)"], foldersGone: 0, foldersOfAnotherMedium: [], ...over };
 }
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
@@ -152,7 +152,7 @@ describe("the delete dialog over the server's verdict", () => {
 
   it("lists each folder of a medium filed in several, and tells the deletion their count", async () => {
     preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"] })];
-    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2, foldersPartlyDeleted: 0 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] }];
 
     await openDeleteDialog([YANNICK]);
     expect(body()).toContain(IN_TWO);
@@ -179,7 +179,7 @@ describe("the delete dialog over the server's verdict", () => {
 
   it("says a medium whose folders left the disks loses its row alone, before and after the act", async () => {
     preview = [verdict(YANNICK, { folders: [], foldersGone: 1 })];
-    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] }];
 
     await openDeleteDialog([YANNICK]);
     expect(body()).toContain(GONE);
@@ -189,7 +189,7 @@ describe("the delete dialog over the server's verdict", () => {
   });
 
   it("says a medium whose removal failed part way lost files, never that it stays whole", async () => {
-    deleted = [{ ref: YANNICK.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 1 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 1, foldersOfAnotherMedium: [] }];
 
     await openDeleteDialog([YANNICK]);
     await opened[0].actions.find((action) => action.text === DELETE)?.run?.();

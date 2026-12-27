@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sqlite3
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.repos import item_repo
@@ -75,12 +75,14 @@ class DuplicateRow:
         folders: Distinct media folders holding the item's live files, sorted, each
             as ``"<disk label>:<category>/<media folder>"`` (NFC): the same folder on
             two disks is two folders.
+        external_ids_json: ``media_item.external_ids_json``: every id the row holds, of any provider.
     """
 
     item_id: int
     title: str
     live_files: int
     folders: tuple[str, ...]
+    external_ids_json: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -260,8 +262,8 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
         a group's rows are ordered by ``item_id``. Empty when the index holds none.
     """
     items = conn.execute(
-        f"SELECT id, kind, {item_repo.shown_title_sql('media_item')}, {_PROVIDER_SQL}, {_PROVIDER_ID_SQL}"
-        " FROM media_item ORDER BY id"
+        f"SELECT id, kind, {item_repo.shown_title_sql('media_item')}, {_PROVIDER_SQL}, {_PROVIDER_ID_SQL},"
+        " external_ids_json FROM media_item ORDER BY id"
     ).fetchall()
 
     folders: dict[int, set[str]] = {}
@@ -271,7 +273,7 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
         live_files[item_id] = live_files.get(item_id, 0) + 1
 
     holders: dict[tuple[str, str, str], list[DuplicateRow]] = {}
-    for item_id, kind, title, provider, provider_id in items:
+    for item_id, kind, title, provider, provider_id, external_ids_json in items:
         if provider_id is None or provider_id.strip().lower() in _PLACEHOLDER_IDS:
             continue
         row = DuplicateRow(
@@ -279,6 +281,7 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
             title=title,
             live_files=live_files.get(item_id, 0),
             folders=tuple(sorted(folders.get(item_id, ()))),
+            external_ids_json=external_ids_json,
         )
         holders.setdefault((kind, provider, provider_id.strip()), []).append(row)
 

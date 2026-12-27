@@ -2108,3 +2108,39 @@ def test_a_tunnels_dispatch_is_not_held_by_another_folder(
         index.close()
 
     assert result.action == "replaced"
+
+
+def test_a_folder_corrected_while_the_dispatch_waits_for_it_is_not_replaced(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """The guard passed, then the folder's lock was waited for and its NFO corrected meanwhile: nothing is replaced.
+
+    Killed by: asking the identity guard once, before the wait.
+    """
+    name = "Dune (2021)"
+    existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _FakeTransfer(success=True, destroyed=True)
+    asked: list[bool] = []
+
+    def guard(_staged: Path, _in_place: Path) -> str | None:
+        """Pass while the folder is not held, refuse once it is: its NFO was corrected during the wait."""
+        asked.append(_folder_is_held(data_dir, existing))
+        return "another film" if asked[-1] else None
+
+    spec = _spec(existing_action="replaced", transfer_fn=transfer, identity_guard=guard)
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert asked == [False, True]
+    assert (result.action, transfer.calls) == ("skipped", [])
+    assert existing.is_dir()

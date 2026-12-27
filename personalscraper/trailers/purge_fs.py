@@ -142,7 +142,9 @@ def _heal_index_gaps(config: Any, app_context: Any, gaps: list[_HealTarget]) -> 
     try:
         for target in gaps:
             try:
-                item_id = scan_and_stage_dir(conn, target.media_dir, target.disk_cfg, target.category_id, target.kind)
+                item_id = scan_and_stage_dir(
+                    conn, target.media_dir, target.disk_cfg, target.category_id, target.kind, disks=config.disks
+                )
                 if item_id is None:
                     continue
                 healed += 1

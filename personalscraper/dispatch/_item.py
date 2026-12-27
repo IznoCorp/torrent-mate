@@ -839,6 +839,27 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec, veto: s
     return StepReason(code, params)
 
 
+def _is_another_medium(result: DispatchResult, src: Path, dest: Path, spec: DispatchSpec) -> bool:
+    """Ask the family's identity guard whether the folder in place may be superseded, read as it stands now.
+
+    Args:
+        result: The dispatch's result, said skipped with its reason when it may not.
+        src: The staged medium.
+        dest: The folder in place.
+        spec: The family.
+
+    Returns:
+        ``True`` when the filing must not go on.
+    """
+    conflict = spec.identity_guard(src, dest) if spec.identity_guard is not None else None
+    if conflict is None:
+        return False
+    result.action = "skipped"
+    result.reason = conflict
+    result.step_reason = _identity_conflict_reason(src, dest, spec, conflict)
+    return True
+
+
 def _apply_precedence(
     result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort
 ) -> frozenset[EpisodeKey] | None:
@@ -1185,13 +1206,8 @@ def _dispatch_item_holding(
         # replace and TV merge each wire a guard; a family with ``None`` skips
         # the check. Checked before the dry-run branch so the preview reports
         # the block too.
-        if spec.identity_guard is not None:
-            identity_conflict = spec.identity_guard(src, dest)
-            if identity_conflict is not None:
-                result.action = "skipped"
-                result.reason = identity_conflict
-                result.step_reason = _identity_conflict_reason(src, dest, spec, identity_conflict)
-                return result
+        if _is_another_medium(result, src, dest, spec):
+            return result
 
         # The last chosen wins (K4b DESIGN § 2.8): only a tunnel's dispatch hands a precedence. Asked
         # before the dry-run branch so the preview says what the filing would leave.
@@ -1212,6 +1228,10 @@ def _dispatch_item_holding(
             hold_disk(existing.disk)
             if hold_folder is not None:
                 hold_folder(dest)
+            # The wait for the locks is not bounded, and the folder's NFO may have been corrected meanwhile: the
+            # folder about to be superseded is asked what it is again.
+            if _is_another_medium(result, src, dest, spec):
+                return result
             if precedence is not None:
                 # A later choice of the same medium may have filed while this one waited: ask again
                 # under the lock, which every tunnel's filing onto this disk holds. Asked before the

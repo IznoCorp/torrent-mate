@@ -3864,6 +3864,11 @@
         "keptDiskUnreachable": "Son disque n'est pas branché.",
         "keptFailed": "La suppression d'un de ses dossiers a échoué.",
         "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement.",
+        "keptAnotherMedium": "Son dossier contient un autre média, d'après son fichier NFO : il est gardé. Lancez « Indexer la médiathèque » depuis Maintenance pour qu'il y prenne son vrai titre.",
+        "anotherStaysOne": "Un dossier de « {{title}} » est gardé, car son fichier NFO nomme un autre média : {{folders}}. Lancez « Indexer la médiathèque » depuis Maintenance pour qu'il y prenne son vrai titre.",
+        "anotherStaysMany": "{{count}} dossiers de « {{title}} » sont gardés, car leur fichier NFO nomme un autre média : {{folders}}. Lancez « Indexer la médiathèque » depuis Maintenance pour qu'ils y prennent leur vrai titre.",
+        "foldersGoing": "Ce qui serait supprimé de « {{title}} » :",
+        "leftHeading": "Supprimé, sauf ce qui est un autre média",
         "keptSeparator": " — ",
         "keptText": "Ce qui est gardé reste entier : ses fichiers, sa ligne de la médiathèque et son entrée Plex."
       },
