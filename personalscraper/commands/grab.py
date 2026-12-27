@@ -260,13 +260,14 @@ def _run_dry(
         rank_candidates,
         season_year_window,
     )
-    from personalscraper.acquire.standing import RatioStanding, tracker_economies  # noqa: PLC0415
+    from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies  # noqa: PLC0415
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
 
     if cost_limits is None:
         cost_limits = NO_COST_LIMITS
 
-    standing = RatioStanding(store.ratio, tracker_economies(tracker_providers or {}))
+    economies = tracker_economies(tracker_providers or {})
+    standing = RatioStanding(store.ratio, economies)
     accepted = DEFAULT_ACCEPTED_AUDIO if accepted_audio is None else accepted_audio
     registry = acquire.tracker_registry
     for item in pending:
@@ -425,7 +426,11 @@ def _run_dry(
             profile,
             item.media_ref,
             registry.ranking,
+            # What this row's grab failed on before, and the size steps of its kind: the grab ranks under both.
+            exclude_hashes=frozenset() if item.id is None else frozenset(store.wanted.list_tried_hashes(item.id)),
+            media_kind=item.kind,
             tracker_ratio_state_of=standing.of,
+            seed_time_of=seed_time_resolver(economies),
             original_language=original_language,
             accepted_audio=accepted,
             cost_limits=cost_limits,

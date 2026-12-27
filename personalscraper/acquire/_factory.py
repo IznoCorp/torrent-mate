@@ -16,7 +16,7 @@ from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.domain import aired_of_season
 from personalscraper.acquire.entry_tracker import EntryTracker
-from personalscraper.acquire.standing import RatioStanding, tracker_economies
+from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._factory import build_tracker_registry
 from personalscraper.core.ownership import NullOwnershipChecker, UnconfiguredOwnershipChecker
@@ -60,6 +60,7 @@ class OrchestratorResolvers(TypedDict):
     season_years_resolver: Callable[[WantedItem], tuple[int, int] | None]
     tracker_ratio_state_resolver: Callable[[str], str | None]
     other_series_resolver: Callable[[WantedItem, str], bool | None]
+    seed_time_resolver: Callable[[str], int | None]
 
 
 def build_orchestrator_resolvers(
@@ -173,6 +174,7 @@ def build_orchestrator_resolvers(
         episode_count_resolver=_episode_count_resolver,
         season_years_resolver=_season_years_resolver,
         tracker_ratio_state_resolver=_tracker_ratio_state,
+        seed_time_resolver=seed_time_resolver(economy),
     )
 
 
