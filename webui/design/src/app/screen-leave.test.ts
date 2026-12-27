@@ -19,7 +19,7 @@ vi.mock("../lib/shell-doors", () => ({
 }));
 vi.mock("../lib/store-access", () => ({ store: { read: () => ({ state: { page: "acq" } }) } }));
 vi.mock("./navigation", () => ({ rowFor: () => undefined }));
-vi.mock("./page-switch", () => ({ walk: { driven: false, afterUnwind: null } }));
+vi.mock("./page-switch", () => ({ walk: { driven: false, afterUnwind: null, passOverEntry: () => doors.steps.push("pass over") } }));
 vi.mock("../lib/pending-edits-door", () => ({
   pendingEdits: () => ({ waiting: () => doors.edits.count, save: async () => undefined, drop: vi.fn() }),
 }));
@@ -67,7 +67,7 @@ describe("the way back off a screen with a change unsaved", () => {
     at("/acquisition");
 
     expect(heldScreen(encodeURI(SCREEN))).toBe(true);
-    expect(doors.steps).toEqual(["forward"]);
+    expect(doors.steps).toEqual(["pass over", "forward"]);
     walk.afterUnwind?.();
 
     expect(question().heading).toBe("Modifications non enregistrées"); // french-ok: the rendered copy
@@ -83,9 +83,9 @@ describe("the way back off a screen with a change unsaved", () => {
     walk.afterUnwind?.();
 
     await choose(0);
-    expect(doors.steps).toEqual(["forward"]);
+    expect(doors.steps).toEqual(["pass over", "forward"]);
     await choose(0);
-    expect(doors.steps).toEqual(["forward", "back"]);
+    expect(doors.steps).toEqual(["pass over", "forward", "back"]);
     expect(heldScreen(encodeURI(SCREEN))).toBe(false);
 
     drawn(1);
