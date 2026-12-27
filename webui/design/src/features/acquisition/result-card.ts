@@ -1,6 +1,5 @@
 // A PROVIDER RESULT'S CARD on the « + » screen, whether a title or an identifier found it.
 import i18next from "i18next";
-import { identityTarget } from "../../lib/held-identity";
 import { mediumCardMarkup } from "./card-markup";
 import { addVerb, resultLine } from "./add-label";
 import { identifying, isAdded } from "./add-visit";
@@ -63,6 +62,5 @@ export function resultCard(
     panel: `add:${position}`,
     poster: result.poster,
     ids: result.ids,
-    sheetTarget: identityTarget(result.ids, result.kind),
   }, withAct && !spent ? { label: addVerb(result), solid: true, attributes: { "data-add": position } } : undefined);
 }

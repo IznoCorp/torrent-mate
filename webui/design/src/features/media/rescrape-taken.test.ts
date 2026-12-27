@@ -35,10 +35,6 @@ vi.mock("../../lib/query-client", () => ({
     return new Promise((resolve) => (world.answer = resolve));
   },
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ title: TITLE, ids: { tmdb: "9101" }, kind: "movie" }),
-}));
 
 const TITLE = "Invented Film (2031)";
 const { installMediaVerbs } = await import("./media-verbs");
@@ -60,7 +56,8 @@ describe("« Re-scraper », from the tap to the answer", () => {
     const attributes = new Set<string>();
     const button = {
       disabled: false,
-      getAttribute: () => null,
+      getAttribute: (name: string) =>
+        ({ "data-provider": "tmdb", "data-provider-id": "9101", "data-kind": "movie" })[name] ?? null,
       setAttribute: (name: string) => void attributes.add(name),
       removeAttribute: (name: string) => void attributes.delete(name),
     };

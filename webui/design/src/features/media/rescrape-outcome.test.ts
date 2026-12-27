@@ -9,14 +9,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
 const world = vi.hoisted(() => ({
-  verbs: new Map<string, (subject: string) => void>(),
+  verbs: new Map<string, (subject: string, cell?: HTMLElement) => void>(),
   said: [] as string[],
   runs: [] as unknown[],
   read: [] as string[],
 }));
 
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, act: (subject: string) => void) => world.verbs.set(name, act),
+  registerVerb: (name: string, act: (subject: string, cell?: HTMLElement) => void) => world.verbs.set(name, act),
 }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: {
@@ -38,10 +38,6 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
     return next;
   },
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ title: TITLE, ids: { tmdb: "9101" }, kind: "movie" }),
-}));
 
 const TITLE = "Invented Film (2031)";
 const { installMediaVerbs } = await import("./media-verbs");
@@ -58,10 +54,17 @@ function run(outcome: string, counts: Record<string, number> = {}): unknown {
   return { runUid: "run-1", outcome, steps: [{ name: "library-rescrape-item", status: outcome, counts }] };
 }
 
+/** The act's button, carrying its medium's identity beside the verb. */
+const BUTTON = {
+  getAttribute: (name: string) =>
+    ({ "data-provider": "tmdb", "data-provider-id": "9101", "data-kind": "movie" })[name] ?? null,
+  setAttribute: () => undefined, removeAttribute: () => undefined,
+} as unknown as HTMLElement;
+
 /** Taps « Re-scraper les métadonnées » and lets the run be followed to its end. */
 async function rescrape(): Promise<void> {
   vi.useFakeTimers();
-  world.verbs.get("rescrape")?.(TITLE);
+  world.verbs.get("rescrape")?.(TITLE, BUTTON);
   await vi.runAllTimersAsync();
   vi.useRealTimers();
 }

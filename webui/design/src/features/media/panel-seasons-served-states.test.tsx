@@ -52,7 +52,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     expect(render).not.toBeNull();
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
-    client.setQueryData(completenessQuery(TITLE).queryKey, COMPLETENESS);
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, COMPLETENESS);
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
@@ -76,7 +76,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     const render = rendererFor("saisons");
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
-    client.setQueryData(completenessQuery(TITLE).queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,

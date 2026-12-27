@@ -61,7 +61,7 @@ function served(): QueryClient {
   client.setQueryData(incompleteShowsQuery.queryKey, []);
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
   client.setQueryData(seasonsQuery("tvdb", TVDB, "show").queryKey, { seasons: [], owned: {}, aired: {} });
-  client.setQueryData(completenessQuery(SERIES).queryKey, { seasons: [] });
+  client.setQueryData(completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey, { seasons: [] });
   return client;
 }
 
@@ -147,7 +147,7 @@ describe("the follow panel of that series", () => {
 
   it("asks for no sheet of a series whose seasons are listed", () => {
     const client = held.client as QueryClient;
-    client.setQueryData(completenessQuery(SERIES).queryKey, { seasons: [{ season: 1, total: 8, owned: 3 }] });
+    client.setQueryData(completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey, { seasons: [{ season: 1, total: 8, owned: 3 }] });
     words(client);
     expect(held.read).not.toHaveBeenCalled();
   });

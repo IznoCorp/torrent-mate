@@ -1062,8 +1062,13 @@ input[type="search"]::-webkit-search-decoration {
 
    IT IS SEPARATE FROM THE ACKNOWLEDGEMENT ABOVE, and the two are not the same
    moment: `:active` is WHILE the finger is down, `data-feedback` is AFTER a
-   gesture committed. A press shows both, in that order. */
-:where(button, a, [role="button"], [data-panel], summary):active {
+   gesture committed. A press shows both, in that order.
+
+   ONLY A PRESS THAT WILL ACT IS WORN. A tap the guard refuses
+   (`lib/tap-guard.ts`, which marks the root for its whole length) and a control
+   that takes no tap — disabled, or busy with the last one — are not dimmed:
+   the sign said « taken » and nothing had been. */
+:where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {
   opacity: 0.7;
 }
 

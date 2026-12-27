@@ -15,7 +15,7 @@ import { today } from "../../lib/clock";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
-import { heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
+import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
 import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
 import { completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
@@ -139,7 +139,7 @@ function SeasonDetails({
   // whether the engine launched it (Q19) — undefined when nothing recovers it. A
   // tunnel's card is titled with its release: matched by the medium's identity,
   // as the sheet's rows match it (row 420).
-  const ids = follow.ids ?? heldIdentity(follow.title)?.ids ?? undefined;
+  const ids = follow.ids ?? undefined;
   const recovery = useAskedSeasons(follow.title, ids).get(season[0]);
   const askedOnce = recovery !== undefined;
   // WHETHER ITS ASK WAITS IN THE QUEUE, as its served card says: held by no browser key.
@@ -174,6 +174,7 @@ function SeasonDetails({
         data-announced={state === "announced" || undefined}
         data-in-library={state === "in_library" || undefined}
         data-ep={`${follow.title}|${num}|${number}|${state}`}
+        {...identityAttributes(follow.ids, follow.kind)}
         aria-label={`S${String(num).padStart(2, "0")}E${String(number).padStart(2, "0")} — ${episodeStateLabel(state)}`}
       >
         {String(number).padStart(2, "0")}
@@ -308,7 +309,7 @@ function SeasonsBlock({
   // read lands, because the list that holds a medium nobody follows can land
   // after the panel opened.
   useServerStateVersion();
-  const address = providerAddress(follow.ids ?? heldIdentity(follow.title)?.ids, follow.kind);
+  const address = providerAddress(follow.ids, follow.kind);
   // THE READS ARE MOUNTED ONLY WITH AN ADDRESS (B-503). Asked with an empty
   // provider and id, they were disabled but still built: two cache entries
   // keyed on nothing, each observed while the panel was open.
@@ -338,7 +339,7 @@ function SeasonsAt({
   const owns = (sheetRead.data as { owned?: boolean } | null | undefined)?.owned === true;
   // THE FOLLOW'S COMPLETENESS, which the panel waits for before it draws a followed show's seasons
   // (`pendingSeasons`): held in the cache whenever the seasons were drawn from it.
-  const completeness = useQueryClient().getQueryData<FollowCompleteness>(completenessQuery(block.follow.title).queryKey);
+  const completeness = useQueryClient().getQueryData<FollowCompleteness>(completenessQuery(block.follow.title, followKeyOf(block.follow)).queryKey);
   const served: Served = {
     states: servedEpisodeStates(completeness),
     setAside: Object.fromEntries((completeness?.seasons ?? []).map((one) => [one.season, one.setAside ?? 0])),

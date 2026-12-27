@@ -100,7 +100,7 @@ PRESS_PROBE = """(selector)=>{
 # contract's names: its title is `title`.
 THE_MEDIUM_WITH_A_HOLE = """()=>{
   const drawn = [...document.querySelectorAll('[data-panel]')].map(
-    (one) => one.dataset.panel);
+    (one) => window.__panelNames(one));
   const reachable = (title) => drawn.some(
     (seen) => seen === title || seen.endsWith(":" + title));
   for (const follow of (window.__followActions?.all() || [])) {
@@ -115,7 +115,7 @@ THE_MEDIUM_WITH_A_HOLE = """()=>{
 # THE ROW OF THAT MEDIUM, as a selector a finger can be aimed at.
 ROW_OF = """(title)=>{
   const row = [...document.querySelectorAll('[data-panel]')].find(
-    (one) => one.dataset.panel === title || one.dataset.panel.endsWith(":" + title));
+    (one) => window.__panelNames(one) === title || window.__panelNames(one).endsWith(":" + title));
   if (!row) return null;
   row.setAttribute('data-aimed', '');
   return '[data-aimed]';}"""

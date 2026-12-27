@@ -136,11 +136,31 @@ export function seedKeyOf(element: Element): string {
     kind === "journey" ? (one) => one.journeyId === id
       : kind === "acquisition" ? (one) => one.acquisitionId === id
         : kind === "dossier" ? (one) => one.mediaId === id
-          : kind === "media" ? (one) => one.title === id
+          : kind === "media" ? (one) => cardBodyAddress(one) === address
             : null;
   const held = <Result,>(key: readonly unknown[]) => sharedQueryClient?.getQueryData<Result>(key as unknown[]);
   const served = which === null ? undefined : heldCardWhere(held, which);
   return served === undefined ? "" : acquisitionKey(served);
+}
+
+/**
+ * What a drawn panel's address names, by title where it names a medium.
+ *
+ * A MEDIUM'S PANEL IS ADDRESSED BY ITS IDENTITY, `media:<kind>:<provider>:<id>`, and the rules name their seeds by
+ * title: the poster of the same card says it.
+ *
+ * Args:
+ *     element: The element carrying `data-panel`.
+ *
+ * Returns:
+ *     `media:<title>` for a medium's panel, the address as it is for any other, an empty string for none.
+ */
+function panelNames(element: Element): string {
+  const address = (element as HTMLElement).dataset.panel ?? "";
+  if (!address.startsWith("media:")) return address;
+  const poster = element.matches("[data-mediasheet]") ? element
+    : element.closest('[data-part="card"]')?.querySelector("[data-mediasheet]");
+  return poster == null ? address : `media:${(poster as HTMLElement).dataset.mediasheet}`;
 }
 
 /**
@@ -152,6 +172,7 @@ export function installServedIds(): void {
   window.__cardPanelOf = cardPanelOf;
   window.__servedIdsOf = servedIdsOf;
   window.__seedKeyOf = seedKeyOf;
+  window.__panelNames = panelNames;
 }
 
 declare global {
@@ -166,5 +187,7 @@ declare global {
     __servedIdsOf: (seed: string) => Promise<{ journeyId: string; acquisitionId: string; mediaId: string; ladder: string }>;
     /** The seed key of a drawn card, read off the served card its body names. */
     __seedKeyOf: (element: Element) => string;
+    /** A drawn panel's address, a medium's written by its title. */
+    __panelNames: (element: Element) => string;
   }
 }

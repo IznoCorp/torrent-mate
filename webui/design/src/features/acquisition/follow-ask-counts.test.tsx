@@ -33,6 +33,7 @@ vi.mock("./follow-facts", async (importOriginal) => ({
 vi.mock("../../lib/store-access", () => ({
   useUiState: () => ({ phase: "ready", scen: "", followMode: "list", pill: "tout", filter: "" }),
   useStoreContent: () => 0,
+  store: { read: () => ({ state: { scen: "" } }) },
 }));
 vi.mock("../../lib/account", async (importOriginal) => {
   const rights = { known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true };

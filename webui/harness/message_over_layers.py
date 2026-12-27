@@ -166,7 +166,7 @@ AIM_AT_THE_CLOSE = """()=>{
 
 # The one follow with a hole, drawn on the follows list.
 THE_FOLLOW_WITH_A_HOLE = """()=>{
-  const drawn = [...document.querySelectorAll('[data-panel]')].map((one) => one.dataset.panel);
+  const drawn = [...document.querySelectorAll('[data-panel]')].map((one) => window.__panelNames(one));
   for (const follow of (window.__followActions?.all() || [])) {
     if (!drawn.some((seen) => seen === follow.title || seen.endsWith(':' + follow.title))) continue;
     if ((window.__mocks.seasons()[follow.title] || []).some(([n, aired, owned]) => (owned || 0) < (aired || 0)))
@@ -176,7 +176,7 @@ THE_FOLLOW_WITH_A_HOLE = """()=>{
 
 AIM = """([selector, predicate])=>{
   const target = [...document.querySelectorAll(selector)].find((one) =>
-    predicate === null || one.dataset.panel === predicate || (one.dataset.panel || '').endsWith(':' + predicate));
+    predicate === null || window.__panelNames(one) === predicate || window.__panelNames(one).endsWith(':' + predicate));
   if (!target) return {found: false};
   target.scrollIntoView({block: 'center'});
   const box = target.getBoundingClientRect();

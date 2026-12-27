@@ -15,6 +15,9 @@ WHAT IT READS, with real touches over CDP on the built interface, each from a fr
   5. NO TAP ACTS ON WHAT CAME UNDER IT (replayed on dev, 2026-12-26): a list that closes up brings the next card's own
      « Marquer comme vu » under the finger, and a message its « Annuler ». A burst marks
      one card and undoes nothing; « Annuler » is taken once the finger has rested.
+  6. A TAP THAT IS NOT TAKEN SHOWS NO SIGN OF IT (seen on dev, 2026-12-26: « Retirer de la liste » dimmed under two
+     taps 200 ms apart and asked nothing). While the panel slides, no control wears the pressed state under the
+     finger; once it is still, the same tap dims the button and removes the follow, once.
 
 By default the bursts slower than a panel's slide, where the defect lived, and one faster. `TM_TAPS=all` plays the
 whole grid, 2, 3 and 5 taps at seven gaps, and prints each count.
@@ -157,6 +160,65 @@ async def open_act(page, finger, state, card, words):
     return await page.evaluate(AIM, ['#sheetin [data-part="sheet/action"]', words])
 
 
+# WHAT THE FINGER PRESSES, AND HOW IT IS DRAWN: every control the browser holds `:active`, with its opacity.
+PRESSED = """()=>[...document.querySelectorAll('button:active, a:active, [data-panel]:active')]
+  .map((one) => ({words: (one.textContent || '').trim().slice(0, 30), opacity: Number(getComputedStyle(one).opacity)}))"""
+
+
+async def press(page, at):
+    """Holds a pointer down long enough for its press to be drawn, reads what is drawn, and lifts it.
+
+    BY THE MOUSE: a touch sent over CDP taps, and the browser draws no pressed state for it. The guard answers both
+    by the same event, and the stylesheet knows no difference.
+
+    Args:
+        page: The page.
+        at: The place.
+
+    Returns:
+        The controls pressed, with their opacity.
+    """
+    await page.mouse.move(at["x"], at["y"])
+    await page.mouse.down()
+    await page.wait_for_timeout(80)
+    pressed = await page.evaluate(PRESSED)
+    await page.mouse.up()
+    return pressed
+
+
+async def refused_press_shows_nothing(page, finger, journal):
+    """« Retirer de la liste » pressed while its panel arrives, twice, then once it is still.
+
+    Args:
+        page: The page.
+        finger: The finger.
+        journal: Where the holds are recorded.
+    """
+    act = await open_act(page, finger, FOLLOWS, FOLLOW_CARD, "Retirer")  # french-ok: the button's words
+    await page.evaluate(FRESH, FOLLOWS)
+    await page.wait_for_timeout(900)
+    card = await page.evaluate(AIM, [FOLLOW_CARD, None])
+    await writes_of(page)
+    await finger.tap({"x": card["x"], "y": card["y"] + 20})
+    await page.wait_for_timeout(180)
+    first = await press(page, act)
+    second = await press(page, act)
+    refused = await writes_of(page)
+    journal.check("« Retirer » pressed twice while its panel arrives asks nothing", not refused,
+                  f"{[one['address'] for one in refused]}")
+    journal.check("and no control under the finger is dimmed as if it had been taken",
+                  len(first + second) > 0 and all(one["opacity"] == 1 for one in first + second),
+                  f"{first} then {second}")
+    await page.wait_for_timeout(RESTED_MS)
+    taken = await press(page, act)
+    await page.wait_for_timeout(700)
+    seen = await writes_of(page)
+    journal.check("the panel still, the same press is worn and removes the follow, once",
+                  any("Retirer" in one["words"] and one["opacity"] < 1 for one in taken)  # french-ok: the button's words
+                  and [one["method"] for one in seen] == ["DELETE"],
+                  f"{taken}, {[one['method'] + ' ' + one['address'] for one in seen]}")
+
+
 async def writes_of(page):
     """The writes seen since the last reading.
 
@@ -196,6 +258,8 @@ async def main():
                 journal.check(f"« {name} » {count} taps {gap} ms apart: one write, for the first medium",
                               len(seen) == 1 and seen[0]["method"] == method and subject == aimed,
                               f"{len(seen)} write(s): {subject}")
+
+        await refused_press_shows_nothing(page, finger, journal)
 
         # A PERSON GOING FAST: four taps, each on what they see, at two places.
         act = await open_act(page, finger, DISCOVER, DISCOVER_CARD, "Ajouter")  # french-ok: the button's words

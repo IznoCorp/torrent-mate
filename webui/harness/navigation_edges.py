@@ -47,7 +47,7 @@ A_RUN = "tap:[data-run]"
 # the newest row is a maintenance command that left nothing. The seeded newest pipeline passage counts a medium blocked.
 A_RUN_THAT_LEFT = 'tap:[data-run="2b598104071b470fb27ea0dd2c357a0f"]'
 A_RUBRIC = 'tap:[data-part="topic"][data-topic="rangement"]'
-SILO_PANEL = "tap:#view [data-panel='media:Silo']"
+SILO_PANEL = "tap:#view [data-part='card']:has([data-mediasheet='Silo']) [data-panel^='media:']"
 ADD_ACTION = 'tap:[data-part="shell/add-action"]'
 
 # A ratio deferral no seed carries at rest, posed the way `acq-card-deferred-ratio`
@@ -143,7 +143,7 @@ EDGES = [
     # journey back over « Suivis »; from a covered release, the release screen.
     # THE EPISODE AND THE SEASON BY THE IDS THEIR CARDS SERVE (served-state P2): the season's journey names
     # S03E07 by its acquisition's id, and the episode's journey the season's card's dial by the season's.
-    {"edge": "L5", "walk": [LOADED_WORLD, "tap:[data-acqtab=follows]", "tap:#view [data-panel$=':Silo']",
+    {"edge": "L5", "walk": [LOADED_WORLD, "tap:[data-acqtab=follows]", SILO_PANEL,
                             "tap:#sheet [data-journey]", f"tap:#sheet [data-journey='{SILO_EPISODE_LADDER}']",
                             f"tap:#sheet [data-dial='now:{SILO_SEASON_ACQUISITION}']"],
      "stops": [(HOME, HOME_PAGE, False, True)], "emits": ["features/acquisition/panel-journey.ts:go=acq"]},
