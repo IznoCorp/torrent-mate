@@ -274,9 +274,10 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
   const shelved = ladder[rungIndex("shelved")];
   if (filing !== undefined && shelved.state === RUNNING_NOW) {
     shelved.filing = filing;
-    // THE MOVE IS THE LAST OF ITS STEPS: the others are passed when a copy runs.
-    shelved.steps = shelved.steps?.map((step, index, all) =>
-      ({ ...step, state: index === all.length - 1 ? RUNNING_NOW : DONE }));
+    // THE MOVE IS THE LAST OF ITS STEPS: the others, and what they carry, are passed when a copy runs.
+    shelved.steps = shelved.steps?.map((step, index, all) => index === all.length - 1
+      ? { ...step, state: RUNNING_NOW }
+      : { ...step, state: DONE, ...(step.steps ? { steps: step.steps.map((part) => ({ ...part, state: DONE })) } : {}) });
   }
   return ladder;
 }

@@ -84,15 +84,16 @@ export function filingLine(filing: FilingProgress, now: number = Date.now()): st
   }
   if (state === "resuming") return i18next.t("surfaces.filing.resuming", { disk });
   if (state === "finishing") return i18next.t("surfaces.filing.finishing", { disk, total });
-  const share = filingShare(filing);
-  if (share === undefined || bytesDone == null) return i18next.t("surfaces.filing.unread", { disk, total });
-  const figures = { disk, done: sizeOf(bytesDone), total, share: share.label };
+  const read = filingShare(filing);
+  if (read === undefined || bytesDone == null) return i18next.t("surfaces.filing.unread", { disk, total });
+  const done = sizeOf(bytesDone);
+  const share = read.label;
   if (state === "stalled") {
-    return i18next.t("surfaces.filing.stalled", { ...figures, length: lengthOf(now / 1000 - since) });
+    return i18next.t("surfaces.filing.stalled", { disk, done, total, share, length: lengthOf(now / 1000 - since) });
   }
   return etaSeconds == null
-    ? i18next.t("surfaces.filing.copyingUnfounded", figures)
-    : i18next.t("surfaces.filing.copying", { ...figures, left: timeLeft(etaSeconds) });
+    ? i18next.t("surfaces.filing.copyingUnfounded", { disk, done, total, share })
+    : i18next.t("surfaces.filing.copying", { disk, done, total, share, left: timeLeft(etaSeconds) });
 }
 
 /**
