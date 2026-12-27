@@ -15,6 +15,7 @@ import requests
 from personalscraper.acquire.library_synopses import (
     EMPTY_ASKED_AGAIN_S,
     complete_synopses,
+    lacks_synopses,
     read_synopses,
     synopsis_for,
 )
@@ -83,6 +84,28 @@ def test_each_medium_is_asked_once_by_the_provider_its_sheet_prefers(
     held = read_synopses(tmp_path / "acquire.db", _LANGUAGE, media)
     assert [synopsis_for(held, *one) for one in media] == ["Localized show.", "Localized film.", None]
     assert read_synopses(tmp_path / "acquire.db", "en-US", media) == {}
+
+
+def test_the_library_lacks_synopses_until_each_medium_was_asked_for(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """True over an empty table, false once each medium was answered for, text or none; an IMDb id is never asked."""
+    titles: list[HeldTitle] = [
+        (MediaRef(tvdb_id=1), "show"),
+        (MediaRef(tmdb_id=2), "movie"),
+        (MediaRef(imdb_id="tt3"), "movie"),
+    ]
+
+    def lacks(language: str = _LANGUAGE) -> bool:
+        return lacks_synopses(tmp_path / "acquire.db", titles, language=language, now=_NOW)
+
+    assert lacks()
+    _fill(store, titles, {"tvdb": _Client({"1": "Localized show."})})
+    assert lacks()
+    _fill(store, titles, {"tmdb": _Client()})
+    assert not lacks()
+    assert lacks("en-US")
+    assert not lacks_synopses(tmp_path / "acquire.db", [], language=_LANGUAGE, now=_NOW)
 
 
 def test_the_other_provider_is_asked_where_the_first_holds_no_text(store: ConcreteAcquireStore) -> None:

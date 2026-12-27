@@ -488,6 +488,9 @@ function cardTarget(which: (card: QueueCard) => boolean, cache: PanelCache): Med
 }
 
 registerProducer("follow", {
+  // A VERDICT THAT LANDS WHILE THE PANEL IS OPEN IS DRAWN: reopened after the quality screen, it stayed on
+  // « Vérification en cours » though the server had answered.
+  followsEvents: true,
   produce: (key, cache) => {
     const target = followTarget(key, cache);
     return target === null ? null : followPanel("follow:" + key, target, cache);
@@ -572,6 +575,7 @@ function ambiguousFolderPanel(title: string): PanelDescriptor {
 
 for (const [kind, which] of Object.entries(CARD_KINDS)) {
   registerProducer(kind, {
+    followsEvents: true,
     produce: (id, cache) => {
       const target = cardTarget(which(id), cache);
       if (target !== null) return followPanel(`${kind}:${id}`, target, cache);
@@ -612,6 +616,7 @@ function namedByTitle(title: string, cache: PanelCache): MediumTarget {
 }
 
 registerProducer("media", {
+  followsEvents: true,
   // A MEDIUM NAMED BY ITS KIND AND PROVIDER ID (`lib/medium-address.ts`) — a library card, a follows tile — and,
   // where a card serves no id at all, by its title. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow,
   // else its medium's: a reload reopens exactly what was drawn.

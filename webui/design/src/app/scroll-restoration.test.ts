@@ -17,8 +17,10 @@ vi.mock("./history-bridge", async () => {
   const { createMemoryHistory } = await import("@tanstack/react-router");
   return { history: createMemoryHistory({ initialEntries: ["/media"] }) };
 });
+vi.mock("./page-switch", () => ({ walk: { passOverEntry: () => undefined } }));
 
 const { history: entries } = await import("./history-bridge");
+const { walk } = await import("./page-switch");
 const { installScrollRestoration } = await import("./scroll-restoration");
 installScrollRestoration();
 
@@ -76,6 +78,30 @@ describe("a panel opened and closed over the list", () => {
     entries.back();
     draw();
     expect(world.port.scrollTop).toBe(250);
+  });
+});
+
+// PLAYED: Réglages with a change unsaved, Retour, « Rester », then « Abandonner »: the library came back where Réglages
+// had been scrolled.
+describe("a step back the unsaved changes hold", () => {
+  it("keeps the page where it was, and the one below where IT was", () => {
+    world.port.scrollTop = 420;
+    entries.push("/settings");
+    world.port.scrollTop = 150;
+
+    entries.back();
+    walk.passOverEntry();
+    // THE PAGE KEPT IS STILL THE ONE DRAWN: the one below must not scroll it.
+    draw();
+    expect(world.port.scrollTop).toBe(150);
+    entries.forward();
+    draw();
+    expect(world.port.scrollTop).toBe(150);
+
+    entries.back();
+    world.port.scrollTop = 0;
+    draw();
+    expect(world.port.scrollTop).toBe(420);
   });
 });
 

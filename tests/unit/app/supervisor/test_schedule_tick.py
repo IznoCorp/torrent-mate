@@ -5,6 +5,7 @@ A ``tmp_path`` ``app.db``, a fake launcher and a scheduler that records when it 
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
@@ -16,6 +17,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor.model import ScheduledJob
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.conf.models.config import Config
@@ -143,6 +145,7 @@ def test_the_supervisor_built_over_the_services_schedules_the_configured_jobs(
     (config_dir / "config.json5").write_text('{overlays: ["schedules.json5"]}', encoding="utf-8")
     (config_dir / "schedules.json5").write_text("{schedules: {enabled: true}}", encoding="utf-8")
     monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    monkeypatch.setattr("personalscraper.app.jobs.suggestions.lacks_first_fill", lambda _config: True)
     test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
     services = build_app_services(
         test_config,
@@ -154,9 +157,16 @@ def test_the_supervisor_built_over_the_services_schedules_the_configured_jobs(
         supervisor.tick_admission()
         supervisor.tick_schedules()
         remembered = {state.job for state in services.app_store.schedules.all()}
+        assert list(services.app_store.runs.queued()) == []
+        # A MINUTE LATER the library's synopses, never filled, are asked for through the job's own queue.
+        started = time.time()
+        monkeypatch.setattr(supervisor, "_clock", lambda: started + 120.0)
+        supervisor.tick_schedules()
+        asked = [request.asked_job for request in services.app_store.runs.queued()]
         supervisor.stop()
     finally:
         services.close()
 
     # The suite runs as prod, where every job but the preprod's purge is on by default.
     assert remembered == {job.value for job in JobId} - {JobId.SEED_PURGE.value}
+    assert JobId.SUGGESTIONS_REFRESH.value in {job.job for job in asked if isinstance(job, ScheduledJob)}

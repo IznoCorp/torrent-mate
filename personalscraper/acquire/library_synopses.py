@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import requests
 
+from personalscraper.acquire._synopsis_store import settled_media
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
@@ -34,6 +35,7 @@ __all__ = [
     "SynopsesReader",
     "SynopsisClient",
     "complete_synopses",
+    "lacks_synopses",
     "no_synopses",
     "read_synopses",
     "synopsis_for",
@@ -161,6 +163,35 @@ def complete_synopses(
         settled.add((kind, *ids[0]))
         stored += text is not None
     return stored, waiting
+
+
+def lacks_synopses(db_path: Path, titles: Sequence[HeldTitle], *, language: str, now: int) -> bool:
+    """Say whether a medium held was never asked for its synopsis in the metadata language, read-only.
+
+    A store that is absent, or older than the table (its first writer migrates it), holds no synopsis yet.
+
+    Args:
+        db_path: ``acquire.db``.
+        titles: The titles the library holds.
+        language: The metadata language.
+        now: Current unix time.
+
+    Returns:
+        ``True`` when :func:`complete_synopses` would ask for one of them, a provider it can ask given.
+
+    Raises:
+        sqlite3.Error: The store cannot be read: nothing is known.
+    """
+    settled: set[MediumKey] = set()
+    if db_path.exists():
+        with closing(connect_read_only(db_path)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'library_synopsis'").fetchone() is not None:
+                settled = settled_media(conn, language, empty_since=now - EMPTY_ASKED_AGAIN_S)
+    for ref, kind in titles:
+        ids = [(kind, name, str(value)) for name, value in (("tvdb", ref.tvdb_id), ("tmdb", ref.tmdb_id)) if value]
+        if ids and settled.isdisjoint(ids):
+            return True
+    return False
 
 
 def read_synopses(

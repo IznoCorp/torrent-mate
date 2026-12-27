@@ -226,6 +226,13 @@ describe("a removed follow (row 866 (a))", () => {
     );
   });
 
+  it.each(["followRemoved", "requestRemoved"])("a medium already filed is promised nothing (%s)", (via) => {
+    // FILED, its check in Plex still out: the sheet said the download « will still be filed » over a medium shelved.
+    const filed = KEYS.map((rung, index) => ({ rung, state: index < 7 ? "done" : "now", at: null }));
+    const texts = sheetOf({ requester: { name: "alex", via } }, filed).map((block) => block.text);
+    expect(texts).not.toContain(i18next.t(`surfaces.card.requester.${via}Line`));
+  });
+
   it("a live follow, or a closed journey, says nothing of it", () => {
     expect(
       sheetOf({ requester: { name: "alex", via: "follow" } }, RUNNING).map(

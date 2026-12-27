@@ -59,10 +59,10 @@ export function followSortInForce(state: Record<string, unknown>): FollowSort {
 /**
  * The filter zone.
  *
- * @param props.shown How many follows the filter keeps.
+ * @param props.shown How many follows the filter keeps, or undefined until the list is read.
  * @returns The zone, display switch included.
  */
-export function FollowsFilters({ shown }: { shown: number }): ReactElement {
+export function FollowsFilters({ shown }: { shown: number | undefined }): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
   const filter = followFilterInForce(state);

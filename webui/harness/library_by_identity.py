@@ -166,7 +166,7 @@ async def main():
         await page.evaluate("(id)=>window.__go(id)", "lib-delete-locked")
         await page.wait_for_timeout(ACTED + SETTLED)
         toast = await page.evaluate("()=>document.querySelector('#toastmsg')?.textContent || ''")
-        words = await say("refusals.library.locked")
+        words = f"{await say('refusals.library.locked')} {await say('verbs.library.deleteNothingWent')}"
         journal.check("the lock's refusal is said in fr.json's words", toast == words, f"{toast!r} vs {words!r}")
         held = await page.evaluate("""async () => {
           const answer = await fetch('/api/v1/library/membership?provider=tvdb&providerId=72879');

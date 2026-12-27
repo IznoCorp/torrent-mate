@@ -12,6 +12,7 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { libraryCardMarkup } from "./card-markup";
 import { tileMarkup } from "../../ui/tile";
 import { Markup } from "../../ui/markup";
+import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { identityAttributes } from "../../lib/held-identity";
 import { mediumAddress } from "../../lib/medium-address";
 import { heldOverTotal } from "../../lib/season-rows";
@@ -65,16 +66,22 @@ export function incompleteFraction(show: IncompleteShow): string {
   return heldOverTotal(show.owned, show.aired);
 }
 
-export function IncompleteLens({ rows }: {
+export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
   /**
    * What is owned and not whole. It is READ BY THE PAGE, not here, and that is
    * the whole of this prop's reason: a hook moved into a component the page
    * mounts only on this lens is a read that starts when the lens is ENTERED,
    * and the lens then paints its count line over an empty body until it lands.
    * Where the read lives is a behaviour, and a cut is not where a behaviour
-   * changes.
+   * changes. Undefined while nothing has answered: an unread list is not an empty one.
    */
-  rows: IncompleteShow[];
+  rows: IncompleteShow[] | undefined;
+  /** Whether that read failed. */
+  failed?: boolean;
+  /** What it was refused with, whose reason the reader is told. */
+  failure?: unknown;
+  /** Asks for the list again. */
+  onRetry?: () => void;
 }): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
@@ -84,7 +91,7 @@ export function IncompleteLens({ rows }: {
   // THE SAME REMEMBERED PILL AS THE LISTING'S, AND THE SAME SEARCH (B-688): what
   // they keep is counted by the head from the same function, so the pill's
   // figure is the rows drawn.
-  const INCOMPLETE = incompleteShown(rows, category, String(state.q ?? ""));
+  const INCOMPLETE = incompleteShown(rows ?? [], category, String(state.q ?? ""));
   return (
     <div className={body()} data-part="surface/body" data-region="library/body">
       <div className="note" data-part="note">
@@ -95,7 +102,13 @@ export function IncompleteLens({ rows }: {
         <code>{t("screens.library.incompleteInvented")}</code>
         {t("screens.library.incompleteNoteEnd")}
       </div>
-      {INCOMPLETE.length === 0 ? (
+      {rows === undefined && failed ? (
+        <SurfaceError subject={t("screens.library.errorSubject")} failure={failure ?? undefined} onRetry={onRetry} />
+      ) : rows === undefined ? (
+        state.libMode === "grid"
+          ? <div className={posterGrid()} data-part="grid"><Skeletons count={9} shape="tile" /></div>
+          : <div className={section()} data-part="section"><Skeletons count={5} shape="card" /></div>
+      ) : INCOMPLETE.length === 0 ? (
         <div className={emptyNote()} data-part="empty-state">
           <b>{emptyIncompleteLead(category)}</b>
           {t("screens.library.emptyIncompleteBody")}

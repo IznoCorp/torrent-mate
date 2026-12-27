@@ -1,8 +1,8 @@
 // A PROVIDER RESULT'S CARD on the « + » screen, whether a title or an identifier found it.
 import i18next from "i18next";
 import { mediumCardMarkup } from "./card-markup";
-import { addVerb, resultLine } from "./add-label";
-import { identifying, isAdded } from "./add-visit";
+import { addVerb, followedWords, resultLine } from "./add-label";
+import { identifying, isAdded, isAsking } from "./add-visit";
 import { replacesHeld } from "./add-held";
 import { followedAlready } from "./followed-already";
 import type { Follow, SearchResult } from "./types";
@@ -34,7 +34,9 @@ export function isFollowed(result: SearchResult, follows: readonly Follow[] | un
 function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): { tone: string; text: string } | null {
   const identify = identifying();
   if (isAdded(result)) return { tone: "success", text: addVerb(result) };
-  if (!identify && isFollowed(result, follows)) return { tone: "info", text: i18next.t("screens.add.alreadyFollowed") };
+  // THE ASK IS OUT: the follows held already list it, optimistically, and « already followed » would be its answer.
+  if (isAsking(result)) return { tone: "info", text: addVerb(result) };
+  if (!identify && isFollowed(result, follows)) return { tone: "info", text: followedWords(result) };
   if (result.owned) return { tone: identify ? "success" : "warning", text: i18next.t("screens.add.alreadyInLibrary") };
   return null;
 }
@@ -52,7 +54,7 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
 export function resultCard(
   result: SearchResult, position: string, follows: readonly Follow[] | undefined, withAct = false,
 ): string {
-  const spent = isAdded(result) || (!identifying() && (isFollowed(result, follows) || replacesHeld(result)));
+  const spent = isAdded(result) || isAsking(result) || (!identifying() && (isFollowed(result, follows) || replacesHeld(result)));
   return mediumCardMarkup({
     title: result.title,
     k: result.kind,
