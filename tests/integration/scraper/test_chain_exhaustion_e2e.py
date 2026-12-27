@@ -48,9 +48,9 @@ class _RecordingBus:
 def _make_chain_exhausted_registry(bus: _RecordingBus) -> MagicMock:
     """Build a MagicMock(spec=ProviderRegistry) wired to capture chain emissions.
 
-    Two providers ("tvdb" and "tmdb") are exposed via ``chain()``; both
-    will raise :class:`ApiError` when ``match_movie`` runs against them,
-    triggering the chain-exhaustion path. ``emit_provider_fallback`` and
+    Two providers ("tvdb" and "tmdb") are exposed via ``chain()``; the one
+    the film matcher asks (TMDB) raises :class:`ApiError`, triggering the
+    chain-exhaustion path. ``emit_provider_fallback`` and
     ``emit_provider_exhausted`` are wired through to ``bus`` so the test
     asserts on the emitted dataclasses.
 
@@ -182,15 +182,15 @@ def test_scrape_movie_chain_exhaustion_preserves_last_exception_in_result(tmp_pa
     assert len(exhausted_events) == 1, f"expected exactly one ProviderExhaustedEvent; got {len(exhausted_events)}"
     event = exhausted_events[0]
     assert event.capability == "MovieDetailsProvider"
-    # Both providers attempted (one row per chain iteration).
+    # TMDB alone is asked for a film: TVDB, though the chain lists it, has no film search the matcher can use.
     attempted_providers = {a.provider for a in event.attempted}
-    assert attempted_providers == {"tvdb", "tmdb"}
+    assert attempted_providers == {"tmdb"}
     # Every attempt classified as "network" (ApiError → network branch).
     assert {a.reason for a in event.attempted} == {"network"}
 
     # --- ProviderFallbackTriggered emitted once per provider ---
     fallback_events = [e for e in bus.emitted if isinstance(e, ProviderFallbackTriggered)]
-    assert len(fallback_events) == 2, f"expected one fallback per provider; got {len(fallback_events)}"
-    assert {e.from_provider for e in fallback_events} == {"tvdb", "tmdb"}
+    assert len(fallback_events) == 1, f"expected one fallback per provider asked; got {len(fallback_events)}"
+    assert {e.from_provider for e in fallback_events} == {"tmdb"}
     assert all(e.reason == "network" for e in fallback_events)
     assert all(e.exc_type == "ApiError" for e in fallback_events)

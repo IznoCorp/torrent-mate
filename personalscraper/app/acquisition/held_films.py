@@ -15,8 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.desired import HeldCopy
-from personalscraper.acquire.held_copy import source_named
-from personalscraper.api.tracker._quality import parse_title_quality
+from personalscraper.acquire.held_copy import resolution_named, source_named
 from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.library.listing import held_of, open_reader
 from personalscraper.logger import get_logger
@@ -131,13 +130,13 @@ class IndexedFilms:
         )
         quality, source, size_bytes = _quality([file for copy in copies for file in copy.files])
         release = self._release_of(paths)
-        named = parse_title_quality(release or "")
+        named = release or ""
         return HeldFilm(
             folders=paths,
             disk_readable=bool(readable),
             names=tuple(sorted({copy.folder for copy in copies})),
-            quality=quality or named["resolution"],
-            source=source or named["source"],
+            quality=quality or resolution_named(named),
+            source=source or source_named(named),
             size_bytes=size_bytes,
             release=release,
         )

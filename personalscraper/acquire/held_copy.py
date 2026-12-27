@@ -33,7 +33,7 @@ from personalscraper.core.units import ByteSize
 if TYPE_CHECKING:
     from personalscraper.api.tracker._ranking import RankingConfig
 
-__all__ = ["QUALITY_FIELDS", "HeldCopy", "above_held", "compared_fields", "source_named"]
+__all__ = ["QUALITY_FIELDS", "HeldCopy", "above_held", "compared_fields", "resolution_named", "source_named"]
 
 #: The fields of a release a held copy can answer: what its files say of it.
 QUALITY_FIELDS: tuple[str, ...] = ("resolution", "source", "size")
@@ -52,6 +52,18 @@ def source_named(name: str) -> str | None:
         The source token, ``None`` when the name tells none (a renamed file).
     """
     return parse_title_quality(name)["source"]
+
+
+def resolution_named(name: str) -> str | None:
+    """The resolution a release's name tells, read by the same parser as its source.
+
+    Args:
+        name: The release's name.
+
+    Returns:
+        The resolution token (``"1080p"``), ``None`` when the name tells none.
+    """
+    return parse_title_quality(name)["resolution"]
 
 
 def compared_fields(held: HeldCopy) -> tuple[str, ...]:
