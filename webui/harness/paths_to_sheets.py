@@ -122,7 +122,7 @@ NAMING = """(scope)=>{
     // and a reader had no way to tell a partial failure from a total one.
     deadCount: dead.length,
     dead: dead.slice(0, 4).map(
-      (node) => (node.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 60)),
+      (node) => (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim().slice(0, 60)),
   };}"""
 
 

@@ -1140,7 +1140,7 @@ def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, cl
         ("/downloads/complete/Purged", "preprod-purge", None),
         (str(disk / "films" / "Dr. Some Film (2020)"), "web:account-1", "x"),
         (str(disk / "films" / "Other (2021)" / "Other.nfo"), "maintenance", "x"),
-        ("index:media_item/9", "maintenance", None),
+        ("index:media_item/9", "repair", None),
         ("/staging/leftover", "clean", "x"),
     ):
         record_destruction(config.app_db_path, op="delete", path=path, actor=actor, detail=detail)

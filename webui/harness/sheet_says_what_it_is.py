@@ -30,7 +30,7 @@ READ = """(words) => {
   // THE KIND THE ADDRESS NAMES is the key's fourth element (row 533): null when it names none.
   const kind = new URLSearchParams(location.search).get('kind');
   const sheet = window.__queries.getQueryData(['/api/v1/media', provider, decodeURIComponent(id ?? ''), kind]) ?? null;
-  const text = (node) => node?.textContent.replace(/\\s+/g, ' ').trim() ?? null;
+  const text = (node) => node?.textContent.replace(/[ \\n\\t]+/g, ' ').trim() ?? null;
   const synopsisHeading = [...(screen?.querySelectorAll('[data-part="heading"]') ?? [])]
     .find((heading) => heading.textContent.trim() === words.synopsis);
   const rows = Object.fromEntries([...(screen?.querySelectorAll('[data-part="key-value"]') ?? [])]

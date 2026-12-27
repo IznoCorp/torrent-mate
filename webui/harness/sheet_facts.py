@@ -121,11 +121,13 @@ async def read_delete(page, journal, where):
     """
     await page.click(DELETE)
     await page.wait_for_timeout(ACTED)
-    text = " ".join((await page.inner_text(DIALOG)).split())
+    # Its no-break spaces are the catalogue's own: only the line ends are folded.
+    text = (await page.inner_text(DIALOG)).replace("\n", " ")
     verb = WORDS["verbs"]["library"]["delete"]
     figures = verb["videoFilesValue"].replace("{{files}}", "1").replace("{{size}}", size_word(FILES["movie"]["videoBytes"]))
-    sides = verb["metadataValue"].replace("{{count}}", str(FILES["movie"]["sideFiles"]))
-    invented = verb["metadataValue"].replace("{{count}}", "3")
+    weight = verb["metadataValue"].replace("{{size}}", size_word(FILES["movie"]["sideBytes"]))
+    sides = weight.replace("{{count}}", str(FILES["movie"]["sideFiles"]))
+    invented = weight.replace("{{count}}", "3")
 
     journal.check(f"{where}: the confirmation states the size the read measured", figures in text, figures)
     journal.check(f"{where}: the confirmation states the side files the read counted", sides in text, sides)

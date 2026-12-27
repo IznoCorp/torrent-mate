@@ -27,9 +27,7 @@ class VideoPrefs(_StrictModel):
     """
 
     preferred_codec: str = Field(default="hevc", json_schema_extra={"choices": [*VIDEO_CODECS]})
-    fallback_codecs: list[str] = Field(
-        default_factory=lambda: ["av1"], json_schema_extra={"choices": [*VIDEO_CODECS]}
-    )
+    fallback_codecs: list[str] = Field(default_factory=lambda: ["av1"], json_schema_extra={"choices": [*VIDEO_CODECS]})
     rejected_codecs: list[str] = Field(
         default_factory=lambda: ["mpeg2", "mpeg4"], json_schema_extra={"choices": [*VIDEO_CODECS]}
     )

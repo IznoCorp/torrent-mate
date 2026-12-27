@@ -36,13 +36,13 @@ describe("grabSeason's sentence", () => {
     shown.length = 0;
   });
 
-  it("says a one-off season ask went to « En cours », with its own words", async () => {
+  it("says a one-off season ask went to « En cours », with its own words", async () => {
     followed = [];
     await grabSeason("Les Animaniacs", 5, "tvdb:1"); // french-ok: a media title, the fixture's own
     expect(shown).toEqual([
       i18next.t("verbs.media.seasonAskedOneOff", { season: 5, title: "Les Animaniacs" }), // french-ok: a media title
     ]);
-    expect(shown[0]).toContain("« En cours »");
+    expect(shown[0]).toContain("« En cours »");
   });
 
   it("keeps the follow's count sentence for a followed show", async () => {

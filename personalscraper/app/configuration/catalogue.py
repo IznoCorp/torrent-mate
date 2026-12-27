@@ -367,9 +367,7 @@ def _walk(
         # The values of a table take the words its field names.
         words = {mark: marks[mark] for mark in ("choices", "choices_from") if mark in marks}
         for name in names:
-            yield from _walk(
-                value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", words
-            )
+            yield from _walk(value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", words)
         return
     written = value is not _MISSING
     if not written:

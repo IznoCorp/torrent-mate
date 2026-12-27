@@ -53,7 +53,7 @@ const CLOSED_LADDER = KEYS.map((rung, index) => ({
 function wordsOf(card: Partial<MediumCard>): string {
   return mediumCardMarkup({ title: "Glass Harbour", ...card })
     .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/[ \n]+/g, " ");
 }
 
 /** The journey sheet's blocks, over one card of the queue and the stages its journey answers. */
@@ -153,7 +153,7 @@ describe("the sheet of a closed journey (row 866 (c))", () => {
     });
   });
 
-  it("reads every rung it will not reach « sans objet », the one it stopped on included, none « à venir »", () => {
+  it("reads every rung it will not reach « sans objet », the one it stopped on included, none « à venir »", () => {
     const blocks = sheetOf(
       { closure: { reason: "not_own", at: 1, winner: null } },
       CLOSED_LADDER,
@@ -168,7 +168,7 @@ describe("the sheet of a closed journey (row 866 (c))", () => {
     ).toHaveLength(KEYS.length - 4);
   });
 
-  it("reads the steps under « rangé » « sans objet » too, and drops the note about « à venir »", () => {
+  it("reads the steps under « rangé » « sans objet » too, and drops the note about « à venir »", () => {
     const steps = [
       { rung: "sorted", state: "pending", at: null },
       {

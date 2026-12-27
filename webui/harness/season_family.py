@@ -152,11 +152,11 @@ ROW = """([scope, word, season]) => {
   if (!root) return {found: false, reason: "no " + scope};
   for (const row of root.querySelectorAll('[data-part="season"]')) {
     const summary = row.querySelector("summary");
-    const text = ((summary && summary.textContent) || "").replace(/\\s+/g, " ").trim();
+    const text = ((summary && summary.textContent) || "").replace(/[ \\n\\t]+/g, " ").trim();
     if (text !== `${word} ${season}` && !text.startsWith(`${word} ${season} `)) continue;
     const said = (part) => {
       const found = row.querySelector(`[data-part="${part}"]`);
-      return found ? found.textContent.replace(/\\s+/g, " ").trim() : null;
+      return found ? found.textContent.replace(/[ \\n\\t]+/g, " ").trim() : null;
     };
     return {found: true, text, missing: said("season/missing"),
             upcoming: said("season/upcoming"),

@@ -129,7 +129,7 @@ async def main():
                   brand: !!s.querySelector('[data-part="brand/large"]'),
                   progress: !!s.querySelector('[role=progressbar]'),
                   animation: getComputedStyle(s.querySelector('[data-part="splash/progress"] i')).animationName,
-                  text: (s.textContent||'').replace(/\\s+/g,' ').trim(),
+                  text: (s.textContent||'').replace(/[ \\n\\t]+/g,' ').trim(),
                   noControl: s.querySelectorAll('button,a,input').length,
                   inFront: !!(underneath && underneath.closest('#splash'))};}""")
         check("covers the whole frame", measure["covers"] and measure["visible"], str(measure["covers"]))

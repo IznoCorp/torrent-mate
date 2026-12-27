@@ -70,21 +70,21 @@ function verdict(one: { ref: MediaRef }, over: Record<string, unknown> = {}): Re
 }
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
-const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the lead of a removal nothing holds back
+const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the lead of a removal nothing holds back
 const OWED_UNTIL = "Partage dû au tracker jusqu'au "; // french-ok: the kept reason, as rendered
 const NOTHING_GOES = "en serait supprimé."; // french-ok: the verdict of a kept medium
-const WOULD_BE_KEPT = "« Yannick » serait gardé"; // french-ok: the heading when nothing would go
-const ONE_OF_TWO = "Supprimer 1 des 2 médias sélectionnés ?"; // french-ok: the title counts what goes
-const ONE_KEPT = "1 média gardé :"; // french-ok: what stays, apart
-const IN_TWO = "« Yannick » est rangé dans 2 dossiers ; tous seraient supprimés :"; // french-ok: several folders
+const WOULD_BE_KEPT = "« Yannick » serait gardé"; // french-ok: the heading when nothing would go
+const ONE_OF_TWO = "Supprimer 1 des 2 médias sélectionnés ?"; // french-ok: the title counts what goes
+const ONE_KEPT = "1 média gardé :"; // french-ok: what stays, apart
+const IN_TWO = "« Yannick » est rangé dans 2 dossiers ; tous seraient supprimés :"; // french-ok: several folders
 const GONE = "ne sont plus sur les disques"; // french-ok: folders the disks no longer list
-const ROW_ONLY = "« Yannick » retiré de la médiathèque"; // french-ok: the toast when no file went
-const CANNOT = "« Yannick » ne peut pas être supprimé"; // french-ok: the refused heading
+const ROW_ONLY = "« Yannick » retiré de la médiathèque"; // french-ok: the toast when no file went
+const CANNOT = "« Yannick » ne peut pas être supprimé"; // french-ok: the refused heading
 const UNREAD = "Ce que le serveur ferait de cette suppression n'a pas pu être lu."; // french-ok: the read failed
 const PART_GONE = "Une partie des fichiers a été supprimée avant"; // french-ok: a removal failed part way
 const STAYS_WHOLE = "Ce qui est gardé reste entier"; // french-ok: the closing line when no file went
-const ANOTHER_STAYS = "Un dossier de « Yannick » est gardé, car son fichier NFO nomme un autre média"; // french-ok: the folder that stays
-const INDEX = "Lancez « Indexer la médiathèque »"; // french-ok: what to do about it
+const ANOTHER_STAYS = "Un dossier de « Yannick » est gardé, car son fichier NFO nomme un autre média"; // french-ok: the folder that stays
+const INDEX = "Lancez « Indexer la médiathèque »"; // french-ok: what to do about it
 const DELETE = "Supprimer"; // french-ok: the confirming button
 
 /** Every sentence of the dialog's body, manifest entries included. */
@@ -142,7 +142,9 @@ describe("the delete dialog over the server's verdict", () => {
     expect(first.type === "manifest" && first.entries.map((entry) => entry.text)).toEqual(["Sambre"]);
     const totals = rest.flatMap((block) => (block.type === "manifest" ? block.entries.map((entry) => entry.value) : []));
     expect(totals[0]).toMatch(/^1 · 3,7/);
-    expect(totals[2]).toMatch(/^1 /);
+    // THE DISKS' TOTAL stands between the files and the index's records.
+    expect(totals[2]).toMatch(/^3,7/);
+    expect(totals[3]).toMatch(/^1 /);
     const said = body();
     expect(said).toContain(EXACTLY);
     expect(said.indexOf(ONE_KEPT)).toBeGreaterThan(said.indexOf(EXACTLY));

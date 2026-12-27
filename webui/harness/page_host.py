@@ -78,7 +78,7 @@ READ = """()=>{
       .map((element) => element.className),
     heading: view.querySelector('[data-part="page/heading"]')?.textContent ?? null,
     elements: view.querySelectorAll('*').length,
-    text: view.textContent.replace(/\\s+/g,' ').trim().length,
+    text: view.textContent.replace(/[ \\n\\t]+/g,' ').trim().length,
   };}"""
 
 

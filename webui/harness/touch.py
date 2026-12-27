@@ -195,7 +195,7 @@ async def main():
         await drag(cdp, r["x"] + r["width"] / 2, r["y"] + r["height"] / 2, 12, 22, 0)
         await pg.wait_for_timeout(450)
         moved = await pg.evaluate("""()=>{const c=document.querySelector('[data-part="deck"] [data-part="deck/card"][data-depth="0"]');
-            return c ? c.textContent.replace(/\\s+/g,' ').trim().slice(0,40) : null;}""")
+            return c ? c.textContent.replace(/[ \\n\\t]+/g,' ').trim().slice(0,40) : null;}""")
         check("the deck still moves on by one card", bool(moved) and before > 0, str(moved))
 
         # 5. THE LONG PRESS, on every surface where a tap is already spoken

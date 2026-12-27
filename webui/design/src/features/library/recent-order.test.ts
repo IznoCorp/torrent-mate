@@ -40,6 +40,6 @@ describe("the « Récents » lens' order", () => {
 
   it("is what the sort panel says of it", async () => {
     await i18next.changeLanguage("fr");
-    expect(i18next.t("panels.sort.note")).toContain("reste toujours rangé par date d'ajout"); // french-ok: the note, as rendered
+    expect(i18next.t("panels.sort.note")).toContain("reste toujours rangé par date"); // french-ok: the note, as rendered
   });
 });

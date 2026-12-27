@@ -26,16 +26,16 @@ describe("a command's result", () => {
     const state = { kind: "open", trial: { runUid: "u1", endedAt: 1, output: GC }, closesAt: 2 } as never;
     const real = renderToStaticMarkup(createElement(RealRunView, { state, refusal: null, asking: false, onRun: () => undefined }));
     for (const html of [outcome, real]) {
-      expect(html).toContain(`${field("rows_to_delete")} : 4`);
+      expect(html).toContain(`${field("rows_to_delete")} : 4`);
       expect(html).not.toContain("rows_to_delete");
       expect(html).not.toContain("dry_run");
     }
   });
 
   it("says a flag only when it is true, and nothing of a value that is not known", () => {
-    expect(said({ processed: 3, budget_exhausted: false })).toBe(`${field("processed")} : 3`);
+    expect(said({ processed: 3, budget_exhausted: false })).toBe(`${field("processed")} : 3`);
     expect(said({ processed: 3, budget_exhausted: true })).toContain(field("budget_exhausted"));
-    expect(said({ repair_would_drain: 0, oldest_pending_age_seconds: null })).toBe(`${field("repair_would_drain")} : 0`);
+    expect(said({ repair_would_drain: 0, oldest_pending_age_seconds: null })).toBe(`${field("repair_would_drain")} : 0`);
   });
 
   it("counts a list and names what a person can recognise in it", () => {
@@ -47,16 +47,16 @@ describe("a command's result", () => {
       errors: [],
     }).split("\n");
     expect(lines).toEqual([
-      `${field("ghost_items")} : 1`, "  · Un film",
-      `${field("groups")} : 1`, "  · Un autre (2002)",
-      `${field("duplicates")} : 1`, "  · tmdb 12",
-      `${field("phantom_rows")} : 2`,
+      `${field("ghost_items")} : 1`, "  · Un film",
+      `${field("groups")} : 1`, "  · Un autre (2002)",
+      `${field("duplicates")} : 1`, "  · tmdb 12",
+      `${field("phantom_rows")} : 2`,
     ]);
   });
 
   it("sums the counts by reason, then says the reasons that hold something", () => {
     const lines = said({ skipped: { nfo_missing: 2, nfo_parse_error: 0, no_provider_id: 1 } }).split("\n");
-    expect(lines[0]).toBe(`${field("skipped")} : 3`);
+    expect(lines[0]).toBe(`${field("skipped")} : 3`);
     expect(lines).toHaveLength(3);
   });
 });
@@ -74,7 +74,7 @@ describe("a trial's result", () => {
     for (const [flag, trial, counts] of SHARED) {
       const real = said({ [flag]: !trial, ...counts }).split("\n");
       const dry = said({ [flag]: trial, ...counts }).split("\n");
-      expect(real).toEqual(Object.entries(counts).map(([key, value]) => `${field(key)} : ${Array.isArray(value) ? value.length : value}`));
+      expect(real).toEqual(Object.entries(counts).map(([key, value]) => `${field(key)} : ${Array.isArray(value) ? value.length : value}`));
       expect(dry).toHaveLength(real.length);
       for (const line of dry) {
         expect(real).not.toContain(line);
@@ -84,7 +84,7 @@ describe("a trial's result", () => {
   });
 
   it("keeps the words of what a trial does measure", () => {
-    expect(said({ dry_run: true, items_scanned: 9 })).toBe(`${field("items_scanned")} : 9`);
+    expect(said({ dry_run: true, items_scanned: 9 })).toBe(`${field("items_scanned")} : 9`);
   });
 });
 
@@ -93,7 +93,7 @@ describe("a result nobody worded", () => {
 
   it("is a sentence, never the object", () => {
     expect(said({ flux_capacitor: 3 })).toBe(untold);
-    expect(said({ processed: 1, flux_capacitor: 3 })).toBe(`${field("processed")} : 1\n${i18next.t("panels.maintenance.result.more")}`);
+    expect(said({ processed: 1, flux_capacitor: 3 })).toBe(`${field("processed")} : 1\n${i18next.t("panels.maintenance.result.more")}`);
   });
 
   it("stands for a representation folded over several lines too, and leaves what follows", () => {

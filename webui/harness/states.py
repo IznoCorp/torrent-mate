@@ -72,7 +72,7 @@ async def main():
           // looking at, and stays what is measured.
           const target = layer ? (dg.hasAttribute('data-open')?dg
                                  :sh.hasAttribute('data-open')?sh:rt) : v;
-          return {sk:target.querySelectorAll('[data-skeleton]').length, txt:target.textContent.replace(/\\s+/g,' ').trim().length,
+          return {sk:target.querySelectorAll('[data-skeleton]').length, txt:target.textContent.replace(/[ \\n\\t]+/g,' ').trim().length,
                   notes:target.innerText.match(new RegExp(pattern, 'g'))||[],
                   doc:document.documentElement.scrollWidth,
                   // An overflow clipped by an ancestor is not overflow:

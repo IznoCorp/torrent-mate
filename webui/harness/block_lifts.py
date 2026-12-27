@@ -63,7 +63,7 @@ RUNG = """(title) => {
   const rung = (card?.ladder || []).find(one => one.rung === 'arrived');
   return rung ? {state: rung.state, reason: rung.reason ?? null} : null;
 }"""
-JOURNEY = """() => [...document.querySelectorAll('#sheet[data-open] [data-part="key-value"]')].map(row => row.textContent.replace(/\\s+/g, ' ').trim())"""
+JOURNEY = """() => [...document.querySelectorAll('#sheet[data-open] [data-part="key-value"]')].map(row => row.textContent.replace(/[ \\n\\t]+/g, ' ').trim())"""
 
 
 async def go(page, journal, state):

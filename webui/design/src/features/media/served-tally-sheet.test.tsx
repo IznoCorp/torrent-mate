@@ -114,8 +114,8 @@ describe("the sheet of a show nobody follows prints the served tally", () => {
     expect(text).toContain("|5/6|");
     expect(text).toContain("|1 manquant|"); // french-ok: the rendered chip
     // « Manquants » names the aired episode not held (E09), never E01 — the first of « 1..aired minus held ».
-    expect(text).toContain("Manquants : E09"); // french-ok: the rendered list
-    expect(text).not.toContain("Manquants : E01"); // french-ok: the rendered list
+    expect(text).toContain("Manquants : E09"); // french-ok: the rendered list
+    expect(text).not.toContain("Manquants : E01"); // french-ok: the rendered list
   });
 
   it("278 held of 279 aired reads 99 %, never the 100 % rounding drew", async () => {

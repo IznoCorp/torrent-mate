@@ -56,7 +56,7 @@ async def main():
         await pg.evaluate(CHOOSE, cat["id"])
         await pg.wait_for_timeout(600)
         r = await pg.evaluate("""()=>({shown:document.querySelectorAll('#libitems [data-part="tile"], #libitems [data-part="card"]').length,
-          count:document.querySelector('#libcount')?.textContent.replace(/\\s+/g,' ').trim(),
+          count:document.querySelector('#libcount')?.textContent.replace(/[ \\n\\t]+/g,' ').trim(),
           empty:!!document.querySelector('#libitems [data-part="empty-state"]'),
           coherent:[...document.querySelectorAll('#libitems [data-part="tile"]')].every(t=>{
             const o=(window.__queries.getQueryCache().getAll().filter(q=>q.queryKey[0]==='/api/v1/library/items').sort((l,r)=>r.state.dataUpdatedAt-l.state.dataUpdatedAt)[0]?.state.data?.pages??[]).flatMap(p=>p.items).find(x=>x.title===t.querySelector('[data-part="tile/title"]').textContent); return !!o;})})""")
@@ -68,7 +68,7 @@ async def main():
     await pg.evaluate(CHOOSE, "tv"); await pg.wait_for_timeout(600)
     await pg.evaluate("()=>{const i=document.querySelector('#libq');i.value='dex';i.dispatchEvent(new Event('input',{bubbles:true}));}")
     await pg.wait_for_timeout(350)
-    print("\ncombined (Séries + « dex »):", await pg.evaluate("()=>({n:(window.__queries.getQueryCache().getAll().filter(q=>q.queryKey[0]==='/api/v1/library/items').sort((l,r)=>r.state.dataUpdatedAt-l.state.dataUpdatedAt)[0]?.state.data?.pages??[]).flatMap(p=>p.items).length, titles:(window.__queries.getQueryCache().getAll().filter(q=>q.queryKey[0]==='/api/v1/library/items').sort((l,r)=>r.state.dataUpdatedAt-l.state.dataUpdatedAt)[0]?.state.data?.pages??[]).flatMap(p=>p.items).map(x=>x.title), count:document.querySelector('#libcount').textContent.replace(/\\s+/g,' ').trim()})"))
+    print("\ncombined (Séries + « dex »):", await pg.evaluate("()=>({n:(window.__queries.getQueryCache().getAll().filter(q=>q.queryKey[0]==='/api/v1/library/items').sort((l,r)=>r.state.dataUpdatedAt-l.state.dataUpdatedAt)[0]?.state.data?.pages??[]).flatMap(p=>p.items).length, titles:(window.__queries.getQueryCache().getAll().filter(q=>q.queryKey[0]==='/api/v1/library/items').sort((l,r)=>r.state.dataUpdatedAt-l.state.dataUpdatedAt)[0]?.state.data?.pages??[]).flatMap(p=>p.items).map(x=>x.title), count:document.querySelector('#libcount').textContent.replace(/[ \\n\\t]+/g,' ').trim()})"))
     await shot(pg, "filters")
     print("\nJS errors:", errs or "none")
     print("VERDICT:", "filters filter, and the parts sum to the whole" if not ko and not errs else f"remaining: {ko}")

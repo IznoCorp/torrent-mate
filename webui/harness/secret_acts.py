@@ -51,7 +51,7 @@ SECRETS = """()=>(window.__queries?.getQueryData(['/api/v1/config/secrets']) || 
 
 DIALOG = """()=>{const dialog = document.querySelector('#dlg');
   if (!dialog || !dialog.hasAttribute('data-open')) return null;
-  return {text: dialog.textContent.replace(/\\s+/g, ' ').trim(),
+  return {text: dialog.textContent.replace(/[ \\n\\t]+/g, ' ').trim(),
           actions: [...dialog.querySelectorAll('button')]
             .map((one) => one.textContent.trim())};}"""
 

@@ -115,7 +115,7 @@ PANEL_IN_VIEW = """([start, label]) => {
 PANEL_READ = """() => {
   const sheet = document.querySelector('#sheet');
   if (!sheet || !sheet.hasAttribute('data-open')) return null;
-  const text = sheet.innerText.replace(/\\s+/g, ' ').trim();
+  const text = sheet.innerText.replace(/[ \\n\\t]+/g, ' ').trim();
   const actions = [...sheet.querySelectorAll('[data-part="sheet/action"]')];
   return {
     text,

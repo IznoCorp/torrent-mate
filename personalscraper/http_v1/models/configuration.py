@@ -69,26 +69,14 @@ class SettingModel(ContractModel):
             "raw": setting.raw,
             "written": setting.written,
         }
-        if setting.precision is not None:
-            fields["precision"] = setting.precision
-        if setting.minimum is not None:
-            fields["minimum"] = setting.minimum
-        if setting.maximum is not None:
-            fields["maximum"] = setting.maximum
-        if setting.exclusive_minimum is not None:
-            fields["exclusive_minimum"] = setting.exclusive_minimum
-        if setting.exclusive_maximum is not None:
-            fields["exclusive_maximum"] = setting.exclusive_maximum
-        if setting.whole:
-            fields["integer"] = True
-        if setting.required:
-            fields["required"] = True
-        if setting.absolute:
-            fields["absolute"] = True
+        for name in ("precision", "minimum", "maximum", "exclusive_minimum", "exclusive_maximum", "fallback"):
+            if (stated := getattr(setting, name)) is not None:
+                fields[name] = stated
+        for name, holds in (("integer", setting.whole), ("required", setting.required), ("absolute", setting.absolute)):
+            if holds:
+                fields[name] = True
         if setting.choices is not None:
             fields["choices"] = list(setting.choices)
-        if setting.fallback is not None:
-            fields["fallback"] = setting.fallback
         return cls(**fields)
 
 

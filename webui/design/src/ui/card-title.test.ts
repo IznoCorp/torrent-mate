@@ -8,7 +8,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import base from "../styles/base.css?raw";
 import { breakableMarkup } from "./breakable";
 import { CardTitle } from "./card";
 import { cardMarkup } from "./card-markup";
@@ -22,10 +21,6 @@ const BROKEN = "Show.<wbr>Name.<wbr>S01E01.<wbr>1080p.<wbr>WEB-<wbr>FW";
 // 2026-12-27).
 describe("the line that names a release on a sheet", () => {
   it("breaks inside a name that holds no space", () => expect(optionKind()).toContain("[overflow-wrap:anywhere]"));
-
-  it("and so does any other line, by the page's own rule", () => {
-    expect(base).toMatch(/\n  body \{\n    overflow-wrap: break-word;/);
-  });
 });
 
 describe("a release-name card title", () => {

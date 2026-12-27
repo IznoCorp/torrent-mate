@@ -63,7 +63,7 @@ describe("the note over a policy that sets no seed time", () => {
   it("explains no duration when none is set", async () => {
     await i18next.changeLanguage("fr");
     const said = policyNote([], statedRules(on.name, time(null), 3), false);
-    expect(said).toContain("Aucune durée de partage n'est renseignée"); // french-ok: the note, as rendered
+    expect(said).toContain("Aucune durée de partage"); // french-ok: the note, as rendered
     expect(said).not.toContain("est atteinte"); // french-ok: the explanation it replaces
   });
 

@@ -413,9 +413,7 @@ def remove_items(
             raise
     for item_id in removed:
         if journal is not None:
-            journal.record(
-                op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor, detail=INDEX_ONLY_DETAIL
-            )
+            journal.record(op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor, detail=INDEX_ONLY_DETAIL)
         log.info("app.library.delete_row_removed", item_id=item_id, actor=actor)
     return len(removed)
 

@@ -83,7 +83,7 @@ describe("a setting that takes a value among few", () => {
 describe("a schedule emptied", () => {
   it("reads as the default schedule on its row, never as one not set", () => {
     expect(settingSaid(CRON, null)).toBe("horaire par défaut (toutes les heures, à la 20ᵉ minute)"); // french-ok: the rendered row
-    expect(settingSaid(CRON, CRON.raw)).toBe("tous les jours à 04 h 05"); // french-ok: the rendered row
+    expect(settingSaid(CRON, CRON.raw)).toBe("chaque jour à 04 h 05"); // french-ok: the rendered row
   });
 });
 
@@ -98,7 +98,7 @@ describe("the panel « Critères de classement »", () => {
   });
 });
 
-describe("« VF »", () => {
+describe("« VF »", () => {
   it("is described with the same words by the quality profile and by the setting", () => {
     const tokens = "VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH";
     const notes = i18next.getResource("fr", "translation", "settings.notes") as Record<string, string>;

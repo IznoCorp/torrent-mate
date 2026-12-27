@@ -46,6 +46,28 @@ function placeholders(leaf: Leaf): string[] {
 const FR_LEAVES = leaves(FR, "");
 const EN_LEAVES = new Map(leaves(EN, ""));
 
+// A MARK ALONE AT THE HEAD OF A LINE is what an ordinary space before it gives a phone (preprod reading, 2026-12-27):
+// French sets a space before « : ; ! ? » and inside its quotation marks, and that space is never a place to cut a line.
+describe("the punctuation of both catalogues", () => {
+  it("is bound to its word by a no-break space", () => {
+    const cut = Object.entries({ fr: FR_LEAVES, en: [...EN_LEAVES] }).flatMap(([language, all]) =>
+      all.flatMap(([path, leaf]) => texts(leaf).filter((text) => / [:;!?»]|« /.test(text)).map(() => `${language}:${path}`)));
+
+    expect(cut).toEqual([]);
+  });
+});
+
+// A MARK ALONE AT THE HEAD OF A LINE is what an ordinary space before it gives a phone (preprod reading, 2026-12-27):
+// French sets a space before « : ; ! ? » and inside its quotation marks, and that space is never a place to cut a line.
+describe("the punctuation of both catalogues", () => {
+  it("is bound to its word by a no-break space", () => {
+    const cut = Object.entries({ fr: FR_LEAVES, en: [...EN_LEAVES] }).flatMap(([language, all]) =>
+      all.flatMap(([path, leaf]) => texts(leaf).filter((text) => / [:;!?»]|« /.test(text)).map(() => `${language}:${path}`)));
+
+    expect(cut).toEqual([]);
+  });
+});
+
 // THE LEAVES THAT READ THE SAME IN BOTH LANGUAGES, each family for its reason. Anything else equal
 // to its French is a French value copied into the English catalogue — an English reader would meet
 // it as French. A leaf that has since been translated must leave the list.

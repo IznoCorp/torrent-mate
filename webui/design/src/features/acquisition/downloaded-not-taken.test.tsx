@@ -56,7 +56,7 @@ function cardOf(reason: string): QueueCard {
 }
 
 /** The words a markup draws, tags out. */
-const words = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const words = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ");
 
 /** The markup of a component, French. */
 function markup(element: ReturnType<typeof createElement>): string {
@@ -67,7 +67,7 @@ function markup(element: ReturnType<typeof createElement>): string {
 describe.each(["kept_for_seeding", "not_own"] as const)("a download complete the triage leaves alone (%s)", (reason) => {
   const card = cardOf(reason);
 
-  it("is a card of « À traiter », never of « En cours »", () => {
+  it("is a card of « À traiter », never of « En cours »", () => {
     const queue = { blocked: [card], arrivals: [], inFlight: [] };
     expect(todoCards(queue)).toEqual([card]);
     expect(inFlightCards(queue)).toEqual([]);
@@ -119,7 +119,7 @@ describe("the sheet of a film downloaded and never taken", () => {
     expect(said).not.toContain(` ${fr.screens.media.acquisitionInFlight} `);
   });
 
-  it("leads to its card to read why, never « Ajouter » nor « en cours »", () => {
+  it("leads to its card to read why, never « Ajouter » nor « en cours »", () => {
     const html = markup(createElement(MediaDetails,
       { ...acts, acquiring: true, acquisitionLeft: true, acquisitionPanel: "journey:acquisition:7" }));
     expect(html).toContain('data-panel="journey:acquisition:7"');
