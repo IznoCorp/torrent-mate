@@ -30,7 +30,7 @@ import i18next from "i18next";
 import fr from "../../i18n/fr.json";
 import { type Setting } from "../../features/settings/types";
 import { savedFile } from "../../lib/setting-files";
-import { scheduleInWords, settingInWords } from "../../lib/setting-words";
+import { scheduleInWords, settingInWords, withoutValue } from "../../lib/setting-words";
 
 /**
  * One of the settings' tables, in the interface's language.
@@ -41,7 +41,7 @@ import { scheduleInWords, settingInWords } from "../../lib/setting-words";
  * @param table Which table.
  * @returns It, the French one when the resources are not loaded.
  */
-function words(table: "labels" | "notes" | "subjects" | "units" | "emptied" | "withoutValue"): Record<string, string> {
+function words(table: "labels" | "notes" | "subjects" | "units" | "emptied"): Record<string, string> {
   const held = i18next.getResource?.(i18next.resolvedLanguage ?? i18next.language, "translation", `settings.${table}`);
   return (held as Record<string, string> | undefined) ?? fr.settings[table];
 }
@@ -210,9 +210,7 @@ export function settingSaid(setting: Setting, value: unknown, whole = false): st
   if (setting.type === "schedule" && setting.fallback !== undefined && (value === null || value === undefined || value === "")) {
     return i18next.t("settingValue.defaultScheduleNamed", { words: scheduleInWords(setting.fallback) });
   }
-  // A SETTING EMPTIED ON PURPOSE says what that does: « aucune valeur » read as a threshold nobody had set, over an
-  // alert that was switched off.
-  const none = value === null ? entryWords(words("withoutValue"), setting.key) : undefined;
+  const none = value === null ? withoutValue(setting.key) : undefined;
   return none ?? settingInWords(setting.type, valueWord(setting.key, value), setting.precision, whole);
 }
 
@@ -257,7 +255,7 @@ export function emptiedNote(key: string): string | undefined {
  * @param key The setting's key.
  * @returns The sentence, or undefined.
  */
-export function entryWords(notes: Record<string, string>, key: string): string | undefined {
+function entryWords(notes: Record<string, string>, key: string): string | undefined {
   if (notes[key] !== undefined) return notes[key];
   const segments = keySegments(key);
   // A GENRE TABLE'S ENTRIES say what their table says.
