@@ -13,7 +13,7 @@
 // the interface's own store; the cache owns every one of them now.
 import { useInfiniteQuery, useQuery, type Query, type QueryClient } from "@tanstack/react-query";
 import { HELD, read, send } from "../../lib/query-client";
-import { neverHeldWords } from "../../lib/unsent-words";
+import { deletionFailureWords, isDeletionRefused } from "../../lib/unsent-words";
 import { toast } from "../../lib/shell-doors";
 import type { MediaRef } from "../../lib/membership";
 import { holdFilesRead, releaseFilesRead } from "../../lib/media-files";
@@ -263,12 +263,16 @@ export function installLibraryDelete(queryClient: QueryClient): void {
         media: doomed.map((one) => (one.folders === undefined ? one.ref : { ...one.ref, folders: one.folders })),
       });
     } catch (refusal) {
-      // THE REFUSAL IS SAID, in the interface's words for its code: nothing
-      // went, and nothing left the screen.
-      // NO ANSWER AT ALL is not a refusal: the delete is never held (`lib/write-holding.ts`), so it
-      // was not sent, and the words say so.
-      toast?.show({ message: neverHeldWords(refusal, "verbs.library.deleteRefused") });
+      // THE REFUSAL IS SAID, in the interface's words for its code, and that nothing went.
+      // A BREAKDOWN, OR NO ANSWER AT ALL, is not a refusal: the delete may have been carried out. The words say
+      // that it is not known and to look again, and everything there is to look at is read again.
+      toast?.show({ message: deletionFailureWords(refusal, "verbs.library.deleteRefused") });
       void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
+      if (!isDeletionRefused(refusal)) {
+        void queryClient.invalidateQueries({ queryKey: ["/api/v1/media"] });
+        void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/membership"] });
+        void queryClient.invalidateQueries({ queryKey: libraryIncompleteQuery.queryKey });
+      }
       letGo(held);
       return null;
     }

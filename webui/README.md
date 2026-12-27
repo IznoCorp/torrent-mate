@@ -287,7 +287,7 @@ and every action follows from that, which is what makes the panel reached from a
 gallery identical to the panel reached from a card, by construction rather than
 by vigilance.
 
-An element states **which** panel it addresses (`data-panel="media:<title>"`) and
+An element states **which** panel it addresses (`data-panel="media:<kind>:<provider>:<id>"`) and
 never how to build it. Addressing it by list index is forbidden: an index belongs
 to the list on screen rather than to the medium, so it means something different
 in each lens, and a numeric title (« 1917 ») read as an index opens the panel of

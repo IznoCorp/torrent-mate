@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -104,11 +104,14 @@ class _World:
         """
         (self.config_dir / "schedules.json5").write_text(json.dumps({"schedules": schedules}), encoding="utf-8")
 
-    def restarted(self, environment: Environment = Environment.STAGING) -> Scheduler:
+    def restarted(
+        self, environment: Environment = Environment.STAGING, first_fills: dict[JobId, Callable[[], bool]] | None = None
+    ) -> Scheduler:
         """A scheduler as a process just started builds it.
 
         Args:
             environment: The environment whose catalogue it reads.
+            first_fills: What tells whether a job's data is still missing.
 
         Returns:
             The scheduler, which also becomes this world's.
@@ -119,6 +122,7 @@ class _World:
             system_actor=lambda: self.actor,
             schedules=LiveSchedules(self.config_dir, SchedulesConfig(), clock=lambda: self.now),
             environment=environment,
+            first_fills=first_fills,
         )
         return self.scheduler
 
@@ -440,6 +444,57 @@ def test_a_tick_held_up_for_a_few_minutes_still_fires(world: _World) -> None:
     world.tick(_at(2026, 11, 27, 4, 0))
 
     assert world.jobs(_at(2026, 11, 27, 4, 30)) == [JobId.HEALTH_CHECK]
+
+
+def test_a_job_whose_data_is_missing_is_asked_once_soon_after_the_start(world: _World) -> None:
+    """A first deployment at 10:00 does not wait for 06:00 the next day, nor delays the start; its boundary stands."""
+    looked: list[float] = []
+
+    def lacks() -> bool:
+        looked.append(world.now)
+        return True
+
+    world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lacks})
+    assert world.jobs(_at(2026, 11, 27, 10, 0)) == []
+    assert looked == []
+
+    assert world.jobs(_at(2026, 11, 27, 10, 1)) == [JobId.SUGGESTIONS_REFRESH]
+    assert world.jobs(_at(2026, 11, 27, 10, 2)) == []
+    assert len(looked) == 1
+    assert JobId.SUGGESTIONS_REFRESH in world.jobs(_at(2026, 11, 28, 6, 0))
+
+
+def _unreadable() -> bool:
+    """A look whose store cannot be read."""
+    raise OSError("unreadable")
+
+
+@pytest.mark.parametrize("lacks", [lambda: False, _unreadable], ids=["filled", "unreadable"])
+def test_a_job_whose_data_is_there_or_unknown_waits_for_its_time(world: _World, lacks: Callable[[], bool]) -> None:
+    """Nothing is asked outside the boundaries unless the data is known to be missing."""
+    world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lacks})
+    world.tick(_at(2026, 11, 27, 10, 0))
+
+    assert world.jobs(_at(2026, 11, 27, 10, 1)) == []
+
+
+def test_a_job_switched_off_is_not_filled(world: _World) -> None:
+    """The scheduler or the job off: its data stays missing, as it was asked."""
+    world.write({"enabled": True, "jobs": {"suggestions-refresh": {"enabled": False}}})
+    world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lambda: True})
+    world.tick(_at(2026, 11, 27, 10, 0))
+
+    assert world.jobs(_at(2026, 11, 27, 10, 1)) == []
+
+
+def test_a_job_just_asked_at_its_boundary_is_not_asked_twice(world: _World) -> None:
+    """Started a minute before its time, the job's own pass fills what is missing."""
+    world.tick(_at(2026, 11, 27, 5, 0))
+    world.restarted(first_fills={JobId.SUGGESTIONS_REFRESH: lambda: True})
+    world.tick(_at(2026, 11, 27, 5, 59, 30))
+
+    assert world.jobs(_at(2026, 11, 27, 6, 0)) == [JobId.SUGGESTIONS_REFRESH]
+    assert world.jobs(_at(2026, 11, 27, 6, 1)) == []
 
 
 def test_a_saved_cadence_is_followed_within_a_minute(world: _World) -> None:

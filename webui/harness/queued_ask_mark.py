@@ -109,7 +109,7 @@ DRAWN_AS_BUSY = """async ()=>{
 # can be raised on AND that has something to ask for.
 THE_MEDIUM_WITH_A_HOLE = """()=>{
   const drawn = [...document.querySelectorAll('[data-panel]')].map(
-    (one) => one.dataset.panel);
+    (one) => window.__panelNames(one));
   const reachable = (title) => drawn.some(
     (seen) => seen === title || seen.endsWith(":" + title));
   for (const follow of (window.__followActions?.all() || [])) {
@@ -125,8 +125,8 @@ THE_MEDIUM_WITH_A_HOLE = """()=>{
 # so a row something covers FAILS instead of being clicked through.
 RAISE = """(title)=>{
   const row = [...document.querySelectorAll('[data-panel]')].find(
-    (one) => one.dataset.panel === title
-          || one.dataset.panel.endsWith(":" + title));
+    (one) => window.__panelNames(one) === title
+          || window.__panelNames(one).endsWith(":" + title));
   if (!row) return {found: false};
   const box = row.getBoundingClientRect();
   const x = box.left + box.width / 2;

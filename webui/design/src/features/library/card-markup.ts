@@ -8,6 +8,8 @@
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { posterArtwork } from "../../lib/engine-drawing";
+import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { mediumAddress } from "../../lib/medium-address";
 import { cardMarkup } from "../../ui/card-markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 
@@ -21,6 +23,8 @@ export type LibraryCard = {
   poster?: string | null;
   /** The provider identifiers — null for a title no sheet stands behind. */
   ids?: Record<string, number | string> | null;
+  /** What the medium is, which its address names beside its provider's number. */
+  kind?: string | null;
 };
 
 /**
@@ -31,7 +35,7 @@ export type LibraryCard = {
  */
 export function libraryCardMarkup(medium: LibraryCard): string {
   const title = medium.title;
-  const hasSheet = medium.ids != null;
+  const hasSheet = providerAddress(medium.ids) !== null;
   // A LIBRARY FOLDER SERVES NO STAGED FOLDER'S ID (`mediaId`, served-state P2): its `dossier:` panel is named
   // by its title, which the dossier producer resolves as the title interim until an id is served.
   // french-ok: a panel ADDRESS and the non-medium marker, contract values the delegation and R46 read
@@ -43,14 +47,14 @@ export function libraryCardMarkup(medium: LibraryCard): string {
     side: hasSheet
       ? {
           poster: posterArtworkMarkup(posterArtwork(icons, medium.poster, title)),
-          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title }), "data-mediasheet": title },
+          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title }), "data-mediasheet": title, ...identityAttributes(medium.ids, medium.kind) },
         }
       : {
           folderIcon: icons.folder,
           folderLabel: i18next.t("surfaces.card.folder"),
           attributes: { "aria-label": i18next.t("surfaces.card.folderActions", { title }), "data-panel": folderAddress },
         },
-    body: { "data-panel": hasSheet ? `media:${title}` : folderAddress },
+    body: { "data-panel": hasSheet ? mediumAddress(title, medium) : folderAddress },
     subtitle: medium.secondaryLine,
     overview: medium.overview ?? undefined,
     fraction: medium.f,

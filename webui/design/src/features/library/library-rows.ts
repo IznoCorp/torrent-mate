@@ -24,6 +24,8 @@ import type { LibraryRow } from "./types";
 import { swipeAction } from "../../ui/variants";
 import { heldRights } from "../../lib/account";
 import { libraryLine } from "./card-markup";
+import { identityAttributes } from "../../lib/held-identity";
+import { mediumAddress } from "../../lib/medium-address";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
 /** A row of the listing: the title, the line under it and, where the medium has one, its synopsis. */
@@ -66,8 +68,8 @@ export function libraryTileMarkup(reference: EngineDrawing, row: Row, index: num
       "data-tile": index,
       ...(selMode
         ? { "aria-pressed": key !== undefined && selected.has(key), "data-selected-title": row.title, "data-selected-ref": key }
-        : { "data-mediasheet": row.title }),
-      "data-panel": `media:${row.title}`,
+        : { "data-mediasheet": row.title, ...identityAttributes(row.ids, row.kind) }),
+      "data-panel": mediumAddress(row.title, row),
     },
   });
 }
@@ -104,7 +106,7 @@ export function libraryRowMarkup(
       },
     });
   }
-  const card = libraryCardMarkup({ title: row.title, secondaryLine: libraryLine(row), overview: row.overview, poster: row.poster, ids: row.ids });
+  const card = libraryCardMarkup({ title: row.title, secondaryLine: libraryLine(row), overview: row.overview, poster: row.poster, ids: row.ids, kind: row.kind });
   // THE SWIPE DELETES, so it is offered to an account that may delete (§ 17):
   // without `library.delete` the row is the card alone.
   if (!heldRights().holds("library.delete")) return card;

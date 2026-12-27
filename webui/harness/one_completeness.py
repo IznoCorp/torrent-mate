@@ -30,7 +30,9 @@ READ = """(args) => {
                                  : document.querySelector('[data-part="screen"][data-open][data-key^="mediaSheet:"]');
   const seasons = [...(root?.querySelectorAll('[data-part="season"] summary') ?? [])]
     .map((summary) => summary.textContent.replace(/\\s+/g, ' ').trim());
-  const answer = follow ? window.__queries.getQueryData(['/api/v1/acquisition/followed', follow, 'completeness']) : null;
+  // THE READ OF THAT TITLE, whichever follow's key it is held under.
+  const answer = follow ? window.__queries.getQueriesData({queryKey: ['/api/v1/acquisition/followed', follow, 'completeness']})
+    .map(([, held]) => held).find((held) => held) : null;
   const calls = window.__mocks.answered().filter((call) => call.operationId === 'readFollowCompleteness')
     .map((call) => call.path + ' ' + call.status);
   return {seasons, answer, calls};

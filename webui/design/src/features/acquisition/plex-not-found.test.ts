@@ -44,6 +44,7 @@ vi.mock("../../lib/account", () => ({
   heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
 }));
 vi.mock("../../lib/queue", () => ({
+  heldCardWhere: (_held: unknown, which: (one: QueueCard) => boolean) => (held.cards as QueueCard[]).find(which),
   queueKey: (scenario: string) => ["queue", scenario],
   queueNow: () => ({ takeable: [], blocked: [], stuck: [] }),
   useStaging: () => ({ data: { stuck: [], moving: [], settled: held.cards } }),

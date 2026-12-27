@@ -18,8 +18,8 @@
 // `ui/panel/contract`'s open union, which is not a feature import — invariant 7
 // holds.
 import i18next from "i18next";
-import { asMediaKind, heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
-import { membershipQuery } from "../../lib/membership";
+import { asMediaKind, heldMedium, providerAddress, type MediaKind } from "../../lib/held-identity";
+import { membershipByRefQuery, membershipQuery, refOfKey } from "../../lib/membership";
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
@@ -29,7 +29,7 @@ import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
-import { followFacts, followOf, identityOf, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
+import { followFacts, followOf, identityOf, membershipOf, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
 import { DECISIONS_QUERY } from "./decision-queries";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import { actOffered, offeredActs } from "./act-rights";
@@ -37,7 +37,8 @@ import { requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
-import { mediumAddress, sheetOfSubject, targetOfSubject } from "./medium-address";
+import { mediumAddress, mediumOfSubject } from "../../lib/medium-address";
+import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
@@ -156,7 +157,6 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
  */
 function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> } | null {
   if (sharedQueryClient === undefined) return null;
-  const { title } = target;
   const followed = sharedQueryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
   const follow = followOf(target, followed);
   const held = identityOf(target);
@@ -169,9 +169,11 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   }
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
-  const completeness = completenessQuery(title);
-  const followedHere = follow !== undefined;
-  if (followedHere && sharedQueryClient.getQueryData(completeness.queryKey) === undefined) return completeness;
+  // UNDER THE FOLLOW'S OWN TITLE, where the facts and the season block read it.
+  if (follow !== undefined) {
+    const completeness = completenessQuery(follow.title, followKeyOf(follow));
+    if (sharedQueryClient.getQueryData(completeness.queryKey) === undefined) return completeness;
+  }
   // AND THE SHEET, FOR A SERIES THOSE READS GAVE NO SEASON (row 786): its catalogue is what the media screen
   // says of the same series, so the panel reads the same source before it says what is known. Asked of the
   // facts, never re-derived: the note this read feeds and the wait for it stand on one derivation.
@@ -273,7 +275,7 @@ function followPanel(
     poster: {
       t: follow.title,
       k: follow.kind,
-      source: follow.poster ?? (target.card !== undefined ? target.card.poster : identityOf(target) === null ? null : heldIdentity(title)?.poster),
+      source: follow.poster ?? identityOf(target)?.poster ?? target.card?.poster,
       ...(facts.hasSheet ? {} : { folder: translate("surfaces.card.folder") }),
     },
     // AN EPISODE COUNT NOBODY HAS is not printed: « Série · — épisodes » said a figure was missing
@@ -380,32 +382,51 @@ function sharedNeeds(): PanelNeed[] {
 }
 
 /**
- * A read that lands what a panel's subject resolves to, and the membership of the title it names.
+ * Whether the membership a card's panel states is held, for the card as it is served now.
  *
- * THE TITLE IS KNOWN ONLY ONCE THE ID IS RESOLVED, so the membership read — exact and per title —
- * cannot be a fixed need: this read resolves the id against the served answer it names, then asks
- * the membership of what it found. The producer itself resolves again from the cache, never from
- * this answer.
+ * Args:
+ *     which: What tells the card its address names.
+ *
+ * Returns:
+ *     True when it is held, and when no held answer serves the card: there is then no membership to ask for.
+ */
+function membershipHeld(which: (card: QueueCard) => boolean): boolean {
+  const client = sharedQueryClient;
+  if (client === undefined) return true;
+  const card = heldCardWhere((key) => client.getQueryData(key as unknown[]), which);
+  return card === undefined || client.getQueryData(membershipOf({ title: card.title, own: which, card }).queryKey) !== undefined;
+}
+
+/**
+ * A read that lands the card a panel's subject names, and the membership of its medium.
+ *
+ * THE MEDIUM IS KNOWN ONLY ONCE THE CARD IS SERVED, so the membership read cannot be a fixed need:
+ * this read resolves the id against the served answer it names, then asks the membership of what it
+ * found. The producer itself resolves again from the cache, never from this answer.
  *
  * Args:
  *     key: The read's cache key, the address it resolves.
- *     resolve: What finds the medium's title, the served answers read.
+ *     which: What tells the card the id names.
  *
  * Returns:
  *     The need.
  */
-function resolvedNeed(key: readonly unknown[], resolve: () => Promise<string | undefined>): PanelNeed {
+function cardNeed(key: readonly unknown[], which: (card: QueueCard) => boolean): PanelNeed {
   return {
     queryKey: ["panel-subject", ...key],
     queryFn: async () => {
-      const title = await resolve();
-      if (title !== undefined) await sharedQueryClient?.ensureQueryData(membershipQuery(title));
-      return title ?? null;
+      const card = await servedCardWhere(which);
+      if (card === undefined) return null;
+      const query: PanelNeed = membershipOf({ title: card.title, own: which, card });
+      await sharedQueryClient?.ensureQueryData(query);
+      return card.title;
     },
     // AN ID NO SERVED ANSWER CARRIED YET IS ASKED AGAIN at the next open (the auditor's round 2 on
     // torrent-mate#1416, answer b): a null kept for the session left the card served later unopenable, its title's
-    // membership never asked. A resolved title stands, as every read does until a mutation moves it.
-    staleTime: (query) => (query.state.data === null ? 0 : Infinity),
+    // membership never asked. A resolved title stands, as every read does until a mutation moves it — SO LONG AS THE
+    // MEMBERSHIP OF THE CARD SERVED NOW IS HELD: a card identified since, or retitled, is another medium's question,
+    // and its panel opened no more.
+    staleTime: (query) => (query.state.data === null || !membershipHeld(which) ? 0 : Infinity),
   };
 }
 
@@ -467,16 +488,22 @@ function cardTarget(which: (card: QueueCard) => boolean, cache: PanelCache): Med
 }
 
 registerProducer("follow", {
+  // A VERDICT THAT LANDS WHILE THE PANEL IS OPEN IS DRAWN: reopened after the quality screen, it stayed on
+  // « Vérification en cours » though the server had answered.
+  followsEvents: true,
   produce: (key, cache) => {
     const target = followTarget(key, cache);
     return target === null ? null : followPanel("follow:" + key, target, cache);
   },
-  // THE FOLLOWS, AND THE MEMBERSHIP OF THE TITLE THE KEY NAMES — exact and per title, so the kind's needs
-  // are a function of the subject, which takes the panel out of the boot's prefill by construction.
+  // THE FOLLOWS, AND THE MEMBERSHIP OF THE MEDIUM THE KEY NAMES — exact, so the kind's needs are a
+  // function of the subject, which takes the panel out of the boot's prefill by construction.
   // AND THE SCHEDULER'S NEXT SEARCH, which names the hour a found release is taken at anyway.
   // AND THE QUEUE AND THE STAGING its cards are served in: the journey « Voir le parcours » opens is a card's.
-  needs: (key) => [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(), resolvedNeed(["follow", key], async () =>
-    followOfKey(key, await sharedQueryClient?.ensureQueryData(followsQuery()))?.title)],
+  needs: (key) => {
+    const ref = refOfKey(key);
+    return [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
+      ...(ref === null ? [] : [membershipByRefQuery(ref)])];
+  },
   // HELD WHEN A SERVED FOLLOW CARRIES THE KEY: never a title, which no longer opens a follow (ruling).
   holds: (key, cache) => {
     const followed = cache.held<Follow[]>(followsQuery().queryKey);
@@ -490,15 +517,15 @@ const LIBRARY_LISTING = "/api/v1/library/items";
 
 /** A page of the library listing, as its infinite read holds it. */
 type LibraryListing = {
-  pages?: { items?: { title: string; ids?: Record<string, unknown> | null; kind?: string | null; year?: number | null }[] }[];
+  pages?: { items?: { title: string; ids?: Record<string, string | number> | null; kind?: string | null; year?: number | null }[] }[];
 };
 
 /**
  * The target of a library folder's `dossier:` panel, named by its title — the library serves a folder no id.
  *
- * THE TITLE FALLBACK, AND THE ONLY ONE (auditor, 2026-12-23). A library card that names no medium (no provider
- * ids) addresses `dossier:<title>`, because the contract serves no id for a library folder; a staged card is
- * never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
+ * THE TITLE FALLBACK, AND THE ONLY ONE (auditor, 2026-12-23). A library card that names no medium (no TVDB nor
+ * TMDB id: the card's own test) addresses `dossier:<title>`, because the contract serves no id for a library
+ * folder; a staged card is never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
  * ID (row 704): the card addresses that id and this function is deleted.
  *
  * TWO FOLDERS OF ONE TITLE OPEN NO FOLDER'S PANEL: the title cannot say which one was tapped, and opening the
@@ -518,7 +545,7 @@ function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
   const folders = listings.map((listing) =>
     ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
       .flatMap((page) => page.items ?? [])
-      .filter((row) => row.title === title && row.ids == null));
+      .filter((row) => row.title === title && providerAddress(row.ids) === null));
   const most = Math.max(0, ...folders.map((rows) => rows.length));
   if (most > 1) return "ambiguous";
   const row = folders.find((rows) => rows.length === 1)?.[0];
@@ -548,6 +575,7 @@ function ambiguousFolderPanel(title: string): PanelDescriptor {
 
 for (const [kind, which] of Object.entries(CARD_KINDS)) {
   registerProducer(kind, {
+    followsEvents: true,
     produce: (id, cache) => {
       const target = cardTarget(which(id), cache);
       if (target !== null) return followPanel(`${kind}:${id}`, target, cache);
@@ -558,7 +586,7 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
     },
     // THE QUEUE AND THE STAGING the card is served in, and the membership of the title it names.
     needs: (id) => [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
-      resolvedNeed([kind, id], async () => (await servedCardWhere(which(id)))?.title)],
+      cardNeed([kind, id], which(id))],
     // HELD WHEN A SERVED CARD CARRIES THE ID.
     holds: (id, cache) => {
       if (cache.held(currentQueueQuery().queryKey) === undefined || cache.held(currentStagingQuery().queryKey) === undefined)
@@ -568,13 +596,33 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
   });
 }
 
+/**
+ * The target a bare title names: a card that serves no id.
+ *
+ * A CARD NOBODY IDENTIFIED HAS NO IDENTITY: a medium that shares its title elsewhere is another one, and lends it
+ * neither its sheet nor its acts.
+ *
+ * Args:
+ *     title: The title.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The target.
+ */
+function namedByTitle(title: string, cache: PanelCache): MediumTarget {
+  const target = titleTarget(title);
+  const card = heldCardWhere(cache.held, target.own);
+  return card !== undefined && card.ids == null ? { ...target, identity: { ids: null, kind: card.kind ?? "" } } : target;
+}
+
 registerProducer("media", {
-  // A MEDIUM A TAP NAMES BY ITS TITLE ALONE — a library card, a follows tile, a card that serves no id — and
-  // an ADDRESS names by its kind and provider id (`medium-address.ts`). ITS ADDRESS IS ITS FOLLOW'S where it
-  // shows a served follow, else its medium's: a reload reopens exactly what was drawn.
+  followsEvents: true,
+  // A MEDIUM NAMED BY ITS KIND AND PROVIDER ID (`lib/medium-address.ts`) — a library card, a follows tile — and,
+  // where a card serves no id at all, by its title. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow,
+  // else its medium's: a reload reopens exactly what was drawn.
   produce: (subject, cache) => {
-    const target = sheetOfSubject(subject) === null
-      ? titleTarget(subject)
+    const target = mediumOfSubject(subject) === null
+      ? namedByTitle(subject, cache)
       : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
     return target === null ? null : followPanel(
       (facts) => {
@@ -589,19 +637,20 @@ registerProducer("media", {
   // FOLLOWS. Without the second, a panel typed onto any page but the
   // Médiathèque waits for an identity nobody asks for: no « Voir la fiche »,
   // owned cells from a threshold, initials for a poster (R176).
-  // AND WHAT THE LIBRARY HOLDS OF THIS VERY TITLE: the membership read is
+  // AND WHAT THE LIBRARY HOLDS OF THIS VERY MEDIUM: the membership read is
   // exact and per subject, so the kind's needs are a function of it — which
   // takes the follow panel out of the boot's prefill by construction, and its
-  // first open about any title goes down the deferred path.
-  // AND THE SHEET OF A MEDIUM NAMED BY ITS IDS, which says its title.
+  // first open about any medium goes down the deferred path.
+  // AND ITS SHEET, which says its title where no list held does (a reload).
   needs: (subject) => {
-    const named = sheetOfSubject(subject);
+    const named = mediumOfSubject(subject);
+    const ref = named === null ? null : refOfKey(`${named.provider}:${named.id}`);
     return [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
-      ...(named === null ? [membershipQuery(subject)] : [named.sheet, resolvedNeed(["media", subject], async () => {
-        const title = (await sharedQueryClient?.ensureQueryData(named.sheet))?.title;
-        return typeof title === "string" && title !== "" ? title : undefined;
-      })])];
+      ...(named === null || ref === null ? [membershipQuery(subject)] : [
+        membershipByRefQuery(ref),
+        ...(heldMedium(named) === null ? [mediaSheetQuery(named.provider, named.id, named.kind)] : []),
+      ])];
   },
-  // HELD ONCE ITS SHEET ANSWERS, for an address of ids; a title is held by no address (ruling).
+  // HELD ONCE A LIST OR ITS SHEET SAYS IT, for an address of ids; a title is held by no address (ruling).
   holds: (subject, cache) => targetOfSubject(subject, undefined, cache) !== null,
 });

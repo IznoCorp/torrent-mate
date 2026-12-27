@@ -116,3 +116,20 @@ describe("two writes about one thing, the network gone", () => {
     expect(outbox.outboxDepth()).toBe(2);
   });
 });
+
+describe("what waits for the kept writes to leave", () => {
+  it("is told once, and only when nothing is kept any more", async () => {
+    const { send, outbox } = await layer();
+    const { onceHeldSent } = await import("../lib/query-client");
+    const told = vi.fn();
+    await send("POST", "/api/v1/acquisition/followed", { title: "Matrix", kind: "movie" });
+    onceHeldSent(told);
+    await send("PATCH", "/api/v1/acquisition/followed/tvdb:1", { status: "disabled" });
+    await outbox.departAll();
+    expect(told).not.toHaveBeenCalled();
+
+    offline = false;
+    await outbox.departAll();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+});

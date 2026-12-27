@@ -24,6 +24,7 @@ vi.mock("./queries", () => ({
     data: { pages: [{ total: held.total, items: Array.from({ length: held.items }, (_, index) => ({ index })) }] },
   }),
 }));
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true }) }));
 // A REAL SERVER, never the maquette's sample: the sentence about the sample is not drawn.
 vi.mock("../../lib/mock-sample", () => ({ readsTheMocksSample: () => false }));
 

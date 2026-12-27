@@ -102,7 +102,7 @@ FOLLOWS = """()=>(window.__followActions?.all() || []).map(
 # The follow must also be drawn on this page, or no finger could reach it.
 THE_MEDIUM_WITH_A_HOLE = """()=>{
   const drawn = [...document.querySelectorAll('[data-panel]')].map(
-    (one) => one.dataset.panel);
+    (one) => window.__panelNames(one));
   const reachable = (title) => drawn.some(
     (seen) => seen === title || seen.endsWith(":" + title));
   for (const follow of (window.__followActions?.all() || [])) {
@@ -142,8 +142,8 @@ RUN_THE_PIPELINE = """async()=>{
 # question from « is the node in the tree ».
 AIM_AT_THE_ROW = """(title)=>{
   const row = [...document.querySelectorAll('[data-panel]')].find(
-    (one) => one.dataset.panel === title
-          || one.dataset.panel.endsWith(":" + title));
+    (one) => window.__panelNames(one) === title
+          || window.__panelNames(one).endsWith(":" + title));
   if (!row) return {found: false};
   const box = row.getBoundingClientRect();
   const x = box.left + box.width / 2;

@@ -149,7 +149,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // folder, its follow after the provider, and the address names the id both carry.
   const follow = followOf(follows, title, { [provider]: id, ...(sheet?.ids ?? {}) });
   const followedTitle = follow?.title ?? null;
-  const completenessRead = useFollowCompleteness(followedTitle);
+  const completenessRead = useFollowCompleteness(follow);
   const servedStates = followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined;
   const sorted = (followedTitle !== null && completenessRead.data !== undefined
     ? completenessHeld(completenessRead.data)

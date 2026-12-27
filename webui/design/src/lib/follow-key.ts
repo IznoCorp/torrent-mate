@@ -10,7 +10,7 @@
 // subject and a verb's value carry nothing else. The title is crossed to the key
 // at the act's door, here, from what the cache already knows (a follow, then any
 // landed answer carrying the identity) and from the follows' own read otherwise.
-import { asMediaKind, heldIdentity, type MediaKind } from "./held-identity";
+import { asMediaKind, differentMedia, heldIdentity, type MediaKind } from "./held-identity";
 import { mediaRefOf, refKey } from "./membership";
 import { read } from "./query-client";
 import { baseTitle } from "./titles";
@@ -62,7 +62,7 @@ export function followSegment(key: string): string {
  * THE CACHE FIRST, because the surface that drew the title drew it from a read
  * that landed and that read carries the identity; the follows' read otherwise (a
  * panel opened from an address, before any list has landed). A title no read
- * identifies has no key, and the act that needed it does not leave.
+ * identifies, or that two media share, has no key, and the act that needed it does not leave.
  *
  * @param title The title a surface drew the medium under.
  * @returns `provider:providerId`, or null when nothing identifies that title.
@@ -73,6 +73,8 @@ export async function followKeyOfTitle(title: string): Promise<string | null> {
   if (cached !== null) return cached;
   const base = baseTitle(title);
   const follows = await read<Schemas["Follow"][]>(FOLLOWS_ADDRESS);
-  const follow = follows.find((one) => one.title === title) ?? follows.find((one) => baseTitle(one.title) === base);
-  return follow === undefined ? null : followKeyOf(follow);
+  const exact = follows.filter((one) => one.title === title);
+  const named = exact.length > 0 ? exact : follows.filter((one) => baseTitle(one.title) === base);
+  // TWO FOLLOWS OF ONE TITLE: it cannot say which, and the act does not leave.
+  return named.length === 0 || named.some((one) => differentMedia(named[0], one)) ? null : followKeyOf(named[0]);
 }

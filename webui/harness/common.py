@@ -624,7 +624,7 @@ async def card_body_of(page, key):
     """The selector of a seed card's body, by the address the served card gives it (served-state P2).
 
     A card carries the ids it serves — its body's `data-panel` is `journey:<journeyId>`,
-    `acquisition:<acquisitionId>` or `media:<title>` — and the harness names its seeds by key
+    `acquisition:<acquisitionId>` or `media:<kind>:<provider>:<id>` — and the harness names its seeds by key
     (« Silo|S03 »): the address is read off the served card that key names, never composed here.
 
     Args:

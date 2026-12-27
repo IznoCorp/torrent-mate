@@ -35,8 +35,7 @@ import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldR
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
-import { settledDecisionOf } from "./decision-block";
-import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { identityTarget } from "../../lib/held-identity";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
 import { failureInWords } from "../../lib/reasons";
@@ -138,13 +137,16 @@ const REMOVED_LINE: Readonly<Record<string, string>> = {
  * THE DOWNLOAD IS STILL FILED: a completed torrent opens its tunnel whatever its follow
  * (`app/tunnels/arrivals.py` `_torrent_tunnel`). A closed journey says its closure instead, and a download the
  * triage leaves alone (seeding only, or not this instance's) is NOT filed: its sheet says the triage's reason, and
- * « il sera tout de même rangé » would contradict it.
+ * « il sera tout de même rangé » would contradict it. A medium ALREADY FILED is promised nothing either.
  *
  * @param own The sheet's card, if any.
- * @returns The line, or undefined where nobody's asking was removed, the journey is closed, or the triage leaves it.
+ * @param stages The rungs the journey's read answered.
+ * @returns The line, or undefined where nobody's asking was removed, the journey is closed, the triage leaves it, or
+ *     the medium is in the library.
  */
-function removedLine(own: QueueCard | undefined): string | undefined {
+function removedLine(own: QueueCard | undefined, stages: readonly Stage[]): string | undefined {
   if (own === undefined || own.closure != null || leftByTheTriage(own)) return undefined;
+  if ([...stages, ...(own.ladder ?? [])].some((stage) => stage.rung === "shelved" && stage.state === "done")) return undefined;
   const vias = new Set([own.requester?.via, ...(own.requesters ?? []).map((one) => one.via)]);
   const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
   return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
@@ -188,47 +190,29 @@ function decisionOfJourney(decisions: Decisions | undefined, ladderId: string): 
 /**
  * What « Voir la fiche » carries from a journey: the medium's identity, or nothing.
  *
- * A TITLE IS NOT AN ADDRESS (B-616). The sheet is addressed by provider identity
- * (DOIT-11), and a journey's title is the acquisition's — « The Alabama
- * Solution », which the library holds as « The Alabama Solution dans l'enfer de
- * la prison ». Handed the title alone, the crossing asked the cache, found no
- * read naming it, and opened the resolution of « élément inconnu ». So the act
- * carries the identity the journey knows, as a candidate's poster does
- * (B-578): its card's, else the one its decision chose, else what a held read
- * says of that title. Knowing none — a medium left as it was — the act is not
- * offered: never a button that leads nowhere (DOIT-7).
+ * A TITLE IS NOT AN ADDRESS (B-616): two media share one, and a journey's title is the acquisition's, which the
+ * library may hold under another. The identity is the journey's own: its card's, else the one chosen by the
+ * decision that names this journey, or that carries its folder. Knowing none, the act is not offered: never a
+ * button that leads nowhere, or to another medium (DOIT-7).
  *
- * @param title The medium.
- * @param ids Its own card's provider identifiers, when the queue holds it.
+ * @param subject The id the sheet is addressed by.
+ * @param title The medium, or its folder.
+ * @param own The journey's card, when one serves it.
  * @param decisions The decisions read, both lists.
  * @returns The act's target, or null when no identity is known.
  */
 function sheetTarget(
-  title: string,
-  ids: Record<string, string | number | null | undefined> | null | undefined,
-  decisions: Decisions | undefined,
-  kind?: string | null,
+  subject: string, title: string, own: QueueCard | undefined, decisions: Decisions | undefined,
 ): Record<string, string> | null {
-  const known = (held: typeof ids, kindOf?: unknown) => providerAddress(held
-    ? Object.fromEntries(Object.entries(held).filter((entry): entry is [string, string | number] =>
-      entry[1] !== null && entry[1] !== undefined && entry[1] !== ""))
-    : null, kindOf);
-  const settled = settledDecisionOf(decisions, { title });
+  const settled = decisions?.settled.find((one) => one.journeyId === subject || one.folder === title);
   const choice = settled?.choice;
-  const held = heldIdentity(title);
-  // THE KIND comes with the identity it was read beside — the card's, the decision's, the cache's —
-  // because a film and a show can share one provider number (row 533).
-  const address = known(ids, kind)
-    ?? (choice ? providerAddress({ [choice.provider]: String(choice.id) }, settled?.kind) ?? { provider: choice.provider, id: String(choice.id) } : null)
-    ?? known(held?.ids, held?.kind);
-  return address === null
-    ? null
-    : {
-      mediasheet: title,
-      provider: address.provider,
-      "provider-id": address.id,
-      ...(address.kind === undefined ? {} : { kind: address.kind }),
-    };
+  // THE KIND comes with the identity it was read beside — the card's, the decision's — because a film and a show
+  // can share one provider number (row 533).
+  const carried = [
+    identityTarget(own?.ids, own?.kind),
+    choice == null ? {} : identityTarget({ [choice.provider]: String(choice.id) }, settled?.kind),
+  ].find((one) => Object.keys(one).length > 0);
+  return carried === undefined ? null : { mediasheet: title, ...carried };
 }
 
 /**
@@ -379,7 +363,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // folder's PATH, renamed to the medium's own name once identified: printed as « release » it showed a server
   // path (row 836, L3). Where the card names none, the journey says « Parcours de l'acquisition » alone.
   const release = own?.release || null;
-  const toSheet = sheetTarget(title, own?.ids, decisions, own?.kind);
+  const toSheet = sheetTarget(subject, title, own, decisions);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the
   // season has left both tabs, where it went and the sheet.
@@ -398,6 +382,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       };
   // A CLOSED JOURNEY RUNS NOTHING AGAIN (a closure that reopens opens a new one): what it did not reach will not come.
   const closed = own?.closure != null;
+  const removed = removedLine(own, stages);
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -419,7 +404,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.subtitlesAccepted === true
         ? [{ type: "note" as const, text: translate("panels.follow.subtitlesAccepted") }] : []),
       // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
-      ...(removedLine(own) === undefined ? [] : [{ type: "note" as const, text: removedLine(own) as string }]),
+      ...(removed === undefined ? [] : [{ type: "note" as const, text: removed }]),
       // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE SAYS WHY, in its card's own sentence: the waiting rung below
       // reads « en attente », and this line says of what.
       ...(own === undefined || triageWait(own) === null ? []

@@ -14,7 +14,7 @@
 // answers a QUESTION (is it held?) and never reaches a removal: two media may
 // share a title, so a removal is handed the identity its row was drawn with.
 import { read, sharedQueryClient } from "./query-client";
-import { heldIdentity } from "./held-identity";
+import { differentMedia, heldIdentity } from "./held-identity";
 import { baseTitle } from "./titles";
 import type { components } from "../contract/types";
 
@@ -122,10 +122,12 @@ export async function identityOfTitle(title: string): Promise<MediaRef | null> {
       ids: Record<string, string | number> | null;
     }[];
   }>("/api/v1/library/items", new URLSearchParams({ query: base }));
-  const row = page.items.find(
+  const rows = page.items.filter(
     (one) => baseTitle(one.title) === base && one.ids !== null,
   );
-  return row === undefined ? null : mediaRefOf(row.ids, row.kind);
+  // TWO MEDIA OF ONE TITLE: it cannot say which.
+  if (rows.length === 0 || rows.some((one) => differentMedia(rows[0], one))) return null;
+  return mediaRefOf(rows[0].ids, rows[0].kind);
 }
 
 /**

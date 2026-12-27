@@ -20,11 +20,12 @@ import i18next from "i18next";
 import { posterArtwork } from "../../lib/engine-drawing";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { ratingOf } from "../../lib/byte-size";
+import { identityAttributes } from "../../lib/held-identity";
 import { mediumCardMarkup } from "./card-markup";
 import { richTextMarkup } from "./rich-text";
 import { factsLine, reasonPieces } from "./suggestion-words";
 import { posterArtworkMarkup } from "../../ui/poster";
-import { tileMarkup } from "../../ui/tile";
+import { attributesMarkup, tileMarkup } from "../../ui/tile";
 import { commitRowMarkup } from "../../ui/rows";
 import { deckCaption, deckCardFrame, deckHint, deckMeta, deckPoster, deckReason, deckTitle } from "./variants";
 
@@ -92,6 +93,7 @@ export function suggestionTile(suggestion: Suggestion, position: number): string
     attributes: {
       "data-dismissable": position,
       "data-mediasheet": suggestion.title,
+      ...identityAttributes(suggestion.ids, suggestion.kind),
       "data-panel": `sug:${position}`,
     },
   });
@@ -132,7 +134,7 @@ export function deckCard(
         `<span class="${deckHint({ side: "right" })}">${say("notInterested")}</span>`
       : "";
   return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${position}">
-      <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}" aria-label="Fiche de ${escape(suggestion.title)}">
+      <button class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(identityAttributes(suggestion.ids, suggestion.kind))} aria-label="Fiche de ${escape(suggestion.title)}">
         ${poster}
         <span class="cap ${deckCaption()}">
           <span class="t ${deckTitle()}" data-part="deck/title">${escape(suggestion.title)}</span>

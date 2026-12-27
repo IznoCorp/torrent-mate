@@ -453,8 +453,10 @@ export function installFollowActions(queryClient: QueryClient): void {
     setStatus: (key, status) => {
       const before = held();
       if (!before.some(isFollowOf(key))) return Promise.resolve("refused" as const);
-      write(before.map((follow) =>
-        isFollowOf(key)(follow) ? { ...follow, status: status as Follow["status"] } : follow));
+      // A RESUMED FOLLOW IS BEING CHECKED UNTIL THE SERVER SAYS WHERE IT STANDS: the status sent only asks for the
+      // resumption, and « À jour » drawn from it was a verdict nobody had given.
+      const drawn: Follow["status"] = status === "disabled" ? "disabled" : "verifying";
+      write(before.map((follow) => isFollowOf(key)(follow) ? { ...follow, status: drawn } : follow));
       return settle(send("PATCH", `/api/v1/acquisition/followed/${followSegment(key)}`,
                          { status }), before);
     },

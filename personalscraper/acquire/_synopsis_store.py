@@ -16,6 +16,25 @@ from personalscraper.acquire.domain import FollowKind
 type MediumKey = tuple[str, str, str]
 
 
+def settled_media(conn: sqlite3.Connection, language: str, *, empty_since: int) -> set[MediumKey]:
+    """Return the media with nothing to ask: a text is held, or none was found recently.
+
+    Args:
+        conn: A connection to ``acquire.db``.
+        language: The metadata language.
+        empty_since: A provider that held no text before this unix time is asked again.
+
+    Returns:
+        The media, by the id they were asked by.
+    """
+    rows = conn.execute(
+        "SELECT kind, provider, provider_id FROM library_synopsis"
+        " WHERE language = ? AND (overview IS NOT NULL OR read_at >= ?)",
+        (language, empty_since),
+    ).fetchall()
+    return {(str(kind), str(provider), str(provider_id)) for kind, provider, provider_id in rows}
+
+
 class _SynopsisSubStore:
     """Writer + reader for the ``library_synopsis`` table."""
 
@@ -44,12 +63,7 @@ class _SynopsisSubStore:
         Returns:
             The media, by the id they were asked by.
         """
-        rows = self._conn.execute(
-            "SELECT kind, provider, provider_id FROM library_synopsis"
-            " WHERE language = ? AND (overview IS NOT NULL OR read_at >= ?)",
-            (language, empty_since),
-        ).fetchall()
-        return {(str(kind), str(provider), str(provider_id)) for kind, provider, provider_id in rows}
+        return settled_media(self._conn, language, empty_since=empty_since)
 
     def record(
         self, kind: FollowKind, provider: str, provider_id: str, language: str, overview: str | None, read_at: int

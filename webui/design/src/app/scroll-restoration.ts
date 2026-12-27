@@ -3,6 +3,7 @@
 // Its own file because it is its own subject: nothing else in the shell reads
 // or writes a scroll offset, and nothing here knows what a route or a panel is.
 import { history } from "./history-bridge";
+import { walk } from "./page-switch";
 
 /* ── SCROLL FOLLOWS THE HISTORY ENTRY ─────────────────────────────────────
    A screen opened OVER another one replaces it by UNMOUNTING it: the
@@ -49,9 +50,11 @@ let restoreToken = 0;
 // THE ENTRY OF THE PAGE ONE STANDS ON, under a layer as well — a layer's own
 // entry has no position, so the page underneath is the one a departure leaves.
 let pageKey: string | null = null;
-// The entry `holdLeavingOffset` has just written for. The history write that
-// follows it must not overwrite that position with the top the verb has
-// scrolled to since.
+// THE PAGE EACH LAYER WAS OPENED OVER, by the layer's entry: a return that lands
+// on the layer's entry lands on that page, whose content is drawn again.
+const layerPages = new Map<string, string | null>();
+// The entry whose stored position stands: `holdLeavingOffset` has just written it, or `passOverEntry` says that its
+// page was never drawn. The history write that follows must not overwrite that position with what the port shows.
 let heldKey: string | null = null;
 
 /**
@@ -59,7 +62,7 @@ let heldKey: string | null = null;
  *
  * A LAYER NEVER REPLACES THE PAGE'S CONTENT. It opens over it; `#port` keeps
  * its element, its height and its offset throughout, so there is nothing to
- * remember and nothing to put back. Saving across one stores the position the
+ * remember and nothing to put back while the page stays the same. Saving across one stores the position the
  * page had when the layer OPENED, and restoring it on the way out overwrites
  * whatever the operator has scrolled to since.
  *
@@ -187,6 +190,21 @@ export function holdLeavingOffset(): void {
 }
 
 /**
+ * Says that the entry just landed on is stepped off at once, without its page being shown.
+ *
+ * A RETOUR THE UNSAVED CHANGES HOLD lands on the page below and steps forward again: the page drawn never changed.
+ * Without this, the offset of the page kept was stored as the one of the page below, which came back there once the
+ * reader had left at last; and the restoration of the page below scrolled the page kept.
+ *
+ * Called as `walk.passOverEntry`, after this module has heard of the landing (it subscribes before the ladder) and
+ * before the step forward.
+ */
+function passOverEntry(): void {
+  heldKey = pageKey;
+  restoreToken += 1;
+}
+
+/**
  * Starts remembering and restoring the scroll offset per history entry.
  *
  * Called once from the boot. It subscribes for the document's lifetime — there
@@ -194,38 +212,43 @@ export function holdLeavingOffset(): void {
  * promise this module does not keep.
  */
 export function installScrollRestoration(): void {
-let currentKey = entryKey(history.location.state);
-let currentIsLayer = isLayer(history.location.state);
-pageKey = currentIsLayer ? null : currentKey;
-history.subscribe(({ action, location }) => {
-  const nextIsLayer = isLayer(location.state);
-  // ACROSS A LAYER BOUNDARY, NEITHER HALF RUNS. Opening one must not store the
-  // page's offset — the page is still on screen and still scrolling — and
-  // closing one must not put an older offset back over it.
-  const crossesALayer = currentIsLayer || nextIsLayer;
-  const port = crossesALayer ? null : activePort();
-  if (currentKey && port && currentKey !== heldKey)
-    scrollPositions.set(currentKey, port.scrollTop);
-  heldKey = null;
-  currentKey = entryKey(location.state);
-  currentIsLayer = nextIsLayer;
-  if (!nextIsLayer) pageKey = currentKey;
-  restoreToken += 1;
-  if (crossesALayer) return;
-  // Only a RETURN restores: arriving forward on an address one has seen
-  // before is a new visit, and it starts where a new visit starts.
-  if (
-    action.type !== "BACK" &&
-    action.type !== "FORWARD" &&
-    action.type !== "GO"
-  )
-    return;
-  const remembered = currentKey ? scrollPositions.get(currentKey) : undefined;
-  // A STORED ZERO IS A POSITION, not an absence. B-140's own register entry
-  // named this as a second, latent defect in the same block, and the repair
-  // closed the entry without touching it. It is latent because the top is where
-  // a page starts anyway — until a surface's default position is not the top,
-  // or the page host stops resetting `#port` on a draw.
-  if (remembered !== undefined) restoreScroll(remembered, restoreToken);
-});
+  const bootKey = entryKey(history.location.state);
+  pageKey = isLayer(history.location.state) ? null : bootKey;
+  walk.passOverEntry = passOverEntry;
+  history.subscribe(({ action, location }) => {
+    const nextKey = entryKey(location.state);
+    const returning = action.type === "BACK" || action.type === "FORWARD" || action.type === "GO";
+    // THE PAGE ARRIVED ON. A layer's entry has none of its own: opened, it stands over the page shown now; come back
+    // to, over the page it was opened over.
+    let nextPage = nextKey;
+    if (isLayer(location.state) && nextKey !== null) {
+      nextPage = (returning ? layerPages.get(nextKey) : undefined) ?? pageKey;
+      layerPages.set(nextKey, nextPage);
+    }
+    // WHILE THE PAGE STAYS, NEITHER HALF RUNS. Opening a layer must not store the page's offset — the page is still on
+    // screen and still scrolling — and closing one must not put an older offset back over it. A restoration under way
+    // goes on: a return may land on a panel's entry and close it at once.
+    if (nextPage === pageKey) {
+      heldKey = null;
+      return;
+    }
+    // A PAGE LEFT FROM ITS PANEL IS LEFT ALL THE SAME. « Voir la fiche » replaces the panel's entry by the sheet's, or
+    // stacks on it; the position is the page's own, whichever entry was the last one. It was not kept, and Retour
+    // brought a list back at its top.
+    const port = activePort();
+    if (pageKey && port && pageKey !== heldKey) scrollPositions.set(pageKey, port.scrollTop);
+    heldKey = null;
+    pageKey = nextPage;
+    restoreToken += 1;
+    // Only a RETURN restores: arriving forward on an address one has seen
+    // before is a new visit, and it starts where a new visit starts.
+    if (!returning) return;
+    const remembered = pageKey ? scrollPositions.get(pageKey) : undefined;
+    // A STORED ZERO IS A POSITION, not an absence. B-140's own register entry
+    // named this as a second, latent defect in the same block, and the repair
+    // closed the entry without touching it. It is latent because the top is where
+    // a page starts anyway — until a surface's default position is not the top,
+    // or the page host stops resetting `#port` on a draw.
+    if (remembered !== undefined) restoreScroll(remembered, restoreToken);
+  });
 }

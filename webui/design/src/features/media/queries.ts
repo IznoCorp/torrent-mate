@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import type { MediaKind } from "../../lib/held-identity";
+import { followKeyOf } from "../../lib/follow-key";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, offCatalogueBySeason, seasonTally, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
 import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
@@ -165,9 +166,9 @@ export function announcedAfter(
 /**
  * A follow's completeness, the season figures of a FOLLOWED series (NE-DOIT-PAS-1).
  *
- * @param followedId The follow, or null for a medium nobody follows — then nothing is asked.
+ * @param follow The follow, or undefined for a medium nobody follows — then nothing is asked.
  * @returns The query.
  */
-export function useFollowCompleteness(followedId: string | null) {
-  return useQuery({ ...completenessQuery(followedId ?? ""), enabled: followedId !== null });
+export function useFollowCompleteness(follow: Parameters<typeof followKeyOf>[0] & { title: string } | undefined) {
+  return useQuery({ ...completenessQuery(follow?.title ?? "", follow === undefined ? null : followKeyOf(follow)), enabled: follow !== undefined });
 }

@@ -120,7 +120,7 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         await page.tap('[data-acqtab="follows"]')
         await page.wait_for_timeout(SETTLED)
-        await page.locator('#view [data-panel$=":Silo"], #view [data-panel="Silo"]').first.tap()
+        await page.locator('#view [data-part="card"]:has([data-mediasheet="Silo"]) [data-panel^="media:"]').first.tap()
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         await page.locator('#sheet [data-journey]').first.tap()
         await page.wait_for_timeout(PANEL_IN + SETTLED)

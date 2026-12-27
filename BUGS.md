@@ -40,17 +40,6 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- « Retirer de la liste » seen once to do nothing: the button dimmed under two taps 200 ms apart, no request left, the
-  panel stayed open (played on dev, 2026-12-26, right after another act and the panel opened; nine more tries removed
-  the follow). Not reproduced. What the code can do there: `lib/tap-guard.ts` refuses a tap while the panel slides, and
-  one at the place of an act less than a second old, and a refused tap still dims the button. No proof it was that.
-- « Voir la fiche » and a card's poster, on a follow, a suggestion, a card of the queue and a torrent, still name their
-  medium by its title alone: with two media of one title in the lists read, the sheet opened is the first one's. The
-  « + » screen's results carry their identifier and kind (`identityTarget`, `webui/design/src/lib/held-identity.ts`);
-  these do not. Code, 2026-12-27.
-- Retour from a sheet opened from a panel brings the panel back over a list drawn at its top: the « + » screen left 361 px
-  down came back at 0. `webui/design/src/app/scroll-restoration.ts` neither keeps nor restores an offset across a
-  panel's entry, even when the screen under it was left meanwhile. Seen in the harness, 2026-12-27.
 - On dev a restart of the supervisor kills the work under way when the app was started without `--no-treekill`: PM2's
   default. No committed declaration holds dev's supervisor, so the setting is lost each time the app is deleted and
   started again by hand: turned off on 2026-12-27, on again that night after such a start. The command to start it with is in

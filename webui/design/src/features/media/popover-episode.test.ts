@@ -29,7 +29,10 @@ function tap(number: number): ReturnType<typeof episodeSaying> {
     },
   });
   installSharedQueryClient(client);
-  return episodeSaying({ dataset: { ep: `Some Show|1|${number}|in_library` } } as unknown as HTMLElement);
+  return episodeSaying({
+    dataset: { ep: `Some Show|1|${number}|in_library` },
+    getAttribute: (name: string) => ({ "data-provider": "tvdb", "data-provider-id": "7" })[name] ?? null,
+  } as unknown as HTMLElement);
 }
 
 describe("episodeSaying", () => {

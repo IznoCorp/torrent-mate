@@ -215,7 +215,7 @@ async def follow_panel_twin_sends(page, journal):
     """m2 — the follow panel's twin calls the same operation."""
     await page.evaluate("() => window.__mocks.reset()")
     await drive(page, FOLLOWS_STATE)
-    raised = await tap(page, f'[data-panel="media:{FOLLOWED_IN_LIBRARY}"]')
+    raised = await tap(page, f'[data-part="card"]:has([data-mediasheet="{FOLLOWED_IN_LIBRARY}"]) [data-part="card/body"]')
     await page.wait_for_timeout(PANEL_IN)
     subject = await page.evaluate(RESCRAPE_SUBJECT, "[data-rescrape]")
     aim = await tap(page, f'[data-rescrape="{FOLLOWED_IN_LIBRARY}"]')

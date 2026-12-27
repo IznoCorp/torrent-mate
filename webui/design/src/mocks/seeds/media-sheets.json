@@ -7303,6 +7303,38 @@
     "owned": true,
     "title": "RoboCop"
   },
+  "RoboCop (2014)": {
+    "kind": "movie",
+    "year": "2014",
+    "rating": 5.9,
+    "genres": [
+      "action",
+      "science_fiction",
+      "crime"
+    ],
+    "runtime": 118,
+    "overview": "Détroit, 2028. Grièvement blessé dans un attentat, le policier Alex Murphy est sauvé par la multinationale OmniCorp, qui fait de lui un agent mi-homme, mi-machine.",
+    "director": "José Padilha",
+    "creator": null,
+    "cast": [
+      {
+        "name": "Joel Kinnaman",
+        "role": "Alex Murphy / RoboCop"
+      },
+      {
+        "name": "Gary Oldman",
+        "role": "Dr. Dennett Norton"
+      }
+    ],
+    "trailer": null,
+    "ids": {
+      "tmdb": "97020",
+      "imdb": "tt1234721"
+    },
+    "status": "released",
+    "owned": true,
+    "title": "RoboCop"
+  },
   "Superman": {
     "kind": "movie",
     "year": "1978",

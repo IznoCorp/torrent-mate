@@ -50,7 +50,7 @@ EN_VOL = """() => {
 
 RAISE = """(title) => {
   const row = [...document.querySelectorAll('#view [data-panel]')].find(
-    (one) => one.dataset.panel === title || one.dataset.panel.endsWith(':' + title));
+    (one) => window.__panelNames(one) === title || window.__panelNames(one).endsWith(':' + title));
   if (!row) return {found: false};
   row.scrollIntoView({block: 'center'});
   const box = row.getBoundingClientRect();
