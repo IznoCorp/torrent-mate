@@ -329,7 +329,7 @@ class JournalRow(ContractModel):
     ]
     run_uid: str | None
     rewritten: list[Literal["nfo", "artwork", "trailer", "subtitles", "other"]] | None = None
-    removed: Literal["download", "library-folder", "library-file", "index", "work", None] = None
+    removed: Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work", None] = None
 
 
 class DeletionJournal(ContractModel):

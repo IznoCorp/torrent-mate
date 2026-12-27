@@ -2662,6 +2662,7 @@
         "library-folder": "folder deleted from the library",
         "library-file": "file deleted from the library",
         "index": "record removed from the index, its folder was already gone",
+        "index-duplicate": "duplicate record removed from the index, no file deleted",
         "work": "working file deleted, outside the library"
       }
     },

@@ -40,7 +40,7 @@ from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
 from personalscraper.indexer.deletion import JOURNAL_UNREACHABLE, DeleteOutcome, _publish_deleted, delete_media_folder
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, JUNK_FILE_LABEL, OP_DELETE
 from personalscraper.logger import get_logger
 
 log = get_logger("library.disk_cleaner")
@@ -125,7 +125,7 @@ def _kind_in_words(label: str) -> str:
     return {
         ".actors": t("cli_library.clean_entry.kind.actors"),
         "empty dir": t("cli_library.clean_entry.kind.empty_dir"),
-        "junk file": t("cli_library.clean_entry.kind.junk_file"),
+        JUNK_FILE_LABEL: t("cli_library.clean_entry.kind.junk_file"),
         "orphan release": t("cli_library.clean_entry.kind.orphan_release"),
         "release artifact": t("cli_library.clean_entry.kind.release_artifact"),
     }.get(label, label)
@@ -662,7 +662,7 @@ def _clean_media_dir(
         # Junk files (including macOS resource forks "._*")
         if clean_junk and (name in _JUNK_FILES or is_apple_double(name)) and item.is_file():
             _delete_file(
-                item, result, dry_run, "junk file", db_path, journal, permit=permit, config=config, run_uid=run_uid
+                item, result, dry_run, JUNK_FILE_LABEL, db_path, journal, permit=permit, config=config, run_uid=run_uid
             )
             continue
 

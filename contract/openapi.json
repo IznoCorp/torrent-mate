@@ -11165,10 +11165,11 @@
               "library-folder",
               "library-file",
               "index",
+              "index-duplicate",
               "work",
               null
             ],
-            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, or something the pipeline works on outside the library; null for another operation"
+            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation"
           }
         },
         "required": [

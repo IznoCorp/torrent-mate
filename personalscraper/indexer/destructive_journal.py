@@ -142,9 +142,10 @@ def rewritten_of(op: str, path: str, detail: str | None) -> tuple[RewrittenKind,
     return ("nfo",) if path.lower().endswith(".nfo") else None
 
 
-#: What a deletion's line removed, when the row says it by itself: a download with its torrent, or the index's
-#: record of a medium. What else it removed is told by where its path lies, which the reader knows.
-RemovedKind = Literal["download", "index"]
+#: What a deletion's line removed, when the row says it by itself: a download with its torrent, the index's record
+#: of a medium or its second record, a file whose name does not say it is one, or what an interrupted act left. What
+#: else it removed is told by where its path lies, which the reader knows.
+RemovedKind = Literal["download", "index", "index-duplicate", "file", "work"]
 
 #: What opens the path of a line about the index's record of a medium.
 INDEX_PATH_PREFIX: Final = "index:"
@@ -158,6 +159,16 @@ DOWNLOAD_DETAIL: Final = "Removed from the download client with its files: "
 #: The actors that delete nothing but downloads.
 _DOWNLOAD_ACTORS: Final = frozenset({"preprod-purge", "reswitch"})
 
+#: The actor whose index lines are all a medium's second record, the medium's folder and its other record kept.
+_DUPLICATE_RECORDS_ACTOR: Final = "maintenance"
+
+#: The actor that deletes nothing but what an interrupted act left: a stage, an emptied backup.
+_LEFTOVERS_ACTOR: Final = "crash-recovery"
+
+#: The actor of the disk cleaning, and what ends the detail of a junk file it removed: the rest it removes is folders.
+_DISK_CLEAN_ACTOR: Final = "disk-clean"
+JUNK_FILE_LABEL: Final = "junk file"
+
 
 def removed_of(op: str, path: str, actor: str, detail: str | None) -> RemovedKind | None:
     """Read what a deletion's line removed, from its row.
@@ -169,12 +180,16 @@ def removed_of(op: str, path: str, actor: str, detail: str | None) -> RemovedKin
         detail: Its stored sentence.
 
     Returns:
-        ``download`` or ``index``; ``None`` for another operation, and for a path of the disks.
+        The kind; ``None`` for another operation, and for a row only its path can tell.
     """
     if op != OP_DELETE:
         return None
     if path.startswith(INDEX_PATH_PREFIX):
-        return "index"
+        return "index-duplicate" if actor == _DUPLICATE_RECORDS_ACTOR else "index"
+    if actor == _LEFTOVERS_ACTOR:
+        return "work"
+    if actor == _DISK_CLEAN_ACTOR and (detail or "").endswith(JUNK_FILE_LABEL):
+        return "file"
     said = (detail or "").removeprefix(INTENT_PREFIX).removeprefix(UNKNOWN_PREFIX)
     return "download" if actor in _DOWNLOAD_ACTORS or said.startswith(DOWNLOAD_DETAIL) else None
 
@@ -570,6 +585,7 @@ __all__ = [
     "INTENT_PREFIX",
     "DOWNLOAD_DETAIL",
     "INDEX_ONLY_DETAIL",
+    "JUNK_FILE_LABEL",
     "NOTHING_DESTROYED_PREFIX",
     "PARTIAL_PREFIX",
     "UNKNOWN_PREFIX",

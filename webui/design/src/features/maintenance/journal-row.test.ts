@@ -58,6 +58,7 @@ describe("a deletion's line", () => {
     ["library-folder", "dossier supprimé de la médiathèque"], // french-ok: rendered
     ["library-file", "fichier supprimé de la médiathèque"], // french-ok: rendered
     ["index", "fiche retirée de l'index, son dossier n'était déjà plus là"], // french-ok: rendered
+    ["index-duplicate", "fiche en double retirée de l'index, aucun fichier supprimé"], // french-ok: rendered
     ["work", "élément de travail supprimé, hors de la médiathèque"], // french-ok: rendered
   ])("says what was deleted: %s", (removed, said) => {
     const line = journalRow(row({ op: "delete", kind: "movie", removed })).secondaryLine ?? "";

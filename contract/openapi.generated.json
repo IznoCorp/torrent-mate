@@ -3369,6 +3369,7 @@
               "library-folder",
               "library-file",
               "index",
+              "index-duplicate",
               "work",
               null
             ],

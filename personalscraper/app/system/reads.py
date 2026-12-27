@@ -402,8 +402,8 @@ class Locks:
 
 
 #: What a deletion of the journal removed: a download with its torrent, a folder or a file of the library, the
-#: index's record of a medium, or something the pipeline works on outside the library.
-RemovedThing = Literal["download", "library-folder", "library-file", "index", "work"]
+#: index's record of a medium or its second record, or something the pipeline works on outside the library.
+RemovedThing = Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work"]
 
 
 def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing | None:
@@ -418,13 +418,14 @@ def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing |
     """
     if entry.op != OP_DELETE:
         return None
-    if entry.removed is not None:
+    if entry.removed is not None and entry.removed != "file":
         return entry.removed
     path = Path(entry.path)
     if not any(path.is_relative_to(disk) for disk in disks):
         return "work"
     # A folder's name may hold a dot: only the extensions a medium's folder holds make a file of it.
-    return "library-folder" if rewritten_kind(path) == "other" else "library-file"
+    is_file = entry.removed == "file" or rewritten_kind(path) != "other"
+    return "library-file" if is_file else "library-folder"
 
 
 @dataclass(frozen=True)

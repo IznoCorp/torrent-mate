@@ -2758,10 +2758,10 @@ export interface components {
             /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
             rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
             /**
-             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, or something the pipeline works on outside the library; null for another operation
+             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation
              * @enum {string|null}
              */
-            removed?: "download" | "library-folder" | "library-file" | "index" | "work" | null;
+            removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | null;
         };
         DeletionJournal: {
             total: number;

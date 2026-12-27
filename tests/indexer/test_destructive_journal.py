@@ -190,7 +190,7 @@ def test_an_index_record_removed_alone_keeps_its_line(tmp_path: Path) -> None:
     total, rows = read_page(db_path, limit=10, offset=0)
 
     assert total == 4
-    assert [row.removed for row in rows] == ["index", None, "index", None]
+    assert [row.removed for row in rows] == ["index-duplicate", None, "index", None]
 
 
 def test_journal_unreachable_when_it_cannot_be_written(tmp_path: Path) -> None:
