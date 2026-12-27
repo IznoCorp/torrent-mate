@@ -5,6 +5,7 @@ import { addVerb, resultLine } from "./add-label";
 import { identifying, isAdded } from "./add-visit";
 import { replacesHeld } from "./add-held";
 import { followedAlready } from "./followed-already";
+import { requestedAlready } from "./requested-already";
 import type { Follow, SearchResult } from "./types";
 
 /**
@@ -35,6 +36,7 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
   const identify = identifying();
   if (isAdded(result)) return { tone: "success", text: addVerb(result) };
   if (!identify && isFollowed(result, follows)) return { tone: "info", text: i18next.t("screens.add.alreadyFollowed") };
+  if (!identify && requestedAlready(result) !== null) return { tone: "info", text: i18next.t("screens.add.alreadyRequested") };
   if (result.owned) return { tone: identify ? "success" : "warning", text: i18next.t("screens.add.alreadyInLibrary") };
   return null;
 }
@@ -52,7 +54,7 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
 export function resultCard(
   result: SearchResult, position: string, follows: readonly Follow[] | undefined, withAct = false,
 ): string {
-  const spent = isAdded(result) || (!identifying() && (isFollowed(result, follows) || replacesHeld(result)));
+  const spent = isAdded(result) || (!identifying() && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null));
   return mediumCardMarkup({
     title: result.title,
     k: result.kind,

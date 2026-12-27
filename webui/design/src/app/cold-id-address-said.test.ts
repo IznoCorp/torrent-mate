@@ -101,8 +101,10 @@ describe("an id address typed or reloaded cold", () => {
       expect(doors.panel?.holds(address.split(":")[0], address.slice(address.indexOf(":") + 1))).toBe(true);
       expect(reopenAddressedPanel("?panel=" + address, false)).toBe(true);
       await settle();
-      expect(shown.messages).toEqual([i18next.t("navigation.panelNotReopened")]);
-      expect(shown.messages[0]).not.toBe("navigation.panelNotReopened");
+      // A FOLLOW'S ADDRESS OF AN ID NOBODY FOLLOWS ANY MORE says the follow was removed.
+      const said = address.startsWith("follow:") ? "navigation.followRemoved" : "navigation.panelNotReopened";
+      expect(shown.messages).toEqual([i18next.t(said)]);
+      expect(shown.messages[0]).not.toBe(said);
     });
   }
 

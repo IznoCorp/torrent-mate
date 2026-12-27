@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
-import { acquisitionStanding } from "./film-acquisition";
+import { acquisitionStanding } from "../../lib/film-request";
 
 const KEYS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
 

@@ -1204,6 +1204,7 @@
         "followed": "✓ Followed",
         "associated": "✓ Linked"
       },
+      "alreadyRequested": "Already requested",
       "alreadyFollowed": "Already followed",
       "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",
       "idChoice_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the right one.",
@@ -3403,6 +3404,7 @@
     "railExpand": "Expand the menu",
     "appearanceGroup": "Appearance",
     "appearanceLabel": "Theme",
+    "followRemoved": "This medium is no longer followed: its follow was removed. To follow it again, add it from Acquisition.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",
@@ -3728,6 +3730,9 @@
     "add": {
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
+      "ownedShow": "This series is already in your library. Following it searches for the missing episodes and the ones to come.",
+      "ownedShowFollowed": "This series is already in your library.",
+      "requested": "This film is already requested. Acquisition: {{standing}}.",
       "ownedFilm": "This film is already in your library.",
       "seeSheet": "See the sheet",
       "replace": "Replace…",

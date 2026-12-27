@@ -9,6 +9,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { needsFor } from "../ui/panel/contract";
 import { addressOf, isScreenPath, withPanel } from "../lib/addresses";
 import { failureWords } from "../lib/refusal";
+import { refOfKey } from "../lib/membership";
 import { layerRecordOf } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
 
@@ -55,6 +56,20 @@ export function isOnItsOwnEntry(produced?: { kind: string; subject: string }): b
 }
 
 /**
+ * Says why an address whose subject no read serves opens nothing.
+ *
+ * A FOLLOW'S ADDRESS IS WRITTEN ONLY BY A FOLLOW THAT STOOD (`follow:<provider>:<id>`): the reads answered and none
+ * carries it, so it was removed since. « Open it from its card » sent the reader to a card that no longer exists.
+ *
+ * @param kind The panel's kind.
+ * @param subject What it was asked about.
+ * @returns The sentence the toast shows.
+ */
+export function notReopenedWords(kind: string, subject: string): string {
+  return i18next.t(kind === "follow" && refOfKey(subject) !== null ? "navigation.followRemoved" : "navigation.panelNotReopened");
+}
+
+/**
  * Says why a panel whose reads answered opens nothing.
  *
  * A READ THAT FAILED is not a subject gone: it is said in the layer's own outage words — the refusal's, where a
@@ -72,6 +87,6 @@ export function notOpenedWords(queryClient: QueryClient, kind: string, subject: 
   const failed = needsFor(kind, subject)
     .map((required) => queryClient.getQueryState(required.queryKey))
     .find((state) => state?.status === "error");
-  if (failed === undefined) return i18next.t("navigation.panelNotReopened");
+  if (failed === undefined) return notReopenedWords(kind, subject);
   return failureWords(failed.error) ?? i18next.t("surfaces.error.body").replace(/\s+/g, " ").trim();
 }

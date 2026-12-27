@@ -1,7 +1,7 @@
 // What the library holds of a medium: not owned, a film owned, or a series
 // with its seasons, aired and owned counts and completeness — and the season
 // list beneath.
-import type { AcquisitionStanding } from "./film-acquisition";
+import type { AcquisitionStanding } from "../../lib/film-request";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { MediaSeasons } from "./queries";
 import type { ReactNode } from "react";

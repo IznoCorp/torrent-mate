@@ -40,7 +40,8 @@ import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 import { cardPanelAddress } from "../acquisition/card-markup";
-import { acquisitionStanding, useLiveCard } from "./film-acquisition";
+import { useLiveCard } from "./film-acquisition";
+import { acquisitionStanding } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 

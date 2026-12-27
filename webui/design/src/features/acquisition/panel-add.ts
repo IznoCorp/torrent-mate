@@ -22,6 +22,9 @@ import { addVerb, resultLine } from "./add-label";
 import { followedAlready } from "./followed-already";
 import { followActions } from "./queries";
 import { replacesHeld } from "./add-held";
+import { requestedAlready } from "./requested-already";
+import { requestWords } from "../../lib/film-request";
+import { ladderIdOf } from "../../lib/arrival-slots";
 import { replacementAsked, replacementOffered } from "./replace-film";
 
 /**
@@ -43,6 +46,9 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   const followed = !identifyingFolder && !done && followedAlready(followActions?.all() ?? [], result) !== undefined;
   const held = !identifyingFolder && replacesHeld(result);
   const replacing = held && replacementAsked(result);
+  // A FILM ASKED FOR WHOSE FOLLOW IS GONE is said where its request stands, in its sheet's words.
+  const request = identifyingFolder || done || held ? null : requestedAlready(result);
+  const journey = request === null ? null : ladderIdOf(request);
   const sheet = identityTarget(result.ids, result.kind);
   return {
     title: result.title,
@@ -53,6 +59,11 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
       // delete from the library. In « identify » mode the result is being ATTACHED to a folder
       // already in hand, so nothing is withheld.
       held ? { type: "note", text: translate("panels.add.ownedFilm") } : null,
+      // A SERIES THE LIBRARY HOLDS IS SAID HELD TOO, and followed all the same: its follow brings what is missing.
+      !identifyingFolder && result.owned && result.kind !== "movie"
+        ? { type: "note", text: translate(followed || done ? "panels.add.ownedShowFollowed" : "panels.add.ownedShow") } : null,
+      request === null ? null
+        : { type: "note", text: translate("panels.add.requested", { standing: requestWords(request) }) },
       {
         type: "actions",
         actions: [
@@ -67,16 +78,19 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
           ...(held ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
-            text: followed ? translate("screens.add.alreadyFollowed") : addVerb(result),
+            text: followed ? translate("screens.add.alreadyFollowed")
+              : request !== null ? translate("screens.add.alreadyRequested") : addVerb(result),
             // A SPENT ACT WEARS NO « + »: its label already says what was
             // done, and a plus beside the check offers the act again (B-339).
             // The variant draws it disabled; only this producer knows it is
             // spent.
-            icone: done || followed ? undefined : icons.plus,
+            icone: done || followed || request !== null ? undefined : icons.plus,
             ton: "primary",
-            desactive: done || followed,
+            desactive: done || followed || request !== null,
             target: { add: position },
           }]),
+          // WHERE ITS REQUEST STANDS is one tap away, on the journey its card opens.
+          journey === null ? null : { text: translate("panels.follow.seeJourney"), icone: icons.list, target: { journey } },
           // THE SHEET IS THE RESULT'S OWN, by its identifier: a title opened whatever medium of that name the cache
           // held first, or a resolution, at the very moment the screen asks to check which one it is. A result with
           // no identifier has no sheet.

@@ -15,7 +15,7 @@
 // Split on the FIRST colon only, because a subject carries its own: a setting is
 // addressed `<file>:<key>`, and a follow by the contract's `<provider>:<providerId>`.
 import { addressSeam } from "../lib/addresses";
-import i18next from "i18next";
+import { notReopenedWords } from "./panel-readers";
 import { panel, toast } from "../lib/shell-doors";
 import { walk } from "./page-switch";
 
@@ -152,7 +152,7 @@ export function reopenAddressedPanel(
         : "the addressed panel names nothing this interface holds, and is ignored:",
       asked.panel,
     );
-    if (!asked.notFound && subject && MEDIUM_KINDS.has(kind)) toast?.show({ message: i18next.t("navigation.panelNotReopened") });
+    if (!asked.notFound && subject && MEDIUM_KINDS.has(kind)) toast?.show({ message: notReopenedWords(kind, subject) });
     return false;
   }
   /* DRIVEN because nothing here records a path of its own. The layer entry the

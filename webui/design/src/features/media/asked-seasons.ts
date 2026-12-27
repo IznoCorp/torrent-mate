@@ -16,7 +16,7 @@
 // name. Matched by the title alone, the row offered « Récupérer la saison N » while
 // that season was dispatching. Its card is the medium's by its served identity.
 import { liveCards } from "../../lib/arrival-slots";
-import { ofMedium } from "./film-acquisition";
+import { ofMedium } from "../../lib/film-request";
 import { currentRung } from "../../lib/current-rung";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";

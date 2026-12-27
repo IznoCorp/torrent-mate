@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
-import { liveCardOf } from "./film-acquisition";
+import { liveCardOf } from "../../lib/film-request";
 import { MediaDetails } from "./media-details";
 import { MediaLibraryFacts } from "./media-library-facts";
 import type { AcquisitionQueue } from "../../lib/queue";

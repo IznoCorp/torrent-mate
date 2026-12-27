@@ -1204,6 +1204,7 @@
         "followed": "✓ Suivi",
         "associated": "✓ Associé"
       },
+      "alreadyRequested": "Déjà demandé",
       "alreadyFollowed": "Déjà suivi",
       "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",
       "idChoice_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez le bon.",
@@ -3403,6 +3404,7 @@
     "railExpand": "Déployer le menu",
     "appearanceGroup": "Apparence",
     "appearanceLabel": "Thème",
+    "followRemoved": "Ce média n’est plus suivi : son suivi a été retiré. Pour le suivre de nouveau, ajoutez-le depuis Acquisition.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",
@@ -3728,6 +3730,9 @@
     "add": {
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
+      "ownedShow": "Cette série est déjà dans votre médiathèque. La suivre cherche les épisodes qui manquent et ceux à venir.",
+      "ownedShowFollowed": "Cette série est déjà dans votre médiathèque.",
+      "requested": "Ce film est déjà demandé. Acquisition : {{standing}}.",
       "ownedFilm": "Ce film est déjà dans votre médiathèque.",
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
