@@ -137,11 +137,15 @@ describe("a structure's panel", () => {
     expect(drawn).not.toContain("tv_shows");
   });
 
-  it("says a tier's age and interval with their units", async () => {
+  it("says a tier's age in days once it is whole days, and its interval as the least time between two searches", async () => {
     const drawn = await field(TIERS);
 
-    expect(drawn).toContain("<dd>72 heures</dd>"); // french-ok: the value with its unit
-    expect(drawn).toContain("<dd>120 minutes</dd>"); // french-ok: the value with its unit
+    expect(drawn).toContain("<dd>3 jours</dd>"); // french-ok: the value with its unit
+    expect(drawn).toContain("<dd>2 heures</dd>"); // french-ok: the value with its unit
+    expect(drawn).toContain("<dt>Écart minimal entre deux recherches</dt>"); // french-ok: the label the panel draws
+    const odd = await field({ ...TIERS, raw: [{ max_age_hours: 30, interval_minutes: 10080 }] });
+    expect(odd).toContain("<dd>30 heures</dd>"); // french-ok: the value with its unit
+    expect(odd).toContain("<dd>7 jours</dd>"); // french-ok: the value with its unit
     expect(drawn).not.toContain("max_age_hours");
     expect(drawn).not.toContain("interval_minutes");
   });

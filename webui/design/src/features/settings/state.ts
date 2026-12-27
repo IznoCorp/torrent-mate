@@ -72,6 +72,9 @@ export function typedValue(setting: Setting, text: string): unknown {
 /** Why a typed text is refused: the catalogue key of the sentence, and what it names. */
 export type TextRefusal = { key: string; values?: Record<string, string> };
 
+/** The refusal of an entry that reads as no number: « 15- », « 1e », « 15.. ». */
+export const UNREADABLE_NUMBER: TextRefusal = { key: "settings.field.numberUnreadable" };
+
 /**
  * A number as a refusal names it: written as the setting writes its own value.
  *
@@ -152,7 +155,7 @@ export function refusalOf(setting: Setting, text: string): TextRefusal | null {
   }
   if (setting.type !== "number") return null;
   const number = Number(text);
-  return Number.isNaN(number) ? null : numberRefusal(setting, number);
+  return Number.isFinite(number) ? numberRefusal(setting, number) : UNREADABLE_NUMBER;
 }
 
 /**

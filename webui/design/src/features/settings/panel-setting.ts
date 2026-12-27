@@ -141,6 +141,12 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
       // code it drew (preprod reading, 2026-12-27).
       ranking ? { type: "note", text: translate("panels.setting.rankingElsewhere"), spacedAbove: true } : null,
       readOnly || byHand || ranking ? null : { type: "field", setting },
+      // WHAT AN EMPTIED FIELD REMOVES is said before it is emptied, where the setting may hold nothing: a ceiling or a
+      // floor that goes is a guard on the ratio that goes.
+      readOnly || byHand || !["number", "duration"].includes(setting.type) || setting.required === true
+        || setting.raw === null || setting.raw === undefined || setting.raw === "" ? null : {
+        type: "note", text: translate("panels.setting.emptyRemoves", { value: words(setting.raw) }), spacedAbove: true,
+      },
       {
         type: "faits",
         // A read-only instance draws no field, and with no note the chip is just above and carries no
@@ -325,7 +331,7 @@ function commitEdit(identifier: string): void {
     (sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey))
       ?? []).find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
-  if (!fileTypedText(setting, identifier, field.value)) return;
+  if (!fileTypedText(setting, identifier, field.value, field.validity?.badInput === true)) return;
   // THE KEYBOARD LEAVES WITH THE PANEL.
   field.blur();
   closeOntoSaveBar();

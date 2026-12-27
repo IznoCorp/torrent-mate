@@ -358,6 +358,7 @@
       "emptyRow": "Saisissez une valeur avant de valider : une ligne vide n'ajoute rien.",
       "numberNotAbove": "Cette valeur doit être supérieure à {{minimum}}. Rien n'a été retenu.",
       "numberNotBelow": "Cette valeur doit rester inférieure à {{maximum}}. Rien n'a été retenu.",
+      "numberUnreadable": "Ce nombre n'est pas lisible : tapez-le en chiffres, ou videz le champ pour n'avoir aucune valeur. Rien n'a été retenu.",
       "numberWhole": "Cette valeur est un nombre entier : pas de décimale. Rien n'a été retenu.",
       "required": "Ce réglage ne peut pas rester vide. Rien n'a été retenu.",
       "pathRelative": "Ce chemin doit être absolu : il commence par « / ». Rien n'a été retenu.",
@@ -549,7 +550,7 @@
         "role": "Rôle",
         "file_type": "Type de fichier",
         "max_age_hours": "Âge de la sortie, jusqu'à",
-        "interval_minutes": "Recherche toutes les",
+        "interval_minutes": "Écart minimal entre deux recherches",
         "field": "Critère",
         "prefer": "Préférence",
         "thresholds": "Seuils",
@@ -612,6 +613,7 @@
       "saving": "Enregistrement…",
       "saveRefused": "Enregistrement refusé par le serveur — les poids saisis sont gardés.",
       "conflictReload": "Relire le classement",
+      "weightRefused": "Ce poids est vide ou illisible : tapez un nombre. Rien ne s'enregistre tant qu'il n'est pas lisible.",
       "previewTitle": "Aperçu en direct",
       "previewLead": "Les releases types, classées comme les poids affichés les classeraient — avant tout enregistrement.",
       "previewScore": "{{score}} points",
@@ -3023,7 +3025,7 @@
         "uploadEngineOff": "Aucun torrent n'est créé ni publié tant que le moteur est coupé."
       },
       "switch": {
-        "engineOff": "Le moteur de cross-seed est coupé : aucun tracker n'en fait de nouveau, ce qui tourne continue.",
+        "engineOff": "Le cross-seed est coupé : vos fichiers ne sont plus proposés à d'autres trackers. Ceux qui y sont déjà partagés le restent.",
         "on": "Cross-seed actif sur ce tracker",
         "off": "Cross-seed coupé sur ce tracker",
         "onDetail": "Le moteur y cherche et y injecte les cross-seeds.",
@@ -3723,6 +3725,7 @@
       "cancelledToast": "Modification annulée — rien n'avait été écrit.",
       "cancelTooLate": "La valeur envoyée à l'enregistrement ne s'annule plus.",
       "savedToast": "Enregistré — {{files}}.",
+      "emptyRemoves": "Laisser ce champ vide retire la valeur enregistrée ({{value}}) : ce réglage n'en a alors plus aucune.",
       "commit": "Valider",
       "notSavedHere": "Ce réglage se modifie à la main, dans {{file}} : il ne s'enregistre pas d'ici.",
       "heldToast": "Hors connexion : {{files}} partira au retour du réseau. Les modifications restent en attente.",
@@ -4013,7 +4016,7 @@
         "actSeason": "Ne plus attendre cette saison",
         "seasonSaid": "la saison {{season}}",
         "heading": "Ne plus attendre {{unit}} de « {{title}} » ?",
-        "bodyBefore": "{{unit}} de ",
+        "bodyBefore": "{{unit}} de {{title}}",
         "bodyAfter": " ne sera plus cherché ni récupéré : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent reste dans qBittorrent et continue de partager ; rien n'est supprimé, et le suivi continue pour les autres épisodes. Pour l'attendre à nouveau : « Reprendre », sur la ligne de sa saison dans la fiche du suivi.",
         "confirm": "Ne plus attendre",
         "cancel": "Continuer d'attendre",
@@ -4024,11 +4027,11 @@
       },
       "requestDrop": {
         "act": "Abandonner la demande",
-        "bodyAfterLeft": " est abandonnée : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent reste dans qBittorrent et continue de partager ; rien n'est supprimé. Pour le reprendre, redemandez-le depuis sa fiche.",
+        "bodyAfterLeft": " sera abandonnée : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent restera dans qBittorrent et continuera de partager ; rien ne sera supprimé. Pour le reprendre, redemandez-le depuis sa fiche.",
         "doneLeft": "Demande de « {{title}} » abandonnée : son torrent reste en partage, rien n'est supprimé.",
         "heading": "Abandonner la demande de « {{title}} » ?",
-        "bodyBefore": "La demande de ",
-        "bodyAfter": " est abandonnée : rien n'a été téléchargé et rien n'est supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",
+        "bodyBefore": "La demande de {{title}}",
+        "bodyAfter": " sera abandonnée : rien n'a été téléchargé et rien ne sera supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",
         "confirm": "Abandonner la demande",
         "cancel": "Garder la demande",
         "done": "Demande de « {{title}} » abandonnée : rien n'a été téléchargé.",
@@ -5221,5 +5224,9 @@
     "unknown": "inconnu",
     "nil": "nul",
     "partial": "{{size}} ({{percent}} % de la taille)"
+  },
+  "elision": {
+    "whole": "de ",
+    "short": "d'"
   }
 }

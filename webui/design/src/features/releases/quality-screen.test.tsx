@@ -181,6 +181,15 @@ describe("the quality screen opened on the global profile", () => {
     expect(html).not.toContain("data-qflag");
   });
 
+  it("draws what each audio choice accepts on as many lines as it takes", async () => {
+    route.name = "global";
+    const { html } = await readQualityScreen();
+    const label = /class="([^"]*)"[^>]*>VF<small>[^<]*FRENCH\)<\/small>/.exec(html)?.[1];
+
+    expect(label).toBeDefined();
+    expect(label).not.toContain("whitespace-nowrap");
+  });
+
   it("draws the edit waiting to be saved, and offers the save only then", async () => {
     route.name = "global";
     const idle = (await readQualityScreen()).html;

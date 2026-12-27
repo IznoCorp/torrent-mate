@@ -95,4 +95,17 @@ describe("« Abandonner la demande » on a download that will never be filed", (
     expect(body).toContain(i18next.t("verbs.acquisition.requestDrop.bodyAfterLeft"));
     expect(body).not.toContain(i18next.t("verbs.acquisition.requestDrop.bodyAfter"));
   });
+
+  it.each([[false], [true]])("speaks of what will be, not of what is done, and elides before the title (left: %s)", async (leftDownload) => {
+    await i18next.changeLanguage("fr");
+    verbs.get("request-drop")?.("Avatar 5", {
+      dataset: { followKey: "tmdb:603", ...(leftDownload ? { leftDownload: "1" } : {}) },
+    } as unknown as HTMLElement);
+
+    const paragraph = (opened.at(-1)?.body as { runs: { text: string; strong?: boolean }[] }[])[0].runs;
+    const said = paragraph.map((run) => run.text).join("");
+    expect(said).toContain("La demande d'Avatar 5 sera abandonnée"); // french-ok: the question's sentence
+    expect(said).not.toContain("est abandonnée"); // french-ok: the sentence that said it done
+    expect(paragraph.find((run) => run.strong)?.text).toBe("Avatar 5");
+  });
 });

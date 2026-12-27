@@ -32,7 +32,7 @@ vi.mock("../../lib/account", async (importOriginal) => ({
 const ALONE = { infoHash: "a".repeat(40), name: "Film", tracker: "c411", pairs: [], titleExcluded: false };
 
 // THE SENTENCE, WRITTEN OUT: reading it from the catalogue would make the test agree with the code.
-const ENGINE_OFF = "Le moteur de cross-seed est coupé"; // french-ok: the engine-off sentence's first words
+const ENGINE_OFF = "Le cross-seed est coupé"; // french-ok: the engine-off sentence's first words
 
 /**
  * The block's markup, in French.
