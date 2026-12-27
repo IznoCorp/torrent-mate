@@ -255,10 +255,7 @@ class ReleaseReads:
         film = self._store.follow.get(followed_id)
         if film is None:
             return candidates
-        kept = {
-            one.title
-            for one in filter_to_movie(candidates, [film.title, film.original_title], film.year)
-        }
+        kept = {one.title for one in filter_to_movie(candidates, [film.title, film.original_title], film.year)}
         return [one for one in candidates if one.title in kept]
 
     def _offers_of_every(self, actor: Actor, season: int | None, episode: int | None) -> tuple[ReleaseOffer, ...]:

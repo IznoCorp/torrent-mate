@@ -284,9 +284,19 @@ def _keep_the_old_set(store: ConcreteAcquireStore, wid: int) -> None:
         wid,
         [
             WantedCandidate(
-                rank=rank, provider="c411", title=title, info_hash=None, size_bytes=5_000_000_000,
-                seeders=10, resolution="1080p", source="BluRay", language=None, score=100,
-                season=None, episode=None, searched_at=_NOW,
+                rank=rank,
+                provider="c411",
+                title=title,
+                info_hash=None,
+                size_bytes=5_000_000_000,
+                seeders=10,
+                resolution="1080p",
+                source="BluRay",
+                language=None,
+                score=100,
+                season=None,
+                episode=None,
+                searched_at=_NOW,
             )  # fmt: skip
             for rank, title in enumerate(KEPT_THEN, start=1)
         ],

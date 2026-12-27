@@ -430,3 +430,37 @@ def test_get_synopsis_asks_the_clients_language_alone(
     transport.get.return_value = body
     assert client.get_synopsis("2", MediaType.MOVIE) == text
     transport.get.assert_called_once_with("/movie/2", params={"language": client._language})
+
+
+class TestGetEveryEpisode:
+    """A whole show's seasons are appended to its one answer, twenty to a call, two calls at most."""
+
+    def test_the_seasons_come_from_one_call_and_carry_their_number(self) -> None:
+        """Only the seasons TMDB appended are answered, each episode with its own season."""
+        transport = MagicMock()
+        transport.get.return_value = {
+            "id": 5,
+            "season/1": {
+                "episodes": [{"episode_number": 1, "name": "Pilot", "air_date": "1961-10-03", "season_number": 1}]
+            },
+            "season/2": {
+                "episodes": [{"episode_number": 1, "name": "Two", "air_date": "1962-09-26", "season_number": 2}]
+            },
+        }
+
+        episodes = TMDBClient(transport=transport, language="fr-FR").get_every_episode(5, [2, 1, 3])
+
+        assert transport.get.call_count == 1
+        assert transport.get.call_args.kwargs["params"]["append_to_response"] == "season/1,season/2,season/3"
+        assert [(one.season_number, one.title, one.air_date) for one in episodes] == [
+            (1, "Pilot", "1961-10-03"),
+            (2, "Two", "1962-09-26"),
+        ]
+
+    def test_a_show_of_many_seasons_is_bounded(self) -> None:
+        """Sixty seasons are two calls, never three."""
+        transport = MagicMock()
+        transport.get.return_value = {"id": 5}
+
+        assert TMDBClient(transport=transport, language="fr-FR").get_every_episode(5, range(1, 61)) == []
+        assert transport.get.call_count == 2

@@ -61,6 +61,37 @@ def _episode(episode_id: int, number: int, name: str | None, season: int | None 
     return episode
 
 
+class TestTvdbWholeShow:
+    """``get_every_episode`` reads every season in two lists, titled as one season is."""
+
+    def test_every_season_comes_from_two_calls_and_carries_its_number(self) -> None:
+        """No ``season`` parameter is sent; an episode placed in no season is given to none."""
+        transport = MagicMock()
+        placed = [_episode(11, 1, _FRENCH, season=1), _episode(21, 1, None, season=2)]
+        transport.get.side_effect = [
+            _page(*placed),
+            _page(_episode(11, 1, _ENGLISH, season=1), _episode(21, 1, "Opener", season=2), {"id": 99, "number": 1}),
+        ]
+
+        episodes = _tvdb_client(transport).get_every_episode("81189", [1, 2])
+
+        assert [call.kwargs["params"] for call in transport.get.call_args_list] == [{"page": 0}, {"page": 0}]
+        assert [(one.season_number, one.episode_number, one.title) for one in episodes] == [
+            (1, 1, _FRENCH),
+            (2, 1, "Opener"),
+        ]
+
+    def test_a_list_too_long_to_read_at_once_is_refused_never_cut_short(self) -> None:
+        """A list cut at the last page read would say a season whole that is not."""
+        transport = MagicMock()
+        page = _page(_episode(1, 1, "One", season=1))
+        page["data"]["links"]["next"] = "more"
+        transport.get.side_effect = lambda path, params: page
+
+        with pytest.raises(ApiError):
+            _tvdb_client(transport).get_every_episode(81189, [1])
+
+
 class TestTvdbAsksTheClientLanguage:
     """``get_series_episodes`` asks the client's language and fills only what it lacks."""
 

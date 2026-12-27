@@ -8,6 +8,7 @@ from _base.py via _tmdb_parsers.py. Zero untyped dicts in public signatures.
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from rapidfuzz import fuzz
@@ -65,6 +66,10 @@ log = get_logger("api.tmdb")
 _DEFAULT_CIRCUIT = CircuitPolicy(failure_threshold=5, cooldown_seconds=300.0)
 _DEFAULT_RATE = RateLimitPolicy(requests_per_second=40.0)
 _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
+
+#: How many seasons TMDB appends to one show's answer, and how many such calls are made of one show.
+_APPENDED_SEASONS = 20
+_WHOLE_SHOW_CALLS = 2
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TMDB holds for the series
 # for ``TMDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
@@ -730,6 +735,40 @@ class TMDBClient(
             ``list[EpisodeInfo]`` for the requested season.
         """
         return self.get_tv_season(int(series_id), season).episodes
+
+    def get_every_episode(self, series_id: str | int, seasons: Sequence[int]) -> list[EpisodeInfo]:
+        """Fetch the episodes of several seasons at once.
+
+        TMDB appends up to :data:`_APPENDED_SEASONS` seasons to one show's answer: a show is read in one call,
+        two at most (:data:`_WHOLE_SHOW_CALLS`).
+
+        Args:
+            series_id: TMDB TV show ID.
+            seasons: The seasons to read; TMDB appends none it is not asked for.
+
+        Returns:
+            The episodes, each carrying its season, ordered by season; none of a season past the calls allowed.
+
+        Raises:
+            ApiError: Propagated from the transport.
+        """
+        wanted = sorted(set(seasons))[: _APPENDED_SEASONS * _WHOLE_SHOW_CALLS]
+        episodes: list[EpisodeInfo] = []
+        for start in range(0, len(wanted), _APPENDED_SEASONS):
+            lot = wanted[start : start + _APPENDED_SEASONS]
+            params: dict[str, object] = {
+                "language": self._language,
+                "append_to_response": ",".join(f"season/{number}" for number in lot),
+            }
+            raw = self._transport.get(f"/tv/{series_id}", params=params)
+            if not isinstance(raw, dict):
+                raise TypeError(f"Expected dict response, got {type(raw).__name__}")
+            for number in lot:
+                season = raw.get(f"season/{number}")
+                if isinstance(season, dict):
+                    season = {**season, "season_number": number, "_tv_id": str(series_id)}
+                    episodes.extend(parse_season_details(season, "tmdb").episodes)
+        return episodes
 
     # -- Helpers ------------------------------------------------------------
 

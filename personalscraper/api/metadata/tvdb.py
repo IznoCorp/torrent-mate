@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -72,6 +73,9 @@ log = get_logger("api.tvdb")
 _DEFAULT_CIRCUIT = CircuitPolicy(failure_threshold=5, cooldown_seconds=300.0)
 _DEFAULT_RATE = RateLimitPolicy(requests_per_second=20.0)
 _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
+
+#: How many pages (500 episodes each) are read of a whole show's list: past it, the show is read season by season.
+_WHOLE_SHOW_PAGES = 6
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TVDB holds for the series
 # for ``TVDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
@@ -755,6 +759,52 @@ class TVDBClient(
             ApiError: When the default-language list does not answer: the season fails, as before
                 this method asked the client's language, and no title is made up for it.
         """
+        raw, episodes, fallback_ids = self._titled_episodes(series_id, season)
+        raw["episodes"] = episodes
+        return parse_season_details(raw, "tvdb", str(series_id), season, fallback_ids=fallback_ids)
+
+    def get_every_episode(self, series_id: str | int, seasons: Sequence[int]) -> list[EpisodeInfo]:
+        """Fetch every episode of a show at once, titled as :meth:`get_series_episodes` titles one season.
+
+        TVDB lists a whole show in pages of 500: a show is read in two calls, whatever its number of seasons.
+
+        Args:
+            series_id: TVDB series identifier.
+            seasons: The seasons the caller knows of; every season TVDB lists is answered.
+
+        Returns:
+            The episodes, each carrying its season, ordered by season.
+
+        Raises:
+            ApiError: When the default-language list does not answer, or runs past the pages read of one show.
+        """
+        raw, episodes, fallback_ids = self._titled_episodes(int(series_id), None)
+        by_season: dict[int, list[dict[str, Any]]] = {}
+        for episode in episodes:
+            by_season.setdefault(int(episode["seasonNumber"]), []).append(episode)
+        return [
+            info
+            for season in sorted(by_season)
+            for info in parse_season_details(
+                {**raw, "episodes": by_season[season]}, "tvdb", str(series_id), season, fallback_ids=fallback_ids
+            ).episodes
+        ]
+
+    def _titled_episodes(
+        self, series_id: int, season: int | None
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], set[object]]:
+        """Read a show's default-language episodes and name them in the client's language.
+
+        Args:
+            series_id: TVDB series ID.
+            season: The season, or ``None`` for every one of them.
+
+        Returns:
+            ``(last page's data, the episodes, the ids of those not named in the client's language)``.
+
+        Raises:
+            ApiError: When the default-language list does not answer.
+        """
         translated: list[dict[str, Any]] = []
         unavailable: str | None = None
         try:
@@ -806,12 +856,10 @@ class TVDBClient(
             ep["name"] = translation["name"]
             if translation.get("overview"):
                 ep["overview"] = translation["overview"]
+        return raw, episodes, fallback_ids
 
-        raw["episodes"] = episodes
-        return parse_season_details(raw, "tvdb", str(series_id), season, fallback_ids=fallback_ids)
-
-    def _season_episode_pages(self, path: str, season: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """Read every page of one season's episode list, keeping that season's episodes only.
+    def _season_episode_pages(self, path: str, season: int | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Read every page of one season's episode list, keeping that season's episodes only — or of the whole show.
 
         The ``season`` query parameter is documented for the default-language endpoint alone:
         a list that answers other seasons too (or the specials) must not hand their episodes,
@@ -820,26 +868,34 @@ class TVDBClient(
 
         Args:
             path: The episodes endpoint (default language or a translated one).
-            season: Season number.
+            season: Season number, or ``None`` for every season.
 
         Returns:
             ``(last page's data, every page's episodes of the asked season)``.
 
         Raises:
-            ApiError: Propagated from the transport.
+            ApiError: Propagated from the transport; or a whole show longer than :data:`_WHOLE_SHOW_PAGES`.
         """
         all_episodes: list[dict[str, Any]] = []
         page = 0
         while True:
-            params: dict[str, object] = {"season": season, "page": page}
+            params: dict[str, object] = {"page": page} if season is None else {"season": season, "page": page}
             raw = self._get_dict(path, params=params)
             all_episodes.extend(
-                ep for ep in raw.get("episodes", []) or [] if isinstance(ep, dict) and ep.get("seasonNumber") == season
+                ep
+                for ep in raw.get("episodes", []) or []
+                if isinstance(ep, dict)
+                and (isinstance(ep.get("seasonNumber"), int) if season is None else ep.get("seasonNumber") == season)
             )
             links = raw.get("links", {}) or {}
             if not links.get("next"):
                 return raw, all_episodes
             page += 1
+            if season is None and page >= _WHOLE_SHOW_PAGES:
+                # A list cut short would say a season whole that is not: the whole show stays unread.
+                raise ApiError(
+                    provider="tvdb", http_status=0, message="the show's episode list is too long to read at once"
+                )
 
     # -- Protocol: get_videos -----------------------------------------------
 

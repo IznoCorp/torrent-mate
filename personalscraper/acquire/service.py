@@ -392,9 +392,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             head = self._without_held(self._store.wanted.list_available(), held)
         # A FILM NOT OUT HAS NOTHING TO TAKE, whatever an older search kept for it: what the trackers name
         # after it is another film, or a fake. A person's own search may have found one a little early.
-        head, unreleased = self._without_unreleased_films(
-            head, date.fromtimestamp(now), lead_days=SEARCH_LEAD_DAYS
-        )
+        head, unreleased = self._without_unreleased_films(head, date.fromtimestamp(now), lead_days=SEARCH_LEAD_DAYS)
         pass_queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids)
         # The queue adds the follow's stale-'searching' rows after the head: a named run asks only the rows
         # the release was chosen for, and an unnamed one leaves a held row alone, whichever list it came from.

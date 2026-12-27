@@ -241,8 +241,7 @@ def _run_dry(
     pending = [
         item
         for item in pending
-        if item.kind != "movie"
-        or followed_film_can_exist(store, item.followed_id, today, lead_days=SEARCH_LEAD_DAYS)
+        if item.kind != "movie" or followed_film_can_exist(store, item.followed_id, today, lead_days=SEARCH_LEAD_DAYS)
     ]
     if limit is not None:
         pending = pending[:limit]

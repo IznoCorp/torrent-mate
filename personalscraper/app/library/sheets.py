@@ -43,6 +43,7 @@ from personalscraper.app.library.facts import (
 )
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
+from personalscraper.app.library.provider_episodes import ProviderEpisodes
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
@@ -298,6 +299,7 @@ class MediaSheets:
         self._view = view
         self._providers = providers
         self._sheets = ProviderSheetCache(clock)
+        self._provider_episodes = ProviderEpisodes(providers, clock)
 
     @requires("readMediaSheet")
     def read_sheet(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> MediaSheetFacts:
@@ -342,6 +344,8 @@ class MediaSheets:
             key = catalogue_key(held.ids, held.canonical_provider) if held is not None else catalogue_key(ids, provider)
             if key is not None:
                 episodes = self._view.episodes_at(key)
+            if episodes is None and held is None:
+                episodes = self.provider_episodes(provider, provider_id, details)
         provider_poster = poster_of(details)
         poster_url = provider_poster or (https_url(held.poster_url) if held is not None else None)
         refreshed = held.date_provider_read if held is not None else None
@@ -489,6 +493,22 @@ class MediaSheets:
         answer = ProviderSheet(details=details, kind=answered, creator=creator)
         self._sheets.put((provider, provider_id, answered), answer)
         return answer
+
+    def provider_episodes(
+        self, provider: str, provider_id: str, details: MediaDetails
+    ) -> list[CatalogueEpisode] | None:
+        """Read the episodes of a show the library does not hold, which no catalogue refresh stores.
+
+        Args:
+            provider: ``"tvdb"`` or ``"tmdb"``.
+            provider_id: The show's id at that provider.
+            details: What the provider answered of it, whose seasons are read.
+
+        Returns:
+            Its episodes, or ``None`` when the provider does not say them.
+        """
+        seasons = [season.season_number for season in details.seasons]
+        return self._provider_episodes.read(provider, provider_id, seasons) if seasons else None
 
     @staticmethod
     def _episode_facts(episodes: Sequence[CatalogueEpisode] | None) -> dict[int, tuple[EpisodeFact, ...]] | None:
