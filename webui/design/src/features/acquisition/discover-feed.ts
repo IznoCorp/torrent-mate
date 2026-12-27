@@ -306,7 +306,9 @@ export function forgetDrawnFeed(): void {
 
 /** Rebuilds a spent pile, which is the one case rebuilding is right. */
 export function refreshDeck(): void {
-  const body = document.querySelector(".deckbody");
+  // THE PILE'S OWN BODY, never the loading face or the error, which are React's: rewritten here, they threw at React's
+  // next draw and took the whole application down.
+  const body = document.querySelector("#deckpile");
   if (!body) return;
   body.innerHTML = deckHTML();
   mountDeck();

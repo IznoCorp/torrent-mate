@@ -66,7 +66,7 @@ export function DiscoverTab(): ReactElement {
   // rest is filled the same way — its markup was part of the page's own HTML
   // in the legacy, and it is written into the body here.
   useEffect(() => {
-    const deckBody = document.querySelector(".deckbody");
+    const deckBody = document.querySelector("#deckpile");
     // A REFUSED READ HOLDING NOTHING writes no pile either: the body keeps the error surface React drew.
     if (state.sugMode === "deck" && state.phase === "ready" && !refused && !loading && deckBody) {
       // ONLY IF THE PILE IS NOT ALREADY THERE. Rewriting it on every commit
@@ -171,7 +171,10 @@ export function DiscoverTab(): ReactElement {
         {selector}
         {sourceNote}
         {deckSource}
-        <div className={`${body()} ${deckBody()}`} data-part="surface/body" data-region="discover/body"></div>
+        {/* A NODE OF ITS OWN (`key`), never the general body's: the fragment rewrites this one whole, and what React
+            drew in the other — the loading face, the error — must never be under its hand, nor its pile under React's. */}
+        <div key="pile" id="deckpile" className={`${body()} ${deckBody()}`} data-part="surface/body"
+          data-region="discover/body"></div>
       </>
     );
   }
@@ -182,6 +185,7 @@ export function DiscoverTab(): ReactElement {
       {sourceNote}
       {deckSource}
       <div
+        key="feed"
         className={`${body()}${state.sugMode === "deck" ? ` ${deckBody()}` : ""}`}
         data-part="surface/body"
         data-region="discover/body"
