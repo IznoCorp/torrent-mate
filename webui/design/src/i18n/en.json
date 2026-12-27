@@ -3293,6 +3293,22 @@
       },
       "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
     },
+    "filing": {
+      "share": "{{percent}}%",
+      "underAMinute": "less than a minute",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} h {{minutes}}",
+      "waiting": "Waiting for {{disk}} to be free before copying",
+      "waitingAt": "Waiting for {{disk}} to be free: place {{position}} of {{queue}} in that disk's queue",
+      "resuming": "Resuming the copy to {{disk}}: checking what is already copied",
+      "copying": "Copying to {{disk}}: {{done}} of {{total}} ({{share}}), about {{left}} left",
+      "copyingUnfounded": "Copying to {{disk}}: {{done}} of {{total}} ({{share}}), time left not known yet",
+      "stalled": "Copy to {{disk}} stopped at {{done}} of {{total}} ({{share}}): nothing copied for {{length}}",
+      "finishing": "Copy to {{disk}} done ({{total}}), being put in place",
+      "unread": "Copying to {{disk}}: {{total}} to copy, progress cannot be measured",
+      "turn": "“{{item}}”, medium {{position}} of {{queue}} in this run",
+      "destination": "Destination: {{disk}}, folder {{folder}}"
+    },
     "withheld": {
       "chip": "Replacement suspended",
       "since": "Replacement suspended since {{since}}",

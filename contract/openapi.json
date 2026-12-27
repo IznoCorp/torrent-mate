@@ -12226,6 +12226,10 @@
           "replacementWithheld": {
             "$ref": "#/components/schemas/ReplacementWithheld",
             "description": "on « downloading » while it runs, when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954). Absent on every other rung, and on a download no pass holds back"
+          },
+          "filing": {
+            "$ref": "#/components/schemas/FilingProgress",
+            "description": "on « rangé » while its dispatch runs: where the copy stands. Absent on every other rung, and before the destination is known"
           }
         },
         "required": [
@@ -12755,6 +12759,17 @@
               "null"
             ],
             "description": "for one medium's passage, its release's name; null otherwise"
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "while the run copies a medium onto its disk, where that copy stands; null otherwise"
           }
         },
         "required": [
@@ -12910,6 +12925,17 @@
               "null"
             ],
             "description": "for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone"
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "while the run copies a medium onto its disk, where that copy stands; null otherwise"
           }
         },
         "required": [
@@ -17345,6 +17371,81 @@
           "emptyEntries",
           "folders",
           "seen"
+        ]
+      },
+      "FilingProgress": {
+        "type": "object",
+        "description": "WHERE A COPY ONTO A DISK STANDS, read from the copy itself while it runs (« Le pipeline en cours ne finit jamais. »). Facts: the interface words them and draws the bar. Served again after each `FilingProgressed`, at most every ten seconds for a copy that only moves on",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "the staged folder's name: what is being copied, on a run that files several media"
+          },
+          "disk": {
+            "type": "string",
+            "description": "the destination disk, known before the copy starts"
+          },
+          "folder": {
+            "type": "string",
+            "description": "the destination folder, relative to the disk's root"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "resuming",
+              "copying",
+              "stalled",
+              "finishing"
+            ],
+            "description": "`waiting`, another copy holds the disk; `resuming`, an interrupted copy is taken up again and what it left is being checked; `copying`; `stalled`, no byte was copied for a minute; `finishing`, every byte is there and the copy is being put in place"
+          },
+          "since": {
+            "type": "number",
+            "description": "since when it is in that state, epoch seconds; for `stalled`, when the last byte was copied"
+          },
+          "bytesDone": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the bytes copied; null when the copy cannot say it"
+          },
+          "bytesTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the bytes to copy; null when unknown"
+          },
+          "etaSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the time left at the rate measured over the last stretch; null while nothing founds it (a copy that just began, one that does not move), and the interface then says so"
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its rank: among the copies that asked for this disk while it waits, among the media of a run that files several; null when it is alone"
+          },
+          "queueLength": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many that queue holds; null when it is alone"
+          }
+        },
+        "required": [
+          "item",
+          "disk",
+          "folder",
+          "state",
+          "since"
         ]
       }
     },

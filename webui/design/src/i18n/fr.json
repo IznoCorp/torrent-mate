@@ -3293,6 +3293,22 @@
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
     },
+    "filing": {
+      "share": "{{percent}} %",
+      "underAMinute": "moins d'une minute",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} h {{minutes}}",
+      "waiting": "Attend que {{disk}} se libère pour être copié",
+      "waitingAt": "Attend que {{disk}} se libère : place {{position}} sur {{queue}} dans la file de ce disque",
+      "resuming": "Reprise de la copie vers {{disk}} : vérification de ce qui est déjà copié",
+      "copying": "Copie vers {{disk}} : {{done}} sur {{total}} ({{share}}), encore {{left}} environ",
+      "copyingUnfounded": "Copie vers {{disk}} : {{done}} sur {{total}} ({{share}}), temps restant pas encore estimable",
+      "stalled": "Copie vers {{disk}} à l'arrêt à {{done}} sur {{total}} ({{share}}) : rien de copié depuis {{length}}",
+      "finishing": "Copie vers {{disk}} terminée ({{total}}), mise en place en cours",
+      "unread": "Copie vers {{disk}} en cours : {{total}} à copier, avancement non mesurable",
+      "turn": "« {{item}} », média {{position}} sur {{queue}} de ce passage",
+      "destination": "Destination : {{disk}}, dossier {{folder}}"
+    },
     "withheld": {
       "chip": "Remplacement suspendu",
       "since": "Remplacement suspendu depuis le {{since}}",

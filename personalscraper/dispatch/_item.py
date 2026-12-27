@@ -61,6 +61,7 @@ from personalscraper.dispatch._types import (
 )
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.filing_progress import announce_destination, following_item
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
@@ -74,7 +75,7 @@ from personalscraper.indexer.destructive_journal import (
     rewritten_kind,
     with_rewritten,
 )
-from personalscraper.lock import dispatch_disk_lock, library_folder_lock
+from personalscraper.lock import dispatch_disk_lock, is_dispatch_disk_lock_held, library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_frame_size
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -1051,6 +1052,29 @@ def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
     return 0.0
 
 
+def _announce_destination(
+    dispatcher: Dispatcher, disk_id: str, dest: Path, item_size_gb: float, *, locks: bool
+) -> None:
+    """Say where the item goes, to whoever follows its filing, before its disk's lock is waited for.
+
+    Args:
+        dispatcher: The dispatcher.
+        disk_id: The destination disk's id.
+        dest: The destination folder.
+        item_size_gb: The item's size.
+        locks: Whether the filing holds the disk's lock, and so may wait for it.
+    """
+    from personalscraper.dispatch._movie import _disk_root_for  # noqa: PLC0415 — idem _dispatch_item_holding
+
+    root = _disk_root_for(dispatcher, disk_id)
+    announce_destination(
+        disk_id,
+        str(dest.relative_to(root)) if dest.is_relative_to(root) else dest.name,
+        total=round(item_size_gb * 1024**3),
+        waits=lambda: locks and is_dispatch_disk_lock_held(disk_id, dispatcher.config.paths.data_dir),
+    )
+
+
 def _dispatch_item(
     dispatcher: Dispatcher,
     src: Path,
@@ -1108,7 +1132,10 @@ def _dispatch_item(
                 held.enter_context(library_folder_lock(folder, data_dir, timeout=math.inf))
                 log.info("dispatch.library_folder_locked", folder=str(folder))
 
-        result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence, hold_folder)
+        with following_item(src.name, dispatcher._event_bus) as keep_report:
+            result = _dispatch_item_holding(dispatcher, src, category_id, spec, hold_disk, precedence, hold_folder)
+            if result.action in _FILED_ACTIONS:
+                keep_report()
         if not dispatcher.dry_run and result.action in _FILED_ACTIONS:
             if precedence is not None:
                 # Recorded before the disk lock is released: a later dispatch of the same medium
@@ -1253,6 +1280,7 @@ def _dispatch_item_holding(
             return result
 
         gone = False
+        _announce_destination(dispatcher, existing.disk, dest, item_size_gb, locks=hold_disk is not None)
         if hold_disk is not None:
             hold_disk(existing.disk)
             if hold_folder is not None:
@@ -1429,6 +1457,7 @@ def _dispatch_item_holding(
             result.reason = f"[DRY RUN] Would move to {target_disk.id}"
             return result
 
+        _announce_destination(dispatcher, target_disk.id, dest, item_size_gb, locks=hold_disk is not None)
         if hold_disk is not None:
             hold_disk(target_disk.id)
             if hold_folder is not None:

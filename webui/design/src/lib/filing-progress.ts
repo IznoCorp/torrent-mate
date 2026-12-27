@@ -1,0 +1,101 @@
+// Where a copy onto a disk stands: the words, said once.
+//
+// THE SERVER READS THE COPY AND SERVES FACTS (`FilingProgress` in the contract); the card in « En cours », the
+// journey sheet, the run's page and Système's list of runs read their words from here, so one copy is never at two
+// figures on two screens.
+//
+// AN ESTIMATE IS SAID ONLY WHERE THE SERVER FOUNDED ONE: with none, the line says it cannot be estimated yet, never a
+// guess. A copy that no longer moves says so, and since when.
+import i18next from "i18next";
+import { sizeOf, written } from "./byte-size";
+import type { Schemas } from "./contract-schemas";
+
+/** What the server serves of a copy under way. */
+export type FilingProgress = Schemas["FilingProgress"];
+
+/** A copy's share done, and the figure that says it. */
+export type FilingShare = { value: number; label: string };
+
+// THE DURATION UNITS A LINE COUNTS IN.
+const MINUTE_S = 60;
+const HOUR_MINUTES = 60;
+
+/**
+ * A length of time as a filing's line says it: « 12 min », « 1 h 05 », « moins d'une minute ».
+ *
+ * @param seconds The length.
+ * @returns The words.
+ */
+function lengthOf(seconds: number): string {
+  const minutes = Math.round(Math.max(0, seconds) / MINUTE_S);
+  if (minutes === 0) return i18next.t("surfaces.filing.underAMinute");
+  if (minutes < HOUR_MINUTES) return i18next.t("surfaces.filing.minutes", { minutes });
+  return i18next.t("surfaces.filing.hours", {
+    hours: Math.floor(minutes / HOUR_MINUTES),
+    minutes: String(minutes % HOUR_MINUTES).padStart(2, "0"),
+  });
+}
+
+/**
+ * The share of a copy that is done, for its bar.
+ *
+ * NONE BEFORE THE FIRST BYTE IS ASKED FOR, nor where the copy cannot say its count: an empty bar over a filing that
+ * waits its turn would read as a copy that does not move.
+ *
+ * ROUNDED DOWN: « 100 % » is only ever a copy whose every byte is there.
+ *
+ * @param filing The copy.
+ * @returns The share from 0 to 1 with its words, or undefined where there is none to draw.
+ */
+export function filingShare(filing: FilingProgress): FilingShare | undefined {
+  const { bytesDone, bytesTotal, state } = filing;
+  if (state === "waiting" || bytesDone == null || bytesTotal == null || bytesTotal <= 0) return undefined;
+  const percent = Math.floor((bytesDone / bytesTotal) * 100);
+  return {
+    value: bytesDone / bytesTotal,
+    label: i18next.t("surfaces.filing.share", { percent: written(percent, 0) }),
+  };
+}
+
+/**
+ * The sentence a copy under way is said in: what it does, where to, how much of it, and how long it still takes.
+ *
+ * @param filing The copy.
+ * @param now The instant it is read at, in milliseconds.
+ * @returns The sentence.
+ */
+export function filingLine(filing: FilingProgress, now: number = Date.now()): string {
+  const { bytesDone, bytesTotal, disk, etaSeconds, position, queueLength, since, state } = filing;
+  const total = bytesTotal == null ? "" : sizeOf(bytesTotal);
+  if (state === "waiting") {
+    return position == null || queueLength == null
+      ? i18next.t("surfaces.filing.waiting", { disk })
+      : i18next.t("surfaces.filing.waitingAt", { disk, position, queue: queueLength });
+  }
+  if (state === "resuming") return i18next.t("surfaces.filing.resuming", { disk });
+  if (state === "finishing") return i18next.t("surfaces.filing.finishing", { disk, total });
+  const share = filingShare(filing);
+  if (share === undefined || bytesDone == null) return i18next.t("surfaces.filing.unread", { disk, total });
+  const figures = { disk, done: sizeOf(bytesDone), total, share: share.label };
+  if (state === "stalled") {
+    return i18next.t("surfaces.filing.stalled", { ...figures, length: lengthOf(now / 1000 - since) });
+  }
+  return etaSeconds == null
+    ? i18next.t("surfaces.filing.copyingUnfounded", figures)
+    : i18next.t("surfaces.filing.copying", { ...figures, left: lengthOf(etaSeconds) });
+}
+
+/**
+ * What the pages with the room for it add under a copy's sentence: its turn in a run that files several media, and
+ * the folder it goes to.
+ *
+ * @param filing The copy.
+ * @returns The lines.
+ */
+export function filingDetails(filing: FilingProgress): string[] {
+  const { disk, folder, item, position, queueLength, state } = filing;
+  // A FILING THAT WAITS HAS ITS PLACE IN ITS SENTENCE: here the rank is the one of a run's own media.
+  const turn = state === "waiting" || position == null || queueLength == null
+    ? [] : [i18next.t("surfaces.filing.turn", { item, position, queue: queueLength })];
+  return [...turn, i18next.t("surfaces.filing.destination", { disk, folder })];
+}

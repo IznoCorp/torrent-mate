@@ -344,6 +344,23 @@ class DispatchStep:
         Returns:
             A ``StepReport`` with per-item move/merge/replace outcomes.
         """
+        from personalscraper.app.store.filing_board import RUN_OWNER, AppFilingBoard
+        from personalscraper.dispatch.filing_progress import reporting_filings
+
+        # The run's page and Système read what is being copied, and how far it is.
+        with reporting_filings(AppFilingBoard(ctx.app.config.app_db_path, RUN_OWNER)):
+            return self._dispatch(ctx)
+
+    @staticmethod
+    def _dispatch(ctx: StepContext) -> StepReport:
+        """Dispatch, then run the maintenance the dispatch owes.
+
+        Args:
+            ctx: Pipeline step context.
+
+        Returns:
+            The step's report.
+        """
         from personalscraper.dispatch.run import run_dispatch
         from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
 

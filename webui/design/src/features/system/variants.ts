@@ -37,6 +37,9 @@ export const runStepHead = cva("flex items-baseline justify-between gap-3 text-3
 /** A step's counts, composed in words. */
 export const runStepCounts = cva("text-2 text-foreground");
 
+/** One line of the copy a passage makes; a folder's name has no space to break at, so it breaks anywhere. */
+export const runFiling = cva("block tabular-nums [overflow-wrap:anywhere]");
+
 /** One recorded reason — data shown as it was written, and allowed to break. */
 // A LINE BREAKS BETWEEN WORDS; only a word longer than the line — a file name, a path — breaks inside.
 export const runReason = cva("text-1 font-mono text-muted-foreground wrap-anywhere");

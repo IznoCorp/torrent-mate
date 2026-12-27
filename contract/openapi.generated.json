@@ -2607,6 +2607,103 @@
         "title": "EpisodeModel",
         "type": "object"
       },
+      "FilingProgressModel": {
+        "additionalProperties": false,
+        "description": "Where one filing stands; facts, which the interface words.\n\nAttributes:\n    item: The staged folder's name.\n    disk: The destination disk's id.\n    folder: The destination folder, relative to the disk's root.\n    state: What it is doing.\n    since: Since when, epoch seconds; for a stall, when the last byte was copied.\n    bytes_done: The bytes copied; ``None`` when the copy cannot say it.\n    bytes_total: The bytes to copy.\n    eta_seconds: The time left; ``None`` while nothing founds it.\n    position: Its rank in the queue; ``None`` when it is alone.\n    queue_length: How many that queue holds.",
+        "properties": {
+          "bytesDone": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytesdone"
+          },
+          "bytesTotal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytestotal"
+          },
+          "disk": {
+            "title": "Disk",
+            "type": "string"
+          },
+          "etaSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etaseconds"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "queueLength": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queuelength"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "resuming",
+              "copying",
+              "stalled",
+              "finishing"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "disk",
+          "folder",
+          "state",
+          "since"
+        ],
+        "title": "FilingProgressModel",
+        "type": "object"
+      },
       "FolderBlock": {
         "description": "Why a folder cannot be acted on: neither deleted, nor kept in place of the others.",
         "enum": [
@@ -3460,7 +3557,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -3497,6 +3594,16 @@
               }
             ],
             "title": "Blocks"
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgressModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "keptNewer": {
             "anyOf": [
@@ -8215,7 +8322,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.\n    filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.",
         "properties": {
           "command": {
             "anyOf": [
@@ -8306,6 +8413,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgressModel"
               },
               {
                 "type": "null"
@@ -8506,7 +8623,7 @@
       },
       "RunSummary": {
         "additionalProperties": false,
-        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.\n    season: For one medium's passage, the season its release carries.\n    release: For one medium's passage, its release's name.",
+        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.\n    season: For one medium's passage, the season its release carries.\n    release: For one medium's passage, its release's name.\n    filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.",
         "properties": {
           "blockedCount": {
             "title": "Blockedcount",
@@ -8559,6 +8676,16 @@
               }
             ],
             "title": "Failedstep"
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgressModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "enum": [

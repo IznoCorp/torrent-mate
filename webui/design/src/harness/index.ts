@@ -28,6 +28,7 @@ import { blockedStates } from "./states/blocked";
 import { seedOnlyStates } from "./states/seed-only";
 import { outageStates } from "./states/outage";
 import { searchedNothingStates } from "./states/searched-nothing";
+import { filingStates } from "./states/filing";
 import { replacementWithheldStates } from "./states/replacement-withheld";
 import { searchFilteredStates } from "./states/search-filtered";
 import { secondReadingStates } from "./states/second-reading";
@@ -61,6 +62,7 @@ function namedStates(): NamedState[] {
     ...outageStates(),
     ...searchedNothingStates(),
     ...replacementWithheldStates(),
+    ...filingStates(),
     ...searchFilteredStates(),
     ...secondReadingStates(),
     ...sourceRefusedStates(),

@@ -36,6 +36,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
+import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
 import { failureInWords } from "../../lib/reasons";
@@ -427,6 +428,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })) : []),
+          // THE COPY UNDER WAY, under « rangé »: how much, how long still, and the folder it goes to.
+          ...(stage.filing ? [filingLine(stage.filing), ...filingDetails(stage.filing)].map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.now, terne: false,
           })) : []),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.

@@ -52,6 +52,7 @@ from personalscraper.pipeline_history import PipelineRunWriter
 if TYPE_CHECKING:
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.models.config import Config
+    from personalscraper.dispatch.filing_progress import FilingProgress
 
 log = get_logger("app.history.passages")
 
@@ -355,6 +356,24 @@ def passage_journey(store: AppStore, row: RunRow) -> str | None:
     if request is None or request.kind is not RunKind.TUNNEL:
         return None
     return str(request.tunnel_job.tunnel_id)
+
+
+def filing_of_run(store: AppStore, row: RunRow) -> FilingProgress | None:
+    """Where the copy a running run makes stands: a passage's own, or the medium a pipeline run is filing.
+
+    Args:
+        store: The environment's ``app.db``.
+        row: A run, recorded or climbing.
+
+    Returns:
+        It; ``None`` for a run that ended, one of another kind, and one that copies nothing now.
+    """
+    if row.ended_at is not None or row.outcome != _RUNNING or row.kind != _PIPELINE_KIND:
+        return None
+    if row.command is None:
+        return store.filings.of_run(row.started_at)
+    journey = passage_journey(store, row)
+    return None if journey is None else store.filings.of_tunnels().get(journey)
 
 
 def _completed(tunnel: Tunnel, step: PipelineStepRecord, run_ended_at: float | None) -> PipelineStepRecord:

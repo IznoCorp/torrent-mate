@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.history.passages import TUNNEL_COMMAND
@@ -44,6 +44,9 @@ from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam as ReasonParam
 from personalscraper.reports.reasons import StepReason as StepReason
 from personalscraper.reports.reasons import StepReasonCode as StepReasonCode
+
+if TYPE_CHECKING:
+    from personalscraper.dispatch.filing_progress import FilingProgress
 
 log = get_logger("app.history.reads")
 
@@ -107,6 +110,7 @@ class RunSummary:
             that follow's title; ``None`` otherwise.
         season: For one medium's passage, the season its release carries; ``None`` otherwise.
         release: For one medium's passage, its release's name; ``None`` otherwise.
+        filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.
     """
 
     run_uid: str
@@ -124,6 +128,7 @@ class RunSummary:
     subject: str | None
     season: int | None = None
     release: str | None = None
+    filing: FilingProgress | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +171,7 @@ class RunDetail:
         failed_reason: The step's own reason for the failure, when the step said one (a passage's skipped dispatch);
             ``None`` otherwise.
         journey_id: For one medium's passage, the journey it climbed, the id its card serves; ``None`` otherwise.
+        filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.
     """
 
     run_uid: str
@@ -186,6 +192,7 @@ class RunDetail:
     subject: str | None
     failed_reason: StepReason | None = None
     journey_id: str | None = None
+    filing: FilingProgress | None = None
 
 
 def error_code_of(value: str | None) -> RunErrorCode | None:
@@ -378,13 +385,16 @@ def _subject_of(row: RunRow, titles: Mapping[str, str], follows: Mapping[int, st
     return None if followed is None else follows.get(followed)
 
 
-def _summary(row: RunRow, titles: Mapping[str, str], follows: Mapping[int, str]) -> RunSummary:
+def _summary(
+    row: RunRow, titles: Mapping[str, str], follows: Mapping[int, str], filing: FilingProgress | None
+) -> RunSummary:
     """One row as the list answers it.
 
     Args:
         row: The run.
         titles: The display title of each folder name a subject may be (:func:`_display_titles`).
         follows: The title of each follow a run names.
+        filing: Where the copy it makes stands; ``None`` when it makes none.
 
     Returns:
         The summary.
@@ -405,6 +415,7 @@ def _summary(row: RunRow, titles: Mapping[str, str], follows: Mapping[int, str])
         subject=_subject_of(row, titles, follows),
         season=_season(row.options_json),
         release=_release(row.options_json),
+        filing=filing,
     )
 
 
@@ -434,6 +445,18 @@ def _nothing_waiting(run_uid: str) -> RunRow | None:
 
 def _no_journey(row: RunRow) -> str | None:
     """No journey outside ``library.db``: the source of a history read with no ``app.db``.
+
+    Args:
+        row: The run.
+
+    Returns:
+        None.
+    """
+    return None
+
+
+def _no_filing(row: RunRow) -> FilingProgress | None:
+    """No copy in progress known: the source of a history read with no ``app.db``.
 
     Args:
         row: The run.
@@ -477,6 +500,7 @@ class RunHistory:
         completed: Callable[[RunRow], RunRow] = _as_stored,
         journey: Callable[[RunRow], str | None] = _no_journey,
         follow_titles: Callable[[frozenset[int]], Mapping[int, str]] = _no_follow_titles,
+        filing: Callable[[RunRow], FilingProgress | None] = _no_filing,
     ) -> None:
         """Name the stores; nothing is opened yet.
 
@@ -491,6 +515,7 @@ class RunHistory:
             journey: The journey one medium's passage climbed (row 906); read for one run only.
             follow_titles: The title of each follow, by id: an acquisition pass asked for one follow
                 records the follow's id, never a title.
+            filing: Where the copy a running run makes stands; the list and one run read it alike.
         """
         self._runs = RunHistoryIndex(app_db)
         self._index = None if library_db is None else LibraryIndex(library_db)
@@ -499,6 +524,7 @@ class RunHistory:
         self._completed = completed
         self._journey = journey
         self._follow_titles = follow_titles
+        self._filing = filing
 
     def page(
         self,
@@ -551,7 +577,9 @@ class RunHistory:
         titles = self._display_titles({_subject(row.options_json) for row in listed})
         follows = self._follows_of(listed)
         return HistoryPage(
-            runs=tuple(_summary(row, titles, follows) for row in listed), total=total + len(running), degraded=degraded
+            runs=tuple(_summary(row, titles, follows, self._filing_of(row)) for row in listed),
+            total=total + len(running),
+            degraded=degraded,
         )
 
     def _follows_of(self, rows: tuple[RunRow, ...]) -> Mapping[int, str]:
@@ -671,7 +699,23 @@ class RunHistory:
             subject=_subject_of(row, self._display_titles({_subject(row.options_json)}), self._follows_of((row,))),
             failed_reason=failed_reason,
             journey_id=self._journey_of(row),
+            filing=self._filing_of(row),
         )
+
+    def _filing_of(self, row: RunRow) -> FilingProgress | None:
+        """The copy a running run makes; ``None`` when it cannot be read, the run never refused for it.
+
+        Args:
+            row: The run.
+
+        Returns:
+            Where it stands, or ``None``.
+        """
+        try:
+            return self._filing(row)
+        except Exception:  # ``app.db`` unread: the run is answered without its copy, never refused for it
+            log.warning("app.history.filing_unread", run_uid=row.run_uid, exc_info=True)
+            return None
 
     def _journey_of(self, row: RunRow) -> str | None:
         """The journey a passage climbed; ``None`` when it cannot be read, the run never refused for it.

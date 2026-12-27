@@ -735,6 +735,7 @@ def _build_system_services(
     from personalscraper.app.history.detected import with_what_became  # noqa: PLC0415 — the indexer loads on first use
     from personalscraper.app.history.passages import (  # noqa: PLC0415 — idem
         completed_steps,
+        filing_of_run,
         passage_journey,
         running_passages,
         waiting_request,
@@ -780,6 +781,7 @@ def _build_system_services(
             waiting=partial(waiting_request, app_store),
             completed=completed,
             journey=partial(passage_journey, app_store),
+            filing=partial(filing_of_run, app_store),
             follow_titles=partial(_follow_titles, config),
         ),
     )
@@ -1066,6 +1068,7 @@ def _build_tunnel_services(
                 names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
             ),
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
+            filings=lambda: app_store.filings.of_tunnels(),
             show_dirs=folder_names_of(config, FileType.TVSHOW),
             film_dirs=folder_names_of(config, FileType.MOVIE),
             # The arrival watch's own record: a complete download it lists is never taken again, and its card
