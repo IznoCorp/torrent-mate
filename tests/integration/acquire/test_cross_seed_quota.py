@@ -29,6 +29,8 @@ from tests.integration.acquire.test_cross_seed_service import (
     make_registry,
 )
 
+pytestmark = pytest.mark.usefixtures("far_from_midnight")
+
 _PER_DAY = 250
 _DELAY = 30
 

@@ -17,16 +17,17 @@ import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./cat
 import { sharedQueryClient } from "../../lib/query-client";
 import { secretsQuery, settingsQuery } from "./queries";
 import { missingKeyOf } from "./provider-keys";
-import { askToRestart, restartService } from "./restart";
+import { askToRestart } from "./restart-question";
+import { restartService } from "./restart";
 import { saveEdits } from "./save-edits";
 import type { Secret, Setting, SettingsTopic } from "./types";
 import { panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
-import { addListItem, sameValue } from "./pending-edits";
 import { followHeldSave, saveWaitsWith } from "./held-save";
-import { SETTINGS_STATE, fileName, refusalOf } from "./state";
-import { commitRenewal, fileTypedText } from "./typed-commit";
+import { addListItem, fileDraft, sameValue } from "./pending-edits";
+import { SETTINGS_STATE, fileName } from "./state";
+import { fileTypedText } from "./typed-commit";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
 // `app/icons.ts`, and it is invariant 8 that decides. `app/icons.ts` is outside
@@ -174,29 +175,22 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
                 desactive: true,
               }
             : null,
-          // « VALIDER » — the control the field never had (B-341). The field
-          // commits on the native `change` event, which fires once on BLUR;
-          // on a phone the keyboard's « ✓ » does not always blur, so an edit
-          // the operator had typed was simply never filed and the bottom bar
-          // stayed empty. The native path STAYS — it is three measured
-          // decisions, written in `panel-field.tsx` — and this is a second
-          // way to the same act, never a replacement.
+          // « VALIDER » — THE ONE CONTROL THAT FILES (B-341). The field also filed as the focus left it, so
+          // « Fermer » and a tap outside made pending a value nobody had validated; nothing else files now.
           //
           // IT ENDS THE ACT WHERE THE SAVE IS (`commitEdit`): a value taken closes the panel onto the page and
-          // its save bar. So it is offered wherever an edit waits or can be typed: a field the reader types
-          // into, a list whose new row is open, and a switch or a list ONCE CHANGED — they file on the tap that
-          // changes them, and the panel then stood over the save bar with nothing saying the edit was taken.
-          readOnly || byHand || !(TYPED_FIELDS.has(setting.type) || SETTINGS_STATE.adding === identifier || changed)
+          // its save bar. So it is offered wherever an edit waits or can be made: a field the reader types
+          // into, a list whose new row is open, a switch or a list once changed here or waiting to be saved.
+          readOnly || byHand || !(TYPED_FIELDS.has(setting.type) || SETTINGS_STATE.adding === identifier
+            || SETTINGS_STATE.draft?.identifier === identifier || changed)
             ? null
             : {
                 text: translate("panels.setting.commit"),
                 icone: icons.check,
                 ton: "primary",
                 target: { commitsetting: identifier },
-                // ANOTHER BUTTON AFTER EACH REFUSED TEXT (`typed-commit.ts`): one refusal for one gesture.
-                renewal: commitRenewal(),
-                // THE PRESS LEAVES THE FIELD ITS FOCUS: a blur filed the text and re-produced the panel between
-                // the press and its click, the button moved under the finger and the click could land nowhere.
+                // THE PRESS LEAVES THE FIELD ITS FOCUS: a value refused is typed again with the keyboard still up,
+                // and nothing moves under the finger between the press and its click.
                 keepsFocus: true,
               },
           changed
@@ -208,7 +202,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
             : null,
           // « FERMER », A CONTROL THAT CAN BE TAPPED: at phone width the panel showed only its handle to close it
           // with. On every setting's panel, read-only ones too.
-          { text: translate("panels.setting.close"), target: { closesetting: identifier } },
+          // It keeps the focus too: the keyboard leaves with the panel, never between the press and its click.
+          { text: translate("panels.setting.close"), target: { closesetting: identifier }, keepsFocus: true },
         ],
       },
       // NO SAVE IS PROMISED WHERE NOTHING CAN BE EDITED: a structure has no field here.
@@ -267,10 +262,10 @@ type SettingsVerbs = {
   save: () => Promise<void>;
   /** Throws the stale edits away and asks for the settings again. */
   reload: () => void;
-  /** Files what the field is holding, without waiting for a blur (B-341). */
+  /** Files what the panel holds: the one act that does (B-341). */
   commitEdit: (identifier: string) => void;
   /** Asks before cutting the service for the household (B-300, §17). */
-  askToRestart: () => void;
+  askToRestart: () => Promise<void>;
   /** Restarts, once the operator has said so. */
   restart: () => void | Promise<void>;
 };
@@ -291,26 +286,30 @@ function closeOntoSaveBar(): void {
    A VALUE TAKEN CLOSES THE PANEL. It used to re-produce it, with a chip and one more button, over the save bar
    the foot note sent the person to: « Clic sur validé rien ne se passe on ne sait pas si ça valide » (the
    operator, preprod, 2026-12-26). The page under it shows the row marked and the bar that saves. A VALUE REFUSED
-   KEEPS THE PANEL, re-produced with its refusal and another commit button (`typed-commit.ts`).
+   KEEPS THE PANEL, with what was typed and the reason it was refused.
 */
 function commitEdit(identifier: string): void {
-  // A LIST'S NEW ROW is filed at the list's end; left empty, it files nothing and stays open.
+  // A LIST'S NEW ROW goes at the list's end; left empty, it adds nothing and stays open — unless the list was
+  // changed otherwise, and that change is what is validated.
   const row = document.querySelector<HTMLInputElement>(
     `#sheetin [data-part="field/list-input"][data-field="${CSS.escape(identifier)}"]`);
   if (row !== null) {
-    if (addListItem(identifier, row.value)) {
-      // RE-PRODUCED FIRST: the row filed leaves the panel, and the keyboard with it.
-      panel.produce("setting", identifier);
-      closeOntoSaveBar();
-    }
+    const empty = row.value.trim() === "";
     // AN EMPTY ROW FILES NOTHING, and says so: a tap that changed nothing and said nothing read as a broken button.
-    else if (row.value.trim() === "") toast?.show({ message: i18next.t("settings.field.emptyRow") });
+    if (empty && SETTINGS_STATE.draft?.identifier !== identifier) {
+      return void toast?.show({ message: i18next.t("settings.field.emptyRow") });
+    }
+    // A VALUE REFUSED is said by `addListItem`, and the row keeps it.
+    if (!empty && !addListItem(identifier, row.value)) return;
+    fileDraft(identifier);
+    closeOntoSaveBar();
     return;
   }
   const field = document.querySelector<HTMLInputElement>(
     `#sheetin [data-part="field/input"][data-field="${CSS.escape(identifier)}"]`);
-  // NO FIELD HOLDS A TEXT: a switch or a list filed its edit on the tap that changed it.
+  // NO FIELD HOLDS A TEXT: a switch or a list, changed in this panel or already waiting.
   if (field === null) {
+    fileDraft(identifier);
     closeOntoSaveBar();
     return;
   }
@@ -318,11 +317,8 @@ function commitEdit(identifier: string): void {
     (sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey))
       ?? []).find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
-  const taken = refusalOf(setting, field.value) === null;
-  fileTypedText(setting, identifier, field.value);
-  if (!taken) return;
-  // THE KEYBOARD LEAVES WITH THE PANEL, and before it: the field's own `change` files the same text again on
-  // this blur and re-produces the panel, which after the close would raise it back.
+  if (!fileTypedText(setting, identifier, field.value)) return;
+  // THE KEYBOARD LEAVES WITH THE PANEL.
   field.blur();
   closeOntoSaveBar();
 }
@@ -355,7 +351,8 @@ export const settingsVerbs: SettingsVerbs = {
    `lib/verbs.ts` exists for, and what ARM 7 of the markup guard refuses to let
    anyone forget. */
 registerVerb("commitsetting", commitEdit);
-// « FERMER » closes the panel and nothing else: a pending edit stays pending, as after a tap outside.
+// « FERMER » closes the panel and files nothing, as a tap outside does: what was typed or changed here and not
+// validated is dropped (`pending-edits.ts`), an edit already waiting stays.
 registerVerb("closesetting", () => panel.close());
 
 registerProducer("setting", {

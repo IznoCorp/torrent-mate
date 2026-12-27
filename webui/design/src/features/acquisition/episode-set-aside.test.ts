@@ -140,6 +140,8 @@ describe("the act", () => {
   const unit = { key: "tvdb:123", season: 2, episode: 5 };
 
   it("asks the server with the season and the episode, then says it and reads the queue and the follows again", async () => {
+    // TAPPED IN AN OPEN PANEL, as the panel host counts it: the one the answer closes.
+    (await import("../../lib/panel-opening")).panelOpened();
     await setEpisodeAside("Silo", unit);
     expect(sent).toEqual([{ address: ADDRESS, body: { episode: 5 } }]);
     expect(said).toEqual(["S02E05 de « Silo » n'est plus attendu : son torrent reste en partage, rien n'est supprimé."]); // french-ok: the catalogue's own words, asserted

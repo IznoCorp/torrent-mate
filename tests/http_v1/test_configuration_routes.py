@@ -24,10 +24,12 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app import torrent_session
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunRequest, RunTrigger
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
 from tests.unit.app.trackers.read_fixtures import (
@@ -249,6 +251,7 @@ _WRITES: tuple[tuple[str, str, Any], ...] = (
     ("put", "/config/files/thresholds", {"edits": {_FREE_SPACE: 42}, "digest": ""}),
     ("put", "/config/secrets", {"C411_API_KEY": "new"}),
     ("post", "/config/restart-web", None),
+    ("get", "/config/restart-web", None),
 )
 
 
@@ -265,7 +268,7 @@ class TestRights:
         path: str,
         body: Any,
     ) -> None:
-        """403 ``right.missing`` on each of the three writes, and nothing written."""
+        """403 ``right.missing`` on each write, and on what a restart is asked over; nothing written."""
         before = (_files(config_dir), env_path.read_bytes())
 
         response = client_for(_VIEW).request(method, path, json=body)
@@ -828,6 +831,30 @@ class TestRestart:
         response = client_for(_WRITE).post("/config/restart-web")
 
         assert (response.status_code, response.json()["code"]) == (409, "restart.not_configured")
+
+    def test_what_a_restart_does_to_the_work_under_way(
+        self, client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``GET``: 409 without its two apps, else each run under way and its fate, in the contract's words."""
+        client = client_for(_WRITE)
+        assert client.get("/config/restart-web").json()["code"] == "restart.not_configured"
+        monkeypatch.setenv("PERSONALSCRAPER_PM2_NAME", "stub-web")
+        monkeypatch.setenv("PERSONALSCRAPER_PM2_SUPERVISOR", "stub-supervisor")
+        restart = _services(client).configuration.restart
+        assert client.get("/config/restart-web").json() == {"running": []}
+        asked = RunRequest.ask(
+            RunKind.MAINTENANCE,
+            RunTrigger.WEB,
+            MaintenanceJob("library-index", dry_run=False),
+            AccountId("a"),
+            1.0,
+        )
+        monkeypatch.setattr(restart, "_running", lambda: (asked,))
+        monkeypatch.setattr(restart, "_takes_workers", lambda app: app == "stub-supervisor")
+
+        assert client.get("/config/restart-web").json() == {
+            "running": [{"kind": "maintenance", "command": "library-index", "dryRun": False, "fate": "stopped"}]
+        }
 
     def test_an_instance_that_names_its_two_apps_says_a_restart_can_be_asked(
         self, client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch

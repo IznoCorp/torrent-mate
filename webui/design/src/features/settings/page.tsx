@@ -47,6 +47,7 @@ import { stoppedByMaster } from "./job-master";
 import { cannotRunNote, keyRefusedNote, settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Breakable } from "../../ui/breakable";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { bridge } from "../../lib/shell-doors";
@@ -282,6 +283,23 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
   );
 }
 
+/**
+ * What stands for the settings while they are not there: their read under way, or why it failed.
+ *
+ * THE PAGE SHOWED THREE ENTRIES AND NOTHING ELSE for the first seconds (played on dev, 2026-12-26): the topics were
+ * missing without a word, and one could believe Réglages held only those three.
+ *
+ * @param props.failed Whether the read failed.
+ * @param props.failure What it was refused with.
+ * @param props.onRetry Asks it again.
+ */
+function SettingsUnread({ failed, failure, onRetry }: { failed: boolean; failure: unknown; onRetry: () => void }): ReactElement {
+  const { t } = useTranslation();
+  return failed
+    ? <SurfaceError subject={t("screens.settings.errorSubject")} failure={failure} onRetry={onRetry} />
+    : <Reading count={6} />;
+}
+
 export function SettingsPage(): ReactElement | null {
   // `SETTINGS_STATE` is mutated IN PLACE by the delegation, which bumps the store's
   // version through `render()` — subscribing to it is what makes this component
@@ -291,11 +309,16 @@ export function SettingsPage(): ReactElement | null {
   const { icons } = useEngineDrawing();
   // FROM THE CACHE (invariant 4). The panel says a value from what the
   // setting HOLDS — B-090 — so the read has to carry it.
-  const { data: SETTINGS = [] } = useSettings();
+  const settingsRead = useSettings();
+  const SETTINGS = settingsRead.data ?? [];
+  const unread = settingsRead.data === undefined
+    ? <SettingsUnread failed={settingsRead.isError} failure={settingsRead.error} onRetry={() => void settingsRead.refetch()} />
+    : null;
 
   // FROM THE CACHE (invariant 4). A secret's VALUE is never read back — the
   // layer answers which keys exist and whether each is defined.
-  const { data: SECRETS = [] } = useSecrets();
+  const secretsRead = useSecrets();
+  const SECRETS = secretsRead.data ?? [];
   const { data: SOURCES = [] } = useRecommendationSources();
   const lacks = useMissingKeys();
   const refused = useRefusedSources();
@@ -314,13 +337,31 @@ export function SettingsPage(): ReactElement | null {
         </button>
         <h2 className={sectionHeading()} data-part="heading">{t("screens.settings.secretsTitle")}</h2>
         <p className={qualityHint()}>{t("screens.settings.secretsHint")}</p>
-        <div className={factsPanel()} data-part="panel">
-          {SECRETS.map((secret) => <SecretRow key={secret.key} secret={secret} sources={SOURCES} />)}
-        </div>
+        {secretsRead.data === undefined ? (
+          <SettingsUnread failed={secretsRead.isError} failure={secretsRead.error} onRetry={() => void secretsRead.refetch()} />
+        ) : (
+          <div className={factsPanel()} data-part="panel">
+            {SECRETS.map((secret) => <SecretRow key={secret.key} secret={secret} sources={SOURCES} />)}
+          </div>
+        )}
         <div className={guidance()} data-part="guidance">
           <b>{t("screens.settings.secretsNoteLead")}</b>
           {t("screens.settings.secretsNoteRest")}
         </div>
+      </>
+    );
+  }
+
+  // A TOPIC NOT READ YET is not a topic that does not exist.
+  if (SETTINGS_STATE.topic && unread !== null) {
+    return (
+      <>
+        <SettingsBanners />
+        <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
+          <Icon paths={icons.left} />
+          {t("screens.settings.allTopics")}
+        </button>
+        {unread}
       </>
     );
   }
@@ -369,7 +410,7 @@ export function SettingsPage(): ReactElement | null {
       <>
         <SearchField />
         <SettingsBanners />
-        {hits === 0 ? (
+        {unread !== null ? unread : hits === 0 ? (
           <Markup
             className={emptyNote()} data-part="empty-state"
             html={emptyNoteMarkup(
@@ -410,12 +451,14 @@ export function SettingsPage(): ReactElement | null {
     <>
       <SearchField />
       <SettingsBanners />
+      {unread}
       {SETTINGS.map((topic) => (
         <TopicRow key={topic.id} title={t(`settings.topics.${topic.id}.title`)} subtitle={t(`settings.topics.${topic.id}.line`)}
           value={String(topic.settings.length)} target={{ "data-topic": topic.id }} />
       ))}
       <TopicRow title={t("screens.settings.secretsTitle")} subtitle={t("screens.settings.secretsSubtitle")}
-        value={String(SECRETS.length)} target={{ "data-topic": "secrets" }} />
+        value={secretsRead.data === undefined ? t("screens.settings.arrow") : String(SECRETS.length)}
+        target={{ "data-topic": "secrets" }} />
       <TopicRow title={t("screens.settings.defaultProfileTitle")} subtitle={t("screens.settings.defaultProfileSubtitle")}
         value={t("screens.settings.arrow")} target={{ "data-profile": "global" }} />
       <TopicRow title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}

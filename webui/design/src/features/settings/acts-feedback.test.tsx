@@ -253,6 +253,8 @@ describe("a secret's act", () => {
   };
 
   it("is busy at the tap with its own word, writes once for two taps, and says the outcome", async () => {
+    // TAPPED IN AN OPEN PANEL, as the panel host counts it: the one the answer closes.
+    (await import("../../lib/panel-opening")).panelOpened();
     net.verbs.get("replacesecret")!(SECRET, {} as HTMLElement);
     net.verbs.get("replacesecret")!(SECRET, {} as HTMLElement);
 

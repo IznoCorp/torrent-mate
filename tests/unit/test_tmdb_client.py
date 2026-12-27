@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import (
     ArtworkItem,
     MediaDetails,
@@ -417,3 +418,15 @@ class TestGetTvdbId:
         transport.get.return_value = [1, 2, 3]
         with pytest.raises(TypeError):
             client.get_tvdb_id(1399)
+
+
+@pytest.mark.parametrize(
+    ("body", "text"), [({"overview": " Localized film. "}, "Localized film."), ({"overview": ""}, None)]
+)
+def test_get_synopsis_asks_the_clients_language_alone(
+    client: TMDBClient, transport: MagicMock, body: dict[str, str], text: str | None
+) -> None:
+    """One call, in the client's language; an empty text is none."""
+    transport.get.return_value = body
+    assert client.get_synopsis("2", MediaType.MOVIE) == text
+    transport.get.assert_called_once_with("/movie/2", params={"language": client._language})

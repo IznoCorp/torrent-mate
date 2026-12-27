@@ -194,6 +194,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "updateSecrets": holds(Right.CONFIGURATION_WRITE),
         "updateConfigurationFile": holds(Right.CONFIGURATION_WRITE),
         "restartWeb": holds(Right.CONFIGURATION_WRITE),
+        "readRestartEffects": holds(Right.CONFIGURATION_WRITE),
         "previewRanking": holds(Right.CONFIGURATION_WRITE),
     }
 )

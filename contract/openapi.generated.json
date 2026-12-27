@@ -3973,7 +3973,7 @@
       },
       "LibraryItem": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryItem``: a listing row with its category and its synopsis.\n\nAttributes:\n    title: The title the library files it under.\n    category: The engine leaf category it is filed under.\n    overview: The NFO's synopsis, or ``None``.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    year: Its year, or ``None``.\n    kind: ``movie`` or ``show``.",
+        "description": "The contract's ``LibraryItem``: a listing row with its category and its synopsis.\n\nAttributes:\n    title: The title the library files it under.\n    category: The engine leaf category it is filed under.\n    overview: The synopsis in the metadata language where one is held, else the NFO's, or ``None``.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    year: Its year, or ``None``.\n    kind: ``movie`` or ``show``.",
         "properties": {
           "category": {
             "title": "Category",
@@ -7951,6 +7951,35 @@
         "title": "RestartAnswer",
         "type": "object"
       },
+      "RestartEffects": {
+        "additionalProperties": false,
+        "description": "What a restart would do to the work under way.\n\nAttributes:\n    running: Each run under way, oldest first.",
+        "properties": {
+          "running": {
+            "items": {
+              "$ref": "#/components/schemas/WorkUnderWayModel"
+            },
+            "title": "Running",
+            "type": "array"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "title": "RestartEffects",
+        "type": "object"
+      },
+      "RestartFate": {
+        "description": "What becomes of a request under way when the supervisor restarts.",
+        "enum": [
+          "continues",
+          "resumes",
+          "stopped",
+          "unknown"
+        ],
+        "title": "RestartFate",
+        "type": "string"
+      },
       "Right": {
         "description": "One right of the ACL, in the contract's own names (``#/components/schemas/Right``).",
         "enum": [
@@ -8382,6 +8411,20 @@
         ],
         "title": "RunHistory",
         "type": "object"
+      },
+      "RunKind": {
+        "description": "What a request asks for.",
+        "enum": [
+          "pipeline",
+          "rescrape",
+          "acquisition",
+          "tunnel",
+          "maintenance",
+          "job",
+          "cross_seed"
+        ],
+        "title": "RunKind",
+        "type": "string"
       },
       "RunKindFilter": {
         "description": "Which runs a page keeps.",
@@ -11645,6 +11688,41 @@
           "enabled"
         ],
         "title": "WatcherBody",
+        "type": "object"
+      },
+      "WorkUnderWayModel": {
+        "additionalProperties": false,
+        "description": "One run under way, and what a restart does to it (the contract's ``WorkUnderWay``).\n\nAttributes:\n    kind: What it runs.\n    command: The maintenance action or the scheduled job it runs; ``None`` for any other kind.\n    dry_run: Whether it is a trial.\n    fate: What becomes of it.",
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "dryRun": {
+            "title": "Dryrun",
+            "type": "boolean"
+          },
+          "fate": {
+            "$ref": "#/components/schemas/RestartFate"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RunKind"
+          }
+        },
+        "required": [
+          "kind",
+          "command",
+          "dryRun",
+          "fate"
+        ],
+        "title": "WorkUnderWayModel",
         "type": "object"
       }
     }
@@ -17825,6 +17903,83 @@
       }
     },
     "/config/restart-web": {
+      "get": {
+        "description": "What a restart would do to the work under way, for the question asked before it.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The runs under way, each with what becomes of it.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppConflict: ``restart.not_configured``.",
+        "operationId": "readRestartEffects",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartEffects"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Restart Effects"
+      },
       "post": {
         "description": "Ask the restart of this environment's web and supervisor.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppForbidden: ``right.missing`` or ``instance.forbidden_write``.\n    AppConflict: ``restart.not_configured``.",
         "operationId": "restartWeb",

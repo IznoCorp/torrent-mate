@@ -160,6 +160,8 @@ export function configurationRoutes(): MockRoute[] {
       held.restartRequired = true;
       return { restartRequired: held.restartRequired, conflict: false, crossSeedsKeptSeeding: keptSeeding };
     }),
+    // NOTHING RUNS IN THE PROTOTYPE'S QUEUE: the question then says so.
+    route("readRestartEffects", GET, "/config/restart-web", () => ({ running: [] })),
     route("restartWeb", POST, "/config/restart-web", () => {
       const held = mockState();
       held.restartRequired = false;

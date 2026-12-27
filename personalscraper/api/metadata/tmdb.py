@@ -498,6 +498,28 @@ class TMDBClient(
             raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got: {snippet!s:.200}")
         return parse_title_card(raw, media_type)
 
+    def get_synopsis(self, provider_id: str, media_type: MediaType) -> str | None:
+        """Read a title's synopsis in the client's language, in one call.
+
+        TMDB answers an empty text, never another language's, when it holds none in the one asked. NOT fail-soft:
+        the library's fill tells « no such id » (a 404) from an outage by what this raises.
+
+        Args:
+            provider_id: The title's TMDB id.
+            media_type: "movie" or "tv".
+
+        Returns:
+            The synopsis, or ``None`` when TMDB holds none in that language.
+
+        Raises:
+            ApiError: The call failed (404 included), or TMDB answered something else than a JSON object.
+        """
+        raw = self._transport.get(f"/{media_type}/{provider_id}", params={"language": self._language})
+        if not isinstance(raw, dict):
+            raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got {type(raw).__name__}")
+        overview = raw.get("overview")
+        return overview.strip() or None if isinstance(overview, str) else None
+
     def get_tv_season(self, tv_id: int, season: int) -> SeasonDetails:
         """Fetch season details with episodes and artwork.
 

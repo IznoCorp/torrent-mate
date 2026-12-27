@@ -11,14 +11,14 @@
 // field alike, so a curated label cannot say one thing on a row and another
 // above it.
 import i18next from "i18next";
+import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
-import { addListItem, rawValue } from "./pending-edits";
+import { drawnValue } from "./pending-edits";
 import { SETTINGS_STATE } from "./state";
 import { fileName } from "./state";
 import { settingIdentifier } from "./catalog";
 import { dropRefusal } from "./refusal-toast";
-import { fileTypedText } from "./typed-commit";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
 import { settingLabel, unitOf } from "../../features/settings/labels";
@@ -29,7 +29,6 @@ import {
 import { settingInWords } from "../../lib/setting-words";
 import { ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
-import { panel } from "../../lib/shell-doors";
 
 // The kind this file adds to the panel's block map. Declared here, beside what
 // draws it, so the two halves of the contract cannot drift apart.
@@ -93,6 +92,18 @@ function structureValue(name: string, value: unknown): string {
   return settingInWords("text", word(value));
 }
 
+/**
+ * Taps an act of the panel on the keyboard's Enter: the button's own act, held and answered as a tap's is.
+ *
+ * @param event The key pressed in the field.
+ * @param act The button's selector.
+ */
+function onEnter(event: KeyboardEvent<HTMLInputElement>, act: string): void {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  document.querySelector<HTMLElement>(`#sheetin ${act}`)?.click();
+}
+
 function FieldBlock({
   block,
 }: {
@@ -102,13 +113,13 @@ function FieldBlock({
   const { t } = useTranslation();
   const { setting: setting } = block;
   const id = settingIdentifier(setting);
-  // The field draws what `rawValue` answers — the pending edit if there
-  // is one, the file's `brut` otherwise. Reading `.brut` alone would draw a
+  // The field draws what `drawnValue` answers — what was changed in this panel,
+  // else the pending edit, else the file's `brut`. Reading `.brut` alone would draw a
   // list one has just shortened at its old length, so a removal would look
   // like it did nothing. Never `.v`: that is a pre-formatted DISPLAY string
   // (a boolean's `.brut: false` reads `.v: "non"`, always truthy, which would
   // wedge the switch on).
-  const v = rawValue(setting);
+  const v = drawnValue(setting);
 
   if (setting.type === "structure")
     return (
@@ -194,10 +205,11 @@ function FieldBlock({
           <p className={ruleNote()}>{t("settings.field.emptyList")}</p>
         )}
         {SETTINGS_STATE.adding === id ? (
-          // THE NEW ROW IS A FIELD THE PERSON TYPES, filed on the native `change` as the single field is (and by
-          // « Valider », for a keyboard that does not blur). Empty, it files nothing.
+          // THE NEW ROW IS A FIELD THE PERSON TYPES: « Ajouter » (or Enter) takes it into the list drawn and opens
+          // another, « Valider » takes it and files the list. KEYED BY THE ROWS TAKEN: the next row is
+          // empty, and one being typed stays as it is while another item is removed.
           <input
-            key={`${id}:new`}
+            key={`${id}:new:${SETTINGS_STATE.rowsTaken}`}
             className={fieldInput({ mono: false })}
             data-part="field/list-input"
             data-field={id}
@@ -208,21 +220,14 @@ function FieldBlock({
             defaultValue=""
             placeholder={t("settings.field.newItemPlaceholder")}
             aria-label={t("settings.field.newItemAria")}
-            ref={(element) => {
-              if (!element) return;
-              const commit = () => {
-                if (addListItem(id, element.value)) panel.produce("setting", id);
-              };
-              element.addEventListener("change", commit);
-              return () => element.removeEventListener("change", commit);
-            }}
+            onInput={dropRefusal}
+            onKeyDown={(event) => onEnter(event, "[data-addfield]")}
           />
-        ) : (
-          <button className={listAdd()} data-part="field/list-add" data-addfield={id}>
-            <Icon paths={icons.plus} />
-            {t("settings.field.add")}
-          </button>
-        )}
+        ) : null}
+        <button className={listAdd()} data-part="field/list-add" data-addfield={id} onMouseDown={(event) => event.preventDefault()}>
+          <Icon paths={icons.plus} />
+          {t("settings.field.add")}
+        </button>
       </div>
     );
   }
@@ -243,8 +248,9 @@ function FieldBlock({
         // operator has typed, the DOM node carries a permanent dirty-value
         // flag, React only updates the `value` ATTRIBUTE, and the next
         // setting's panel opens showing the previous setting's text — which
-        // the next blur then files under the NEW setting's id. Keying by the
-        // setting makes a different setting a different node.
+        // « Valider » then files under the NEW setting's id. Keying by the
+        // setting makes a different setting a different node; the panel's
+        // own key (`ui/sheet.tsx`) makes the same one opened again fresh too.
         key={id}
         className={fieldInput({ mono: Boolean(mono) })}
         data-part="field/input"
@@ -255,34 +261,11 @@ function FieldBlock({
         defaultValue={empty ? "" : String(v)}
         placeholder={empty ? t("settings.field.undefinedPlaceholder") : ""}
         aria-label={settingLabel(setting)}
-        // The ONE place mountSearch's `.fieldinput` `onchange` binding
-        // (refonte.html@60530dbd8) is replaced by a component-owned handler — and it is
-        // the SAME event, bound natively rather than through React's synthetic
-        // `onChange`. Three reasons, all measured rather than stylistic:
-        //   · the DOM `change` event commits on blur, once; React's `onChange`
-        //     fires on every keystroke, which would file a pending edit per
-        //     character typed;
-        //   · a `change` event dispatched at the element (what a probe does to
-        //     exercise this field) reaches a native listener, while React's
-        //     synthetic `onChange` is gated by its own value tracker and
-        //     silently does nothing for a value already seen;
-        //   · the input stays uncontrolled (`defaultValue`), so a re-render
-        //     never fights the caret mid-edit.
-        // The listener is re-attached on each render, which is what keeps this
-        // closure reading the CURRENT setting rather than the one this field
-        // was first drawn for.
-        ref={(element) => {
-          if (!element) return;
-          // ONE ACT WITH « VALIDER » (`typed-commit.ts`): filed, or refused and said, and the panel re-produced.
-          const commit = () => fileTypedText(setting, id, element.value);
-          element.addEventListener("change", commit);
-          // THE REFUSAL OF THE LAST TEXT LEAVES AS THE NEXT IS TYPED: it was about a text no longer in the field.
-          element.addEventListener("input", dropRefusal);
-          return () => {
-            element.removeEventListener("change", commit);
-            element.removeEventListener("input", dropRefusal);
-          };
-        }}
+        // UNCONTROLLED, AND READ BY « VALIDER » ALONE (`panel-setting.ts`): nothing is filed as the focus leaves it,
+        // so « Fermer » and a tap outside drop what was typed. Enter is the keyboard's own « Valider ».
+        // THE REFUSAL OF THE LAST TEXT LEAVES AS THE NEXT IS TYPED: it was about a text no longer in the field.
+        onInput={dropRefusal}
+        onKeyDown={(event) => onEnter(event, "[data-commitsetting]")}
       />
       {unit ? (
         <span className={fieldUnit()}>{unit}</span>

@@ -167,4 +167,16 @@ describe("the next sign-in", () => {
     expect(landed).toEqual(["lib"]);
     expect(forgotten.outbox).toBe(0);
   });
+
+  // The screen's draft was asked about at the first way back of any page: whoever had signed in, over nothing they typed.
+  it("keeps the same account's unsaved change on its screen, and asks about it on no other page", async () => {
+    const drafts = await import("../lib/screen-draft");
+    drafts.sayDrawn("/quality/tvdb:42", { nameKey: "screens.profile.name", waiting: 1, save: async () => true });
+    const { read } = await import("../lib/query-client");
+    await read("/api/v1/library").catch(() => undefined);
+    await signInAs("account-1");
+
+    expect(drafts.draftSteppedOff("/acquisition", "/media")).toBeNull();
+    expect(drafts.draftSteppedOff("/quality/tvdb:42", "/media")?.waiting).toBe(1);
+  });
 });

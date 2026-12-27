@@ -18,13 +18,14 @@
 // renews it like any other.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Icon } from "../../ui/icon";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { bridge, toast } from "../../lib/shell-doors";
 import { HELD, isRequestFailure, read, useHeldEdit } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
+import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import type { Schemas } from "../../lib/contract-schemas";
 import { thresholdInWords } from "../../lib/setting-words";
 import {
@@ -71,6 +72,12 @@ function scoring(criterion: Criterion, t: (key: string, values: Record<string, u
 /** The weights the operator typed, by criterion, as typed. */
 type TypedByCriterion = Record<string, string>;
 
+/** Nothing typed: the file's own weights are drawn. */
+const UNTYPED: TypedByCriterion = {};
+
+/** Where the editor is drawn. */
+const ADDRESS = "/settings/ranking";
+
 /**
  * Whether a typed weight is one the file can hold: a number, nothing else.
  *
@@ -105,7 +112,10 @@ export function RankingScreen(): ReactElement {
   const { icons } = useEngineDrawing();
   const { data: file, isPending, isError, error } = useRankingFile();
   const client = useQueryClient();
-  const [typed, setTyped] = useState<TypedByCriterion>({});
+  // WHAT IS TYPED outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it.
+  const [typed, setTyped] = useScreenDraft(ADDRESS, UNTYPED);
+  const nowTyped = useRef(typed);
+  useEffect(() => { nowTyped.current = typed; });
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   // THE VERSION A SAVE WOULD CARRY: the one the weights were typed on, else the one read.
@@ -129,8 +139,8 @@ export function RankingScreen(): ReactElement {
   // them too — the operator's work is not thrown away on top of the surprise.
   // A REFUSAL lets the button go and SAYS it, the edits kept: « Enregistrement… »
   // never outlives the write it names.
-  const save = async () => {
-    if (file === undefined || values === undefined) return;
+  const write = async (): Promise<boolean> => {
+    if (file === undefined || values === undefined || !Object.values(typed).every(isWeight)) return false;
     setSaving(true);
     let answered: Awaited<ReturnType<typeof writeConfigurationFile>>;
     try {
@@ -141,36 +151,38 @@ export function RankingScreen(): ReactElement {
         SETTINGS_STATE.digests.get(file.name) ?? file.digest,
       );
     } catch (failure) {
-      // A REFUSAL OF THE VALUES is said by its code; anything else by the screen's own words.
+      // A REFUSAL OF THE VALUES is said by its code, a server that broke down as such; anything else by the
+      // screen's own words.
       toast?.show({
-        message: isRequestFailure(failure) && (failure.status === 422 || failure.status === 404)
-          ? refusalWords(failure, "screens.ranking.saveRefused")
+        message: isRequestFailure(failure) ? refusalWords(failure, "screens.ranking.saveRefused")
           : t("screens.ranking.saveRefused"),
       });
-      return;
+      return false;
     } finally {
       setSaving(false);
     }
     // A HELD WRITE IS SAID, as the save bar says it: it has not left.
     if (answered === HELD) {
       toast?.show({ message: t("panels.setting.heldToast", { files: file.name }) });
-      return;
+      return true;
     }
-    if (answered === undefined) return;
+    if (answered === undefined) return false;
     if (answered.conflict) {
       setConflict(true);
-      return;
+      return false;
     }
     // ONLY WHAT WAS SENT LEAVES: a weight retyped while the write was under way waits.
-    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([field, value]) => typed[field] !== value)));
+    setTyped(Object.fromEntries(Object.entries(nowTyped.current).filter(([field, value]) => typed[field] !== value)));
     await client.invalidateQueries({ queryKey: rankingFileKey });
     await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
     toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
+    return true;
   };
+  const save = useDraftSaid(ADDRESS, { nameKey: "screens.ranking.title", waiting: Object.keys(typed).length, save: write });
   // RE-READING after a conflict is the operator's decision, as in the settings.
   const readAgain = () => {
     setConflict(false);
-    setTyped({});
+    setTyped(UNTYPED);
     void client.invalidateQueries({ queryKey: rankingFileKey });
   };
   return (
@@ -218,7 +230,7 @@ export function RankingScreen(): ReactElement {
                     if (Object.keys(typed).length === 0 && file !== undefined) {
                       SETTINGS_STATE.digests.set(file.name, file.digest);
                     }
-                    setTyped((before) => ({ ...before, [criterion.field]: value }));
+                    setTyped({ ...typed, [criterion.field]: value });
                   }} />
               </li>
             ))}

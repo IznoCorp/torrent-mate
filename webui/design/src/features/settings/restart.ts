@@ -10,6 +10,9 @@ import i18next from "i18next";
 import { editsWritten } from "../../lib/pending-edits-door";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
+import { reconnectNow } from "../../lib/relay";
+import { readCondition, subscribeToCondition } from "../../lib/relay-condition";
+import { sayRestartUnderWay } from "../../lib/restart-under-way";
 import { dialog, redraw, toast } from "../../lib/shell-doors";
 import { configurationStatusQuery } from "./queries";
 import { SETTINGS_STATE } from "./state";
@@ -19,6 +22,9 @@ export const RESTART_ASK_EVERY = 2000;
 
 /** How many questions are asked before the wait is given up: a minute and a half. */
 export const RESTART_ASKS = 45;
+
+/** How long the pages and the live connection are given to follow a service that is back, in milliseconds. */
+export const FOLLOW_WITHIN = 10_000;
 
 /** How the wait for the service ended. */
 type Waited = "restarted" | "owed" | "silent";
@@ -56,42 +62,38 @@ async function serviceBack(): Promise<Waited> {
   return answered ? "owed" : "silent";
 }
 
-/* RESTARTING IS ASKED BEFORE IT IS DONE (B-300, §17).
-
-   « Redémarrer maintenant » used to restart on the tap: the flag dropped and a
-   toast said « Service redémarré ». A restart cuts the service for EVERY
-   account of the household — §17 — which is the case NE-DOIT-PAS-6's spirit
-   covers even though nothing is destroyed, and it is the one thing the sentence
-   below has to say rather than merely asking « êtes-vous sûr ? ».
-
-   THE CONFIRMATION IS `ui/dialog`, whose paragraph colour and danger contrast
-   R116 holds — so this adds no drawing primitive, only a use of
-   one. Cancelling leaves the restart OWED and says nothing about one having
-   happened: a confirmation that restarts anyway is a delay. */
-export function askToRestart(): void {
-  if (SETTINGS_STATE.restarting) return;
-  const translate = i18next.t.bind(i18next);
-  dialog?.open({
-    heading: translate("screens.settings.restartConfirmHeading"),
-    body: [
-      {
-        type: "paragraph",
-        runs: [{ text: translate("screens.settings.restartConfirmBody") }],
-      },
-    ],
-    actions: [
-      {
-        text: translate("screens.settings.restartConfirmGo"),
-        tone: "danger",
-        target: { "data-confirmrestart": "1" },
-      },
-      {
-        text: translate("screens.settings.restartConfirmCancel"),
-        tone: "ghost",
-        dismiss: true,
-      },
-    ],
+/**
+ * Has the live connection opened again when the restart cut it: its own next try may be half a minute away.
+ *
+ * @returns When it is connected; at once when it never left.
+ */
+function connectedAgain(): Promise<void> {
+  const cut = () => ["reconnecting", "lost"].includes(readCondition().condition);
+  if (!cut()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = subscribeToCondition(() => {
+      if (readCondition().condition !== "connected") return;
+      stop();
+      resolve();
+    });
+    reconnectNow();
   });
+}
+
+/**
+ * Brings what is on screen onto the service that is back: the live connection, and every page a setting governs.
+ *
+ * BEFORE « SERVICE REDÉMARRÉ » IS SAID: a tracker's row, read from the old process, still said its deactivation waits
+ * for the restart, and the notice of a lost connection still stood, for the 2.5 s the toast was up over them (played
+ * on dev, 2026-12-26). Bounded: a page that does not answer does not keep the restart « under way ».
+ */
+async function followed(): Promise<void> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all([connectedAgain(), editsWritten()]),
+    new Promise((resolve) => { limit = setTimeout(resolve, FOLLOW_WITHIN); }),
+  ]);
+  clearTimeout(limit);
 }
 
 /**
@@ -101,6 +103,7 @@ export function askToRestart(): void {
  */
 function mark(under: boolean): void {
   SETTINGS_STATE.restarting = under;
+  sayRestartUnderWay(under);
   redraw();
 }
 
@@ -133,11 +136,10 @@ export async function restartService(): Promise<void> {
     return;
   }
   const waited = await serviceBack();
-  // THE BANNER READS THE STATUS: asked again, it leaves with the restart, or stays with one still owed.
+  if (waited === "restarted") await followed();
+  // THE BANNER READS THE STATUS: asked again, it leaves with the restart, or stays with one still owed. LAST, so
+  // nothing says the restart is over before the page is.
   await sharedQueryClient?.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
-  // AND WHAT A SETTING GOVERNS ELSEWHERE runs the new value only now: a tracker's row, read from the old process,
-  // went on saying its deactivation waits for the restart that had just been done.
-  if (waited === "restarted") editsWritten();
   mark(false);
   const seconds = Math.round((RESTART_ASKS * RESTART_ASK_EVERY) / 1000);
   toast?.show({

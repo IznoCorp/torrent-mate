@@ -117,7 +117,7 @@ the others add a suffix, `library-staging.db`, …) and each in `paths.data_dir`
 | Store | Owner | Holds |
 | --- | --- | --- |
 | `library.db` | `indexer/` | the index of the permanent disks: titles, seasons, episodes, files, streams, repair queue, outbox |
-| `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health and the aired catalogue |
+| `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health, the aired catalogue and the library's synopses in the metadata language |
 | `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions and the destructive journal** |
 
 Each store is built by one baseline script, then ordinary migrations: `library.db` at 19, `acquire.db` 037 and
@@ -428,6 +428,7 @@ client.
 | `detect.py`, `airing.py`, `cadence.py`, `catalogue.py` | what is wanted: aired-episode detection, the catalogue, the re-search cadence |
 | `reconcile.py`, `obligations.py`, `standing.py` | wanted ↔ library ↔ client; the obligation sweep; the ratio standing |
 | `ratio_cost.py`, `_ratio_store.py` | what a release costs in ratio and what a held torrent gives back: the arithmetic and its tables |
+| `suggestions_refresh.py`, `library_synopses.py` | the suggestions deck, then, with the calls it left, the library's synopses in the metadata language |
 | `cross_seed*.py` | the cross-seed engine, its quota and its publication |
 
 **Failure taxonomy.** `CircuitOpenError` is a sibling of `ApiError`, not a subclass, so it has its own `except`.

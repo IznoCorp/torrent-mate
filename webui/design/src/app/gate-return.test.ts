@@ -45,6 +45,7 @@ function element(): FakeElement {
     dataset: {},
     hidden: false,
     listeners: {},
+    reset: () => {},
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       made.listeners[type] = listener;
     },

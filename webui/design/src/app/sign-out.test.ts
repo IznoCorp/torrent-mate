@@ -86,6 +86,17 @@ describe("signOut", () => {
     expect(sent).toEqual([{ path: "/api/v1/auth/logout", method: "POST" }]);
   });
 
+  it("drops what a screen held unsaved: it is not the next session's to save", async () => {
+    const drafts = await import("../lib/screen-draft");
+    drafts.sayDrawn("/quality/tvdb:42", { nameKey: "screens.profile.name", waiting: 1, save: async () => true });
+    expect(drafts.draftsHeld("/quality/tvdb:42")).not.toBeNull();
+
+    const { signOut } = await import("./entry");
+    await signOut();
+
+    expect(drafts.draftsHeld("/quality/tvdb:42")).toBeNull();
+  });
+
   it("gives the sign-in page the browser's language, and a surface reading the account again does not take it back", async () => {
     vi.stubGlobal("navigator", { languages: ["en-US"] });
     const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
@@ -167,7 +178,7 @@ describe("signOut tells the truth about the device and the server", () => {
       querySelector: (selector: string) =>
         selector === "#login" ? { hidden: true, insertBefore: (line: never) => lines.push(line) }
           : selector === '[data-part="login/plex"]' ? {}
-          : selector === "#loginform" ? { hidden: true }
+          : selector === "#loginform" ? { hidden: true, reset: () => {} }
           : selector === '[data-part="login/reason"]' ? (lines[0] ?? null)
           : null,
       createElement: () => ({ dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {}, remove: () => {} }),

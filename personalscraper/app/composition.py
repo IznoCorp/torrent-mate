@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, nullcontext
 from dataclasses import dataclass
 from functools import partial
@@ -849,7 +849,12 @@ def _build_configuration_services(
     config_dir = resolve_config_path()
     env_path = env_file_path()
     # The boots repository opens ``app.db``: reached call by call, so building stays inert.
-    restart = ConfigurationRestart(config_dir, env_path=env_path, boots=cast("BootRepository", _LazyBoots(app_store)))
+    restart = ConfigurationRestart(
+        config_dir,
+        env_path=env_path,
+        boots=cast("BootRepository", _LazyBoots(app_store)),
+        running=lambda: app_store.runs.running(),
+    )
     return ConfigurationServices(
         settings=SettingsCatalogue(config_dir, current_environment()),
         files=ConfigurationFiles(config_dir, changed=restart.stale_files),
@@ -1646,6 +1651,10 @@ def _build_library_services(
     from personalscraper.acquire.follow_posters import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         read_follow_posters,
     )
+    from personalscraper.acquire.library_synopses import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        Synopses,
+        read_synopses,
+    )
     from personalscraper.app.configuration.switches import LiveEconomies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
@@ -1686,10 +1695,27 @@ def _build_library_services(
         """Read the follows' posters from ``acquire.db``."""
         return read_follow_posters(acquire_db)
 
-    sheets = MediaSheets(index=index, view=view, providers=providers, language_posters=language_posters)
+    # The synopses held in the metadata language, for the rows a listing shows; no provider is asked.
+    def language_synopses(media: Iterable[tuple[str, Mapping[str, int | str]]]) -> Synopses:
+        """Read the texts the daily refresh stored in ``acquire.db``."""
+        return read_synopses(acquire_db, config.scraper.language, media)
+
+    sheets = MediaSheets(
+        index=index,
+        view=view,
+        providers=providers,
+        language_posters=language_posters,
+        language_synopses=language_synopses,
+    )
     return (
         view,
-        LibraryReads(index=index, view=view, sheets=sheets, language_posters=language_posters),
+        LibraryReads(
+            index=index,
+            view=view,
+            sheets=sheets,
+            language_posters=language_posters,
+            language_synopses=language_synopses,
+        ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),
         LibraryDeletion(

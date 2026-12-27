@@ -48,6 +48,7 @@ beforeEach(async () => {
   shown.hides = 0;
   SETTINGS_STATE.modifs.clear();
   SETTINGS_STATE.adding = null;
+  SETTINGS_STATE.draft = null;
 });
 
 describe("a refusal said in a setting's panel", () => {
@@ -102,7 +103,7 @@ describe("a list that names the values it can hold", () => {
 
     expect(addListItem("acquire:acquire.freeleech_only_trackers", " C411 ")).toBe(true);
 
-    expect(SETTINGS_STATE.modifs.get("acquire:acquire.freeleech_only_trackers")).toEqual(["c411"]);
+    expect(SETTINGS_STATE.draft?.value).toEqual(["c411"]);
   });
 
   it("says nothing can be added while nothing is configured", async () => {

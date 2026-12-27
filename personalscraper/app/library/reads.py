@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -21,6 +21,7 @@ from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.acquire.follow_posters import FollowPosters, poster_for
+from personalscraper.acquire.library_synopses import Synopses, SynopsesReader, no_synopses, synopsis_for
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
@@ -83,7 +84,7 @@ class LibraryEntry:
         year: The year, or ``None``.
         kind: ``"movie"`` or ``"show"``.
         category_id: The engine's leaf category id.
-        overview: The NFO's synopsis, or ``None``.
+        overview: The synopsis in the metadata language where one is held, else the NFO's, or ``None``.
         ids: Every provider id (at least one), TVDB/TMDB as integers, IMDb as text.
         poster_url: The provider poster URL the NFO names, or ``None``.
         local_poster: Whether the folder holds a poster file of its own (a poster file seen, whatever
@@ -209,12 +210,19 @@ class SeasonsFacts:
     missing: Mapping[int, tuple[int, ...]]
 
 
-def _entry(row: IndexItem, posters: FollowPosters) -> LibraryEntry:
+def _named(rows: Iterable[IndexItem]) -> list[tuple[str, Mapping[str, int | str]]]:
+    """Name some rows as :data:`SynopsesReader` asks: the kind and the ids of each."""
+    return [(row.kind, row.ids) for row in rows]
+
+
+def _entry(row: IndexItem, posters: FollowPosters, synopses: Synopses) -> LibraryEntry:
     """Serve an index row as a library entry.
 
     Args:
         row: The row.
         posters: The posters the follows hold, read once for the listing.
+        synopses: The texts held in the metadata language, read once for the listing; the NFO's stands where
+            none is held.
 
     Returns:
         The entry.
@@ -225,7 +233,7 @@ def _entry(row: IndexItem, posters: FollowPosters) -> LibraryEntry:
         year=row.year,
         kind=row.kind,
         category_id=row.category_id,
-        overview=row.overview,
+        overview=synopsis_for(synopses, row.kind, row.ids) or row.overview,
         ids=row.ids,
         poster_url=https_url(row.poster_url),
         local_poster=row.local_poster,
@@ -262,6 +270,7 @@ class LibraryReads:
         sheets: MediaSheets,
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
+        language_synopses: SynopsesReader = no_synopses,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -272,7 +281,10 @@ class LibraryReads:
             clock: Epoch seconds; « today » for the aired counts.
             language_posters: Reads the posters the follows hold (the metadata language's), once per
                 listing; none by default.
+            language_synopses: Reads the synopses held in the metadata language for a listing's rows; none by
+                default.
         """
+        self._language_synopses = language_synopses
         self._language_posters = language_posters
         self._index = index
         self._view = view
@@ -343,11 +355,12 @@ class LibraryReads:
                     reversed_=reversed_,
                     page=page,
                 )
+            synopses = self._language_synopses(_named(listed.items))
             return LibraryPage(
                 total=listed.total,
                 matching=listed.matching,
                 loaded=listed.loaded,
-                items=tuple(_entry(row, posters) for row in listed.items),
+                items=tuple(_entry(row, posters, synopses) for row in listed.items),
             )
         # « Missing » crosses the aired catalogue (``acquire.db``): the one order SQL over
         # ``library.db`` cannot compute, read over every live row in Python.
@@ -366,11 +379,13 @@ class LibraryReads:
             return counts.missing if counts is not None else None
 
         result = ordered_by_missing(selected, reversed_, missing_of)
+        shown = page_of(result, page)
+        synopses = self._language_synopses(_named(shown))
         return LibraryPage(
             total=len(result) if filtered else len(rows),
             matching=len(result),
             loaded=len(rows),
-            items=tuple(_entry(row, posters) for row in page_of(result, page)),
+            items=tuple(_entry(row, posters, synopses) for row in shown),
         )
 
     @requires("readLibraryCategories")
@@ -406,7 +421,8 @@ class LibraryReads:
         with open_reader(self._index) as reader:
             rows = reader.recent(RECENT_LIMIT)
         posters = self._language_posters()
-        return [_entry(row, posters) for row in rows]
+        synopses = self._language_synopses(_named(rows))
+        return [_entry(row, posters, synopses) for row in rows]
 
     @requires("readLibraryIncomplete")
     def read_incomplete(self, actor: Actor) -> list[IncompleteEntry]:
@@ -429,11 +445,14 @@ class LibraryReads:
             rows = reader.live_items()
             measured = self._view.library_completeness(reader, rows, self._today())
         posters = self._language_posters()
+        synopses = self._language_synopses(_named(rows))
         found: list[tuple[int, IncompleteEntry]] = []
         for row in rows:
             counts = measured.get(row.item_id)
             if counts is not None and counts.missing > 0:
-                found.append((counts.missing, IncompleteEntry(_entry(row, posters), counts.owned, counts.aired)))
+                found.append(
+                    (counts.missing, IncompleteEntry(_entry(row, posters, synopses), counts.owned, counts.aired))
+                )
         found.sort(key=lambda pair: -pair[0])
         return [entry for _, entry in found]
 

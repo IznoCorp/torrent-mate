@@ -5867,6 +5867,46 @@
       }
     },
     "/config/restart-web": {
+      "get": {
+        "operationId": "readRestartEffects",
+        "x-rights": "configuration.write",
+        "summary": "What a restart would do to the work under way",
+        "tags": [
+          "configuration"
+        ],
+        "responses": {
+          "200": {
+            "description": "what a restart would do to each run under way",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartEffects"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "what runs at this instant, and what PM2 does to it.",
+        "description": "Asked before the restart's own question, which names each run under way and says what becomes of it. 409 `restart.not_configured` where this instance names no application to restart."
+      },
       "post": {
         "operationId": "restartWeb",
         "x-rights": "configuration.write",
@@ -11213,6 +11253,67 @@
           "unavailable"
         ]
       },
+      "WorkUnderWay": {
+        "type": "object",
+        "description": "one run under way, and what a restart does to it",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pipeline",
+              "rescrape",
+              "acquisition",
+              "tunnel",
+              "maintenance",
+              "job",
+              "cross_seed"
+            ],
+            "description": "what it runs: `maintenance` a command that writes, `job` a scheduled job or a command that writes nothing, `tunnel` the filing of one medium"
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the maintenance action's id, or the scheduled job's; null for any other kind"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "whether it is a trial, which writes nothing"
+          },
+          "fate": {
+            "type": "string",
+            "enum": [
+              "continues",
+              "resumes",
+              "stopped",
+              "unknown"
+            ],
+            "description": "what becomes of it: it is not touched; it is cut, then taken up where it was; it is cut, and nothing starts it again; the process manager did not answer, it may be cut"
+          }
+        },
+        "required": [
+          "kind",
+          "command",
+          "dryRun",
+          "fate"
+        ]
+      },
+      "RestartEffects": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkUnderWay"
+            },
+            "description": "each run under way, oldest first; empty when nothing runs"
+          }
+        },
+        "required": [
+          "running"
+        ]
+      },
       "Setting": {
         "type": "object",
         "properties": {
@@ -11272,7 +11373,7 @@
           },
           "required": {
             "type": "boolean",
-            "description": "whether the setting has no default and cannot be emptied: the interface refuses an emptied field where it is typed. Left out when it can be."
+            "description": "whether the setting cannot be emptied: an emptied field is saved as null, which `updateConfigurationFile` refuses for a field that takes none, whatever its default; the interface refuses it where typed. Left out when it can."
           },
           "absolute": {
             "type": "boolean",

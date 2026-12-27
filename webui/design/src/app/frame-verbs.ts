@@ -282,7 +282,7 @@ registerVerb("toast", (message) => {
    kind and the producer that answers it, and a kind this table does not carry
    opens nothing — it never falls to the follow panel with whatever follows the
    colon. The follow, card, folder and journey-sheet kinds are addressed by the
-   id their card or follow serves; `media:` by a title until P3. */
+   id their card or follow serves; `media:` by a title from a card, by the medium's id from an address. */
 const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
   sug: "suggestion",
   add: "add",

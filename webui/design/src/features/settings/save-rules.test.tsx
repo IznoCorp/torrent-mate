@@ -18,7 +18,8 @@ import { SaveBar } from "./banners";
 import { heldSaveFollowed } from "./held-save";
 import { changeSetting } from "./pending-edits";
 import { settingsVerbs } from "./panel-setting";
-import { settingsQuery, writeConfigurationFile } from "./queries";
+import { settingLabel } from "./labels";
+import { heldSettings, settingsQuery, writeConfigurationFile } from "./queries";
 import { SETTINGS_STATE } from "./state";
 import "./verbs";
 import "../trackers/cross-seed-verbs";
@@ -722,6 +723,16 @@ describe("a save that failed", () => {
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("tracker.json5");
     expect(said[0]).toContain(i18next.t("settings.trackerReasons.key_refused"));
+  });
+
+  it("names the setting refused, not its file alone", async () => {
+    engine.refusal = { code: "configuration.invalid", params: { keys: ["thresholds.free"], codes: ["int_type"] } as never };
+    changeSetting(FREE, 41);
+    await settingsVerbs.save();
+
+    const [setting] = heldSettings().filter((one) => one.key === "thresholds.free");
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(`${settingLabel(setting)}, dans thresholds.json5`); // french-ok: the rendered words
   });
 
   // A PROXY ANSWERS IN ITS OWN SHAPE: HTML, nothing at all, or a JSON of its own, which carries no `status`.

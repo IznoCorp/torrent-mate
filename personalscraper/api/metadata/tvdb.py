@@ -482,6 +482,31 @@ class TVDBClient(
             raw["overviewLocalized"] = True
         return raw
 
+    def get_synopsis(self, provider_id: str, media_type: MediaType) -> str | None:
+        """Read a title's synopsis in the client's language, in one call: its translation alone.
+
+        NOT fail-soft, unlike :meth:`_apply_translation`: the library's fill tells « no translation » (a 404)
+        from an outage by what this raises.
+
+        Args:
+            provider_id: The title's TVDB id.
+            media_type: "movie" or "tv".
+
+        Returns:
+            The synopsis, or ``None`` when the translation holds none.
+
+        Raises:
+            ApiError: The call failed (404 included), or TVDB answered something else than a JSON object.
+        """
+        kind = "movies" if media_type == MediaType.MOVIE else "series"
+        translated = self._get(f"/{kind}/{provider_id}/translations/{self._tvdb_lang}")
+        if not isinstance(translated, dict):
+            raise ApiError(
+                provider="tvdb", http_status=0, message=f"Expected JSON object, got {type(translated).__name__}"
+            )
+        overview = translated.get("overview")
+        return overview.strip() or None if isinstance(overview, str) else None
+
     def get_series(self, series_id: int, *, include_episodes: bool = False) -> MediaDetails:
         """Fetch extended series details (configured-language title/overview).
 
