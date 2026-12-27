@@ -12,12 +12,14 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
-from typing import Final, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup, air_date_of
-from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.api.metadata._base import EpisodeInfo
 
 log = get_logger("app.library.provider_episodes")
 
