@@ -8,11 +8,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Release } from "./types";
+import type { Schemas } from "../../lib/contract-schemas";
 import { dateLabel } from "../../lib/clock";
+import { outcomeSentence } from "../../lib/follow-outcome";
 import {
   REFUSED_FOLLOWS,
   refusedFollow,
 } from "../../mocks/handlers/posed-refusals";
+
+type Follow = Schemas["Follow"];
 
 // The candidates the read answers with, set per test.
 const reads = vi.hoisted(() => ({
@@ -328,6 +332,23 @@ describe("the release list of a medium nothing was searched for yet", () => {
     const text = await screenText();
     expect(text).toContain(i18next.t("screens.releases.neverSearched"));
     nothingOfTheProfile(text);
+  });
+
+  // `searches` COUNTS CONCLUDED SEARCHES ALONE: one that met an outage or a refused key is refunded, and the picker said
+  // « no search has run » where the follow's own card said the last search concluded nothing.
+  it.each([
+    ["searchInconclusive", { searchInconclusive: true }],
+    ["searchKeyRefused", { searchInconclusive: true, searchKeyRefused: true }],
+  ])("says what the card says of a follow searched with no conclusion (%s)", async (key, served) => {
+    for (const searches of [0, 2]) {
+      const follow = { title: "Secret", kind: "movie", status: "pending", searches, ...served };
+      reads.follows = [follow];
+      const text = await screenText();
+      expect(text).toContain(i18next.t(`screens.acquisition.${key}`));
+      expect(outcomeSentence(follow as unknown as Follow, i18next.t)).toBe(i18next.t(`screens.acquisition.${key}`));
+      expect(text).not.toContain(i18next.t("screens.releases.neverSearched"));
+      nothingOfTheProfile(text);
+    }
   });
 
   it("goes on counting the candidates of a search that ran", async () => {

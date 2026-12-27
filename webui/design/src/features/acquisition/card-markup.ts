@@ -87,6 +87,8 @@ export type MediumCard = {
   ladder?: Rung[];
   withoutPoster?: boolean;
   overview?: string;
+  /** The identity its poster opens the sheet by (`identityTarget`), where the title alone could name another medium. */
+  sheetTarget?: Record<string, string>;
   panel?: string;
   poster?: string | null;
   /** The provider identifiers — null for a title no sheet stands behind. */
@@ -549,7 +551,11 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     side: hasSheet
       ? {
           poster: artworkMarkup,
-          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title }), "data-mediasheet": title },
+          attributes: {
+            "aria-label": i18next.t("surfaces.card.sheetOf", { title }),
+            "data-mediasheet": title,
+            ...Object.fromEntries(Object.entries(medium.sheetTarget ?? {}).map(([name, value]) => [`data-${name}`, value])),
+          },
         }
       : {
           folderIcon: icons.folder,

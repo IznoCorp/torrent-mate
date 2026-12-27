@@ -4,7 +4,7 @@
 // the same panel and carries the same acts, so the position they carry says which list it is in: a bare number for
 // the title's, `id-<number>` for the identifier's.
 import { searchResults } from "./search-queries";
-import { foundById } from "./add-visit";
+import { foundById } from "./by-id-search";
 import type { SearchResult } from "./types";
 
 /** What the position of a result named by its identifier starts with. */

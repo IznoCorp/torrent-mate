@@ -16,7 +16,10 @@ WHAT IS READ, for each source of the « + » screen's « Ou ajouter par identifi
   5. a TMDB number that names a series AND a film shows both and follows
      neither (played on dev, 2026-12-26: 603, typed for « Matrix », followed
      the series that came first): the one chosen is followed, alone, and asked
-     for again it is said followed.
+     for again it is said followed;
+  6. a card's « Voir la fiche » opens the sheet of the medium the number named,
+     by its identifier and its kind, and Retour brings back the panel, the field
+     and the cards.
 """
 import asyncio
 import re
@@ -133,6 +136,24 @@ async def main():
         journal.check("a number that names two media shows both and follows neither",
                       both["found"] == ["Veronica's Closet", "Star Wars : The Clone Wars"] and both["creates"] == [],
                       str(both))
+        # THE CANDIDATE IS CHECKED ON ITS SHEET, and the choice is found again.
+        await page.click('[data-part="add/id-found"] [data-panel="add:id-0"]')
+        await page.wait_for_timeout(PANEL_IN + SETTLED)
+        await page.click('#sheet [data-mediasheet]')
+        await page.wait_for_function("() => location.pathname.startsWith('/media/')", timeout=5000)
+        address = await page.evaluate("() => location.pathname + location.search")
+        journal.check("« Voir la fiche » opens the medium the number named", address == "/media/tmdb/12180?kind=show", address)
+        await page.wait_for_timeout(PANEL_IN + SETTLED)
+        await page.go_back()
+        await page.wait_for_timeout(PANEL_IN + SETTLED)
+        back = await page.evaluate(READ)
+        back["typed"] = await page.input_value("#byidv")
+        back["panel"] = await page.evaluate("() => document.querySelector('#sheet[data-open]')?.textContent ?? ''")
+        journal.check("Retour finds the panel, the field and the cards",
+                      back["typed"] == "12180" and back["found"] == both["found"] and "Veronica's Closet" in back["panel"],
+                      str(back))
+        await page.go_back()
+        await page.wait_for_timeout(PANEL_IN + SETTLED)
         await page.click('[data-part="add/id-found"] [data-part="card"]:nth-of-type(2) [data-add]')
         await page.wait_for_function("() => window.__mocks.inFlight() === 0")
         await page.wait_for_timeout(SETTLED)

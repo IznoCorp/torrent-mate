@@ -39,7 +39,7 @@ import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, heldPickSentence, nothingSought, refusalSentence } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, nothingSought, refusalSentence, unconcludedSentence } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -72,21 +72,25 @@ function pastGrab(card: { ladder?: readonly { rung: string; state: string }[] | 
 }
 
 /**
- * What the picker says of a medium nothing was searched for.
+ * What the picker says of a medium nothing was searched for, or whose last search concluded nothing.
  *
  * @param awaited The follow, or the card of a request with no follow, which carry the release date still ahead.
  * @param searches How many searches ran for the follow; undefined where none stands.
  * @param t The translation function.
- * @returns The sentence, or null where a search has run or nothing says otherwise.
+ * @param unconcluded What the follow says of a last search that concluded nothing (`unconcludedSentence`), which no
+ *   count of concluded searches tells.
+ * @returns The sentence, or null where a search has concluded or nothing says otherwise.
  */
 export function unsearchedSentence(
   awaited: { releaseDate?: string; releaseUndated?: boolean } | null, searches: number | undefined, t: TFunction,
+  unconcluded: string | null = null,
 ): string | null {
   if (awaited !== null && awaitsRelease(awaited)) {
     return awaited.releaseDate === undefined
       ? t("screens.releases.notReleasedUndated")
       : t("screens.releases.notReleased", { date: dateLabel(awaited.releaseDate) ?? awaited.releaseDate });
   }
+  if (unconcluded !== null) return unconcluded;
   return searches === 0 ? t("screens.releases.neverSearched") : null;
 }
 
@@ -130,7 +134,9 @@ export function ReleasesScreen() {
   // AN EMPTY LIST SAYS WHY AS « SUIVIS » DOES (row 857): nothing on the trackers, or every release refused for its
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
   const follow = useFollowOf(baseTitle(title), followKey);
-  const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
+  // A SEARCH THAT CONCLUDED NOTHING SAYS SO, in the card's words: it is neither « never searched » nor the profile's doing.
+  const unconcluded = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
+  const refused = answered?.length === 0 && follow !== undefined && unconcluded === null ? refusalSentence(follow, t) : null;
   // A COST LIMIT REFUSED THEM ALL: the setting is the way out, never the profile.
   const cost = refused === null ? null : costDoor(follow?.searchRefusals, t);
   // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
@@ -154,7 +160,8 @@ export function ReleasesScreen() {
   // for the profile to keep, and « Élargir le profil » would bring none. The screen says what it waits on, no more.
   // A PAUSED FILM NOT OUT YET says its date too; « no search has run » is said only where one is owed.
   const unsearched = answered?.length === 0 && refused === null
-    ? unsearchedSentence(follow ?? cards.find(awaitsRelease) ?? null, idle ? undefined : follow?.searches, t) : null;
+    ? unsearchedSentence(follow ?? cards.find(awaitsRelease) ?? null, idle ? undefined : follow?.searches, t, unconcluded)
+    : null;
 
   return (
     <section

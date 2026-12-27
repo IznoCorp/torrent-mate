@@ -6,19 +6,19 @@
 // poster, its title and its year are read, then it is added.
 //
 // A CARD IS THE SEARCH'S OWN (`resultCard`), with its act on it: the same panel, the same words, the same refusals.
-import { useRef, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Disclosure } from "../../ui/disclosure";
 import { Markup } from "../../ui/markup";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, searchField, searchInput, viewSwitch, viewSwitchButton } from "../../ui/variants";
 import { useUiState, writeUiState } from "../../lib/store-access";
-import { setFoundById } from "./add-visit";
-import { askById } from "./add-verbs";
+import { askedIdWritten, byIdKey, useAskedById, type AskedId } from "./by-id-search";
 import { ID_EXAMPLES, validId, type IdProvider } from "./id-examples";
 import { positionById } from "./result-at";
 import { resultCard } from "./result-card";
-import type { Follow, SearchResult } from "./types";
+import type { Follow } from "./types";
 import {
   byIdentifier,
   byIdentifierBody,
@@ -29,12 +29,6 @@ import {
   refusalReason,
 } from "./variants";
 
-/** What the last identifier asked came to: still out, the media it names, or a read that failed. */
-type Answer =
-  | { kind: "asking" }
-  | { kind: "named"; results: readonly SearchResult[] }
-  | { kind: "failed"; failure: unknown };
-
 const SOURCES: readonly IdProvider[] = ["TMDB", "TVDB", "IMDB"];
 
 /**
@@ -42,47 +36,47 @@ const SOURCES: readonly IdProvider[] = ["TMDB", "TVDB", "IMDB"];
  *
  * @param props.identify Whether the screen identifies a folder rather than follows a medium.
  * @param props.follows The follows held, undefined while they are unread: a medium already followed is said so.
- * @returns The fold, closed until opened.
+ * @param props.asked The identifier the address names, null before one is asked.
+ * @param props.onAsk Writes the identifier asked on the address.
+ * @returns The fold, closed until opened, and open where an identifier is already asked: a Retour from a candidate's
+ *   sheet finds the field, the cards and the choice as they were left.
  */
-export function ByIdentifier({ identify, follows }: { identify: boolean; follows: readonly Follow[] | undefined }): ReactElement {
+export function ByIdentifier({ identify, follows, asked, onAsk }: {
+  identify: boolean;
+  follows: readonly Follow[] | undefined;
+  asked: AskedId | null;
+  onAsk: (written: string) => void;
+}): ReactElement {
   const { t } = useTranslation();
+  const queries = useQueryClient();
   const state = useUiState();
-  const source = (state.idProv as IdProvider | undefined) ?? "TMDB";
-  const [typed, setTyped] = useState("");
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  // WHICH QUESTION IS THE LAST ONE: the answer to an identifier typed over since is nobody's.
-  const asked = useRef(0);
+  // WHAT THE SCREEN OPENED ON: the finger holds the source, the field and the fold from then on.
+  const [arrived] = useState(asked);
+  const [source, setSource] = useState<IdProvider>(arrived?.provider ?? (state.idProv as IdProvider | undefined) ?? "TMDB");
+  const [typed, setTyped] = useState(arrived?.id ?? "");
+  const answer = useAskedById(asked);
   // AN IMDB IDENTIFIER IS « tt » AND DIGITS, a TMDB or TVDB one digits only.
   const refused = typed.trim() !== "" && !validId(source, typed);
   const ready = typed.trim() !== "" && !refused;
 
-  /** Forgets the last answer: the field or the source has moved on. */
-  function forget(): void {
-    asked.current += 1;
-    setFoundById([]);
-    setAnswer(null);
+  // THE ANSWER IS THE FIELD'S ONLY WHILE THE FIELD STILL HOLDS WHAT WAS ASKED: typed over, it is nobody's.
+  const answered = asked !== null && asked.provider === source && asked.id === typed.trim();
+  const asking = answered && answer.isPending;
+  const failed = answered && answer.isError;
+  const landed = answered && answer.isSuccess;
+  const named = landed ? answer.data : [];
+
+  /** Asks the source for the media the identifier typed names; asked again, it is read again. */
+  function ask(): void {
+    const next = { provider: source, id: typed.trim() };
+    void queries.resetQueries({ queryKey: byIdKey(next), exact: true });
+    if (!answered) onAsk(askedIdWritten(next));
   }
 
-  /** Asks the source for the media the identifier typed names. */
-  async function ask(): Promise<void> {
-    forget();
-    const question = asked.current;
-    setAnswer({ kind: "asking" });
-    try {
-      const results = await askById(source, typed);
-      if (question !== asked.current) return;
-      setFoundById(results);
-      setAnswer({ kind: "named", results });
-    } catch (failure) {
-      if (question === asked.current) setAnswer({ kind: "failed", failure });
-    }
-  }
-
-  const named = answer?.kind === "named" ? answer.results : [];
   return (
     <div className={byIdentifierPlace()}>
       <div className={byIdentifier()} data-part="add/by-id">
-        <Disclosure summary={t(identify ? "screens.add.byIdIdentify" : "screens.add.byIdAdd")}>
+        <Disclosure summary={t(identify ? "screens.add.byIdIdentify" : "screens.add.byIdAdd")} open={arrived !== null}>
           <div className={byIdentifierBody()}>
             <div className={`${viewSwitch()} ${providerSwitchPlace()}`} data-part="view/switch">
               {SOURCES.map((one) => (
@@ -92,7 +86,7 @@ export function ByIdentifier({ identify, follows }: { identify: boolean; follows
                   aria-pressed={source === one}
                   data-active={source === one}
                   onClick={() => {
-                    forget();
+                    setSource(one);
                     writeUiState({ idProv: one });
                   }}
                 >
@@ -112,12 +106,9 @@ export function ByIdentifier({ identify, follows }: { identify: boolean; follows
                 placeholder={t("screens.add.idExample", { id: ID_EXAMPLES[source] })}
                 aria-label={t("screens.add.idAria", { prov: source })}
                 value={typed}
-                onChange={(event) => {
-                  forget();
-                  setTyped(event.target.value);
-                }}
+                onChange={(event) => setTyped(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && ready && answer?.kind !== "asking") void ask();
+                  if (event.key === "Enter" && ready && !asking) ask();
                 }}
               />
             </div>
@@ -129,7 +120,7 @@ export function ByIdentifier({ identify, follows }: { identify: boolean; follows
                   prov: source,
                 })}
               </p>
-            ) : answer?.kind === "named" && named.length === 0 ? (
+            ) : landed && named.length === 0 ? (
               <p className={refusalReason()} data-part="add/id-missing">
                 {t("screens.add.idMissing", { typed: typed.trim(), prov: source })}
               </p>
@@ -138,22 +129,22 @@ export function ByIdentifier({ identify, follows }: { identify: boolean; follows
               <p className={identifierHint()} data-part="add/id-waiting">
                 {t("screens.add.idWaiting", { prov: source })}
               </p>
-            ) : source === "TVDB" && answer === null ? (
+            ) : source === "TVDB" && !answered ? (
               <p className={identifierHint()}>{t("screens.add.tvdbHint")}</p>
             ) : null}
             <button
               className={actionButton({ kind: "submit" })}
               data-part="add/id-submit"
-              disabled={!ready || answer?.kind === "asking"}
-              aria-busy={answer?.kind === "asking" || undefined}
-              onClick={() => void ask()}
+              disabled={!ready || asking}
+              aria-busy={asking || undefined}
+              onClick={ask}
             >
               {t("screens.add.search")}
             </button>
-            {answer?.kind === "asking" ? (
+            {asking ? (
               <p data-part="add/id-asking" aria-busy="true"><SkeletonLine width="half" /></p>
-            ) : answer?.kind === "failed" ? (
-              <SurfaceError subject={t("screens.add.searchSubject")} failure={answer.failure} onRetry={() => void ask()} />
+            ) : failed ? (
+              <SurfaceError subject={t("screens.add.searchSubject")} failure={answer.error} onRetry={ask} />
             ) : named.length > 0 ? (
               <>
                 <p className={identifierHint()} data-part="add/id-choice">

@@ -13,6 +13,7 @@
 // on an INDEX into a list the search regenerates.
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
+import { identityTarget } from "../../lib/held-identity";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 
 import { identifying, isAdded } from "./add-visit";
@@ -42,6 +43,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   const followed = !identifyingFolder && !done && followedAlready(followActions?.all() ?? [], result) !== undefined;
   const held = !identifyingFolder && replacesHeld(result);
   const replacing = held && replacementAsked(result);
+  const sheet = identityTarget(result.ids, result.kind);
   return {
     title: result.title,
     meta: resultLine(result),
@@ -75,11 +77,14 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             desactive: done || followed,
             target: { add: position },
           }]),
-          {
+          // THE SHEET IS THE RESULT'S OWN, by its identifier: a title opened whatever medium of that name the cache
+          // held first, or a resolution, at the very moment the screen asks to check which one it is. A result with
+          // no identifier has no sheet.
+          ...(Object.keys(sheet).length === 0 ? [] : [{
             text: translate("panels.add.seeSheet"),
             icone: icons.eye,
-            target: { mediasheet: result.title },
-          },
+            target: { mediasheet: result.title, ...sheet },
+          }]),
         ],
       },
     ],

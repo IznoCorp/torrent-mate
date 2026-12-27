@@ -17,11 +17,9 @@ import { followedAlready } from "./followed-already";
 import { identifying, markAdded, forgetAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { carriedMedium, resolveMedium } from "./resolution-verbs";
-import { idQuery, type IdProvider } from "./id-examples";
 import { replacesHeld } from "./add-held";
 import { resultAt } from "./result-at";
-import { read } from "../../lib/query-client";
-import type { SearchResult, SearchResults } from "./types";
+import type { SearchResult } from "./types";
 
 
 /**
@@ -121,24 +119,6 @@ function followResult(result: SearchResult): Promise<void> {
       forgetAdded(result);
       store.touch();
     });
-}
-
-/**
- * Asks a source for the media an identifier names (B-691), and follows none of them.
- *
- * A NUMBER CAN NAME SEVERAL MEDIA: TMDB counts its films and its series apart, and 603 is a film to one and a series to
- * the other. The first answer was followed at the tap, so a film's number followed a series nobody had seen named.
- * What is found is shown, and the person chooses.
- *
- * Args:
- *     provider: The source chosen.
- *     id: The identifier typed, in that source's format.
- *
- * Returns:
- *     The media it names, none when the source knows no such identifier.
- */
-export async function askById(provider: IdProvider, id: string): Promise<SearchResult[]> {
-  return (await read<SearchResults>("/api/v1/acquisition/search/by-id", idQuery(provider, id))).results;
 }
 
 // THE DECLARATION RUNS AT MODULE EVALUATION, named once in

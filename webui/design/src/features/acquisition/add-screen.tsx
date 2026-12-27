@@ -62,6 +62,7 @@ import { bridge, panel, redraw, replaceAddress } from "../../lib/shell-doors";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
 import { baseTitle } from "../../lib/titles";
+import { askedIdRead, BY_PARAMETER } from "./by-id-search";
 import { ByIdentifier } from "./by-identifier";
 import { resultCard } from "./result-card";
 import { useFollows } from "./queries";
@@ -71,7 +72,7 @@ import { hearQuery, openTypedQuery, pausedSearch, typeInto } from "./typed-query
 type Mode = "follow" | "identify";
 
 export function AddScreen() {
-  const { q, mode: rawMode } = useSearch({ from: "/add" });
+  const { q, mode: rawMode, by } = useSearch({ from: "/add" });
   const mode: Mode = rawMode === "identify" ? "identify" : "follow";
   const identify = mode === "identify";
   const query = q ?? "";
@@ -129,7 +130,18 @@ export function AddScreen() {
       search: {
         q: value || undefined,
         mode: identify ? "identify" : undefined,
+        // READ NOW, not at the keystroke: an identifier asked during the typing's pause stays asked.
+        by: new URLSearchParams(window.location.search).get(BY_PARAMETER) ?? undefined,
       },
+      replace: true,
+    });
+  }
+
+  // THE IDENTIFIER ASKED IS KEPT BY THE ADDRESS, beside the title's search, and on the same entry.
+  function askIdentifier(written: string): void {
+    go({
+      to: "/add",
+      search: { q: q || undefined, mode: identify ? "identify" : undefined, by: written },
       replace: true,
     });
   }
@@ -366,7 +378,7 @@ export function AddScreen() {
             </div>
           </>
         )}
-        <ByIdentifier identify={identify} follows={follows} />
+        <ByIdentifier identify={identify} follows={follows} asked={askedIdRead(by)} onAsk={askIdentifier} />
         <AddFooter count={addedCount()} icons={icons} toFollows={toFollows} />
       </div>
     </section>
