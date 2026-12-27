@@ -184,6 +184,8 @@ function returnToRest(): void {
 
 // WHERE THE READER WAS when the message on screen was said: the address its state composes, panel apart.
 let saidAt = "";
+// WHETHER THE STORE IS HEARD: once, for the document's life.
+let watching = false;
 
 /**
  * Where the reader is: the page and how it is looked at (its tab, its lens, its filter), as the address writes it.
@@ -209,7 +211,6 @@ function watchTheReader(): void {
   watching = true;
   store.store.subscribe(followTheReader);
 }
-let watching = false;
 
 /** Moves a shown message when a layer opens where none was, or the last closes. */
 function followTheLayers(): void {
