@@ -111,7 +111,7 @@ describe("the panel of a show neither held nor followed", () => {
     const cells = [...html.matchAll(/data-part="episode"[^>]*data-state="([^"]*)"/g)].map((match) => match[1]);
     expect(cells).toEqual(["not_held", "not_held"]);
     // THE LEGEND NAMES THE STATE DRAWN, and says what is true of it.
-    expect(html).toContain("Hors médiathèque"); // french-ok: the state's words
+    expect(html).toContain(i18next.t("screens.media.episodeState.not_held"));
     expect(html).not.toContain(i18next.t("screens.media.episodeState.unverified"));
     expect(html).not.toContain("data-grab-season");
     expect(html).toContain(`2 ${i18next.t("screens.media.episodesShort")}`);

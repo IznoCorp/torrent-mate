@@ -104,7 +104,8 @@ describe("« Abandonner la demande » on a download that will never be filed", (
 
     const paragraph = (opened.at(-1)?.body as { runs: { text: string; strong?: boolean }[] }[])[0].runs;
     const said = paragraph.map((run) => run.text).join("");
-    expect(said).toContain("La demande d'Avatar 5 sera abandonnée"); // french-ok: the question's sentence
+    // french-ok: the sentence of the question, elided
+    expect(said).toContain("La demande d'Avatar 5 sera abandonnée");
     expect(said).not.toContain("est abandonnée"); // french-ok: the sentence that said it done
     expect(paragraph.find((run) => run.strong)?.text).toBe("Avatar 5");
   });

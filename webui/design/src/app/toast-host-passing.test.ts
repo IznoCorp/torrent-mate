@@ -84,6 +84,16 @@ describe("a message and the reader gone elsewhere", () => {
     expect(readMessage().shown).toBe(false);
   });
 
+  it("shows a message on a page the addresses do not know, and still follows the reader off it", () => {
+    goes({ page: "nowhere" });
+    showMessage({ message: "sorted", passing: true });
+    expect(readMessage().shown).toBe(true);
+
+    goes({ page: "lib" });
+
+    expect(readMessage().shown).toBe(false);
+  });
+
   it("keeps any other message: an outcome is read wherever the reader goes", () => {
     showMessage({ message: "deleted" });
 

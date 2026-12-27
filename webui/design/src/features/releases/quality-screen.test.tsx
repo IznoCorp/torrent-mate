@@ -184,7 +184,7 @@ describe("the quality screen opened on the global profile", () => {
   it("draws what each audio choice accepts on as many lines as it takes", async () => {
     route.name = "global";
     const { html } = await readQualityScreen();
-    const label = /class="([^"]*)"[^>]*>VF<small>[^<]*FRENCH\)<\/small>/.exec(html)?.[1];
+    const label = /class="([^"]*)\x22[^>]*>VF<small>[^<]*FRENCH\)<\/small>/.exec(html)?.[1];
 
     expect(label).toBeDefined();
     expect(label).not.toContain("whitespace-nowrap");

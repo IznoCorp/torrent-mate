@@ -190,10 +190,16 @@ let watching = false;
 /**
  * Where the reader is: the page and how it is looked at (its tab, its lens, its filter), as the address writes it.
  *
- * @returns The address, or an empty text while no store is installed.
+ * @returns The address, or the page's own name where the state has none: a message is never lost to that refusal.
  */
 function whereabouts(): string {
-  return store === undefined ? "" : addressSeam.compose(store.read().state);
+  if (store === undefined) return "";
+  const { state } = store.read();
+  try {
+    return addressSeam.compose(state);
+  } catch {
+    return String(state.page);
+  }
 }
 
 /**

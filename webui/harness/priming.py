@@ -991,7 +991,8 @@ async def main():
         journal.check(
             "the sheet of an owned medium offers to delete it — the hold below "
             "has a subject",
-            before_delete["actions"] == 2 and before_delete["fractions"] > 0,
+            # Three acts: follow it (nobody does), read its metadata again, delete it.
+            before_delete["actions"] == 3 and before_delete["fractions"] > 0,
             f"{before_delete['actions']} action(s), "
             f"{before_delete['fractions']} fraction(s) before the delete")
         journal.check(
