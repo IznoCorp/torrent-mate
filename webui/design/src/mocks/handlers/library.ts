@@ -194,14 +194,15 @@ export function libraryRoutes(): MockRoute[] {
       const { medium, folder } = held;
       if (medium.folders.some((one) => one.block !== null))
         return refused(409, "a folder cannot be read whole", "library.folder_unreadable");
-      const going = medium.folders.filter((one) => one !== folder);
-      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 };
+      const going = medium.folders.filter((one) => one !== folder && one.kept !== "another_medium");
+      const foldersOfAnotherMedium = medium.folders.filter((one) => one !== folder && one.kept === "another_medium").map((one) => one.folder);
+      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
       // ALL OF THEM OR NONE: one that is kept keeps them all.
       const kept = going.find((one) => one.kept !== null);
       if (kept !== undefined)
         return { ...none, outcome: "kept", reason: kept.kept, owedUntil: kept.owedUntil, tracker: kept.tracker };
       mockState().sameIdMedia = mockState().sameIdMedia.filter((one) => one !== medium);
-      return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length };
+      return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length, foldersOfAnotherMedium };
     }),
     route("reidentifyLibraryFolder", POST, "/library/duplicates/reidentify", (request) => {
       const held = sameIdAsked(request, "folder");
@@ -229,7 +230,7 @@ export function libraryRoutes(): MockRoute[] {
       const previews: Schemas["LibraryDeletionPreview"][] = media.map((one) => {
         const rows = holdersOf(state.library, one);
         const show = incompleteHolding(one);
-        const none = { owedUntil: null, tracker: null, folders: [], foldersGone: 0 };
+        const none = { owedUntil: null, tracker: null, folders: [], foldersGone: 0, foldersOfAnotherMedium: [] };
         if (rows.length === 0 && show === undefined)
           return { ref: one, verdict: "refused", reason: "media.not_found", ...none };
         if (rows.length > 1) return { ref: one, verdict: "refused", reason: "media.ambiguous", ...none };
@@ -244,6 +245,7 @@ export function libraryRoutes(): MockRoute[] {
           tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
           folders,
           foldersGone: 0,
+          foldersOfAnotherMedium: kept.reason === "another_medium" ? folders : [],
         };
       });
       return { media: previews };
@@ -291,6 +293,7 @@ export function libraryRoutes(): MockRoute[] {
             tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
             foldersDeleted: 0,
             foldersPartlyDeleted: 0,
+            foldersOfAnotherMedium: kept.reason === "another_medium" ? [`${rows[0]?.category ?? "tv_shows"}/${rows[0]?.title ?? show?.title ?? ""}`] : [],
           });
           continue;
         }
@@ -304,6 +307,7 @@ export function libraryRoutes(): MockRoute[] {
           if (!state.deletedTitles.includes(title)) state.deletedTitles.push(title);
         answered.push({
           ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0,
+          foldersOfAnotherMedium: [],
         });
       }
       return { media: answered };

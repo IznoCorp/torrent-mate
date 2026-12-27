@@ -2462,7 +2462,7 @@
       "op": {
         "overwrite": "contenu remplacé par une nouvelle version",
         "delete": "supprimé",
-        "metadata-refresh": "fichiers d'accompagnement réécrits",
+        "metadata-refresh": "fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels)",
         "move": "renommé ou déplacé"
       },
       "rewritten": {
@@ -2676,6 +2676,10 @@
       "restartDone": "Service redémarré — les réglages sont pris en compte.",
       "allTopics": "Tous les réglages",
       "leaveHeading": "Modifications non enregistrées",
+      "leaveHeadingForm": "Saisie non terminée",
+      "leaveBodyForm": "Rien n'a encore été créé : ce qui est saisi sur {{page}} sera perdu si vous quittez.",
+      "leaveAbandonForm": "Abandonner la saisie",
+      "waitingToLeave": "Enregistré sur cet appareil, en attente d'envoi au serveur",
       "leaveBodyOne": "{{count}} modification attend d'être enregistrée. Que faire avant de quitter {{page}} ?",
       "leaveBodyMany": "{{count}} modifications attendent d'être enregistrées. Que faire avant de quitter {{page}} ?",
       "leaveSave": "Enregistrer",
@@ -2830,6 +2834,7 @@
         "email": "Adresse e-mail",
         "nameRequired": "Un compte porte un nom : il est obligatoire.",
         "roleRequired": "Choisissez le rôle de départ du compte.",
+        "passwordAgain": "Le mot de passe n'a pas été gardé en quittant la page : saisissez-le à nouveau.",
         "chooseRole": "Choisir un rôle…"
       },
       "accountDelete": {
@@ -3874,6 +3879,11 @@
         "keptDiskUnreachable": "Son disque n'est pas branché.",
         "keptFailed": "La suppression d'un de ses dossiers a échoué.",
         "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement.",
+        "keptAnotherMedium": "Son dossier contient un autre média, d'après son fichier NFO : il est gardé. Lancez « Indexer la médiathèque » depuis Maintenance pour qu'il y prenne son vrai titre. Pour un film, l'indexation ne lit que le fichier NFO qui porte le nom du film ou du dossier : s'il s'appelle autrement, renommez-le d'abord.",
+        "anotherStaysOne": "Un dossier de « {{title}} » est gardé, car son fichier NFO nomme un autre média : {{folders}}. Lancez « Indexer la médiathèque » depuis Maintenance pour qu'il y prenne son vrai titre. Pour un film, l'indexation ne lit que le fichier NFO qui porte le nom du film ou du dossier : s'il s'appelle autrement, renommez-le d'abord.",
+        "anotherStaysMany": "{{count}} dossiers de « {{title}} » sont gardés, car leur fichier NFO nomme un autre média : {{folders}}. Lancez « Indexer la médiathèque » depuis Maintenance pour qu'ils y prennent leur vrai titre. Pour un film, l'indexation ne lit que le fichier NFO qui porte le nom du film ou du dossier : s'il s'appelle autrement, renommez-le d'abord.",
+        "foldersGoing": "Ce qui serait supprimé de « {{title}} » :",
+        "leftHeading": "Supprimé, sauf ce qui est un autre média",
         "keptSeparator": " — ",
         "keptText": "Ce qui est gardé reste entier : ses fichiers, sa ligne de la médiathèque et son entrée Plex."
       },

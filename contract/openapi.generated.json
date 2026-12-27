@@ -3702,14 +3702,15 @@
         "type": "string"
       },
       "KeptReason": {
-        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed folder, rows 832\nand 873), ``disk_unreachable``,\n``failed`` for a folder whose removal failed, ``outside_sandbox``, then ``failed`` for\nwhatever else kept it.",
+        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed folder, rows 832\nand 873), ``disk_unreachable``,\n``failed`` for a folder whose removal failed, ``outside_sandbox``, ``another_medium``, then\n``failed`` for whatever else kept it.",
         "enum": [
           "seed_rules_unwritten",
           "seed_owed",
           "seed_state_unrecorded",
           "disk_unreachable",
           "failed",
-          "outside_sandbox"
+          "outside_sandbox",
+          "another_medium"
         ],
         "title": "KeptReason",
         "type": "string"
@@ -3801,11 +3802,18 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.\n    folders_of_another_medium: Its media folders left in place because their NFO names another medium,\n        ``<category>/<media folder>``; on ``deleted`` as on ``kept``.",
         "properties": {
           "foldersDeleted": {
             "title": "Foldersdeleted",
             "type": "integer"
+          },
+          "foldersOfAnotherMedium": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Foldersofanothermedium",
+            "type": "array"
           },
           "foldersPartlyDeleted": {
             "title": "Folderspartlydeleted",
@@ -3838,6 +3846,7 @@
               "disk_unreachable",
               "failed",
               "outside_sandbox",
+              "another_medium",
               null
             ],
             "type": [
@@ -3867,14 +3876,15 @@
           "owedUntil",
           "tracker",
           "foldersDeleted",
-          "foldersPartlyDeleted"
+          "foldersPartlyDeleted",
+          "foldersOfAnotherMedium"
         ],
         "title": "LibraryDeletion",
         "type": "object"
       },
       "LibraryDeletionPreview": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.",
+        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.\n    folders_of_another_medium: Its media folders that would stay because their NFO names another medium.",
         "properties": {
           "folders": {
             "items": {
@@ -3886,6 +3896,13 @@
           "foldersGone": {
             "title": "Foldersgone",
             "type": "integer"
+          },
+          "foldersOfAnotherMedium": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Foldersofanothermedium",
+            "type": "array"
           },
           "owedUntil": {
             "anyOf": [
@@ -3906,6 +3923,7 @@
               "disk_unreachable",
               "failed",
               "outside_sandbox",
+              "another_medium",
               "media.not_found",
               "media.ambiguous",
               "library.obligations_unreadable",
@@ -3948,7 +3966,8 @@
           "owedUntil",
           "tracker",
           "folders",
-          "foldersGone"
+          "foldersGone",
+          "foldersOfAnotherMedium"
         ],
         "title": "LibraryDeletionPreview",
         "type": "object"
@@ -8649,6 +8668,7 @@
               "disk_unreachable",
               "failed",
               "outside_sandbox",
+              "another_medium",
               null
             ],
             "type": [

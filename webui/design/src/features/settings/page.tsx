@@ -41,6 +41,7 @@ import { saidWithUnit, settingLabel, settingNote } from "../../features/settings
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
+import { saveWaitsWith, useWaitingSaves } from "./held-save";
 import { missingKeyOf, refusingProvider, refusingSecret } from "./provider-keys";
 import { askedAt, sourceName, useRecommendationSources, type RecommendationSource } from "../../lib/recommendation-sources";
 import { stoppedByMaster } from "./job-master";
@@ -106,6 +107,10 @@ function SettingRow({
           {withFile ? `${fileName(setting.file)} · ` : null}
           <Breakable text={setting.key} at={KEY_BREAKS} />
         </span>
+        {/* SAVED, AND STILL ON THIS DEVICE: the value drawn is not the file's yet. */}
+        {saveWaitsWith(identity) ? (
+          <span className={cannotRunNote()} data-part="setting/waiting">{t("screens.settings.waitingToLeave")}</span>
+        ) : null}
         {/* DOIT-2: a provider shown enabled that cannot run says so, and why. */}
         {lacks ? (
           <span className={cannotRunNote()} data-part="setting/cannot-run">
@@ -311,6 +316,7 @@ export function SettingsPage(): ReactElement | null {
   // setting HOLDS — B-090 — so the read has to carry it.
   const settingsRead = useSettings();
   const SETTINGS = settingsRead.data ?? [];
+  useWaitingSaves(settingsRead.data !== undefined);
   const unread = settingsRead.data === undefined
     ? <SettingsUnread failed={settingsRead.isError} failure={settingsRead.error} onRetry={() => void settingsRead.refetch()} />
     : null;

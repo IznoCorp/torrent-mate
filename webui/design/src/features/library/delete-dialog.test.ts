@@ -54,8 +54,8 @@ vi.mock("./queries", () => ({
     return doomed.map((one) => {
       const why = kept[`${one.ref.provider}:${one.ref.providerId}`];
       return why
-        ? { ref: one.ref, outcome: "kept", reason: why.reason, owedUntil: why.owedUntil, tracker: why.tracker ?? null }
-        : { ref: one.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null };
+        ? { ref: one.ref, outcome: "kept", reason: why.reason, owedUntil: why.owedUntil, tracker: why.tracker ?? null, foldersOfAnotherMedium: [] }
+        : { ref: one.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersOfAnotherMedium: [] };
     });
   },
 }));

@@ -11,6 +11,7 @@ import shutil
 import sqlite3
 import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,12 +23,16 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.duplicates import find_provider_id_duplicates, item_copies
+from personalscraper.indexer.folder_identity import names_another_medium
+from personalscraper.indexer.library_view import parse_ids
 from personalscraper.indexer.release_linker import find_item_for_path, link_recorded_folders
 from personalscraper.indexer.repos import disk_repo, item_repo
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.scanner._modes._item_stage import stage_library_items
 from personalscraper.indexer.scanner._modes.enrich import _enrich_one_file
 from personalscraper.indexer.schema import DiskRow, ItemAttributeRow
+from personalscraper.maintenance.rescraper import RescrapeAction, publish_rescrape_to_index
+from personalscraper.trailers.purge_fs import _heal_index_gaps, _HealTarget
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _MIGRATIONS = Path(__file__).resolve().parents[2] / "personalscraper" / "indexer" / "migrations"
@@ -446,3 +451,127 @@ def test_a_medium_leaves_a_disk_removed_from_the_configuration(library: _Library
         "dispatch_disk": "disk2",
     }
     assert item_repo.second_folders(library.conn) == []
+
+
+def test_a_corrected_copy_left_by_a_deletion_is_filed_by_the_next_indexing(library: _Library) -> None:
+    """The first medium deleted but for the corrected folder: its row gone, the scan files the folder by its NFO.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A corrected folder a deletion left, its first medium's row gone, is filed under the medium it names.
+    """
+    copy = _show(library.series, _COPY, (1, 4))
+    library.index()
+    _name(copy, "Southern Lights", "77")
+    shutil.rmtree(library.series / _ORIGINAL)
+    library.conn.execute("PRAGMA foreign_keys = ON")
+    library.conn.execute("DELETE FROM media_item")
+    library.index()
+
+    [(item_id, ids)] = library.conn.execute("SELECT id, external_ids_json FROM media_item").fetchall()
+    assert json.loads(ids)["tvdb"]["series_id"] == "77"
+    assert library.holds(item_id) == {_COPY}
+    [copied] = item_copies(library.conn, item_id)
+    assert len([file for file in copied.files if file.name.endswith(".mkv")]) == 2
+
+
+@pytest.mark.parametrize("through", ["rescrape", "trailers"])
+def test_every_restaged_folder_leaves_a_disk_removed_from_the_configuration(
+    library: _Library, tmp_path: Path, through: str
+) -> None:
+    """A rescrape and the trailers purge restage one folder: the medium leaves the retired disk at once.
+
+    Killed by: staging the folder without the configured disks, which keeps the medium on the disk that is gone.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A folder recorded on a disk removed from the configuration gives way to the medium's copy.
+    """
+    old = tmp_path / "Disk1"
+    new = tmp_path / "Disk2"
+    shutil.copytree(old, new)
+    library.config.disks[:] = [DiskConfig(id="disk2", path=new, categories=["tv_shows"])]
+    folder = new / "series" / _ORIGINAL
+    if through == "rescrape":
+        action = RescrapeAction(
+            path=str(folder),
+            title=_ORIGINAL,
+            media_type="tvshow",
+            disk="disk2",
+            category="tv_shows",
+            actions_taken=["nfo_regenerated"],
+            actions_skipped=[],
+            errors=[],
+            tmdb_id=None,
+            id_source="nfo",
+            match_confidence=None,
+        )
+        publish_rescrape_to_index(
+            library.conn,
+            library.config,
+            SimpleNamespace(items=[action]),  # type: ignore[arg-type]
+        )
+    else:
+        # The purge opens the index by its path, and closes it.
+        library.conn.backup(sqlite3.connect(tmp_path / "library.db"))
+        library.conn = sqlite3.connect(tmp_path / "library.db", isolation_level=None)
+        config = SimpleNamespace(disks=library.config.disks, indexer=SimpleNamespace(db_path=tmp_path / "library.db"))
+        gap = _HealTarget(library.config.disks[0], "tv_shows", "show", folder)
+        assert _heal_index_gaps(config, SimpleNamespace(event_bus=EventBus()), [gap]) == 1
+
+    recorded = item_repo.get_attr(library.conn, 1, "dispatch_path")
+    assert recorded is not None and recorded.value == str(folder)
+
+
+def test_a_deletion_and_the_index_agree_on_what_a_folder_is(library: _Library) -> None:
+    """Once the library is indexed, no folder a medium holds is said another medium, whatever its other ids.
+
+    Killed by: a deletion asking every id to agree, which refuses for good a copy the index never parts.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: What a deletion refuses as another medium, the next full scan files apart.
+    """
+    ids = '<uniqueid type="tvdb">{}</uniqueid><uniqueid type="tmdb">{}</uniqueid>'
+    original = library.series / _ORIGINAL
+    stale = _show(library.series, _COPY, (1, 4))
+    corrected = _show(library.series, "Southern Lights (2025)", (1,))
+    for folder, tvdb, tmdb in ((original, 4242, 100), (stale, 4242, 200), (corrected, 77, 100)):
+        (folder / "tvshow.nfo").write_text(f"<tvshow><title>T</title>{ids.format(tvdb, tmdb)}</tvshow>")
+    held = {"tvdb": 4242, "tmdb": 100}
+
+    assert [names_another_medium(one, "show", held) for one in (original, stale, corrected)] == [False, False, True]
+    library.index()
+
+    rows = library.conn.execute("SELECT id, external_ids_json FROM media_item ORDER BY id").fetchall()
+    assert [library.holds(row[0]) for row in rows] == [{_ORIGINAL, _COPY}, {"Southern Lights (2025)"}]
+    for item_id, external_ids in rows:
+        for name in library.holds(item_id):
+            assert not names_another_medium(library.series / name, "show", parse_ids(external_ids))
+
+
+def test_a_film_corrected_under_another_nfo_name_is_settled_once_it_is_renamed(library: _Library) -> None:
+    """The index reads a film's NFO by the film's name or its folder's: what a kept folder is told settles it.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A film's NFO under another name is read by a deletion alone; named after the folder, the scan files it.
+    """
+    library.config.categories["movies"] = CategoryConfig(folder_name="films")
+    library.config.disks[0].categories.append("movies")
+    folder = library.disk / "films" / "Film (2020)"
+    folder.mkdir(parents=True)
+    (folder / "Film.mkv").write_bytes(b"x" * 1000)
+    nfo = '<movie><title>Film</title><uniqueid type="tmdb">{}</uniqueid></movie>'
+    named = folder / "Film (2020).nfo"
+    named.write_text(nfo.format(11))
+    library.index()
+    named.unlink()
+    (folder / "movie.nfo").write_text(nfo.format(12))
+
+    def filed_under() -> dict[str, int | str]:
+        """The ids the index gives the film after a full scan."""
+        library.index()
+        [row] = library.conn.execute("SELECT external_ids_json FROM media_item WHERE kind = 'movie'")
+        return parse_ids(row[0])
+
+    assert filed_under() == {"tmdb": 11}
+    assert names_another_medium(folder, "movie", {"tmdb": 11})
+    (folder / "movie.nfo").rename(named)
+    assert filed_under() == {"tmdb": 12}

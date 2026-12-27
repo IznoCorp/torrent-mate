@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 
 import { accountsQuery, roleLabel } from "../../lib/account";
 import { refusalCode } from "../../lib/refusal";
+import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { bypassesRights } from "../../lib/rights";
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
@@ -33,8 +34,26 @@ import { sendNow } from "./send-now";
 /** The screen's key: its `data-key`, and its body's region. */
 const KEY = "account-create";
 
+/** The screen's address: what its draft is kept under. */
+const ADDRESS = "/accounts/new";
+
 /** The form's fields. */
 type FieldName = "name" | "email" | "role" | "password";
+
+/**
+ * What the form holds unsent. It outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it.
+ *
+ * THE PASSWORD IS NEVER IN IT, only that one was typed: a draft lasts as long as the document, and a password as long
+ * as the field that shows it.
+ */
+type Draft = {
+  name: string;
+  email: string;
+  role: string;
+  passwordTyped: boolean;
+  touched: readonly FieldName[];
+};
+const EMPTY: Draft = { name: "", email: "", role: "", passwordTyped: false, touched: [] };
 
 /** Which field each refusal the server answers belongs to. */
 const FIELD_OF: Readonly<Record<string, FieldName>> = {
@@ -65,26 +84,42 @@ export function readsAsEmail(typed: string): boolean {
  */
 export function AccountCreateScreen(): ReactElement {
   const { t } = useTranslation();
+  const rights = useRights();
+  return (
+    <CreationScreen screenKey={KEY} title={t("screens.accounts.accountCreate.title")} back={t("screens.accounts.back")}>
+      {/* THE FORM IS MOUNTED WHILE THE RIGHT IS READ, and unmounted with it: a session that ends empties what was read,
+          and the password typed goes with the form that held it. */}
+      {rights.holds("accounts.manage") ? <AccountForm /> : (
+        <p className={emptyNote()} data-part="access/reserved" data-right="accounts.manage">
+          {t("access.reservedBody", { right: t("access.rights.accounts.manage") })}
+        </p>
+      )}
+    </CreationScreen>
+  );
+}
+
+/**
+ * The account's form, over what is typed in it.
+ *
+ * @returns The form.
+ */
+function AccountForm(): ReactElement {
+  const { t } = useTranslation();
   const client = useQueryClient();
   const { data: roster } = useQuery(accountsQuery);
   const { data: manager } = useAccount();
-  const rights = useRights();
-  const [values, setValues] = useState<Record<FieldName, string>>({ name: "", email: "", role: "", password: "" });
-  const [touched, setTouched] = useState<Set<FieldName>>(new Set());
+  const [draft, setDraft] = useScreenDraft(ADDRESS, EMPTY);
+  const [password, setPassword] = useState("");
+  const values: Record<FieldName, string> = {
+    // A DRAFT DROPPED TAKES THE PASSWORD WITH IT: a sign-out forgets the first.
+    name: draft.name, email: draft.email, role: draft.role, password: draft.passwordTyped ? password : "",
+  };
   const [sending, setSending] = useState(false);
   const [refusal, setRefusal] = useState<{ field: FieldName | null; words: string } | null>(null);
-
-  const screen = (children: ReactElement) => (
-    <CreationScreen screenKey={KEY} title={t("screens.accounts.accountCreate.title")} back={t("screens.accounts.back")}>
-      {children}
-    </CreationScreen>
-  );
-  if (!rights.holds("accounts.manage"))
-    return screen(
-      <p className={emptyNote()} data-part="access/reserved" data-right="accounts.manage">
-        {t("access.reservedBody", { right: t("access.rights.accounts.manage") })}
-      </p>,
-    );
+  useDraftSaid(ADDRESS, {
+    nameKey: "screens.accounts.accountCreate.title",
+    waiting: Object.values(values).filter((value) => value.trim() !== "").length,
+  });
 
   // NEVER ADMIN HERE: an account is promoted from its panel, by an Admin.
   const roles = (roster?.roles ?? []).filter((role) => !bypassesRights(role));
@@ -98,14 +133,20 @@ export function AccountCreateScreen(): ReactElement {
     password: shortfall === undefined ? null : t(`refusals.${shortfall}`, { minimum: PASSWORD_MINIMUM }),
   };
   const errorOf = (field: FieldName): string | null =>
-    (touched.has(field) ? own[field] : null) ?? (refusal?.field === field ? refusal.words : null);
+    (draft.touched.includes(field) ? own[field] : null) ?? (refusal?.field === field ? refusal.words : null)
+    // THE SCREEN LEFT AND COME BACK TO kept the other fields and not this one: an account would be asked without it.
+    ?? (field === "password" && draft.passwordTyped && values.password === ""
+      ? t("screens.accounts.accountCreate.passwordAgain") : null);
   const valid = own.name === null && own.email === null && own.role === null && own.password === null
     && roster !== undefined;
 
   /** Writes what was typed into one field, and forgets the refusal that field carried. */
   function type(field: FieldName, value: string): void {
-    setValues((before) => ({ ...before, [field]: value }));
-    setTouched((before) => new Set(before).add(field));
+    const touched = draft.touched.includes(field) ? draft.touched : [...draft.touched, field];
+    if (field === "password") {
+      setPassword(value);
+      setDraft({ ...draft, touched, passwordTyped: value !== "" });
+    } else setDraft({ ...draft, touched, [field]: value });
     if (refusal?.field === field) setRefusal(null);
   }
 
@@ -114,7 +155,7 @@ export function AccountCreateScreen(): ReactElement {
     setRefusal(null);
     const problem = await sendNow("POST", "/api/v1/accounts", { ...typed, password: values.password });
     // THE BUTTON STAYS BUSY until the page is left: given back while the list was read again, it created twice.
-    if (problem === null) return leaveCreated(client, t("screens.accounts.accountCreate.done", { name: typed.name }));
+    if (problem === null) return leaveCreated(client, ADDRESS, t("screens.accounts.accountCreate.done", { name: typed.name }));
     setSending(false);
     // A REFUSAL SAYS WHY, AT ITS FIELD, in `fr.json`'s words for its code (gap G-1).
     const code = refusalCode(problem);
@@ -134,7 +175,7 @@ export function AccountCreateScreen(): ReactElement {
   });
   const required = t("screens.accounts.required");
 
-  return screen(
+  return (
     <CreationForm onSubmit={() => void create()} valid={valid} sending={sending}
       act={t("screens.accounts.create")} sendingAct={t("screens.accounts.creating")}>
       <Field name="name" label={t("screens.accounts.name")} required requiredWords={required} error={errorOf("name")}>
@@ -164,6 +205,6 @@ export function AccountCreateScreen(): ReactElement {
       {refusal !== null && refusal.field === null ? (
         <p className={surfaceError({ tone: "danger" })} role="alert" data-part="account-create/refusal">{refusal.words}</p>
       ) : null}
-    </CreationForm>,
+    </CreationForm>
   );
 }

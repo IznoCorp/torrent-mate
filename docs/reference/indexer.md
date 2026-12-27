@@ -123,7 +123,12 @@ obligations and the trailers read it. When several folders name the same provide
 
 A full scan attaches the files of every recorded folder to its medium, those another medium holds included
 (`release_linker.link_recorded_folders`), after its item stage and again after its walk. The deletions take the folders
-holding a medium's files, so a corrected folder's files never stay with the first medium. The step reads the index
+holding a medium's files, so a corrected folder's files never stay with the first medium. Until that scan has run,
+a deletion does not trust the index: it reads each folder's NFO as the folder is about to go, and one that names
+another medium stays (`personalscraper/indexer/folder_identity.py`). « Another » is the scan's own answer: the canonical id
+decides (TVDB for a show, TMDB for a film), a stale id beside it does not; without a canonical id in common, a provider
+both name with two different ids. A deletion also reads a film's NFO under any name, where the scan reads the
+film's name or its folder's alone: such a folder is kept until its NFO is renamed and the library indexed. The step reads the index
 alone, no disk and no stream, so the library says an id held twice without waiting for an enrich pass.
 
 ### Ghost items

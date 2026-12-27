@@ -28,7 +28,7 @@ from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFoun
 from personalscraper.app.library import deleting
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion
-from personalscraper.app.library.deletion import DeletionPreview, PlexOutcome, TrashKept
+from personalscraper.app.library.deletion import DeletionPreview, KeptReason, PlexOutcome, TrashKept
 from personalscraper.app.library.identity import ref_key
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunOptions, RunRequest, RunTrigger
@@ -38,6 +38,7 @@ from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import _lock as sqlite_lock
+from personalscraper.http_v1.models.library import LibraryDeletion as LibraryDeletionBody
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX, AppDestructionJournal
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex
@@ -1169,6 +1170,8 @@ def test_one_folder_deleted_and_one_failed_keeps_the_rows_and_tells_plex_of_the_
         targets=((shelf.root.resolve(), gone.resolve()), (shelf.root.resolve(), kept.resolve())),
         unresolved=0,
         unreachable=0,
+        kind="movie",
+        ids={},
     )
 
     report = shelf.deletion._told_plex([shelf.deletion._delete_one(shelf.actor, plan, shelf.permit)])
@@ -1334,6 +1337,8 @@ def _mixed(shelf: Shelf) -> tuple[int, Path, Path, object]:
         targets=((shelf.root.resolve(), inside.resolve()), (elsewhere.resolve(), outside.resolve())),
         unresolved=0,
         unreachable=0,
+        kind="movie",
+        ids={},
     )
     return item, inside, outside, plan
 
@@ -1425,6 +1430,8 @@ def test_a_guard_refusal_after_a_folder_went_reads_failed(shelf: Shelf, monkeypa
         targets=((shelf.root.resolve(), went.resolve()), (shelf.root.resolve(), refused.resolve())),
         unresolved=0,
         unreachable=0,
+        kind="movie",
+        ids={},
     )
 
     report = shelf.deletion._told_plex([shelf.deletion._delete_one(shelf.actor, plan, shelf.permit)])
@@ -1754,3 +1761,200 @@ def test_the_preview_of_unreadable_obligations_refuses_the_medium(shelf: Shelf) 
     [one] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=11)])
 
     assert (one.verdict, one.reason) == ("refused", "library.obligations_unreadable")
+
+
+# ---------------------------------------------------------------------------
+# A folder whose NFO names another medium: never taken, whatever the index says
+# ---------------------------------------------------------------------------
+
+
+def _nfo(folder: Path, *ids: tuple[str, str], name: str | None = None) -> None:
+    """Write a film's NFO naming these ids.
+
+    Args:
+        folder: The film's folder.
+        *ids: ``(provider, id)`` pairs.
+        name: The file's name; the folder's, as the scraper writes it, when absent.
+    """
+    uniqueids = "".join(f'<uniqueid type="{provider}">{value}</uniqueid>' for provider, value in ids)
+    (folder / (name or f"{folder.name}.nfo")).write_text(f"<movie><title>Film</title>{uniqueids}</movie>")
+
+
+@pytest.mark.parametrize("name", [None, "movie.nfo", "Friends.mkv.nfo"])
+def test_a_folder_corrected_by_hand_is_not_taken_with_its_first_medium(shelf: Shelf, name: str | None) -> None:
+    """Two folders under one id, one of them renamed another medium in its NFO: it stays, the other goes, both said.
+
+    Killed by: believing the index, which files the corrected folder under the medium deleted until the next indexing.
+    """
+    item, first, corrected = _two_folders(shelf)
+    _nfo(first, ("tmdb", "5"))
+    _nfo(corrected, ("tmdb", "77"), name=name)
+    ref = MediaRef(tmdb_id=5)
+
+    [preview] = shelf.deletion.preview_deletion(shelf.actor, [ref])
+    report = shelf.deletion.delete_media(shelf.actor, [ref], known_folders=_told(preview))
+
+    assert (corrected / "uncut.mkv").is_file()
+    assert not first.exists()
+    assert (preview.verdict, preview.folders, preview.folders_of_another) == (
+        "deletes",
+        ("films/Friends",),
+        ("films/Friends [UNCUT]",),
+    )
+    [one] = report.media
+    assert (one.deleted, one.folders_deleted, one.kept_reason) == (True, 1, None)
+    wire = LibraryDeletionBody.from_deletion(one).model_dump(by_alias=True)
+    assert (wire["outcome"], wire["foldersOfAnotherMedium"]) == ("deleted", ["films/Friends [UNCUT]"])
+    assert item not in shelf.rows()
+    assert {path for _op, path, _actor in shelf.journal()} == {str(first)}
+
+
+def test_a_medium_whose_only_folder_names_another_is_kept_and_says_why(shelf: Shelf) -> None:
+    """The one folder of the medium was corrected: nothing goes, the row stays, the reason is its own.
+
+    Killed by: removing the row of a medium none of whose folders went.
+    """
+    item, folder = shelf.movie("Film (2020)", "11")
+    _nfo(folder, ("tmdb", "12"))
+    _, other = shelf.movie("Other (2019)", "13")
+    refs = [MediaRef(tmdb_id=11), MediaRef(tmdb_id=13)]
+
+    [preview, _other] = shelf.deletion.preview_deletion(shelf.actor, refs)
+    report = shelf.deletion.delete_media(shelf.actor, refs)
+
+    assert (folder / "movie.mkv").is_file()
+    assert not other.exists()
+    assert (preview.verdict, preview.reason) == ("keeps", "another_medium")
+    kept, gone = report.media
+    assert (kept.deleted, kept.kept_reason, kept.folders_of_another) == (
+        False,
+        KeptReason.ANOTHER_MEDIUM,
+        ("films/Film (2020)",),
+    )
+    assert gone.deleted
+    assert shelf.rows() == [item]
+
+
+def test_the_nfo_is_read_when_the_folder_is_about_to_go(shelf: Shelf) -> None:
+    """The NFO is corrected after the dialog and while the deletion waits for the folder: the folder stays.
+
+    Killed by: reading the NFO with the plan, before the folder locks.
+    """
+    item, folder = shelf.movie("Film (2020)", "11")
+    _nfo(folder, ("tmdb", "11"))
+    with ExitStack() as held:
+        held.enter_context(library_folder_lock(folder, shelf.data_dir, timeout=0))
+
+        def let_go() -> None:
+            """Correct the NFO, then give the folder back."""
+            _nfo(folder, ("tmdb", "12"))
+            held.close()
+
+        shelf.time.on_sleep.append(let_go)  # type: ignore[attr-defined]
+        report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert report.media[0].kept_reason is KeptReason.ANOTHER_MEDIUM
+    assert shelf.rows() == [item]
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        pytest.param([("tmdb", "11")], id="agrees"),
+        pytest.param([("tmdb", "011")], id="agrees-written-otherwise"),
+        pytest.param([("imdb", "tt0000012")], id="no-provider-in-common"),
+        pytest.param([("tmdb", "0"), ("imdb", "tt0000012")], id="a-placeholder"),
+        pytest.param([], id="names-nothing"),
+        pytest.param(None, id="unreadable"),
+    ],
+)
+def test_a_nfo_that_contradicts_nothing_changes_nothing(shelf: Shelf, ids: list[tuple[str, str]] | None) -> None:
+    """No contradiction on a shared provider: the folder goes as it always did."""
+    _, folder = shelf.movie("Film (2020)", "11")
+    if ids is None:
+        (folder / "Film.nfo").write_text("<movie><uniqueid")
+    else:
+        _nfo(folder, *ids, name="Film.nfo")
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert not folder.exists()
+    assert report.media[0].folders_of_another == ()
+
+
+def test_another_provider_than_the_one_asked_contradicts_too(shelf: Shelf) -> None:
+    """The medium is asked by its TVDB id, its NFO names no TVDB id and another TMDB one: the folder stays."""
+    show = shelf.index.item("Show", kind="show", tvdb="77", tmdb="88")
+    shelf.index.episodes(show, 1, [1], folder="series/Show/Saison 01")
+    season = shelf.root / "series" / "Show" / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "s1e1.mkv").write_bytes(b"x")
+    (season.parent / "tvshow.nfo").write_text('<tvshow><uniqueid type="tmdb">99</uniqueid></tvshow>')
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tvdb_id=77)])
+
+    assert (season / "s1e1.mkv").is_file()
+    assert report.media[0].kept_reason is KeptReason.ANOTHER_MEDIUM
+
+
+def test_a_folder_spared_when_planned_stays_whatever_its_nfo_says_later(shelf: Shelf) -> None:
+    """The corrected NFO is being written while the deletion waits for the folder: it names nothing, the folder stays.
+
+    Killed by: judging the folders by the reading under the locks alone, with a count that never covered this one.
+    """
+    _item, first, corrected = _two_folders(shelf)
+    _nfo(first, ("tmdb", "5"))
+    _nfo(corrected, ("tmdb", "77"))
+    with ExitStack() as held:
+        held.enter_context(library_folder_lock(first, shelf.data_dir, timeout=0))
+
+        def let_go() -> None:
+            """Truncate the NFO, then give the folder back."""
+            (corrected / f"{corrected.name}.nfo").write_text("<movie><uniqueid")
+            held.close()
+
+        shelf.time.on_sleep.append(let_go)  # type: ignore[attr-defined]
+        report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)])
+
+    assert (corrected / "uncut.mkv").is_file()
+    assert not first.exists()
+    [one] = report.media
+    assert (one.folders_deleted, one.folders_of_another) == (1, ("films/Friends [UNCUT]",))
+
+
+def test_a_copy_whose_other_id_is_stale_is_the_same_medium(shelf: Shelf) -> None:
+    """Two folders of one TMDB id, an IMDB id wrong in one NFO: the index never parts them, both go.
+
+    Killed by: asking every provider the two sides share to agree, where the index asks for the canonical id alone.
+    """
+    item, first, copy = _two_folders(shelf)
+    shelf.index.conn.execute(
+        "UPDATE media_item SET external_ids_json = ? WHERE id = ?",
+        ('{"tmdb": {"series_id": "5"}, "imdb": {"series_id": "tt0000001"}}', item),
+    )
+    shelf.index.conn.commit()
+    _nfo(first, ("tmdb", "5"), ("imdb", "tt0000001"))
+    _nfo(copy, ("tmdb", "5"), ("imdb", "tt0000002"))
+
+    [preview] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=5)])
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders=_told(preview))
+
+    assert not first.exists() and not copy.exists()
+    assert (report.media[0].folders_deleted, report.media[0].folders_of_another) == (2, ())
+
+
+def test_another_canonical_id_beside_a_shared_one_is_another_medium(shelf: Shelf) -> None:
+    """The TMDB id corrected, the IMDB id left as it was: the index files the folder apart, so it stays."""
+    item, folder = shelf.movie("Film (2020)", "11")
+    shelf.index.conn.execute(
+        "UPDATE media_item SET external_ids_json = ? WHERE id = ?",
+        ('{"tmdb": {"series_id": "11"}, "imdb": {"series_id": "tt0000001"}}', item),
+    )
+    shelf.index.conn.commit()
+    _nfo(folder, ("tmdb", "12"), ("imdb", "tt0000001"))
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert report.media[0].kept_reason is KeptReason.ANOTHER_MEDIUM

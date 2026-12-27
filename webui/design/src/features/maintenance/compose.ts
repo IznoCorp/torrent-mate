@@ -65,7 +65,8 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
  * What was done, in the words that fit what it was done to (row 536 D20).
  *
  * WHAT WAS REALLY WRITTEN, as the row recorded it: one sentence said « métadonnées et visuels » of every refresh, over
- * a rescrape that had written the sheet alone (replayed on dev, 2026-12-26). A row that does not say names no kind.
+ * a rescrape that had written the sheet alone (replayed on dev, 2026-12-26). A row written before the record says so,
+ * and names no kind: what it wrote was never kept.
  *
  * A SERIES' SENTENCE IS NOT A FILM'S: « aucun épisode écrasé » under a film claims episodes it never had. A film,
  * and a medium the index does not know (`kind` null), are worded without an episode; only a show, or a row from a

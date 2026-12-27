@@ -4372,10 +4372,10 @@ export interface components {
              */
             outcome: "deleted" | "kept";
             /**
-             * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
+             * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718); `another_medium`: none of its folders went, because the NFO in them, read on the disk as they were about to go, names another medium than the one the index files them under (corrected outside the application): the library must be indexed first. When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
              * @enum {string|null}
              */
-            reason: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | null;
+            reason: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | "another_medium" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason */
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason */
@@ -4384,6 +4384,8 @@ export interface components {
             foldersDeleted: number;
             /** @description how many of its media folders are still on the disks with part of their files gone, their removal having failed on the way: 0 on `deleted` */
             foldersPartlyDeleted: number;
+            /** @description its media folders left on the disks, whole, because the NFO in them, read as they were about to go, names another medium (another canonical id, TVDB for a show and TMDB for a film, or without one in common another id of a provider both name), each `<category>/<media folder>`. On `deleted`, the medium's own folders went and these stay, in no library row until the library is indexed, which reads a film's NFO only under the film's name or its folder's; on `kept` with `another_medium`, nothing went */
+            foldersOfAnotherMedium: string[];
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -4398,7 +4400,7 @@ export interface components {
              * @description null on `deletes`. On `keeps`, the `LibraryDeletion` reason the deletion would answer. On `refused`, the code the deletion would be refused with: `media.not_found` (no library row holds the id), `media.ambiguous` (two or more library rows hold it), `library.obligations_unreadable` (the seed obligations cannot be read)
              * @enum {string|null}
              */
-            reason: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | "media.not_found" | "media.ambiguous" | "library.obligations_unreadable" | null;
+            reason: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | "another_medium" | "media.not_found" | "media.ambiguous" | "library.obligations_unreadable" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds, null when the authority does not know it; null for any other reason */
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written; null for any other reason */
@@ -4407,6 +4409,8 @@ export interface components {
             folders: string[];
             /** @description its media folders the library index holds and the disks no longer list. On `deletes` with no folder, only its library row would be removed */
             foldersGone: number;
+            /** @description its media folders that would stay whatever the verdict, because the NFO in them names another medium, each `<category>/<media folder>`: never listed in `folders` on `deletes` */
+            foldersOfAnotherMedium: string[];
         };
         /**
          * @description whether a service or a dependency answers. `unknown` is its own answer: with the engine down, what it watched is not « joignable » (K8-G1)
@@ -4569,10 +4573,10 @@ export interface components {
              */
             block: "disk_unreachable" | "unreadable" | "files_differ" | "shared" | null;
             /**
-             * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
+             * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718); `another_medium`: none of its folders went, because the NFO in them, read on the disk as they were about to go, names another medium than the one the index files them under (corrected outside the application): the library must be indexed first. When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
              * @enum {string|null}
              */
-            kept: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | null;
+            kept: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | "another_medium" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason */
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason */

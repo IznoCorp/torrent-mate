@@ -421,3 +421,91 @@ def test_another_medium_awaits_its_identity_and_touches_nothing(
     assert list(sqlite3.connect(shelf.index.path).iterdump()) == dump
     with pytest.raises(AppConflict):
         same_id.reidentify(shelf.actor, "tvdb", "79168", "show", folder=f"Disk1:{_UNCUT}", seen="other")
+
+
+def _corrected(shelf: Shelf, folder: str, tvdb: str) -> None:
+    """Write the show's NFO of a folder, as MediaElch does.
+
+    Args:
+        shelf: The shelf.
+        folder: The folder.
+        tvdb: The id it names.
+    """
+    (shelf.root / folder / "tvshow.nfo").write_text(f'<tvshow><uniqueid type="tvdb">{tvdb}</uniqueid></tvshow>')
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_keeping_a_folder_never_takes_one_that_names_another_medium(
+    same_id: SameIdFolders, shelf: Shelf, rows: int
+) -> None:
+    """Three folders, one corrected by hand: it stays, the true copy goes, and both are said.
+
+    Killed by: taking every folder but the one kept, as the index lists them.
+    """
+    _, second = [*_friends(shelf, rows=rows), 0][:2]
+    holder = second if rows == 2 else shelf.rows()[0]
+    shelf.index.episodes(holder, 2, [1], folder="series/Friends 3/Saison 02")
+    _on_disk(shelf)
+    _corrected(shelf, _UNCUT, "4242")
+    medium = _the_one(same_id, shelf)
+    assert {one.folder: one.kept for one in medium.folders}[_UNCUT] is KeptReason.ANOTHER_MEDIUM
+
+    done = same_id.keep(shelf.actor, "tvdb", "79168", "show", keep=f"Disk1:{_PLAIN}", seen=medium.seen)
+
+    assert (shelf.root / _UNCUT / "Saison 01" / "s1e3.mkv").is_file()
+    assert (shelf.root / _PLAIN).is_dir()
+    assert not (shelf.root / "series/Friends 3").exists()
+    assert (done.kept_reason, done.folders_deleted, done.folders_of_another) == (None, 1, (_UNCUT,))
+
+
+def test_the_only_other_folder_naming_another_medium_is_said_kept(same_id: SameIdFolders, shelf: Shelf) -> None:
+    """Nothing goes: the act says why, never that the medium has one folder left."""
+    _friends(shelf)
+    _corrected(shelf, _UNCUT, "4242")
+
+    seen = _the_one(same_id, shelf).seen
+
+    assert _keep(same_id, shelf, _PLAIN, seen) is KeptReason.ANOTHER_MEDIUM
+    assert (shelf.root / _UNCUT / "Saison 01" / "s1e3.mkv").is_file()
+
+
+def test_a_folder_that_names_another_medium_is_not_kept_in_place_of_the_others(
+    same_id: SameIdFolders, shelf: Shelf
+) -> None:
+    """« Same medium, keep this one » on the corrected folder: the other is no copy of it, and stays.
+
+    Killed by: reading the folders that go, and never the one that stays.
+    """
+    _friends(shelf)
+    _corrected(shelf, _UNCUT, "4242")
+
+    seen = _the_one(same_id, shelf).seen
+
+    assert _keep(same_id, shelf, _UNCUT, seen) is KeptReason.ANOTHER_MEDIUM
+    assert (shelf.root / _PLAIN / "Saison 01" / "s1e2.mkv").is_file()
+
+
+@pytest.mark.parametrize("now", ["79168", None])
+def test_a_folder_shown_as_staying_is_never_taken_by_the_act(
+    same_id: SameIdFolders, shelf: Shelf, now: str | None
+) -> None:
+    """The folder said to stay no longer names another medium when the act runs: the act is refused, nothing goes.
+
+    Killed by: a fingerprint of the folders and their videos that leaves out what each folder was said to be.
+    """
+    _friends(shelf)
+    shelf.index.episodes(shelf.rows()[0], 2, [1], folder="series/Friends 3/Saison 02")
+    _on_disk(shelf)
+    _corrected(shelf, _UNCUT, "4242")
+    seen = _the_one(same_id, shelf).seen
+    if now is None:
+        (shelf.root / _UNCUT / "tvshow.nfo").unlink()
+    else:
+        _corrected(shelf, _UNCUT, now)
+
+    with pytest.raises(AppConflict) as refused:
+        same_id.keep(shelf.actor, "tvdb", "79168", "show", keep=f"Disk1:{_PLAIN}", seen=seen)
+
+    assert refused.value.code is RefusalCode.LIBRARY_FOLDERS_CHANGED
+    assert (shelf.root / _UNCUT / "Saison 01" / "s1e3.mkv").is_file()
+    assert (shelf.root / "series/Friends 3/Saison 02/s2e1.mkv").is_file()

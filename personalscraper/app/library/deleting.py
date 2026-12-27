@@ -12,6 +12,12 @@ the medium then goes whole, or not at all.
 named folders of one row's lesser copies (``app/library/copies.py`` chooses them), through the
 same guards and the same steps, and the row stays.
 
+A folder whose NFO names another medium than the one deleted is never taken: the index files it there because it was
+corrected outside the application and not indexed since. Each medium's folders are read on the disk as its deletion
+begins (:func:`_sparing`), whoever asked it; that folder stays, the medium's others go, and the report names it. One
+found so when the deletion was planned stays too, whatever its NFO says once the locks are taken: the request was
+judged without it.
+
 A deletion takes no global lock. It holds the library folder lock of every folder it deletes
 (:func:`~personalscraper.lock.library_folders_lock`), waiting up to :data:`LIBRARY_FOLDER_WAIT_S` for a
 tunnel's dispatch filing into one of them, and only then reads who writes
@@ -73,7 +79,8 @@ from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
 from personalscraper.indexer.events import LibraryItemsDeleted
-from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
+from personalscraper.indexer.folder_identity import names_another_medium
+from personalscraper.indexer.library_view import LibraryIndex, LibraryReader, parse_ids
 from personalscraper.indexer.outbox import drain_library
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
@@ -113,6 +120,9 @@ class _DeletionPlan:
             deletion holds the resolved spelling and the index's.
         named: The same folders as a screen names them (``<category>/<media folder>``), one per target.
         gone: Its media folders the index holds and the disk no longer lists: nothing to delete there.
+        kind: ``"movie"`` or ``"show"``, which says where its folders' NFO is.
+        ids: Every provider id its index row holds, which each folder's NFO is compared with.
+        of_another: Its folders whose NFO names another medium, as a screen names them: no longer among the targets.
     """
 
     ref: MediaRef
@@ -123,6 +133,9 @@ class _DeletionPlan:
     spelled: tuple[Path, ...] = field(default=(), kw_only=True)
     named: tuple[str, ...] = field(default=(), kw_only=True)
     gone: int = field(default=0, kw_only=True)
+    kind: str = field(kw_only=True)
+    ids: Mapping[str, int | str] = field(kw_only=True)
+    of_another: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -140,6 +153,27 @@ class _CopyPlan(_DeletionPlan):
     kept_disk: str
     kept_folder: Path
     origin: str = "cli"
+
+
+def _sparing(plan: _DeletionPlan) -> _DeletionPlan:
+    """Leave out of a plan the folders whose NFO, read now, names another medium.
+
+    Args:
+        plan: What a medium's deletion touches.
+
+    Returns:
+        The plan without them, each named in ``of_another``; the same plan when there is none.
+    """
+    named = plan.named or tuple(f"{folder.parent.name}/{folder.name}" for _root, folder in plan.targets)
+    another = [names_another_medium(folder, plan.kind, plan.ids) for _root, folder in plan.targets]
+    if not any(another):
+        return plan
+    return replace(
+        plan,
+        targets=tuple(target for target, other in zip(plan.targets, another, strict=True) if not other),
+        named=tuple(name for name, other in zip(named, another, strict=True) if not other),
+        of_another=(*plan.of_another, *(name for name, other in zip(named, another, strict=True) if other)),
+    )
 
 
 def _files_gone(plan: _CopyPlan, deleted: Sequence[Path]) -> list[int]:
@@ -331,6 +365,35 @@ def _folder_identity(folder: Path) -> tuple[int, int] | None:
     except OSError:
         return None
     return stat.st_dev, stat.st_ino
+
+
+def _not_all_its_own(
+    reader: LibraryReader,
+    group: DuplicateGroup,
+    copies: Sequence[IndexCopy],
+    targets: Sequence[tuple[Path, Path]],
+) -> tuple[KeptWhole, str | None] | None:
+    """Say why one of a medium's folders is not its own, or not its own alone.
+
+    Args:
+        reader: The open index.
+        group: The medium's group, of one row.
+        copies: Its copies.
+        targets: Their folders on the disks, in the order of *copies*.
+
+    Returns:
+        The reason, and the folder it is about when one is; ``None`` when each folder is this medium's alone.
+    """
+    [row] = group.rows
+    ids = parse_ids(row.external_ids_json)
+    for (_root, folder), copy in zip(targets, copies, strict=True):
+        # Two media under one id, one of them corrected outside the application: they are no copies of each other.
+        if names_another_medium(folder, group.kind, ids):
+            return KeptWhole.ANOTHER_MEDIUM, f"{copy.disk_label}:{copy.folder}"
+    held = reader.folder_holders({f"{copy.disk_id}:{copy.folder}" for copy in copies})
+    if any(holders - {row.item_id} for holders in held.values()):
+        return KeptWhole.FOLDER_SHARED, None
+    return None
 
 
 def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]) -> tuple[GroupReport, ...]:
@@ -627,9 +690,11 @@ class LibraryDeletion:
             rules_unwritten_tracker=next((tracker for tracker in unwritten if tracker is not None), None),
             folders_refused=refused,
             state_unrecorded=bool(vetoes) and all(decided.state_unrecorded(directory) for directory in vetoes),
+            folders_of_another=plan.of_another,
         )
         kept = judged.folders_vetoed + judged.folders_failed + judged.folders_unreachable + judged.folders_refused
-        reason = judged.kept_reason if kept else None
+        nothing_goes = bool(plan.of_another) and not plan.targets
+        reason = judged.kept_reason if kept or nothing_goes else None
         return DeletionPreview(
             ref=ref,
             verdict=PreviewVerdict.KEEPS if reason is not None else PreviewVerdict.DELETES,
@@ -638,6 +703,7 @@ class LibraryDeletion:
             folders_gone=plan.gone,
             owed_until=judged.owed_until if reason is KeptReason.SEED_OWED else None,
             tracker=judged.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
+            folders_of_another=plan.of_another,
         )
 
     def _hold(self, held: ExitStack, plans: Sequence[_DeletionPlan]) -> None:
@@ -718,7 +784,7 @@ class LibraryDeletion:
 
         Returns:
             One plan per distinct medium (one index row, whichever of its ids named it), in
-            request order.
+            request order, without the folders whose NFO names another medium.
 
         Raises:
             AppNotFound: ``media.not_found`` when no row holds an id.
@@ -786,26 +852,31 @@ class LibraryDeletion:
                 # would remove, never the index's (which also counts a folder the disks no longer list, a
                 # disk that is not mounted and a second spelling of one directory). A request never
                 # removes several folders it was not told of; a folder that is not removed asks no count.
-                if (
-                    len(targets) > 1
-                    and known_folders is not None
-                    and known_folders.get((provider.value, provider_id)) != len(targets)
-                ):
-                    raise AppConflict(
-                        "Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
-                    )
-                plans.append(
-                    _DeletionPlan(
-                        ref=ref,
-                        item_id=row.item_id,
-                        targets=tuple(targets.values()),
-                        unresolved=unresolved,
-                        unreachable=max(0, len(folders.get(row.item_id, ())) - len(mounted)),
-                        spelled=tuple(spelled),
-                        named=tuple(named.values()),
-                        gone=gone,
-                    )
+                plan = _DeletionPlan(
+                    ref=ref,
+                    item_id=row.item_id,
+                    targets=tuple(targets.values()),
+                    unresolved=unresolved,
+                    unreachable=max(0, len(folders.get(row.item_id, ())) - len(mounted)),
+                    spelled=tuple(spelled),
+                    named=tuple(named.values()),
+                    gone=gone,
+                    kind=row.kind,
+                    ids=row.ids,
                 )
+                # A FOLDER SPARED HERE STAYS SPARED: read again under the locks, a NFO being written at that moment
+                # contradicts nothing, and the folder would go with a count that never covered it.
+                plan = _sparing(plan)
+                if len(targets) > 1 and known_folders is not None:
+                    # A folder that names another medium stays: the preview counted the others alone. A caller
+                    # told of them all, before that folder's NFO changed, was told of every folder that goes.
+                    told = known_folders.get((provider.value, provider_id))
+                    going = len(plan.targets)
+                    if going > 1 and told not in (going, len(targets)):
+                        raise AppConflict(
+                            "Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
+                        )
+                plans.append(plan)
         return plans
 
     @requires("deleteLibraryItems")
@@ -910,9 +981,10 @@ class LibraryDeletion:
         targets = [found for found in folders if found is not None]
         if len(targets) != len(copies) or len({_folder_identity(found[1]) for found in targets}) != len(copies):
             return replace(report, reason=KeptWhole.FOLDER_UNRESOLVED), None
-        held = reader.folder_holders({f"{copy.disk_id}:{copy.folder}" for copy in copies})
-        if any(holders - {row.item_id} for holders in held.values()):
-            return replace(report, reason=KeptWhole.FOLDER_SHARED), None
+        ids = parse_ids(row.external_ids_json)
+        foreign = _not_all_its_own(reader, group, copies, targets)
+        if foreign is not None:
+            return replace(report, reason=foreign[0], detail=foreign[1]), None
         for copy, content, one in zip(copies, contents, reports, strict=True):
             if content is None or content.videos != indexed_videos(copy):
                 return replace(report, reason=KeptWhole.FILES_DIFFER, detail=one.folder), None
@@ -941,6 +1013,8 @@ class LibraryDeletion:
                 if (mount := copies[index].mount_path)
                 for spelling in copies[index].spellings
             ),
+            kind=group.kind,
+            ids=ids,
         )
         verdicts = tuple(
             replace(one, verdict=CopyVerdict.KEEP if index == best else CopyVerdict.DELETE)
@@ -1075,6 +1149,8 @@ class LibraryDeletion:
             What was done, its deleted folders and the parents their deletion removed (for
             Plex).
         """
+        # READ AGAIN, under the folder's lock, just before it would go: a plan's reading spares, it never condemns.
+        plan = _sparing(plan)
         who = f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)
         deleted = vetoed = parents_removed = partial = 0
@@ -1135,7 +1211,10 @@ class LibraryDeletion:
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
-        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable + refused == 0:
+        # A folder of another medium does not keep this one, whose own folders went: its row goes, and the next
+        # indexing files that folder under the medium it names. Where nothing went, the row stays with it.
+        nothing_went = bool(plan.of_another) and not folders
+        if isinstance(plan, _CopyPlan) or (vetoed + failed + unreachable + refused == 0 and not nothing_went):
             try:
                 if isinstance(plan, _CopyPlan):
                     rows = forget_copy_files(
@@ -1181,6 +1260,7 @@ class LibraryDeletion:
             folders_failed=failed,
             folders_unreachable=unreachable,
             folders_refused=refused,
+            folders_of_another=list(plan.of_another),
             rows_removed=rows,
         )
         return _Deleted(
@@ -1199,6 +1279,7 @@ class LibraryDeletion:
                 # Every vetoed folder's seeding state unrecorded: none named a debt (row 873).
                 state_unrecorded=bool(unrecorded) and all(unrecorded),
                 folders_partial=partial,
+                folders_of_another=plan.of_another,
             ),
             tuple(folders),
             tuple(removed),
@@ -1211,8 +1292,9 @@ class LibraryDeletion:
         """Delete several plans as one act, all of them or none, and tell Plex once.
 
         A folder vetoed or refused by the sandbox's guard keeps every folder of every plan: the operator asked
-        for one outcome, never for part of it. A removal that fails stops the act there, the later plans kept.
-        The caller holds the folders' locks (:meth:`_hold`) and read the decisions under them.
+        for one outcome, never for part of it. A folder that names another medium is no part of it: it stays
+        alone. A removal that fails stops the act there, the later plans kept. The caller holds the folders'
+        locks (:meth:`_hold`) and read the decisions under them.
 
         Args:
             actor: Who deletes.
@@ -1223,6 +1305,7 @@ class LibraryDeletion:
             What was done over all the plans, as one medium's deletion.
         """
         provider, _provider_id = ref_key(plans[0].ref)
+        plans = [_sparing(plan) for plan in plans]
         vetoed = [folder for plan in plans for _root, folder in plan.targets if permit.may_delete(folder) != ALLOW]
         judged = [self._judged_in_sandbox(plan, provider) for plan in plans]
         refused, unjudged = sum(one[0] for one in judged), sum(one[1] for one in judged)
@@ -1242,6 +1325,7 @@ class LibraryDeletion:
             rules_unwritten_tracker=next((tracker for tracker in unwritten if tracker is not None), None),
             folders_refused=refused,
             state_unrecorded=bool(vetoed) and all(permit.state_unrecorded(folder) for folder in vetoed),
+            folders_of_another=tuple(name for plan in plans for name in plan.of_another),
         )
         if vetoed or refused or unjudged:
             log.info("app.library.delete_together_kept", plans=len(plans), reason=whole.kept_reason)
@@ -1249,7 +1333,7 @@ class LibraryDeletion:
         done: list[_Deleted] = []
         for plan in plans:
             done.append(self._delete_one(actor, plan, permit))
-            if done[-1].deletion.kept_reason is not None:
+            if done[-1].deletion.kept_reason not in (None, KeptReason.ANOTHER_MEDIUM):
                 break
         self._drain_outbox()
         if any(one.deletion.folders_deleted or one.deletion.rows_removed for one in done):
@@ -1263,6 +1347,7 @@ class LibraryDeletion:
             folders_partial=sum(one.folders_partial for one in media),
             parents_removed=sum(one.parents_removed for one in media),
             rows_removed=sum(one.rows_removed for one in media),
+            folders_of_another=tuple(dict.fromkeys(name for one in media for name in one.folders_of_another)),
             plex=next((one.plex for one in media if one.plex is not PlexOutcome.NOT_NEEDED), PlexOutcome.NOT_NEEDED),
         )
 
