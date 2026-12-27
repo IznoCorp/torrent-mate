@@ -2,6 +2,7 @@
 // nothing founds, nor a bar over a filing that has not begun.
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../i18n";
+import { momentOf } from "./clock";
 import { filingDetails, filingLine, filingShare, type FilingProgress } from "./filing-progress";
 
 const GIB = 1024 ** 3;
@@ -32,9 +33,18 @@ describe("a copy under way, in its sentence", () => {
     expect(said({ etaSeconds: null })).toBe("Copying to Disk1: 5.0 GiB of 12 GiB (41%), time left not known yet");
   });
 
-  it("says a copy that no longer moves, and since when", () => {
-    const line = said({ state: "stalled", since: NOW / 1000 - 240, etaSeconds: null });
-    expect(line).toBe("Copy to Disk1 stopped at 5.0 GiB of 12 GiB (41%): nothing copied for 4 min");
+  it("says a copy that no longer moves, and at what time it stopped: a page left open stays true", () => {
+    const since = NOW / 1000 - 240;
+    const stalled = { ...COPY, state: "stalled" as const, since, etaSeconds: null };
+    const line = said(stalled);
+    expect(line).toBe(`Copy to Disk1 stopped at 5.0 GiB of 12 GiB (41%): nothing copied since ${momentOf(since, new Date(NOW))}`);
+    expect(line).toMatch(/since \d\d:\d\d$/);
+    expect(filingLine(stalled, NOW + 60_000)).toBe(filingLine(stalled, NOW));
+  });
+
+  it("names the day of a stop the reader finds another day", () => {
+    const line = said({ state: "stalled", since: NOW / 1000 - 3 * 86_400, etaSeconds: null });
+    expect(line).toMatch(/since .+ at \d\d:\d\d$/);
   });
 
   it("says its place while it waits for its disk, and none where the server names none", () => {

@@ -88,8 +88,12 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
 - **The transfer is untouched**: the same `subprocess.run`, its 3600 s limit, its kill and its exit code; the stage, the
   locks, the journal and the resume know nothing of it. A report that cannot be kept is logged and the copy goes on; the
   pipe is drained to its end whatever happens to what is read.
-- **States**: `waiting` (another filing holds the disk; the destination is already known), `resuming` (what an interrupted
-  copy left is being checked), `copying`, `stalled` (no byte for 60 s, dated from the last one), `finishing` (every byte is
+- **A copy taken up again.** rsync counts the start of a cut file while it checks it on the fast source, and its receiver
+  then reads the same bytes on the slow disk: until its figure passes what was kept (and 4 MiB, more than its pipes hold),
+  the copy is `resuming`, with no rate and no stall. A kept start found wrong is sent again whole, which rsync counts past
+  the total: the copy is `copying` again, from what the other files hold.
+- **States**: `waiting` (said by the lock itself when it finds the disk held; the destination is already known), `resuming`
+  (what an interrupted copy left is being checked), `copying`, `stalled` (no byte for 60 s, dated from the last one), `finishing` (every byte is
   there: verified, put in place, the library brought up to date).
 - **The time left** is the rate of the last two minutes over what is left, said only once 30 s of figures founded it, and
   forgotten at a stall.

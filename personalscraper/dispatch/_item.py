@@ -75,7 +75,7 @@ from personalscraper.indexer.destructive_journal import (
     rewritten_kind,
     with_rewritten,
 )
-from personalscraper.lock import dispatch_disk_lock, is_dispatch_disk_lock_held, library_folder_lock
+from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_frame_size
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -1052,27 +1052,38 @@ def _free_space_gb_now(dispatcher: Dispatcher, disk_id: str) -> float:
     return 0.0
 
 
-def _announce_destination(
-    dispatcher: Dispatcher, disk_id: str, dest: Path, item_size_gb: float, *, locks: bool
+def _hold_destination(
+    dispatcher: Dispatcher,
+    disk_id: str,
+    dest: Path,
+    item_size_gb: float,
+    hold_disk: Callable[[str, Callable[[], None]], None] | None,
+    hold_folder: Callable[[Path], None] | None,
 ) -> None:
-    """Say where the item goes, to whoever follows its filing, before its disk's lock is waited for.
+    """Take the destination's locks, saying where the item goes to whoever follows its filing.
+
+    Said by what finds the disk's lock held or free: a lock probed beforehand may be taken in between, and the
+    item that waits would then read as one that copies.
 
     Args:
         dispatcher: The dispatcher.
         disk_id: The destination disk's id.
         dest: The destination folder.
         item_size_gb: The item's size.
-        locks: Whether the filing holds the disk's lock, and so may wait for it.
+        hold_disk: Takes the disk's lock, calling what it is given if it has to wait; ``None`` for a filing
+            that takes none.
+        hold_folder: Takes the folder's lock, inside the disk's; ``None`` for a filing that takes none.
     """
     from personalscraper.dispatch._movie import _disk_root_for  # noqa: PLC0415 — idem _dispatch_item_holding
 
     root = _disk_root_for(dispatcher, disk_id)
-    announce_destination(
-        disk_id,
-        str(dest.relative_to(root)) if dest.is_relative_to(root) else dest.name,
-        total=round(item_size_gb * 1024**3),
-        waits=lambda: locks and is_dispatch_disk_lock_held(disk_id, dispatcher.config.paths.data_dir),
-    )
+    folder = str(dest.relative_to(root)) if dest.is_relative_to(root) else dest.name
+    total = round(item_size_gb * 1024**3)
+    if hold_disk is not None:
+        hold_disk(disk_id, lambda: announce_destination(disk_id, folder, total=total, waits=True))
+    announce_destination(disk_id, folder, total=total, waits=False)
+    if hold_folder is not None:
+        hold_folder(dest)
 
 
 def _dispatch_item(
@@ -1119,13 +1130,13 @@ def _dispatch_item(
         A :class:`DispatchResult` describing the operation.
     """
     with ExitStack() as held:
-        hold_disk: Callable[[str], None] | None = None
+        hold_disk: Callable[[str, Callable[[], None]], None] | None = None
         hold_folder: Callable[[Path], None] | None = None
         if disk_lock:
             data_dir = dispatcher.config.paths.data_dir
 
-            def hold_disk(disk_id: str) -> None:
-                held.enter_context(dispatch_disk_lock(disk_id, data_dir))
+            def hold_disk(disk_id: str, on_wait: Callable[[], None]) -> None:
+                held.enter_context(dispatch_disk_lock(disk_id, data_dir, on_wait=on_wait))
 
             def hold_folder(folder: Path) -> None:
                 # Waits as long as its holder lasts: a deletion lasts seconds plus Plex's bound.
@@ -1152,7 +1163,7 @@ def _dispatch_item_holding(
     src: Path,
     category_id: str,
     spec: DispatchSpec,
-    hold_disk: Callable[[str], None] | None,
+    hold_disk: Callable[[str, Callable[[], None]], None] | None,
     precedence: FilingPrecedencePort | None = None,
     hold_folder: Callable[[Path], None] | None = None,
 ) -> DispatchResult:
@@ -1164,8 +1175,8 @@ def _dispatch_item_holding(
         src: Source (staging) media directory to dispatch.
         category_id: Category ID from the classifier (e.g. ``"movies"``).
         spec: Per-family :class:`DispatchSpec` selecting replace vs merge.
-        hold_disk: Called once with the destination disk's id before anything on it
-            is written, its lock then held by the caller until this returns; ``None``
+        hold_disk: Called once with the destination disk's id, and what to call if it has to wait,
+            before anything on it is written, its lock then held by the caller until this returns; ``None``
             takes no lock.
         precedence: The filing precedence bound to the release being filed; ``None`` files as
             the batch always did.
@@ -1280,11 +1291,8 @@ def _dispatch_item_holding(
             return result
 
         gone = False
-        _announce_destination(dispatcher, existing.disk, dest, item_size_gb, locks=hold_disk is not None)
+        _hold_destination(dispatcher, existing.disk, dest, item_size_gb, hold_disk, hold_folder)
         if hold_disk is not None:
-            hold_disk(existing.disk)
-            if hold_folder is not None:
-                hold_folder(dest)
             # The wait for the locks is not bounded. A deletion may have held the folder: gone, it is no other medium
             # and nothing is superseded, the staged medium is filed as a new one. Still there, its NFO may have been
             # corrected meanwhile: the folder about to be superseded is asked what it is again.
@@ -1457,11 +1465,8 @@ def _dispatch_item_holding(
             result.reason = f"[DRY RUN] Would move to {target_disk.id}"
             return result
 
-        _announce_destination(dispatcher, target_disk.id, dest, item_size_gb, locks=hold_disk is not None)
+        _hold_destination(dispatcher, target_disk.id, dest, item_size_gb, hold_disk, hold_folder)
         if hold_disk is not None:
-            hold_disk(target_disk.id)
-            if hold_folder is not None:
-                hold_folder(dest)
             # The disk was picked on free space read before its lock: another tunnel may have
             # filed onto it meanwhile. The pick's own threshold, read again under the lock.
             pick_threshold = max(dispatcher.config.thresholds.min_free_space_disk_gb, item_size_gb * 1.5)

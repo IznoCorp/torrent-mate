@@ -216,6 +216,24 @@ def test_a_holder_that_waits_for_its_disk_says_so(tmp_path: Path, logged_events:
     assert waiting[0]["disk_id"] == "disk1"
 
 
+def test_only_a_holder_that_waits_is_told_so(tmp_path: Path) -> None:
+    """``on_wait`` is called once, before the wait, and never for a disk nobody holds."""
+    told: list[str] = []
+    with dispatch_disk_lock("disk1", tmp_path, on_wait=lambda: told.append("free")):
+        pass
+    assert told == []
+
+    first = _Holder("disk1", tmp_path)
+    first.start()
+    assert first.inside.wait(_REACH_S)
+    # The holder leaves only once the wait was said: said after it, this would never end.
+    with dispatch_disk_lock("disk1", tmp_path, on_wait=lambda: (told.append("held"), first.leave.set())[0]):
+        pass
+    first.join(_REACH_S)
+
+    assert told == ["held"]
+
+
 def test_a_free_disk_is_taken_without_a_wait_line(tmp_path: Path, logged_events: LoggedEvents) -> None:
     """A disk nobody holds is taken at once: no waiting line."""
     with logged_events() as events, dispatch_disk_lock("disk1", tmp_path):

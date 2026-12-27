@@ -3304,7 +3304,7 @@
       "resuming": "Reprise de la copie vers {{disk}} : vérification de ce qui est déjà copié",
       "copying": "Copie vers {{disk}} : {{done}} sur {{total}} ({{share}}), {{left}}",
       "copyingUnfounded": "Copie vers {{disk}} : {{done}} sur {{total}} ({{share}}), temps restant pas encore estimable",
-      "stalled": "Copie vers {{disk}} à l'arrêt à {{done}} sur {{total}} ({{share}}) : rien de copié depuis {{length}}",
+      "stalled": "Copie vers {{disk}} à l'arrêt à {{done}} sur {{total}} ({{share}}) : rien de copié depuis {{moment}}",
       "finishing": "Copie vers {{disk}} terminée ({{total}}), mise en place en cours",
       "unread": "Copie vers {{disk}} en cours : {{total}} à copier, avancement non mesurable",
       "turn": "« {{item}} », média {{position}} sur {{queue}} de ce passage",

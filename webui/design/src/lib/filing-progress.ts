@@ -5,9 +5,11 @@
 // figures on two screens.
 //
 // AN ESTIMATE IS SAID ONLY WHERE THE SERVER FOUNDED ONE: with none, the line says it cannot be estimated yet, never a
-// guess. A copy that no longer moves says so, and since when.
+// guess. A copy that no longer moves says so, and since when: AT WHAT TIME, not for how long, as nothing more is
+// served while it stands still and a length would stay the one of the moment the page was drawn.
 import i18next from "i18next";
 import { sizeOf, written } from "./byte-size";
+import { momentOf } from "./clock";
 import type { Schemas } from "./contract-schemas";
 
 /** What the server serves of a copy under way. */
@@ -89,7 +91,7 @@ export function filingLine(filing: FilingProgress, now: number = Date.now()): st
   const done = sizeOf(bytesDone);
   const share = read.label;
   if (state === "stalled") {
-    return i18next.t("surfaces.filing.stalled", { disk, done, total, share, length: lengthOf(now / 1000 - since) });
+    return i18next.t("surfaces.filing.stalled", { disk, done, total, share, moment: momentOf(since, new Date(now)) });
   }
   return etaSeconds == null
     ? i18next.t("surfaces.filing.copyingUnfounded", { disk, done, total, share })

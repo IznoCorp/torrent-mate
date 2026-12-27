@@ -23,6 +23,7 @@ import select
 import subprocess
 import threading
 import time
+import unicodedata
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -62,6 +63,9 @@ STALL_AFTER_S: Final = 60.0
 ETA_AFTER_S: Final = 30.0
 #: The time left is founded on the rate of that last stretch.
 ETA_WINDOW_S: Final = 120.0
+#: How far past the bytes it checks again rsync's count may run while its receiver still reads them: what the
+#: pipes between its two sides hold. Measured at a tenth of a megabyte, taken wide.
+_LEAD_BYTES: Final = 4 * 1024 * 1024
 #: How often the reader looks at its clock while rsync says nothing.
 _TICK_S: Final = 1.0
 #: How long the end of a copy waits for its reader, past which the reader is left behind, silenced.
@@ -141,25 +145,45 @@ class FilingBoard(Protocol):
 
 
 class CopyMeter:
-    """Turns what one rsync says into a state, a byte count and a time left."""
+    """Turns what one rsync says into a state, a byte count and a time left.
 
-    def __init__(self, total: int, *, already: int = 0, resuming: bool = False, clock: Callable[[], float]) -> None:
+    A resumed rsync counts the start of a cut file as it checks it, on the fast source; its receiver reads the
+    same bytes again from the slow disk before one is written. Its figures say nothing of the copy until they
+    pass what was kept. When what was kept turns out wrong, it sends those files a second time, whole, and
+    counts them again on top of the total.
+    """
+
+    def __init__(
+        self,
+        total: int,
+        *,
+        already: int = 0,
+        kept: int = 0,
+        cut: int = 0,
+        resuming: bool = False,
+        clock: Callable[[], float],
+    ) -> None:
         """Start the measure of one copy.
 
         Args:
             total: The bytes of the source.
             already: The bytes of the files an interrupted copy left whole: rsync skips them and never counts them.
+            kept: The bytes the files it left cut hold: rsync counts them while it checks them.
+            cut: The whole size of those files.
             resuming: Whether an interrupted copy is taken up again.
             clock: The time, in seconds.
         """
         self._total = total
         self._already = min(already, total)
+        self._kept = kept
+        self._cut = cut
+        self._said = 0
         self._clock = clock
         self._tail = ""
         now = clock()
         self.state = FilingState.RESUMING if resuming else FilingState.COPYING
         self.since = now
-        self.done = self._already
+        self.done = min(self._already + kept, total)
         self._moved_at = now
         self._samples: deque[tuple[float, int]] = deque()
 
@@ -175,8 +199,17 @@ class CopyMeter:
         self._tail = lines.rsplit("\n", 1)[-1][-_TAIL_CHARS:]
         if not said:
             return
-        done = min(self._already + int(re.sub(r"\D", "", said[-1])), self._total)
-        if done <= self.done:
+        figure = int(re.sub(r"\D", "", said[-1]))
+        if figure <= self._said:
+            return
+        self._said = figure
+        if self.state is FilingState.RESUMING and self._kept and figure <= self._kept + _LEAD_BYTES:
+            return
+        done = self._already + figure
+        if done > self._total:
+            # Past the total, the files that were cut are copied again: all of them but what the excess counts.
+            done = min(self._total - self._cut + (done - self._total), self._total)
+        if done == self.done:
             return
         now = self._clock()
         if self.state is not FilingState.COPYING:
@@ -256,7 +289,7 @@ class _Filing:
         self._said_at = 0.0
 
     def destined(self, disk: str, folder: str, *, waits: bool, total: int) -> None:
-        """Say where the item goes, before a byte is written.
+        """Say where the item goes, before a byte is written, then that its wait for the disk is over.
 
         Args:
             disk: The destination disk's id.
@@ -265,6 +298,9 @@ class _Filing:
             total: The bytes to copy.
         """
         now = time.time()
+        if self._last is not None:
+            self.move(FilingState.COPYING, since=now, done=0, total=total, eta_s=None)
+            return
         position, queue_length = self._reports.turn or (None, None)
         self._say(
             FilingProgress(
@@ -395,18 +431,18 @@ def following_item(item: str, bus: EventBus) -> Iterator[Callable[[], None]]:
             reports.clear()
 
 
-def announce_destination(disk: str, folder: str, *, total: int, waits: Callable[[], bool]) -> None:
-    """Say where the item followed goes, before a byte is written.
+def announce_destination(disk: str, folder: str, *, total: int, waits: bool) -> None:
+    """Say where the item followed goes, before a byte is written; again once its wait for the disk is over.
 
     Args:
         disk: The destination disk's id.
         folder: The destination folder, relative to the disk's root.
         total: The bytes to copy.
-        waits: Whether another filing holds the disk; asked only when someone follows.
+        waits: Whether another filing holds the disk.
     """
     filing = _FILING.get()
     if filing is not None:
-        filing.destined(disk, folder, waits=waits(), total=total)
+        filing.destined(disk, folder, waits=waits, total=total)
 
 
 def announce_copied() -> None:
@@ -431,8 +467,11 @@ def _rsync_says_progress() -> bool:
     return version is not None and (int(version[1]), int(version[2])) >= _FIRST_WITH_PROGRESS
 
 
-def _sizes(folder: Path) -> dict[Path, int]:
-    """The size of every file of a tree, by its path relative to it.
+def _sizes(folder: Path) -> dict[str, int]:
+    """The size of every file of a tree, by its path relative to it, its accents in one form.
+
+    A disk may spell an accent otherwise than the staging does (:mod:`personalscraper.core.path_forms`): two
+    spellings of one file are one key.
 
     Args:
         folder: The tree; one that does not exist holds nothing.
@@ -440,13 +479,13 @@ def _sizes(folder: Path) -> dict[Path, int]:
     Returns:
         The sizes; an entry that cannot be read, and a link, are left out.
     """
-    sizes: dict[Path, int] = {}
+    sizes: dict[str, int] = {}
     for base, _dirs, names in os.walk(folder):
         for name in names:
             path = Path(base) / name
             try:
                 if not path.is_symlink():
-                    sizes[path.relative_to(folder)] = path.stat().st_size
+                    sizes[unicodedata.normalize("NFC", str(path.relative_to(folder)))] = path.stat().st_size
             except OSError:
                 continue
     return sizes
@@ -543,7 +582,15 @@ def _reader_for(filing: _Filing, source: Path, dest: Path, *, resume: bool) -> _
         if _rsync_says_progress():
             left = _sizes(dest) if resume else {}
             already = sum(size for path, size in left.items() if wanted.get(path) == size)
-            meter = CopyMeter(total, already=already, resuming=resume, clock=time.time)
+            cut = [path for path, size in left.items() if 0 < size < wanted.get(path, 0)]
+            meter = CopyMeter(
+                total,
+                already=already,
+                kept=sum(left[path] for path in cut),
+                cut=sum(wanted[path] for path in cut),
+                resuming=resume,
+                clock=time.time,
+            )
             filing.move(meter.state, since=meter.since, done=meter.done, total=total, eta_s=None)
             return _CopyReader(filing, meter, total)
     except (OSError, RuntimeError):

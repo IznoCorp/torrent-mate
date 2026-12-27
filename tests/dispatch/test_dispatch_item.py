@@ -50,6 +50,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision, veto
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.dispatch import _item
 from personalscraper.dispatch._item import (
     DispatchSpec,
     TransferOutcome,
@@ -1716,6 +1717,48 @@ def test_a_film_says_its_disk_before_its_copy_and_waits_its_turn_there(
     assert [one.state for one in board.written[1:]] == [FilingState.COPYING, FilingState.FINISHING]
 
 
+def test_two_films_that_reach_one_disk_together_say_which_one_waits(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """Both find the disk free, then both ask for it: the one that does not get it says it waits, then copies."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    together = threading.Barrier(2)
+    real = _item.dispatch_disk_lock
+
+    def _lock_together(*args: Any, **kwargs: Any) -> Any:
+        together.wait(20)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_item, "dispatch_disk_lock", _lock_together)
+    boards = {"Oppenheimer (2023)": _Board(), "Barbie (2023)": _Board()}
+    actions: list[str] = []
+
+    def _file(name: str) -> None:
+        source = _make_media_dir(tmp_path / "staging_src", name, {"movie.mkv": bytes(1024**2)})
+        verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+        with reporting_filings(boards[name]):
+            result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+        actions.append(result.action)
+
+    filings = [threading.Thread(target=_file, args=(name,)) for name in boards]
+    for filing in filings:
+        filing.start()
+    for filing in filings:
+        filing.join(60)
+
+    assert actions == ["moved", "moved"]
+    said = sorted([one.state.value for one in board.written] for board in boards.values())
+    assert said == [["copying", "finishing"], ["waiting", "copying", "finishing"]]
+
+
 def test_dispatch_one_skips_a_medium_with_no_category(
     char_config: Config, char_db_path: Path, tmp_path: Path, _rsync_available: None
 ) -> None:
@@ -1952,7 +1995,7 @@ def test_new_media_whose_room_went_under_the_disk_lock_names_the_room_it_needed(
             source,
             CID.MOVIES,
             _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False)),
-            held.append,
+            lambda disk_id, _on_wait: held.append(disk_id),
         )
     finally:
         index.close()
@@ -1987,7 +2030,7 @@ def test_a_supersede_whose_room_went_under_the_disk_lock_names_its_disk(
             source,
             CID.MOVIES,
             _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False)),
-            held.append,
+            lambda disk_id, _on_wait: held.append(disk_id),
         )
     finally:
         index.close()

@@ -6,9 +6,11 @@ copies below are real rsyncs over small trees on ``tmp_path``.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import threading
+import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -162,6 +164,56 @@ def test_a_resumed_copy_counts_what_was_already_there(clock: _Clock) -> None:
     assert (meter.state, meter.done) == (FilingState.COPYING, 6 * _MIB + 5_341_184)
 
 
+def test_the_check_of_what_is_already_there_is_neither_a_copy_nor_a_stall(clock: _Clock) -> None:
+    """The rsync counts a kept start as it reads it on the fast source, then waits for the slow disk to read it too."""
+    meter = CopyMeter(40 * _GIB, kept=30 * _GIB, cut=40 * _GIB, resuming=True, clock=clock)
+    assert (meter.state, meter.done) == (FilingState.RESUMING, 30 * _GIB)
+
+    # The source is read in seconds, a little of the missing end fills the pipes, then nothing for minutes.
+    for figure in (6 * _GIB, 20 * _GIB, 30 * _GIB + 98_304):
+        clock.now += 1
+        _say(meter, figure)
+        assert (meter.state, meter.done, meter.eta_s) == (FilingState.RESUMING, 30 * _GIB, None)
+    clock.now += 270
+    meter.look()
+    assert meter.state is FilingState.RESUMING
+
+    # The check over, the missing end is copied, and only that founds the time left.
+    for second in range(1, 41):
+        clock.now += 1
+        _say(meter, 30 * _GIB + second * 100 * _MIB)
+    assert (meter.state, meter.done) == (FilingState.COPYING, 30 * _GIB + 4000 * _MIB)
+    assert meter.eta_s == pytest.approx((10 * _GIB - 4000 * _MIB) / (100 * _MIB), rel=0.05)
+
+
+def test_a_copy_that_missed_almost_nothing_is_checking_until_rsync_ends(clock: _Clock) -> None:
+    """The source sends the last bytes at once, long before the disk has checked the ones it holds."""
+    meter = CopyMeter(4 * _GIB, kept=4 * _GIB - 1000, cut=4 * _GIB, resuming=True, clock=clock)
+
+    _say(meter, 4 * _GIB)
+
+    assert meter.state is FilingState.RESUMING
+
+
+def test_a_kept_start_found_wrong_is_copied_again_and_said_so(clock: _Clock) -> None:
+    """The file is sent whole, counted on top of the total: the copy goes back, moves on, can stall, and ends."""
+    meter = CopyMeter(12 * _GIB, already=4 * _GIB, kept=6 * _GIB, cut=8 * _GIB, resuming=True, clock=clock)
+    _say(meter, 7 * _GIB)
+    _say(meter, 8 * _GIB)
+    assert (meter.state, meter.done) == (FilingState.FINISHING, 12 * _GIB)
+
+    clock.now += 1
+    _say(meter, 9 * _GIB)
+    assert (meter.state, meter.done) == (FilingState.COPYING, 5 * _GIB)
+
+    clock.now += 60
+    meter.look()
+    assert meter.state is FilingState.STALLED
+
+    _say(meter, 16 * _GIB)
+    assert (meter.state, meter.done) == (FilingState.FINISHING, 12 * _GIB)
+
+
 def _say(meter: CopyMeter, done: int) -> None:
     """Have rsync say a figure.
 
@@ -231,6 +283,14 @@ def test_a_copy_whose_every_byte_is_there_finishes(clock: _Clock) -> None:
     assert (meter.state, meter.done) == (FilingState.FINISHING, 4 * _MIB)
 
 
+def test_a_file_is_the_same_whichever_way_its_accents_are_spelt(tmp_path: Path) -> None:
+    """A disk may give back « é » in two characters: what it holds of the film still counts."""
+    composed = _tree(tmp_path / "a", {unicodedata.normalize("NFC", "Été.mkv"): 5})
+    decomposed = _tree(tmp_path / "b", {unicodedata.normalize("NFD", "Été.mkv"): 5})
+
+    assert filing_progress._sizes(composed) == filing_progress._sizes(decomposed)
+
+
 # ── A real rsync ──
 
 
@@ -290,7 +350,7 @@ def _filed(
         What the copy answered.
     """
     with reporting_filings(board), following_item("Film (2024)", bus or EventBus()) as keep:
-        announce_destination("disk1", "movies/Film (2024)", total=total, waits=lambda: waits)
+        announce_destination("disk1", "movies/Film (2024)", total=total, waits=waits)
         copied = copy()
         if copied:
             keep()
@@ -334,7 +394,7 @@ def test_a_copy_says_its_bytes_while_it_runs(tmp_path: Path, monkeypatch: pytest
 def test_an_interrupted_copy_taken_up_again_starts_from_what_it_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A whole file and half another left: the figures start at the whole one, and end at the total."""
+    """A whole file and a quarter of another left: the figures start at both, and end at the total."""
     _slowed(monkeypatch)
     source = _tree(tmp_path / "src", {"e01.mkv": 4 * _MIB, "e02.mkv": 8 * _MIB})
     left = _tree(tmp_path / "dst", {"e01.mkv": 4 * _MIB, "e02.mkv": 2 * _MIB})
@@ -343,9 +403,36 @@ def test_an_interrupted_copy_taken_up_again_starts_from_what_it_left(
     assert _filed(board, lambda: _transfer.rsync(source, left, delete=True, resume=True), total=12 * _MIB)
 
     assert [one.state for one in board.written][:2] == [FilingState.COPYING, FilingState.RESUMING]
-    assert board.written[1].bytes_done == 4 * _MIB
+    assert {one.bytes_done for one in board.written if one.state is FilingState.RESUMING} == {6 * _MIB}
+    figures = [one.bytes_done or 0 for one in board.written[1:]]
+    assert figures == sorted(figures)
     assert (board.written[-1].state, board.written[-1].bytes_done) == (FilingState.FINISHING, 12 * _MIB)
     assert (left / "e02.mkv").stat().st_size == 8 * _MIB
+
+
+@pytest.mark.usefixtures("needs_rsync")
+def test_a_kept_start_that_is_wrong_is_never_said_finished_while_it_is_copied_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stage holds other bytes than the source: the real rsync sends the file twice, and the second is said too."""
+    _slowed(monkeypatch)
+    source = _tree(tmp_path / "src", {"film.mkv": 0})
+    # Bytes that never repeat: rsync would find zeroes again in what it had just written, and send nothing.
+    (source / "film.mkv").write_bytes(os.urandom(12 * _MIB))
+    left = tmp_path / "dst"
+    left.mkdir()
+    (left / "film.mkv").write_bytes(b"x" * (6 * _MIB))
+    board = _Board()
+
+    assert _filed(board, lambda: _transfer.rsync(source, left, delete=True, resume=True), total=12 * _MIB)
+
+    states = [one.state for one in board.written]
+    again = board.written[states.index(FilingState.FINISHING) + 1 :]
+    copied = [one.bytes_done or 0 for one in again if one.state is FilingState.COPYING]
+    assert copied and copied == sorted(copied), board.written
+    assert copied[0] < 12 * _MIB
+    assert (board.written[-1].state, board.written[-1].bytes_done) == (FilingState.FINISHING, 12 * _MIB)
+    assert (left / "film.mkv").read_bytes() == (source / "film.mkv").read_bytes()
 
 
 @pytest.mark.usefixtures("needs_rsync")
@@ -521,7 +608,7 @@ def test_the_turn_of_a_run_that_files_several_is_on_its_reports() -> None:
     with reporting_filings(board):
         announce_turn(3, 12)
         with following_item("Film (2024)", EventBus()):
-            announce_destination("disk1", "movies/Film (2024)", total=5, waits=lambda: False)
+            announce_destination("disk1", "movies/Film (2024)", total=5, waits=False)
 
     ((report,)) = board.written
     assert (report.position, report.queue_length, report.state) == (3, 12, FilingState.COPYING)
@@ -533,22 +620,36 @@ def test_a_filed_item_stands_until_the_next_one_or_the_end_and_one_that_is_not_l
     with reporting_filings(board):
         assert board.cleared == 1  # what a killed worker left
         with following_item("One", EventBus()) as keep:
-            announce_destination("disk1", "movies/One", total=5, waits=lambda: False)
+            announce_destination("disk1", "movies/One", total=5, waits=False)
             keep()
         assert board.shown is not None and board.shown.item == "One"
         with following_item("Two", EventBus()):
-            announce_destination("disk1", "movies/Two", total=5, waits=lambda: False)
+            announce_destination("disk1", "movies/Two", total=5, waits=False)
         assert board.shown is None
     assert board.shown is None
 
 
-def test_no_board_asks_nothing() -> None:
-    """Without a board the disk's lock is not even probed."""
-
-    def _never() -> bool:
-        raise AssertionError("nobody follows")
+def test_no_board_says_nothing() -> None:
+    """Without a board an item is filed as if nobody spoke of it: no event goes out."""
+    bus = EventBus()
+    heard: list[FilingProgressed] = []
+    bus.subscribe(FilingProgressed, heard.append)
 
     announce_turn(1, 2)
-    with following_item("Film (2024)", EventBus()) as keep:
-        announce_destination("disk1", "movies/Film (2024)", total=5, waits=_never)
+    with following_item("Film (2024)", bus) as keep:
+        announce_destination("disk1", "movies/Film (2024)", total=5, waits=True)
         keep()
+
+    assert heard == []
+
+
+def test_a_wait_that_ends_is_said_and_keeps_its_arrival() -> None:
+    """The disk free, the item no longer waits; its rank among those that asked for the disk is its first call's."""
+    board = _Board()
+    with reporting_filings(board), following_item("Film (2024)", EventBus()):
+        announce_destination("disk1", "movies/Film (2024)", total=5, waits=True)
+        announce_destination("disk1", "movies/Film (2024)", total=5, waits=False)
+
+    waiting, copying = board.written
+    assert (waiting.state, copying.state) == (FilingState.WAITING, FilingState.COPYING)
+    assert copying.arrived_at == waiting.arrived_at
