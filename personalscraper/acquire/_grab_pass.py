@@ -129,8 +129,11 @@ class GrabPassMixin(PassGatesMixin):
         # is the staleness reference other runners read, so a long pass stamping
         # its start clock would make its own in-flight rows look stale.
         claim_now = int(time.time())
-        if item.status == "searching":
+        if item.status in ("searching", "pending"):
+            # 'pending': a row kept for a person's choice (``takes_a_pick``), which this pass was handed by name.
             won = self._store.wanted.claim_for_search(wanted_id, claim_now)
+            if won and item.status == "pending":
+                self._store.wanted.refund_search_attempt(wanted_id)  # a grab is no search pass
         else:
             won = self._store.wanted.claim_for_grab(wanted_id, claim_now)
         if not won:

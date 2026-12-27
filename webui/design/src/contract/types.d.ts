@@ -2680,6 +2680,8 @@ export interface components {
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
             episode: number | null;
+            /** @description the release is a film's and its name states no year: which film of that title it is, the name does not tell; false for a season and for an episode */
+            yearUnsaid: boolean;
         };
         /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */
         PipelineStep: {
@@ -3990,10 +3992,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better";
+        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "year";
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];

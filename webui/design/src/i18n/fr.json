@@ -970,7 +970,10 @@
       "subject": "les releases",
       "notReleased": "Pas encore cherché : la sortie est prévue le {{date}}, et rien n'est cherché automatiquement avant.",
       "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
-      "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre."
+      "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
+      "yearUnsaid": "le nom ne dit pas l'année",
+      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
+      "pickThis": "Prendre celle-ci"
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -2091,7 +2094,11 @@
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
         "offProfile_one": "{{count}} release hors profil",
-        "offProfile_other": "{{count}} releases hors profil"
+        "offProfile_other": "{{count}} releases hors profil",
+        "year": {
+          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
+          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+        }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
@@ -2281,7 +2288,8 @@
         "door": "Voir dans Système"
       },
       "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse et les accents.",
-      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents."
+      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents.",
+      "pickDoor": "Choisir une release"
     },
     "accountPage": {
       "install": {
@@ -3296,7 +3304,8 @@
         "superseded": "release remplacée par une autre",
         "not_own": "torrent hors de cette instance"
       },
-      "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
+      "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint.",
+      "yearUnsaid": "année non dite"
     },
     "withheld": {
       "chip": "Remplacement suspendu",

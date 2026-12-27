@@ -169,6 +169,8 @@ class TestReadReleases:
             "ratioCost": {"sizeBytes": 3 * 2**29, "downloadFactor": None, "costBytes": None},
             "season": 2,
             "episode": 5,
+            # An episode is told by its number: only a film's name owes a year.
+            "yearUnsaid": False,
         }
         assert (second["name"], second["resolution"], second["source"], second["language"]) == (
             "Silo.S02E05.720p",

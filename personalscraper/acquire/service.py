@@ -85,7 +85,7 @@ from personalscraper.acquire.desired import (
     cadence_from_json,
     effective_cadence,
 )
-from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS, takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.logger import get_logger
 
@@ -496,7 +496,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
     def _picked_rows(
         self, release: str, *, followed_id: int | None, wanted_id: int | None, now: int
     ) -> list[WantedItem]:
-        """Read the available rows a person's pick was made on.
+        """Read the rows a person's pick was made on: takeable, or kept for their choice (:func:`takes_a_pick`).
 
         Args:
             release: The release name a person chose.
@@ -507,7 +507,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         Returns:
             The bound row (:meth:`_bound_row`) or the rows carrying the name (:meth:`_rows_of_release`).
         """
-        own = [item for item in self._store.wanted.list_available() if item.followed_id == followed_id]
+        rows = [*self._store.wanted.list_available(), *self._store.wanted.list_pending()]
+        own = [item for item in rows if item.followed_id == followed_id and takes_a_pick(item)]
         if wanted_id is None:
             return self._rows_of_release(own, release)
         return self._bound_row(own, wanted_id, followed_id=followed_id, now=now)

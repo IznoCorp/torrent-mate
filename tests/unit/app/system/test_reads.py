@@ -1184,7 +1184,11 @@ def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStor
         ("Whole (2021)", "library-folder", False),
         ("Pack", "download", True),
     ]
-    assert [row.partial for row in DeletionJournal.from_page(reads.DeletionJournal(3, rows)).rows] == [True, False, True]
+    assert [row.partial for row in DeletionJournal.from_page(reads.DeletionJournal(3, rows)).rows] == [
+        True,
+        False,
+        True,
+    ]
 
 
 def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(

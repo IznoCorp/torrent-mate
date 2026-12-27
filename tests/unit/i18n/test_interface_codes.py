@@ -183,6 +183,7 @@ _REFUSAL_SENTENCES = {
     RefusalCause.OVER_SIZE: ("aboveCeiling",),
     RefusalCause.NOT_FREELEECH: ("onTrackers",),
     RefusalCause.NOT_BETTER: ("none",),
+    RefusalCause.YEAR: ("notStated",),
 }
 
 

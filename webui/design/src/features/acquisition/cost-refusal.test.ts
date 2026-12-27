@@ -4,7 +4,7 @@
 // and its door opened a quality profile that refuses none of them. The words are written out here, never read back.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { costDoor, costDoorBesideProfile, filteredWord } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, filteredWord, refusalVerdict, waitsForAPick } from "../../lib/follow-outcome";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 import { offeredActs } from "./act-rights";
 import { primaryAction, secondaryActions } from "./follow-actions";
@@ -69,6 +69,17 @@ describe("the word of a search that kept nothing", () => {
     expect(chip).toBe("au-dessus de 13,97 Gio"); // french-ok: the rendered word, asserted
     const counts = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
     expect(askLine(counts, refusals({ over_size: 3 }))).toContain("au-dessus de 13,97 Gio"); // french-ok: the rendered word, asserted
+  });
+});
+
+describe("a search whose releases are kept for a person's pick", () => {
+  it("says so before what the profile refused beside them, and leads to no setting", () => {
+    const kept = refusals({ language: 3, year: 2 });
+    expect(refusalVerdict(kept, i18next.t)).toBe(i18next.t("screens.acquisition.refused.year.notStated", { count: 2 }));
+    expect(filteredWord(kept, i18next.t)).toBe(i18next.t("surfaces.ladder.yearUnsaid"));
+    expect(waitsForAPick(kept)).toBe(true);
+    expect(costDoor(kept, i18next.t)).toBeNull();
+    expect(waitsForAPick(refusals({ language: 3 }))).toBe(false);
   });
 });
 

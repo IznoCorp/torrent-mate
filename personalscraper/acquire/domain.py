@@ -19,7 +19,7 @@ from enum import IntEnum
 from typing import Final, Literal
 
 from personalscraper.acquire.ratio_cost import RatioCost
-from personalscraper.acquire.refusals import SearchRefusals
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.core.identity import MediaRef
 
 #: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
@@ -166,6 +166,24 @@ _HELD_PICK: dict[str, str] = {
     CHOSEN_RELEASE_OVER_SIZE: "over_size",
     CHOSEN_RELEASE_NOT_FREELEECH: "not_freeleech",
 }
+
+
+def takes_a_pick(row: WantedItem) -> bool:
+    """Tell whether a person can pick a release for a row: one found takeable, or one kept for their choice.
+
+    A search whose releases all leave a doubt only a person can lift (``RefusalCause.YEAR``) puts its row back in
+    the queue, so the engine goes on looking, and keeps the releases for the pick list.
+
+    Args:
+        row: The wanted row.
+
+    Returns:
+        ``True`` when a pick of one of its stored releases can be asked.
+    """
+    refusals = row.last_search_refusals
+    return row.status == "available" or (
+        row.status == "pending" and refusals is not None and RefusalCause.YEAR in refusals.causes
+    )
 
 
 def held_pick_of(grab_reason: str | None) -> str | None:
@@ -1164,6 +1182,7 @@ __all__ = [
     "CHOSEN_RELEASE_NOT_FREELEECH",
     "CHOSEN_RELEASE_OVER_SIZE",
     "HOLD_REASONS",
+    "takes_a_pick",
     "held_pick_of",
     "OPEN_WANTED_STATUSES",
     "REQUESTER_FLOORS",

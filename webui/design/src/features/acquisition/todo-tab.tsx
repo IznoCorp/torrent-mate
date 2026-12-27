@@ -11,7 +11,7 @@
 // forgotten — its files are still on the machine — but it waits for nobody's
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
-import { costDoor } from "../../lib/follow-outcome";
+import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
@@ -152,6 +152,10 @@ export function TodoTab(): ReactElement {
     }
     // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
     // UNLESS A COST LIMIT REFUSED THEM: the profile lifts no ceiling, and the setting is where it is settled.
+    // THE RELEASES KEPT FOR A PERSON'S PICK are listed there: the profile refused none of them.
+    if (opensProfile(card) && waitsForAPick(card.searchRefusals))
+      return offeredFeet({ label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
+        card, rights);
     const cost = opensProfile(card) ? costDoor(card.searchRefusals, t) : null;
     if (cost !== null)
       return offeredFeet({ label: cost.label, attributes: { "data-open-setting": cost.setting } }, card, rights);

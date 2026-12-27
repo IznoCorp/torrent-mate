@@ -34,7 +34,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
-import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
+import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -165,6 +165,8 @@ export function FollowsTab(): ReactElement {
   // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
   const wayOutOf = (follow: Follow): MediumCardFoot | undefined => {
     if (follow.status !== "pending") return undefined;
+    if (waitsForAPick(follow.searchRefusals))
+      return { label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } };
     const cost = costDoor(follow.searchRefusals, t);
     if (cost !== null) return { label: cost.label, attributes: { "data-open-setting": cost.setting } };
     return refusedByProfile(follow)
