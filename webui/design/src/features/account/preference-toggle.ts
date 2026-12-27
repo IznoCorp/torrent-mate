@@ -33,12 +33,17 @@ export function preferenceAct(type: NotificationType): string {
  * @param client The cache the section reads.
  * @param type The notification type.
  * @param enabled Whether it is wanted from now on.
- * @param refused The sentence a refusal says, in the reader's language.
+ * THE REFUSAL OF THE TRY BEFORE LEAVES AT THE TAP, and the success is said: « « Ratio bas » n'a pas été changé »
+ * stood over a switch that had just changed (rehearsal, 2026-12-27).
+ *
+ * @param said The sentences each ending says, in the reader's language.
  */
 export async function togglePreference(
-  client: QueryClient, type: NotificationType, enabled: boolean, refused: string,
+  client: QueryClient, type: NotificationType, enabled: boolean, said: { refused: string; changed: string },
 ): Promise<void> {
   await fly(preferenceAct(type), String(enabled), async () => {
+    const up = toast?.read?.();
+    if (up?.shown === true && up.message?.message === said.refused) toast?.hide();
     // OPTIMISTIC, and on a refusal SAID refused, then rolled back by a fresh read.
     client.setQueryData<Preferences>(PREFERENCES_KEY, (held) =>
       held && { preferences: held.preferences.map((one) => (one.type === type ? { ...one, enabled } : one)) });
@@ -46,8 +51,9 @@ export async function togglePreference(
       const answer = await send("PUT", `/api/v1/notifications/preferences/${encodeURIComponent(type)}`, { enabled });
       // KEPT BY THE OUTBOX ([850]): the switch shows the choice, and the words say it has not left yet.
       if (answer === HELD) sayWriteHeld();
+      else toast?.show({ message: said.changed });
     } catch {
-      toast?.show({ message: refused });
+      toast?.show({ message: said.refused });
       await client.invalidateQueries({ queryKey: PREFERENCES_KEY });
     }
   });

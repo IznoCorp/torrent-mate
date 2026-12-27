@@ -591,8 +591,8 @@ class TrackerEconomyConfig(_StrictModel):
     account_min_ratio: float | None = Field(default=None, ge=0)
     seed_time_only: bool = False
     # Marked ``duration``, the setting type Réglages reads: the file writes them with a unit.
-    min_seed_time: int = Field(json_schema_extra={"duration": True})
-    hit_and_run_grace: int = Field(default=0, json_schema_extra={"duration": True})
+    min_seed_time: int = Field(ge=0, json_schema_extra={"duration": True})
+    hit_and_run_grace: int = Field(default=0, ge=0, json_schema_extra={"duration": True})
     alert_threshold: float | None = Field(default=DEFAULT_ALERT_THRESHOLD, ge=0)
 
     @field_validator("min_seed_time", "hit_and_run_grace", mode="before")
@@ -711,9 +711,9 @@ class TrackerConfig(_StrictModel):
     providers: dict[str, TrackerProviderConfig] = Field(default_factory=dict)
     priority: list[str] = Field(default_factory=list)
     priority_by_media_type: dict[str, list[str]] = Field(default_factory=dict)
-    max_total_results: int = 50
-    max_per_tracker: int = 30
-    timeout_per_tracker: int = 15
+    max_total_results: int = Field(default=50, ge=0)
+    max_per_tracker: int = Field(default=30, ge=0)
+    timeout_per_tracker: int = Field(default=15, gt=0)
 
     @model_validator(mode="after")
     def _validate_priority_by_media_type(self) -> "TrackerConfig":

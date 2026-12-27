@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import json5
 import pytest
 
 from personalscraper.app.accounts.actor import Actor
@@ -93,13 +95,13 @@ def boot(config_dir: Path, env_path: Path, store: AppStore) -> Callable[[BootPro
 
 
 def _touch(path: Path) -> None:
-    """Change a file's bytes, creating it when absent.
+    """Change what a file holds, creating it when absent.
 
     Args:
         path: The file.
     """
-    held = path.read_text(encoding="utf-8") if path.is_file() else "{}"
-    path.write_text(f"{held}\n", encoding="utf-8")
+    held = json5.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    path.write_text(json.dumps({**held, "touched": True}), encoding="utf-8")
 
 
 #: What the status answers while nothing is owed, on an instance that names no app.

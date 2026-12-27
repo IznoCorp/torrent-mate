@@ -24,10 +24,13 @@
   var password = form.querySelector('input[name="password"]');
   var reveal = part('password-reveal');
   var disclosure = part('password-disclosure');
+  var submit = part('plex-submit');
+  var SUBMIT_WORDS = submit.textContent;
 
   // THE SIGN-IN IN FLIGHT: its generation, so a wait cancelled or superseded stops asking, and
   // the window opened for it, closed once it ends.
   var generation = 0;
+  var asked = false;
   var plexPage = null;
 
   function show(shown) {
@@ -41,8 +44,17 @@
     disclosure.setAttribute('aria-expanded', String(open));
   }
 
+  // SAID AT THE TAP, ONE AT A TIME: the button showed nothing while the server was slow, and each further tap asked
+  // another PIN. It is off, with its words, until the sign-in ends or is cancelled.
+  function draw(under) {
+    asked = under;
+    submit.disabled = under;
+    submit.textContent = under ? submit.dataset.asked : SUBMIT_WORDS;
+  }
+
   function stop() {
     generation += 1;
+    draw(false);
     part('plex-pending').hidden = true;
     if (plexPage) plexPage.close();
     plexPage = null;
@@ -115,8 +127,10 @@
   }
 
   function start() {
+    if (asked) return;
     stop();
     var mine = generation;
+    draw(true);
     part('plex-unreachable').hidden = true;
     part('plex-refusal').hidden = true;
     // OPENED IN THE TAP, before the server answers: a window opened later is a blocked popup.
@@ -137,7 +151,7 @@
       });
   }
 
-  part('plex-submit').addEventListener('click', start);
+  submit.addEventListener('click', start);
   part('plex-cancel').addEventListener('click', stop);
   disclosure.addEventListener('click', function () { openPassword(form.hidden); });
   // WHATEVER BECOMES OF THE SUBMIT, the secret is hidden again.

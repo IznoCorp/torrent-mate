@@ -333,7 +333,7 @@ input[type="search"]::-webkit-search-decoration {
   width: 12px;
   height: 12px;
 }
-/* The list field's two controls. An `<svg>` with no size is not merely
+/* The list field's « add » control. An `<svg>` with no size is not merely
    unstyled — it falls back to the replaced-element default of 300x150, and the
    « add » button came out 313px tall. */
 .installkey svg {
@@ -349,8 +349,7 @@ input[type="search"]::-webkit-search-decoration {
   width: 16px;
   height: 16px;
 }
-.ladd svg,
-.lremove svg {
+.ladd svg {
   width: 15px;
   height: 15px;
 }
@@ -1286,6 +1285,11 @@ input[type="search"]::-webkit-search-decoration {
     sans-serif;
   color: var(--color-primary-foreground);
   background: var(--color-primary);
+}
+
+/* ASKED AND NOT ANSWERED YET: a button that is off looks off, beside the words that say why. */
+.loginsubmit:disabled {
+  opacity: 0.6;
 }
 
 /* Startup — the wait between signing in and an interface being there.

@@ -100,7 +100,7 @@ class RankingConfig(BaseModel):
 
     criteria: list[RankingCriterion] = Field(default_factory=list)
     bonuses: RankingBonuses = Field(default_factory=RankingBonuses)
-    min_seeders: int = 1
+    min_seeders: int = Field(default=1, ge=0)
     size_thresholds_by_type: dict[str, list[ThresholdEntry]] | None = None
 
     @field_validator("size_thresholds_by_type")

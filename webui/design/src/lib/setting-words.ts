@@ -147,41 +147,110 @@ export function validSchedule(expression: string): boolean {
 }
 
 /**
+ * Several words as one enumeration: « lundi, mercredi et vendredi ».
+ *
+ * @param words The words, one at least.
+ * @returns The enumeration.
+ */
+function enumerated(words: readonly string[]): string {
+  if (words.length === 1) return words[0];
+  return say("andLast", { first: words.slice(0, -1).join(", "), last: words[words.length - 1] });
+}
+
+/**
+ * The step of a set of values spread evenly over its whole range, wrapping round: 12 for hours 3 and 15.
+ *
+ * @param values The values, ascending.
+ * @param span How many values the range holds.
+ * @returns The step, or null when the spread is not even.
+ */
+export function evenStep(values: readonly number[], span: number): number | null {
+  const step = span / values.length;
+  if (!Number.isInteger(step)) return null;
+  return values.every((value, index) => value === values[0] + index * step) ? step : null;
+}
+
+/**
+ * When in the day a schedule fires, in words.
+ *
+ * @param minutes The minutes it names, ascending.
+ * @param hours The hours it names, ascending.
+ * @returns The words.
+ */
+function momentsInWords(minutes: readonly number[], hours: readonly number[]): string {
+  const everyHour = hours.length === 24;
+  const clock = (hour: number, minute: number) => say("clockTime", { hour: twoDigits(hour), minute: twoDigits(minute) });
+  if (minutes.length === 1) {
+    if (everyHour) return say("everyHourAtMinute", { minute: minutes[0] });
+    const step = evenStep(hours, 24);
+    // TWO TIMES A DAY ARE NAMED; an even spread of three and more is an interval.
+    if (step !== null && hours.length > 2) return say("everyHoursFrom", { hours: step, time: clock(hours[0], minutes[0]) });
+    return say("atTime", { time: enumerated(hours.map((hour) => clock(hour, minutes[0]))) });
+  }
+  const step = minutes[0] === 0 ? evenStep(minutes, 60) : null;
+  const often = step === null ? say("atMinutes", { minutes: enumerated(minutes.map(String)) })
+    : step === 1 ? say("everyMinute") : say("everyMinutes", { minutes: step });
+  return everyHour ? often : say("duringHours", { often, hours: enumerated(hours.map(String)) });
+}
+
+/**
+ * The days a schedule fires on, in words.
+ *
+ * @param dayOfMonth The day-of-the-month field.
+ * @param month The month field.
+ * @param weekday The day-of-the-week field.
+ * @returns The words, or null when it fires every day.
+ */
+function daysInWords(dayOfMonth: string, month: string, weekday: string): string | null {
+  const parts: string[] = [];
+  if (dayOfMonth !== "*") {
+    const days = [...cronValues(dayOfMonth, ...CRON_BOUNDS[2])].sort((one, other) => one - other);
+    parts.push(say(days.length === 1 ? "onMonthDay" : "onMonthDays", { days: enumerated(days.map((day) => (day === 1 ? say("firstOfMonth") : String(day)))) }));
+  }
+  if (weekday !== "*") {
+    // SUNDAY IS 0 AND 7, and the week is read from Monday.
+    const days = [...new Set([...cronValues(weekday, ...CRON_BOUNDS[4])].map((day) => day % 7))]
+      .sort((one, other) => (one + 6) % 7 - (other + 6) % 7);
+    if (days.length < 7 || parts.length > 0) {
+      parts.push(say(days.length === 1 ? "onWeekday" : "onWeekdays", { days: enumerated(days.map((day) => say(`days.${day}`))) }));
+    }
+  }
+  // NAMED TOGETHER, EITHER FIRES: a day of the month and a day of the week are an « or », never an « and ».
+  const days = parts.length === 2 ? say("eitherDay", { first: parts[0], second: parts[1] }) : (parts[0] ?? null);
+  if (month === "*") return days;
+  const name = new Intl.DateTimeFormat(i18next.language, { month: "long", timeZone: "UTC" });
+  const months = [...cronValues(month, ...CRON_BOUNDS[3])].sort((one, other) => one - other);
+  if (months.length === 12) return days;
+  const said = say("inMonths", { months: enumerated(months.map((one) => name.format(new Date(Date.UTC(2024, one - 1, 1))))) });
+  return days === null ? said : `${days}, ${said}`;
+}
+
+/**
  * Says one cron expression in words.
  *
- * FOUR SHAPES, AND THEY ARE THE ONES THE DATA HOLDS: every hour at a minute;
- * one or more hours every day; and one hour on one weekday. An expression
- * outside them answers with ITSELF rather than with a sentence — the engine's
- * own last resort, and the only honest one: a schedule nobody can read is not a
- * schedule that runs at midnight. A figure out of its field's range is one of them: no clock reads « 25 h 61 ».
+ * EVERY SCHEDULE THE SCHEDULER TAKES HAS WORDS: a code typed by hand is read back in the panel, and one that only
+ * answered with itself said nothing. An expression it refuses answers with ITSELF rather than with a sentence: a
+ * schedule nobody can read is not a schedule that runs at midnight, and no clock reads « 25 h 61 ».
  *
  * @param expression The cron expression.
- * @returns The sentence, or the expression when it cannot be read.
+ * @returns The sentence, or the expression when the scheduler does not take it.
  */
 export function scheduleInWords(expression: string): string {
-  const fields = expression.trim().split(/\s+/);
-  if (fields.length !== 5 || !validSchedule(expression)) return expression;
-  const [minute, hours, dayOfMonth, month, weekday] = fields;
-  if (dayOfMonth !== "*" || month !== "*") return expression;
-  if (!/^\d+$/.test(minute)) return expression;
-
-  if (hours === "*" && weekday === "*") {
-    return say("everyHourAtMinute", { minute: Number(minute) });
+  if (!validSchedule(expression)) return expression;
+  const [minute, hour, dayOfMonth, month, weekday] = expression.trim().split(/\s+/);
+  const ascending = (field: string, index: number) => [...cronValues(field, ...CRON_BOUNDS[index])].sort((one, other) => one - other);
+  const minutes = ascending(minute, 0);
+  const hours = ascending(hour, 1);
+  const days = daysInWords(dayOfMonth, month, weekday);
+  if (minutes.length === 1 && hours.length === 1) {
+    const time = say("clockTime", { hour: twoDigits(hours[0]), minute: twoDigits(minutes[0]) });
+    if (days === null) return say("everyDayAt", { time });
+    if (/^\d$/.test(weekday) && dayOfMonth === "*" && month === "*") {
+      return say("onDayAt", { day: say(`days.${Number(weekday) % 7}`), time });
+    }
   }
-  if (!/^\d+(,\d+)*$/.test(hours)) return expression;
-  const said = hours
-    .split(",")
-    .map((hour) => say("clockTime", { hour: twoDigits(hour), minute: twoDigits(minute) }));
-  if (/^\d$/.test(weekday)) {
-    if (said.length !== 1) return expression;
-    return say("onDayAt", { day: say(`days.${weekday}`), time: said[0] });
-  }
-  if (weekday !== "*") return expression;
-  if (said.length === 1) return say("everyDayAt", { time: said[0] });
-  return say("atTimes", {
-    first: said.slice(0, -1).join(", "),
-    last: said[said.length - 1],
-  });
+  const moments = momentsInWords(minutes, hours);
+  return days === null ? moments : `${moments}, ${days}`;
 }
 
 // The units a duration is written in, as the configuration's grammar names them, and their length in seconds —
