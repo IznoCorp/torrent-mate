@@ -33,7 +33,7 @@ export function neverHeldWords(failure: unknown, refused: string): string {
 
 /** The refusals whose own words already say that nothing was deleted. */
 const SAYS_NOTHING_WENT: readonly string[] = [
-  "library.obligations_unreadable", "library.folders_changed", "library.folder_unreadable",
+  "library.obligations_unreadable", "library.folders_changed", "library.folder_unreadable", "media.ambiguous",
 ];
 
 /**

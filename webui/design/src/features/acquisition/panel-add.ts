@@ -18,7 +18,7 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 
 import { identifying, isAdded, isAsking } from "./add-visit";
 import { resultAt } from "./result-at";
-import { addVerb, resultLine } from "./add-label";
+import { addVerb, followedWords, resultLine } from "./add-label";
 import { followedAlready } from "./followed-already";
 import { followActions } from "./queries";
 import { replacesHeld } from "./add-held";
@@ -68,7 +68,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
           ...(held ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
-            text: followed ? translate("screens.add.alreadyFollowed") : addVerb(result),
+            text: followed ? followedWords(result) : addVerb(result),
             // A SPENT ACT WEARS NO « + »: its label already says what was
             // done, and a plus beside the check offers the act again (B-339).
             // The variant draws it disabled; only this producer knows it is

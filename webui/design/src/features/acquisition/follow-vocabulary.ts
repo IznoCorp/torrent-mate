@@ -134,7 +134,8 @@ export function followFraction(follow: FollowSubject): string | null {
   // and a medium that holds nothing says nothing (row 628).
   if (follow.aired == null || follow.aired === 0) {
     if ((follow.owned ?? 0) > 0) return heldOverTotal(follow.owned ?? 0, null);
-    return follow.status === "announced" ? null : UNKNOWN_FRACTION;
+    // STILL TO COME WHATEVER ITS STATUS: paused, or being checked after a pause, its first episode is as far ahead.
+    return follow.status === "announced" || follow.nextAirDate != null ? null : UNKNOWN_FRACTION;
   }
   return heldOverTotal(follow.owned ?? 0, follow.aired);
 }

@@ -1204,7 +1204,9 @@
         "followed": "✓ Suivi",
         "associated": "✓ Associé",
         "adding": "Ajout en cours…",
-        "following": "Suivi en cours…"
+        "following": "Suivi en cours…",
+        "addKept": "Ajout en attente d'envoi",
+        "followKept": "Suivi en attente d'envoi"
       },
       "alreadyFollowed": "Déjà suivi",
       "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",

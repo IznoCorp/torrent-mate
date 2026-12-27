@@ -64,7 +64,10 @@ describe("the library's deletion that did not go through", () => {
 
   it("does not say it twice where the refusal's words do", async () => {
     await deletedWith({ status: 409, code: "library.folders_changed" });
+    await deletedWith({ status: 409, code: "media.ambiguous" });
     await deletedWith({ status: 403 });
-    expect(shown.toasts).toEqual([i18next.t("refusals.library.folders_changed"), i18next.t("verbs.library.deleteRefused")]);
+    expect(shown.toasts).toEqual([
+      i18next.t("refusals.library.folders_changed"), i18next.t("refusals.media.ambiguous"), i18next.t("verbs.library.deleteRefused"),
+    ]);
   });
 });

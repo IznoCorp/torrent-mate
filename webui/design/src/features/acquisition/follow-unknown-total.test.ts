@@ -75,6 +75,16 @@ describe("a follow's fraction on its card", () => {
     expect(followFraction(show({}))).toBe(UNKNOWN_FRACTION);
   });
 
+  it.each(["announced", "disabled", "verifying"])("draws no dash for a series whose first episode is ahead (%s)", (status) => {
+    for (const aired of [undefined, 0]) {
+      expect(followFraction(show({ status, owned: aired, aired, nextAirDate: "2027-02-11" }))).toBeNull();
+    }
+  });
+
+  it("keeps its dash on a paused series whose catalogue is unknown", () => {
+    expect(followFraction(show({ status: "disabled", nextAirDate: null }))).toBe(UNKNOWN_FRACTION);
+  });
+
   it("keeps the fraction where the total is known", () => {
     expect(followFraction(show({ owned: 5, aired: 8 }))).toBe("5/8");
   });

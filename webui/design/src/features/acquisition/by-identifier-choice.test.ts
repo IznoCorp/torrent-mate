@@ -8,11 +8,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { escapeHtml } from "../../lib/markup-text";
 import type { Follow, SearchResult } from "./types";
 
 const followed: [string, string, unknown][] = [];
 const said: string[] = [];
 let answered: Promise<string> = Promise.resolve("added");
+const outbox = vi.hoisted(() => ({ sent: [] as (() => void)[] }));
 const verbs = new Map<string, (value: string) => unknown>();
 let follows: Follow[] = [];
 
@@ -22,6 +24,7 @@ const FILM = { title: "Matrix", year: 1999, kind: "movie", owned: false, followe
 vi.mock("../../lib/query-client", async (original) => ({
   ...(await original<typeof import("../../lib/query-client")>()),
   read: async () => ({ results: [SERIES, FILM] }),
+  onceHeldSent: (listener: () => void) => void outbox.sent.push(listener),
 }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string) => unknown) => void verbs.set(name, run),
@@ -51,7 +54,7 @@ await import("./add-verbs");
 await import("./panel-add");
 const { askById, askedIdRead, askedIdWritten, byIdKey, installByIdLookup } = await import("./by-id-search");
 const { ByIdentifier } = await import("./by-identifier");
-const { addedCount, beginVisit } = await import("./add-visit");
+const { addedCount, beginVisit, setVisitMode } = await import("./add-visit");
 const { producerFor } = await import("../../ui/panel/contract");
 const { positionById } = await import("./result-at");
 const { resultCard } = await import("./result-card");
@@ -65,6 +68,7 @@ describe("« ou ajouter par identifiant »", () => {
     followed.length = 0;
     said.length = 0;
     follows = [];
+    outbox.sent.splice(0).forEach((heard) => heard());
     beginVisit();
     answered = Promise.resolve("added");
     await i18next.changeLanguage("fr");
@@ -108,6 +112,51 @@ describe("« ou ajouter par identifiant »", () => {
     await act;
     expect(card()).toContain(i18next.t("screens.add.verb.added"));
     expect(addedCount()).toBe(1);
+  });
+
+  // PLAYED: the screen left and opened again while the request was out read « already followed », then « added ».
+  it("still says the ask is out on a screen opened again before the answer, and never to a folder", async () => {
+    let answer: (outcome: string) => void = () => undefined;
+    answered = new Promise((settle) => { answer = settle; });
+    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const act = verbs.get("add")!(positionById(1));
+    follows = [{ title: "Matrix", kind: "movie", status: "unverified", ids: { tmdb: 603 } } as unknown as Follow];
+    beginVisit();
+    expect(card()).toContain(i18next.t("screens.add.verb.adding"));
+    expect(card()).not.toContain(i18next.t("screens.add.alreadyFollowed"));
+
+    // THE SAME MEDIUM OFFERED TO A FOLDER is another question, and its act stays.
+    setVisitMode("identify");
+    try {
+      expect(card()).toContain("data-add=");
+      answer("added");
+      await act;
+      expect(card()).not.toContain(i18next.t("screens.add.verb.associated"));
+    } finally {
+      setVisitMode("follow");
+    }
+  });
+
+  // PLAYED offline: the message said that the act was kept, over a card reading « already followed ».
+  it("says an add the outbox keeps waits to be sent, until it is", async () => {
+    answered = Promise.resolve("held");
+    await verbs.get("add")!(positionById(1));
+    follows = [{ title: "Matrix", kind: "movie", status: "unverified", ids: { tmdb: 603 } } as unknown as Follow];
+    beginVisit();
+    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const label = () => (producerFor("add")?.(positionById(1), { held: () => undefined })?.blocs ?? [])
+      .flatMap((bloc) => (bloc && bloc.type === "actions" ? bloc.actions : []))[0]?.text;
+    const followedLabel = i18next.t("screens.add.alreadyFollowed");
+    // As a card writes it: the apostrophe is escaped.
+    const waits = i18next.t("screens.add.verb.addKept");
+    expect(label()).toBe(waits);
+    expect(card()).toContain(escapeHtml(waits));
+    expect(card()).not.toContain(followedLabel);
+    expect(card()).not.toContain("data-add=");
+
+    outbox.sent.splice(0).forEach((heard) => heard());
+    expect(card()).toContain(followedLabel);
+    expect(label()).toBe(followedLabel);
   });
 
   it.each(["refused", "held"])("counts nothing the server did not take (%s)", async (outcome) => {

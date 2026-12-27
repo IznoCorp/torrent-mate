@@ -102,7 +102,7 @@ export function LibraryHead(): ReactElement {
   const lenses = [
     { id: "cat", label: t("screens.library.lensMedia") },
     { id: "rec", label: t("screens.library.lensRecent") },
-    { id: "inc", label: t("screens.library.lensIncomplete"), count: incompleteCount(incomplete?.length ?? 0) },
+    { id: "inc", label: t("screens.library.lensIncomplete"), count: incomplete && incompleteCount(incomplete.length) },
   ];
   const category = CATS.find((entry) => entry.id === state.libCat);
   const lens = String(state.libLens);

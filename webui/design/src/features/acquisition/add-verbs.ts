@@ -14,7 +14,9 @@ import { baseTitle } from "../../lib/titles";
 import { followVerbs, sayFollowed } from "./follow-verbs";
 import { followActions } from "./queries";
 import { followedAlready } from "./followed-already";
-import { forgetAsking, identifying, isAsking, markAdded, markAsking } from "./add-visit";
+import { onceHeldSent } from "../../lib/query-client";
+import { sayWriteHeld } from "../../lib/say-write-failure";
+import { forgetAsking, identifying, isAsking, isKept, markAdded, markAsking, markKept } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { carriedMedium, resolveMedium } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
@@ -109,7 +111,14 @@ function followResult(result: SearchResult): Promise<void> {
   store.touch();
   return followVerbs.follow(result.title, result.kind, result.ids)
     .then((outcome) => {
-      if (outcome === "added") markAdded(result);
+      // NOT ON A SCREEN OPENED SINCE FOR A FOLDER: the check there says that the folder was associated.
+      if (outcome === "added" && !identifying()) markAdded(result);
+      if (outcome !== "held") return;
+      markKept(result, true);
+      onceHeldSent(() => {
+        markKept(result, false);
+        store.touch();
+      });
     })
     .finally(() => {
       forgetAsking(result);
@@ -136,6 +145,9 @@ registerVerb("add", (value) => {
   panel.close();
   // ALREADY FOLLOWED IS SAID, and counted nowhere: marked as added, the screen announced « 1 média ajouté » over
   // nothing that had happened.
-  if (followedAlready(followActions?.all() ?? [], result) !== undefined) return sayFollowed(result.title);
+  if (followedAlready(followActions?.all() ?? [], result) !== undefined) {
+    // ONE THE OUTBOX KEEPS is not followed yet: the message says that it waits.
+    return isKept(result) ? sayWriteHeld() : sayFollowed(result.title);
+  }
   return followResult(result);
 });

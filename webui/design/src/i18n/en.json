@@ -1204,7 +1204,9 @@
         "followed": "✓ Followed",
         "associated": "✓ Linked",
         "adding": "Adding…",
-        "following": "Following…"
+        "following": "Following…",
+        "addKept": "Add waiting to be sent",
+        "followKept": "Follow waiting to be sent"
       },
       "alreadyFollowed": "Already followed",
       "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",

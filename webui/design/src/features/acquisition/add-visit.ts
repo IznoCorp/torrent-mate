@@ -17,12 +17,14 @@ type Mode = "follow" | "identify";
 
 let mode: Mode = "follow";
 let added = new Set<string>();
-let asked = new Set<string>();
+// WHAT IS OUT IS NOT THE VISIT'S: an ask outlives the screen it was made on, until the server answers it or, for one
+// the outbox keeps, until it is sent.
+const asked = new Set<string>();
+const kept = new Set<string>();
 
 /** Starts a visit: nothing is added yet. Called once per opening of the screen. */
 export function beginVisit(): void {
   added = new Set();
-  asked = new Set();
 }
 
 /**
@@ -97,10 +99,10 @@ export function markAdded(result: SearchResult): void {
  *     result: The search result.
  *
  * Returns:
- *     True from the tap to the server's answer.
+ *     True from the tap to the server's answer; never where the screen identifies a folder, which follows nothing.
  */
 export function isAsking(result: SearchResult): boolean {
-  return asked.has(resultIdentity(result));
+  return !identifying() && asked.has(resultIdentity(result));
 }
 
 /**
@@ -121,6 +123,31 @@ export function markAsking(result: SearchResult): void {
  */
 export function forgetAsking(result: SearchResult): void {
   asked.delete(resultIdentity(result));
+}
+
+/**
+ * Whether a result's act is kept by the outbox, to leave when the network is back.
+ *
+ * Args:
+ *     result: The search result.
+ *
+ * Returns:
+ *     True until it is sent.
+ */
+export function isKept(result: SearchResult): boolean {
+  return kept.has(resultIdentity(result));
+}
+
+/**
+ * Records whether a result's act is kept by the outbox.
+ *
+ * Args:
+ *     result: The search result.
+ *     waits: True once the outbox keeps it, false once it is sent.
+ */
+export function markKept(result: SearchResult, waits: boolean): void {
+  if (waits) kept.add(resultIdentity(result));
+  else kept.delete(resultIdentity(result));
 }
 
 /** How many results this visit has acted on. */

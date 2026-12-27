@@ -31,6 +31,15 @@ async function counted(): Promise<string | null> {
 }
 
 describe("the count of the library's filter pill", () => {
+  it("prints no figure on the tab « Incomplets » before the lens is read", async () => {
+    const { LibraryHead } = await import("./library-head");
+    const isCounted = () => renderToStaticMarkup(createElement(LibraryHead)).includes('data-part="segment/count"');
+    Object.assign(ui, { lens: "cat", incomplete: undefined });
+    expect(isCounted()).toBe(false);
+    ui.incomplete = [{ title: "Silo", category: "tv_shows" }];
+    expect(isCounted()).toBe(true);
+  });
+
   it("waits for the lens « Incomplets »", async () => {
     Object.assign(ui, { lens: "inc", incomplete: undefined });
     expect(await counted()).toBeNull();

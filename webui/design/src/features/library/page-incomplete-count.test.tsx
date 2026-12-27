@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import "../../i18n";
 
-const ui = vi.hoisted(() => ({ q: "", libCat: "all" }));
+const ui = vi.hoisted(() => ({ q: "", libCat: "all", read: true }));
 const ROWS = [
   { title: "Les Veilleurs du phare", category: "tv_shows" },
   { title: "Atelier des ombres", category: "tv_shows_animation" },
@@ -21,7 +21,7 @@ const PILLS = [
 vi.mock("../../lib/store-access", () => ({ useUiState: () => ({ libLens: "inc", ...ui }) }));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true }) }));
 vi.mock("./queries", () => ({
-  useLibraryIncomplete: () => ({ data: ROWS }),
+  useLibraryIncomplete: () => (ui.read ? { data: ROWS } : { data: undefined, isPending: true }),
   useLibraryCategories: () => ({ data: PILLS }),
 }));
 // THE SURFACES AROUND THE COUNT LINE are not under test; the lens' count is the answer's, as on a server.
@@ -53,5 +53,11 @@ describe("the count line of « Incomplets »", () => {
   it("counts what the category pill keeps", async () => {
     Object.assign(ui, { q: "", libCat: "anim" });
     expect(await counted()).toBe("2");
+  });
+
+  it("prints no figure before the list is read", async () => {
+    Object.assign(ui, { q: "", libCat: "all", read: false });
+    expect(await counted()).toBe("");
+    ui.read = true;
   });
 });

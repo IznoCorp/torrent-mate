@@ -6,7 +6,7 @@
 // synonym of « Ajouter »: identifying a stuck folder tells the pipeline WHICH
 // medium the folder is, and creates no follow. The words are `screens.add.verb`.
 import i18next from "i18next";
-import { identifying, isAdded, isAsking } from "./add-visit";
+import { identifying, isAdded, isAsking, isKept } from "./add-visit";
 import type { SearchResult } from "./types";
 
 /**
@@ -29,6 +29,19 @@ export function addVerb(result: SearchResult): string {
   }
   if (isAsking(result)) return say(film ? "adding" : "following");
   return say(identify ? "associate" : film ? "add" : "follow");
+}
+
+/**
+ * What a result the follows held already list is called.
+ *
+ * AN ADD THE OUTBOX KEEPS is listed there too, optimistically, and the server knows nothing of it.
+ *
+ * @param result The search result.
+ * @returns That it is followed already, or that its add waits to be sent.
+ */
+export function followedWords(result: SearchResult): string {
+  if (!isKept(result)) return i18next.t("screens.add.alreadyFollowed");
+  return i18next.t(`screens.add.verb.${result.kind === "movie" ? "addKept" : "followKept"}`);
 }
 
 /**

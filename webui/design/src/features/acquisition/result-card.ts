@@ -1,7 +1,7 @@
 // A PROVIDER RESULT'S CARD on the « + » screen, whether a title or an identifier found it.
 import i18next from "i18next";
 import { mediumCardMarkup } from "./card-markup";
-import { addVerb, resultLine } from "./add-label";
+import { addVerb, followedWords, resultLine } from "./add-label";
 import { identifying, isAdded, isAsking } from "./add-visit";
 import { replacesHeld } from "./add-held";
 import { followedAlready } from "./followed-already";
@@ -36,7 +36,7 @@ function chipOf(result: SearchResult, follows: readonly Follow[] | undefined): {
   if (isAdded(result)) return { tone: "success", text: addVerb(result) };
   // THE ASK IS OUT: the follows held already list it, optimistically, and « already followed » would be its answer.
   if (isAsking(result)) return { tone: "info", text: addVerb(result) };
-  if (!identify && isFollowed(result, follows)) return { tone: "info", text: i18next.t("screens.add.alreadyFollowed") };
+  if (!identify && isFollowed(result, follows)) return { tone: "info", text: followedWords(result) };
   if (result.owned) return { tone: identify ? "success" : "warning", text: i18next.t("screens.add.alreadyInLibrary") };
   return null;
 }
