@@ -620,8 +620,11 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     acquisitionCard: acquisition,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.
+    // A SHOW NEITHER HELD NOR FOLLOWED HAS NO FRACTION: its seasons are its provider's list, and « 0/158 » reads as a hole.
     fraction: isFilm
       ? null
+      : !isFollowed && !inLibrary && held === 0
+      ? UNKNOWN_FRACTION
       : seasons.length
         ? heldOverTotal(held, aired)
         : (followFraction(follow) ?? UNKNOWN_FRACTION),
