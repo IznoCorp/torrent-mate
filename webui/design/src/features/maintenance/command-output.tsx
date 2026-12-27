@@ -14,6 +14,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { ruleNote, runLog } from "../../ui/variants";
 import { resultInWords } from "./command-result";
+import { loggedErrors } from "./variants";
 
 /** A structured-log line as the CLI's console renderer writes it, its timestamp drawn or not; its level is captured. */
 const LOG_LINE = /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\s+)?\[(debug|info|warning|error|critical|exception)\s*\]\s/;
@@ -124,7 +125,7 @@ export function CommandOutput({ output, nothing, "data-part": part }: {
       {errors.length === 0 ? null : (
         <SurfaceError tone="danger" part="maintenance/logged-errors">
           <b>{i18next.t("panels.maintenance.outcome.loggedErrors", { count: errors.length })}</b>
-          <pre className={runLog({ inPanel: true })} data-part="maintenance/logged-error-lines" tabIndex={0}>{errors.join("\n")}</pre>
+          <pre className={loggedErrors()} data-part="maintenance/logged-error-lines" tabIndex={0}>{errors.join("\n")}</pre>
         </SurfaceError>
       )}
       {written !== null ? (
