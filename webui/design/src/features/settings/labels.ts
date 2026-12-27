@@ -208,7 +208,7 @@ export function valueWord(key: string, value: unknown): unknown {
  */
 export function settingSaid(setting: Setting, value: unknown, whole = false): string {
   if (setting.type === "schedule" && setting.fallback !== undefined && (value === null || value === undefined || value === "")) {
-    return i18next.t("settingValue.defaultSchedule", { words: scheduleInWords(setting.fallback) });
+    return i18next.t("settingValue.defaultScheduleNamed", { words: scheduleInWords(setting.fallback) });
   }
   return settingInWords(setting.type, valueWord(setting.key, value), setting.precision, whole);
 }

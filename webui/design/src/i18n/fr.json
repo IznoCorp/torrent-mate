@@ -387,8 +387,8 @@
         "code": "Code cron",
         "meaning": "Passage : {{words}}.",
         "unread": "Ce code ne donne pas encore un passage.",
-        "unset": "Aucun passage n'est réglé : choisissez une heure.",
-        "unsetDefault": "Aucun horaire choisi : l'horaire par défaut s'applique, {{words}}."
+        "unset": "Aucun horaire choisi : la tâche garde son horaire par défaut.",
+        "unsetDefault": "Aucun horaire choisi : la tâche garde son horaire par défaut, {{words}}."
       },
       "notAChoice": "« {{value}} » n'est pas un nom que cette liste accepte. Noms possibles : {{choices}}. Rien n'a été ajouté.",
       "noChoice": "« {{value}} » n'a pas été ajouté : aucune valeur n'est possible pour cette liste tant que rien n'est configuré.",
@@ -3344,6 +3344,7 @@
   },
   "settingValue": {
     "undefined": "aucune valeur",
+    "defaultSchedule": "horaire par défaut",
     "none": "aucun",
     "entries_one": "{{count}} entrée",
     "entries_other": "{{count}} entrées",
@@ -3387,7 +3388,7 @@
       "w_other": "{{count}} semaines"
     },
     "firstOfMonth": "1er",
-    "defaultSchedule": "horaire par défaut ({{words}})"
+    "defaultScheduleNamed": "horaire par défaut ({{words}})"
   },
   "connection": {
     "since": "Les informations affichées datent de {{time}}.",
@@ -3501,6 +3502,8 @@
         "killed": "Interrompue avant la fin.",
         "paused": "En pause.",
         "wroteNothing": "La commande n'a rien écrit.",
+        "loggedErrors_one": "{{count}} erreur signalée pendant le passage",
+        "loggedErrors_other": "{{count}} erreurs signalées pendant le passage",
         "rawLog_one": "{{count}} alerte du journal technique",
         "rawLog_other": "{{count}} alertes du journal technique",
         "seeRun": "Voir le passage",

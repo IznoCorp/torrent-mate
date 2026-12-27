@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { settingInWords } from "../../lib/setting-words";
 
 vi.mock("../../lib/shell-doors", () => ({ toast: undefined }));
 const { ScheduleField } = await import("./schedule-field");
@@ -33,7 +34,15 @@ describe("a schedule's field", () => {
 
   // Preprod reading, 2026-12-27: the row then read « non défini », as if the job ran no more.
   it("says, once emptied, that the default schedule applies, and which", () => {
-    expect(drawn("", "20 * * * *")).toContain("horaire par défaut s&#x27;applique, toutes les heures, à la 20ᵉ minute"); // french-ok: rendered
+    expect(drawn("", "20 * * * *")).toContain("la tâche garde son horaire par défaut, toutes les heures, à la 20ᵉ minute"); // french-ok: rendered
+  });
+
+  // An emptied schedule is saved as none, and the job then runs at the catalogue's: « aucun passage » was untrue.
+  it("says that a schedule left empty is the default one, as the saved value does", () => {
+    const html = drawn("");
+
+    expect(html).toContain("la tâche garde son horaire par défaut"); // french-ok: the app's rendered output
+    expect(settingInWords("schedule", null)).toBe("horaire par défaut"); // french-ok: the app's rendered output
   });
 
   it("says a code that gives no run", () => {

@@ -387,8 +387,8 @@
         "code": "Cron code",
         "meaning": "Runs {{words}}.",
         "unread": "This code does not give a run yet.",
-        "unset": "No run is set: choose a time.",
-        "unsetDefault": "No time chosen: the default schedule applies, {{words}}."
+        "unset": "No time chosen: the job keeps its default schedule.",
+        "unsetDefault": "No time chosen: the job keeps its default schedule, {{words}}."
       },
       "notAChoice": "“{{value}}” is not a name this list takes. Possible names: {{choices}}. Nothing was added.",
       "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured.",
@@ -3344,6 +3344,7 @@
   },
   "settingValue": {
     "undefined": "not set",
+    "defaultSchedule": "default schedule",
     "none": "none",
     "entries_one": "{{count}} entry",
     "entries_other": "{{count}} entries",
@@ -3387,7 +3388,7 @@
       "w_other": "{{count}} weeks"
     },
     "firstOfMonth": "1",
-    "defaultSchedule": "default schedule ({{words}})"
+    "defaultScheduleNamed": "default schedule ({{words}})"
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
@@ -3501,6 +3502,8 @@
         "killed": "Interrupted before the end.",
         "paused": "Paused.",
         "wroteNothing": "The command wrote nothing.",
+        "loggedErrors_one": "{{count}} error reported during the run",
+        "loggedErrors_other": "{{count}} errors reported during the run",
         "rawLog_one": "{{count}} alert in the technical log",
         "rawLog_other": "{{count}} alerts in the technical log",
         "seeRun": "See the run",
