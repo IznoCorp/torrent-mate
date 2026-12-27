@@ -42,6 +42,13 @@
         "tests/integration/test_design_pipeline.py::TestStepContracts::test_all_default_steps_accept_step_context"
       ]
     },
+    "the-progress-of-a-copy": {
+      "tests": [
+        "tests/dispatch/test_filing_progress.py::test_a_copy_says_its_bytes_while_it_runs",
+        "tests/dispatch/test_filing_progress.py::test_a_board_that_fails_costs_the_copy_nothing",
+        "tests/dispatch/test_filing_progress.py::test_a_copy_nobody_follows_runs_the_command_it_always_did"
+      ]
+    },
     "verify": {
       "tests": [
         "tests/verify/test_verifier.py::TestVerifyCheckFixCycle::test_verify_check_fix_recheck_cycle"

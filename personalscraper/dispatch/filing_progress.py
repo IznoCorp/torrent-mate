@@ -571,6 +571,7 @@ def reading_copy(cmd: list[str], source: Path, dest: Path, *, resume: bool = Fal
         yield cmd, subprocess.PIPE
         return
     try:
-        yield [cmd[0], "--info=progress2", *cmd[1:]], reader.write_end
+        # Unbuffered: into a pipe, rsync may hold its figures back until it ends.
+        yield [cmd[0], "--info=progress2", "--outbuf=N", *cmd[1:]], reader.write_end
     finally:
         reader.close()
