@@ -90,16 +90,18 @@ was really played, and what is left. He validates, or sends back the faulty jour
 ### The switchover
 
 His word: « B puis C, bascule dès B en production vers la v1, C dans la foulé pour finir le
-travail ». Production moves to v1 once these are delivered, in the first week of
-January 2027 at the earliest (his ruling of 2026-12-26):
+travail ». No date is set: he decides once he has tested the preprod and judged it satisfactory (his
+ruling of 2026-12-26: « on se fixe pas de date pour la prod »). His test of the preprod is on Sunday
+2026-12-27 at 20:00, Paris. Production moves to v1 on his word, once these are delivered:
 
 1. the two waves;
 2. his test of the preprod, and his returns fixed;
 3. what the switchover needs (detail in § 5, « The switchover's own needs »):
-   - the encrypted backup of the secrets: the script is built, it needs his key pair (he gives the
-     public half);
+   - the encrypted backup of the secrets: **done** on 2026-12-26, an archive made on the machine and
+     opened by him with his private key;
    - the settings validated on dev and the preprod carried to production's overlay, `config-prod`: the
-     command is built, it runs on the day;
+     command is built, it runs on the day; he takes every key but c411's cross-seed and publication,
+     off on the day (his ruling of 2026-12-26);
    - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
      rehearsed on copies of his real data on 2026-12-26;
 4. the measures of the ratio module's form B (§ 5, « The ratio module »): **merged**. The cost limits
@@ -207,8 +209,9 @@ of his replaced, is not here.
     follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows
     each key that differs and checks the secrets file by name, and carries them on the day alone; the
     day's table of steps, with `torrents adopt --apply` for the tags of his legacy torrents (his ruling A
-    of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». Missing: his word on what
-    acts on c411 by itself in production (cross-seed, publication), and the run of the day.
+    of 2026-12-08), is in `docs/reference/operations.md`, « The switchover ». c411's cross-seed and
+    publication stay off on the day; the cross-seed engine is tried on the preprod right after, then
+    proposed (his ruling of 2026-12-26). Missing: the run of the day.
   - *What stands in the way of the promotion* (read on 2026-12-26): v1's clone is built on an older
     commit than `staging`'s; the day's order rebuilds it.
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
@@ -221,8 +224,7 @@ of his replaced, is not here.
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
     2026-12-21). The snapshots and the weekly copy run on the machine. The scripts are versioned
     (`tm-data-snapshot.sh`, `tm_snapshot_check.py`, `tm_secrets_backup.py`; `operations.md`, « The
-    backups »). Missing: installing them on the machine, needed before the day (the script that runs
-    today fails on a store no process holds open), and the secrets archive, which waits for his key pair.
+    backups »). The first archive of the secrets was made and opened with his key on 2026-12-26.
   - *digitalcore in production* — « 2 nouveaux trackers : https://torr9.net/ et
     https://digitalcore.club/ » (2026-06-01). On in dev and on the preprod; it reaches production
     with v1. His later word (2026-10-04) says its releases rarely hold French audio, so the language

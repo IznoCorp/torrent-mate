@@ -51,10 +51,6 @@ Nothing known.
 - Retour from a sheet opened from a panel brings the panel back over a list drawn at its top: the « + » screen left 361 px
   down came back at 0. `webui/design/src/app/scroll-restoration.ts` neither keeps nor restores an offset across a
   panel's entry, even when the screen under it was left meanwhile. Seen in the harness, 2026-12-27.
-- On dev a restart of the supervisor kills the work under way when the app was started without `--no-treekill`: PM2's
-  default. No committed declaration holds dev's supervisor, so the setting is lost each time the app is deleted and
-  started again by hand: turned off on 2026-12-27, on again that night after such a start. The command to start it with is in
-  `docs/reference/operations.md` (« The processes »).
 
 ## 5. Not defects: not built
 
