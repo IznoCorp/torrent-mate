@@ -12418,11 +12418,12 @@
           "error",
           "killed",
           "incomplete",
+          "warned",
           "running",
           "paused",
           "queued"
         ],
-        "description": "How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
+        "description": "How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
       },
       "RunErrorCode": {
         "type": "string",

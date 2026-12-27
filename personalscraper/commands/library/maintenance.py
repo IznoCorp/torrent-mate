@@ -11,6 +11,7 @@ from personalscraper import cli_helpers
 from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
+from personalscraper.cli_helpers.output import for_interface, print_payload
 from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
 from personalscraper.core.app_store import ensure_app_schema
@@ -218,7 +219,8 @@ def library_clean(
             if apply
             else "[bold yellow]" + t("cli_library.maintenance.mode_dry_run") + "[/bold yellow]"
         )
-        console.print("[bold]" + t("cli_library.maintenance.cleaning", mode=mode) + "[/bold]")
+        if not for_interface():
+            console.print("[bold]" + t("cli_library.maintenance.cleaning", mode=mode) + "[/bold]")
         if apply:
             # A deletion refuses while its journal does not answer (R-5): bring the journal's store up
             # first, as the application does at boot, so a fresh install cleans. A store that cannot be
@@ -240,6 +242,22 @@ def library_clean(
             run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
             journal=build_engine_ports(config).destruction,
         )
+
+        if for_interface():
+            print_payload(
+                {
+                    "dry_run": result.dry_run,
+                    "would_remove" if result.dry_run else "removed": result.deleted_count,
+                    "would_free_mb" if result.dry_run else "freed_mb": round(result.freed_bytes / 1024 / 1024, 1),
+                    "kept_for_sharing": result.skipped_by_obligation,
+                    "not_removed": result.error_count,
+                }
+            )
+            # EVERY ENTRY, on a trial as on a real run: the counts alone name nothing.
+            for line in [*result.details, *result.errors]:
+                typer.echo(line)
+            echo_unread(result.unread)
+            return
 
         if result.dry_run:
             console.print(
@@ -488,7 +506,8 @@ def library_validate(
         finally:
             conn.close()
     else:
-        console.print("[bold]" + t("cli_library.maintenance.validating") + "[/bold]")
+        if not for_interface():
+            console.print("[bold]" + t("cli_library.maintenance.validating") + "[/bold]")
         try:
             result = validate_library(
                 config,
@@ -508,6 +527,24 @@ def library_validate(
 
     output_path = config.paths.data_dir / "library_validation.json"
     write_json(result, output_path)
+
+    if for_interface():
+        # THE MEDIA THEMSELVES, each with what is wrong with it, never the name of the file written on the server.
+        print_payload(
+            {
+                "apply": fix and apply,
+                "validated_ok": result.valid_count,
+                "corrected": [{"title": one.title, "year": one.year} for one in result.items if one.status == "fixed"],
+                "problems": [
+                    {"title": one.title, "year": one.year, "checks": one.errors, "to_improve": one.warnings}
+                    for one in result.items
+                    if one.status == "issues"
+                ],
+            }
+        )
+        if not (fix and apply):
+            echo_trial([would_delete(folder) for folder in deletions], unread)
+        return
 
     console.print(
         t(

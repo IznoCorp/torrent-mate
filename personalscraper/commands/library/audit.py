@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, boundary, handle_cli_errors
+from personalscraper.cli_helpers.output import for_interface, print_payload
 from personalscraper.cli_state import state
+from personalscraper.core.run_history_port import FINDINGS_EXIT
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.i18n import t, t_code
@@ -160,9 +162,39 @@ def library_reconcile(
     if isinstance(payload, dict):
         payload.setdefault("nfo_missing_count", _count_nfo_missing(loaded_config))
 
-    emit(payload, rich_renderer=lambda: _print_reconcile_rich(payload))
+    worded_elsewhere = for_interface() and "error" not in payload
+    emit(
+        payload,
+        rich_renderer=lambda: (
+            print_payload(_reconcile_counts(payload)) if worded_elsewhere else _print_reconcile_rich(payload)
+        ),
+    )
     if rc != 0:
         raise typer.Exit(rc)
+
+
+def _reconcile_counts(payload: dict[str, Any]) -> dict[str, int]:
+    """The findings as the interface words them: one count each, no internal number.
+
+    Args:
+        payload: The summary of :func:`~personalscraper.indexer.cli.library_reconcile_command`.
+
+    Returns:
+        The counts, the total first.
+    """
+    return {
+        "total_findings": payload["total_findings"],
+        "path_missing_count": payload["path_missing_count"],
+        "dispatch_path_missing_count": payload["dispatch_path_missing_count"],
+        "items_without_files_count": payload["items_without_files_count"],
+        "files_without_release": payload["files_without_release"],
+        "release_orphans_count": payload["release_orphans_count"],
+        "season_count_drift_count": payload["season_count_drift_count"],
+        "enrich_stale": payload["enrich_stale"],
+        "drifted_disks": len(payload["merkle_drift"]),
+        "nfo_missing_count": payload["nfo_missing_count"],
+        "broken_links": payload["fk_orphans"]["total"],
+    }
 
 
 def _count_nfo_missing(loaded_config: object) -> int:
@@ -304,12 +336,24 @@ def library_ghost_audit(
     cfg = ctx.obj.config
     assert cfg is not None
 
+    worded_elsewhere = for_interface()
+    checked = 0
+    unmounted: list[str] = []
+    unread: list[str] = []
+    entries: list[str] = []
+
+    def say(line: str) -> None:
+        """Print one line of the terminal's view, which the interface does not read."""
+        if not worded_elsewhere:
+            console.print(line)
+
     total_ghosts = 0
     for d in cfg.disks:
         if disk and d.id != disk:
             continue
         if not is_mounted(d.path):
-            console.print(_styled("yellow", t("cli_library.audit.ghost_not_mounted", disk=d.id)))
+            say(_styled("yellow", t("cli_library.audit.ghost_not_mounted", disk=d.id)))
+            unmounted.append(d.id)
             continue
         ghosts: list[str] = []
         try:
@@ -324,28 +368,40 @@ def library_ghost_audit(
                         # Permission denied / EIO are not ghosts; skip.
                         continue
         except OSError as exc:
-            console.print(_styled("red", t("cli_library.audit.ghost_walk_error", disk=d.id, error=str(exc))))
+            say(_styled("red", t("cli_library.audit.ghost_walk_error", disk=d.id, error=str(exc))))
+            unread.append(d.id)
             continue
 
         total_ghosts += len(ghosts)
+        checked += 1
+        entries.extend(f"{d.id} : {_os.path.relpath(ghost, d.path)}" for ghost in ghosts)
         if ghosts:
-            console.print(_styled("red", t("cli_library.audit.ghost_found", disk=d.id, number=len(ghosts))))
+            say(_styled("red", t("cli_library.audit.ghost_found", disk=d.id, number=len(ghosts))))
             for g in ghosts[:10]:
-                console.print("  " + g)
+                say("  " + g)
             if len(ghosts) > 10:
-                console.print("  " + t("cli_library.audit.ghost_more", number=len(ghosts) - 10))
+                say("  " + t("cli_library.audit.ghost_more", number=len(ghosts) - 10))
         else:
-            console.print(_styled("green", t("cli_library.audit.ghost_clean", disk=d.id)))
+            say(_styled("green", t("cli_library.audit.ghost_clean", disk=d.id)))
 
+    if worded_elsewhere:
+        print_payload(
+            {
+                "disks_checked": checked,
+                "unmounted_disks": unmounted,
+                "unread_disks": unread,
+                "ghost_entries": entries,
+            }
+        )
     if total_ghosts == 0:
-        console.print(_styled(_BOLD_GREEN, t("cli_library.audit.ghost_all_clean")))
+        say(_styled(_BOLD_GREEN, t("cli_library.audit.ghost_all_clean")))
     else:
-        console.print(
+        say(
             _styled(_BOLD_RED, t("cli_library.audit.ghost_total", number=total_ghosts))
             + "\n"
             + t("cli_library.audit.ghost_recovery")
         )
-        raise typer.Exit(1)
+        raise typer.Exit(FINDINGS_EXIT)
 
 
 def _rebind_item_level_episode_files(
@@ -457,6 +513,13 @@ def library_relink(
 
     console = state["console"]
 
+    worded_elsewhere = for_interface()
+
+    def say(line: str) -> None:
+        """Print one line of the terminal's view, which the interface does not read."""
+        if not worded_elsewhere:
+            console.print(line)
+
     # --dry-run and --apply are mutually exclusive.
     if dry_run and apply:
         console.print(_styled("red", t("cli_library.audit.relink_modes_exclusive")))
@@ -487,8 +550,9 @@ def library_relink(
             )
         )
         linked = unmatched = errors = 0
+        unmatched_files: list[str] = []
         if rows:
-            console.print(t("cli_library.audit.relink_found", number=_styled("bold", str(len(rows)))))
+            say(t("cli_library.audit.relink_found", number=_styled("bold", str(len(rows)))))
             for mf_id, filename, disk_id, rel_path in rows:
                 mount = disks.get(disk_id)
                 if mount is None:
@@ -500,11 +564,12 @@ def library_relink(
                         linked += 1
                     else:
                         unmatched += 1
+                        unmatched_files.append(filename)
                 except Exception as exc:  # noqa: BLE001
                     errors += 1
                     log.warning("library_relink_failed", file_id=mf_id, path=str(abs_path), error=str(exc))
         else:
-            console.print(_styled("green", t("cli_library.audit.relink_none")))
+            say(_styled("green", t("cli_library.audit.relink_none")))
 
         # Pass 2 — span repair: files linked BEFORE multi-episode support
         # (migration 014) carry a release whose episode_end_id is NULL even
@@ -549,12 +614,12 @@ def library_relink(
         rebound_shows, rebind_errors = _rebind_item_level_episode_files(conn, disks)
         errors += rebind_errors
         for title, files, episodes in rebound_shows:
-            console.print(t("cli_library.audit.relink_rebound_show", title=title, files=files, episodes=episodes))
+            say(t("cli_library.audit.relink_rebound_show", title=title, files=files, episodes=episodes))
         rebound = sum(files for _title, files, _episodes in rebound_shows)
 
         if apply:
             conn.commit()
-            console.print(
+            say(
                 t(
                     "cli_library.audit.relink_applied",
                     label=_styled("green", t("cli_library.audit.applied_label")),
@@ -567,7 +632,7 @@ def library_relink(
             )
         else:
             conn.rollback()
-            console.print(
+            say(
                 t(
                     "cli_library.audit.relink_dry_run",
                     label=_styled("yellow", t("cli_library.audit.dry_run_label")),
@@ -577,6 +642,17 @@ def library_relink(
                     rebound=rebound,
                     errors=errors,
                 ),
+            )
+        if worded_elsewhere:
+            print_payload(
+                {
+                    "apply": apply,
+                    "linked" if apply else "would_link": linked,
+                    "unmatched": unmatched_files,
+                    "span_repaired": span_repaired,
+                    "rebound": rebound,
+                    "errors": errors,
+                }
             )
     finally:
         conn.close()
