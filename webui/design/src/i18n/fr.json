@@ -359,7 +359,7 @@
       "numberNotAbove": "Cette valeur doit être supérieure à {{minimum}}. Rien n'a été retenu.",
       "numberNotBelow": "Cette valeur doit rester inférieure à {{maximum}}. Rien n'a été retenu.",
       "numberWhole": "Cette valeur est un nombre entier : pas de décimale. Rien n'a été retenu.",
-      "required": "Ce réglage ne peut pas rester vide : il n'a pas de valeur par défaut. Rien n'a été retenu.",
+      "required": "Ce réglage ne peut pas rester vide. Rien n'a été retenu.",
       "pathRelative": "Ce chemin doit être absolu : il commence par « / ». Rien n'a été retenu.",
       "scheduleFieldOut": "Ce passage n'est pas pris : {{field}} (« {{typed}} ») va de {{low}} à {{high}}, avec un pas d'au moins 1. Rien n'a été retenu.",
       "scheduleNever": "Ce passage ne se déclencherait jamais : aucun des mois nommés n'a ce jour. Rien n'a été retenu.",
@@ -1141,7 +1141,9 @@
       "ambiguous": "Plusieurs suivis portent ce titre : ouvrez le profil depuis la carte du suivi voulu.",
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
-      "audioSubject": "le réglage des pistes audio"
+      "audioSubject": "le réglage des pistes audio",
+      "savedExceptionIdle": "Enregistré. VOSTFR acceptée pour ce suivi : aucune de ses demandes n'est en attente, les prochaines l'accepteront.",
+      "name": "Profil de qualité"
     },
     "add": {
       "back": "Retour",
@@ -2660,7 +2662,7 @@
       "conflictLead": "Conflit de version.",
       "conflictReload": "Recharger les réglages",
       "restartConfirmHeading": "Redémarrer le service ?",
-      "restartConfirmBody": "Le service s'arrête et repart. Il est indisponible pendant quelques secondes — pour tous les comptes de la maison, pas seulement pour vous, et une acquisition en cours reprendra où elle s'est arrêtée.",
+      "restartConfirmBody": "Le service s'arrête et repart. Il est indisponible pendant quelques secondes — pour tous les comptes de la maison, pas seulement pour vous.",
       "restartConfirmGo": "Redémarrer",
       "restartConfirmCancel": "Annuler",
       "restartDone": "Service redémarré — les réglages sont pris en compte.",
@@ -2687,7 +2689,31 @@
       "restartUnavailable": "Le redémarrage ne peut pas être demandé d'ici : il se fait sur la machine.",
       "restartBar": "Redémarrage nécessaire",
       "restartBarFiles": "Pour prendre en compte {{files}}.",
-      "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici."
+      "restartBarUnavailable": "Pour prendre en compte {{files}}. Il se fait sur la machine, pas d'ici.",
+      "restartRuns": {
+        "none": "Rien n'est en cours : rien n'est interrompu.",
+        "unreadLead": "Travail en cours inconnu.",
+        "unread": "Le serveur n'a pas pu dire ce qui est en cours : un traitement peut être arrêté par le redémarrage, sans reprendre de lui-même.",
+        "command": "« {{name}} »",
+        "dryRun": "{{name}}, à blanc",
+        "several": "{{name}}, {{count}} fois",
+        "kinds": {
+          "pipeline": "Un passage du pipeline",
+          "rescrape": "Une nouvelle identification",
+          "acquisition": "Une recherche d'acquisition",
+          "tunnel": "Le rangement d'un média",
+          "maintenance": "Une commande de maintenance",
+          "job": "Une tâche programmée",
+          "cross_seed": "Un cross-seed"
+        },
+        "fates": {
+          "stopped": "est en cours : le redémarrage l'arrête, et l'opération ne reprend pas d'elle-même. Il faudra la relancer.",
+          "unknown": "est en cours : le redémarrage peut l'arrêter, sans que l'opération reprenne d'elle-même.",
+          "resumes": "est en cours : le redémarrage l'interrompt, puis l'opération reprend d'elle-même là où elle en était.",
+          "continues": "est en cours et continue pendant le redémarrage."
+        }
+      },
+      "errorSubject": "les réglages"
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -3623,7 +3649,8 @@
       "notSavedToast": "Non enregistré — {{files}}. {{reason}}",
       "conflictToast": "Non enregistré — {{files}} a changé sur le disque pendant que vous l'éditiez.",
       "restartToast": "Redémarrage nécessaire pour en tenir compte.",
-      "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente."
+      "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente.",
+      "namedIn": "{{settings}}, dans {{file}}"
     },
     "sort": {
       "title": "Trier la médiathèque",

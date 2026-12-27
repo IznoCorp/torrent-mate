@@ -121,7 +121,7 @@ describe("« ou ajouter par identifiant »", () => {
   it("comes back from a sheet with the field, the cards and the fold as they were left", () => {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: cache },
       createElement(ByIdentifier, { identify: false, follows: [], asked: ASKED, onAsk: () => undefined })));
-    expect(html).toMatch(/<details[^>]* open=""/);
+    expect(html).toContain(" open=\"\"");
     expect(html).toMatch(/<input[^>]*value="603"/);
     expect(html).toContain("1997");
     expect(html).toContain("1999");

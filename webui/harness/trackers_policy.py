@@ -210,16 +210,16 @@ async def main():
         if walked["field"]:
             await page.keyboard.press("ControlOrMeta+A")
             await page.keyboard.type(TYPED)
-        # THE FOCUS LEAVING THE FIELD files the edit and keeps the panel up, showing it pending.
-        if walked["field"]:
-            await page.locator('#sheetin [data-part="field/input"]').blur()
-            await page.wait_for_timeout(ACTED)
+        # « Valider » CLOSES the panel on the value it takes, onto the page and its save bar; opened again, the panel
+        # shows the value waiting beside the stored one.
+        walked["commit"] = await tapped(page, "#sheetin [data-commitsetting]")
+        await close_layers(page)
+        await tapped(page, f'#view [data-tracker-open="{WITH_POLICY}"]')
+        walked["again"] = await tapped(page, row)
         lines = await page.evaluate(LINES)
         journal.check("the setting's panel writes the new value and the stored one with the decimal comma",
                       stored is not None and any(line.endswith(TYPED.replace(".", ",")) for line in lines)
                       and any(line.endswith(stored["shown"]) for line in lines), f"{lines} · stored {stored}")
-        # « Valider » CLOSES the panel on the value it takes, onto the page and its save bar.
-        walked["commit"] = await tapped(page, "#sheetin [data-commitsetting]")
         await close_layers(page)
         bar = await page.evaluate(
             "()=>({page: window.state?.page, bar: !!document.querySelector('#savebar [data-save]'),"

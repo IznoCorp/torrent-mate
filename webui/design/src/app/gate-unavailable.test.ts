@@ -37,6 +37,7 @@ function element(): FakeElement {
     insertBefore: () => {},
     closest: () => null,
     querySelector: () => null,
+    reset: () => {},
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       made.listeners[type] = listener;
     },

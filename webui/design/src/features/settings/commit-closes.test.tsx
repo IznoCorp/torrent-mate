@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { producerFor, type Action, type PanelDescriptor } from "../../ui/panel/contract";
+import { draftSetting } from "./pending-edits";
 import { settingsQuery } from "./queries";
 import { SETTINGS_STATE } from "./state";
 
@@ -111,6 +112,7 @@ beforeEach(async () => {
   shown.fields.clear();
   SETTINGS_STATE.modifs.clear();
   SETTINGS_STATE.adding = null;
+  SETTINGS_STATE.draft = null;
   vi.stubGlobal("CSS", { escape: (text: string) => text });
   vi.stubGlobal("document", {
     querySelector: (selector: string) => {
@@ -161,7 +163,8 @@ describe("« Valider » on a value the setting takes", () => {
     ["a list", "encoding:library.video.rejected_codecs", ["mpeg2", "vc1"]],
   ])("is offered to %s once it is changed, and closes its panel", async (_kind, identifier, value) => {
     expect(commitOf(identifier)).toBeUndefined();
-    SETTINGS_STATE.modifs.set(identifier, value);
+    draftSetting(identifier, value);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
 
     expect(commitOf(identifier)?.text).toBe(i18next.t("panels.setting.commit"));
     validate(identifier);
@@ -189,7 +192,7 @@ describe("« Valider » on a value the setting refuses", () => {
 
     expect(shown.closed).toBe(0);
     expect(shown.toasts).toHaveLength(1);
-    expect(shown.produced).toEqual([`setting:${identifier}`]);
+    expect(shown.produced).toEqual([]);
     expect(shown.blurred).toEqual([]);
     expect([...SETTINGS_STATE.modifs]).toEqual([]);
     expect(await saveBar()).toBe("");

@@ -162,16 +162,17 @@ export function RestartBar({ status }: { status: ConfigurationStatus }): ReactEl
   const files = (status.files ?? []).map(fileName).join(", ");
   const restarting = SETTINGS_STATE.restarting;
   return (
-    <div className={saveBar()} data-part="restart/bar" role="region" aria-label={t("screens.settings.restartBar")}>
+    <div className={saveBar()} data-part="restart/bar" role="region"
+      aria-label={t(restarting ? "screens.settings.restarting" : "screens.settings.restartBar")}>
       <span className="sn" data-part="restart/owed">
-        <b>{t("screens.settings.restartBar")}</b>{" "}
+        {/* ONE SENTENCE FOR ONE FACT: once asked it is under way, « nécessaire » no more. */}
+        <b>{t(restarting ? "screens.settings.restarting" : "screens.settings.restartBar")}</b>{" "}
         {files === "" ? null : t(status.restartAvailable ? "screens.settings.restartBarFiles"
           : "screens.settings.restartBarUnavailable", { files })}
       </span>
-      {status.restartAvailable ? (
-        <button className={actionButton({ kind: "submit" })} disabled={restarting} aria-busy={restarting || undefined}
-          data-restart="1">
-          {t(restarting ? "screens.settings.restarting" : "screens.settings.restartConfirmGo")}
+      {status.restartAvailable && !restarting ? (
+        <button className={actionButton({ kind: "submit" })} data-restart="1">
+          {t("screens.settings.restartConfirmGo")}
         </button>
       ) : null}
     </div>

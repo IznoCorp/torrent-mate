@@ -18,8 +18,12 @@ const TOPICS = [{
   ],
 }];
 
+/** How the settings' read stands: answered, still out, or refused. */
+const read = vi.hoisted(() => ({ out: false, failure: undefined as unknown }));
+
 vi.mock("./queries", () => ({
-  useSettings: () => ({ data: TOPICS }),
+  useSettings: () => read.failure !== undefined ? { data: undefined, isError: true, error: read.failure, refetch: vi.fn() }
+    : { data: read.out ? undefined : TOPICS, isError: false },
   useSecrets: () => ({ data: [{ key: "TMDB_API_KEY", defined: true }, { key: "QBITTORRENT_PASSWORD", defined: true }] }),
   useConfigurationStatus: () => ({ data: undefined }),
 }));
@@ -46,6 +50,8 @@ async function page(): Promise<string> {
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 beforeEach(() => {
+  read.out = false;
+  read.failure = undefined;
   SETTINGS_STATE.topic = null;
   SETTINGS_STATE.q = "";
   SETTINGS_STATE.modifs.clear();
@@ -58,6 +64,37 @@ describe("the card « Classement des releases »", () => {
 
     expect(card).toContain("data-ranking-editor");
     expect(card).not.toContain("data-profile");
+  });
+});
+
+describe("the settings not read yet", () => {
+  it("are said to be under way, not left out of the list without a word", async () => {
+    expect(await page()).not.toContain('data-part="surface/reading"');
+    read.out = true;
+
+    expect(await page()).toContain('data-part="surface/reading"');
+  });
+
+  it("are no topic that does not exist, nor a search that found nothing", async () => {
+    read.out = true;
+    SETTINGS_STATE.topic = "identite";
+    const topic = await page();
+    expect(topic).toContain('data-part="surface/reading"');
+    expect(topic).not.toContain('data-part="empty-state"');
+
+    SETTINGS_STATE.topic = null;
+    SETTINGS_STATE.q = "tmdb";
+    const search = await page();
+    expect(search).toContain('data-part="surface/reading"');
+    expect(search).not.toContain('data-part="empty-state"');
+  });
+
+  it("say why they cannot be read, and offer to ask again", async () => {
+    read.failure = { status: 502, title: "Bad Gateway" };
+    const html = await page();
+
+    expect(html).toContain('data-part="surface-error"');
+    expect(html).not.toContain('data-part="surface/reading"');
   });
 });
 

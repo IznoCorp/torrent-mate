@@ -182,6 +182,8 @@ describe("two rights of a role tapped one after the other", () => {
 
 describe("a role deleted, while its write is out", () => {
   it("sends once, and closes its panel with the done word when the answer lands", async () => {
+    // TAPPED IN AN OPEN PANEL, as the panel host counts it: the one the answer closes.
+    (await import("../../lib/panel-opening")).panelOpened();
     net.verbs.get("confirm-role-delete")!("friends");
     net.verbs.get("confirm-role-delete")!("friends");
 

@@ -208,7 +208,8 @@ async def main():
         await page.evaluate(f"()=>window.__panel.produce('setting', {json.dumps(setting('c411'))})")
         await page.wait_for_timeout(ACTED)
         await tap(page, '#sheet[data-open] [role="switch"]')
-        await page.keyboard.press("Escape")
+        # « VALIDER » FILES IT, and closes the panel: a switch turned and left is dropped.
+        await tap(page, '#sheet[data-open] [data-commitsetting]')
         await page.wait_for_timeout(ACTED)
         row = await page.evaluate(ROW, "c411")
         journal.check("the other door: an edit filed from Réglages' panel moves the roster's switch",

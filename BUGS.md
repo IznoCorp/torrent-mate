@@ -51,6 +51,13 @@ Nothing known.
 - Retour from a sheet opened from a panel brings the panel back over a list drawn at its top: the « + » screen left 361 px
   down came back at 0. `webui/design/src/app/scroll-restoration.ts` neither keeps nor restores an offset across a
   panel's entry, even when the screen under it was left meanwhile. Seen in the harness, 2026-12-27.
+- On dev a restart kills the work under way: `torrentmate-supervisor-dev` runs with PM2's default `treekill`, on, where
+  the committed declaration of the preprod's and production's supervisors turns it off, and no committed declaration
+  holds dev's. A running maintenance command, pass or job is settled `killed` and nothing starts it again. The question
+  asked before the restart now names it and says so (`readRestartEffects`); the setting is made by hand on the machine.
+- « Retour » from the creation of a role or of an account drops what was typed without asking: the two forms do not hold
+  their fields as a draft of the screen (`webui/design/src/lib/screen-draft.ts`), as a follow's quality and the ranking
+  do. A provisional password is typed there, and a draft outlives its screen: it must not be kept so. Code, 2026-12-26.
 
 ## 5. Not defects: not built
 

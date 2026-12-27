@@ -14,6 +14,7 @@ import { HELD, read, send } from "./query-client";
 import { failureWords, refusalWords } from "./refusal";
 import { useUiState } from "./store-access";
 import type { Schemas } from "./contract-schemas";
+import { neverHeldWords } from "./unsent-words";
 
 // The follows' own read — the key the acquisition feature reads them under.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
@@ -138,7 +139,7 @@ async function saveOn(client: QueryClient, path: string, body: Record<string, un
     await client.refetchQueries({ queryKey: FOLLOWS_KEY });
     return { kind: "saved", follow: answered as Schemas["Follow"] };
   } catch (failure) {
-    return { kind: "refused", words: refusalWords(failure, "verbs.acquisitionSettings.refused") };
+    return { kind: "refused", words: neverHeldWords(failure, "verbs.acquisitionSettings.refused") };
   }
 }
 

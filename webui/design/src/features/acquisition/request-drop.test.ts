@@ -254,6 +254,8 @@ describe("dropping the request", () => {
   });
 
   it("reads the queue and the follows again, closes the sheet, and says it (mutant: the refetch dropped)", async () => {
+    // TAPPED IN AN OPEN PANEL, as the panel host counts it: the one the answer closes.
+    (await import("../../lib/panel-opening")).panelOpened();
     await confirm();
     expect(invalidated).toEqual([
       { queryKey: ["/api/v1/acquisition/to-handle"] },

@@ -359,7 +359,7 @@
       "numberNotAbove": "This value must be greater than {{minimum}}. Nothing was kept.",
       "numberNotBelow": "This value must stay under {{maximum}}. Nothing was kept.",
       "numberWhole": "This value is a whole number: no decimal. Nothing was kept.",
-      "required": "This setting cannot stay empty: it has no default value. Nothing was kept.",
+      "required": "This setting cannot stay empty. Nothing was kept.",
       "pathRelative": "This path must be absolute: it starts with “/”. Nothing was kept.",
       "scheduleFieldOut": "This schedule is not taken: {{field}} (“{{typed}}”) runs from {{low}} to {{high}}, with a step of at least 1. Nothing was kept.",
       "scheduleNever": "This schedule would never fire: none of the months named has that day. Nothing was kept.",
@@ -1141,7 +1141,9 @@
       "ambiguous": "Several follows carry this title: open the profile from the card of the follow you mean.",
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",
-      "audioSubject": "the audio tracks setting"
+      "audioSubject": "the audio tracks setting",
+      "savedExceptionIdle": "Saved. VOSTFR accepted for this follow: none of its requests is waiting, the next ones will accept it.",
+      "name": "Quality profile"
     },
     "add": {
       "back": "Back",
@@ -2660,7 +2662,7 @@
       "conflictLead": "Version conflict.",
       "conflictReload": "Reload the settings",
       "restartConfirmHeading": "Restart the service?",
-      "restartConfirmBody": "The service stops and starts again. It is unavailable for a few seconds — for every account in the house, not only you, and an acquisition in progress will resume where it stopped.",
+      "restartConfirmBody": "The service stops and starts again. It is unavailable for a few seconds — for every account of the household, not only for you.",
       "restartConfirmGo": "Restart",
       "restartConfirmCancel": "Cancel",
       "restartDone": "Service restarted — the settings are in effect.",
@@ -2687,7 +2689,31 @@
       "restartUnavailable": "The restart cannot be asked from here: it is done on the machine.",
       "restartBar": "Restart needed",
       "restartBarFiles": "To take {{files}} into account.",
-      "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here."
+      "restartBarUnavailable": "To take {{files}} into account. It is done on the machine, not from here.",
+      "restartRuns": {
+        "none": "Nothing is under way: nothing is interrupted.",
+        "unreadLead": "Work under way unknown.",
+        "unread": "The server could not say what is under way: the restart may stop a run, which will not resume by itself.",
+        "command": "“{{name}}”",
+        "dryRun": "{{name}}, dry run",
+        "several": "{{name}}, {{count}} times",
+        "kinds": {
+          "pipeline": "A pipeline run",
+          "rescrape": "A new identification",
+          "acquisition": "An acquisition search",
+          "tunnel": "The filing of a medium",
+          "maintenance": "A maintenance command",
+          "job": "A scheduled job",
+          "cross_seed": "A cross-seed"
+        },
+        "fates": {
+          "stopped": "is under way: the restart stops it, and it does not resume by itself. It will have to be run again.",
+          "unknown": "is under way: the restart may stop it, and it would not resume by itself.",
+          "resumes": "is under way: the restart interrupts it, then it resumes by itself where it was.",
+          "continues": "is under way and goes on through the restart."
+        }
+      },
+      "errorSubject": "the settings"
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -3623,7 +3649,8 @@
       "notSavedToast": "Not saved — {{files}}. {{reason}}",
       "conflictToast": "Not saved — {{files}} changed on disk while you were editing it.",
       "restartToast": "A restart is needed for it to apply.",
-      "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending."
+      "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending.",
+      "namedIn": "{{settings}}, in {{file}}"
     },
     "sort": {
       "title": "Sort the library",

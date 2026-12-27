@@ -22,7 +22,7 @@ import {
 import { bridge, panel, redraw, toast } from "../lib/shell-doors";
 import { store } from "../lib/store-access";
 import { reopenAddressedPanel } from "./addressed-panels";
-import { heldBack } from "./leave-confirm";
+import { heldBack, heldScreen } from "./leave-confirm";
 import { BACK_WINDOW, recordPath, walk } from "./page-switch";
 
 export type LayerRegistration = {
@@ -222,10 +222,12 @@ type NavigationEntry = {
  * Args:
  *     current: The state of the entry the gesture landed on.
  *     direction: `BACK`, `FORWARD` or `GO`.
+ *     left: The path the gesture left, as the address bar held it.
  */
 export function onEngineBack(
   current: unknown,
   direction: "BACK" | "FORWARD" | "GO",
+  left: string,
 ): void {
   // Our own unwind, announced by the caller that issued it. It is not a back
   // gesture, so it is never INTERPRETED — but consuming it is not the whole
@@ -240,6 +242,10 @@ export function onEngineBack(
     if (settle) settle();
     return;
   }
+
+  /* A RETOUR THAT STEPPED OFF A SCREEN with changes unsaved is held, and asks — whatever it landed on. A layer over
+     that screen is not this case: its entry carries the screen's own address. */
+  if (direction === "BACK" && heldScreen(left)) return;
 
   /* A layer first: it is what sits on top, and it is what a back closes. THE
      DIALOG IS THE TOP RUNG (B-229): D1's third tier reads « Transient: no URL,

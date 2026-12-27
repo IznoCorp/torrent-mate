@@ -54,8 +54,8 @@ describe("a refused « Corriger »", () => {
     expect(await refusedCorrection(ANOTHER_ITEM, { status: 409 })).toEqual([GENERIC]);
   });
 
-  it("keeps the generic words for an answer that is no refusal of the correction", async () => {
-    expect(await refusedCorrection(NOTHING_FOUND, { status: 502 })).toEqual([GENERIC]);
+  it("says a server that broke down as such, never as a refusal", async () => {
+    expect(await refusedCorrection(NOTHING_FOUND, { status: 502 })).toEqual([i18next.t("refusals.internal")]);
   });
 });
 

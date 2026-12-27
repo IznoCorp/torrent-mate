@@ -32,6 +32,7 @@ import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../li
 import { HELD, send } from "../../lib/query-client";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { sayWriteHeld } from "../../lib/say-write-failure";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { dialog, panel, screens, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
@@ -281,7 +282,8 @@ function askToDelete(id: string, name: string): void {
  * @param id The role.
  */
 async function deleteRole(client: QueryClient, id: string): Promise<void> {
-  const flown = fly(ROSTER_CHANGE, variantOf("role-delete", id), () => deleted(client, id));
+  const tappedIn = currentPanel();
+  const flown = fly(ROSTER_CHANGE, variantOf("role-delete", id), () => deleted(client, id, tappedIn));
   // « Suppression… » ON THE PANEL STILL OPEN, from the confirmation to the answer; a refusal gives the button back.
   panel?.redraw();
   if ((await flown) !== IN_FLIGHT) panel?.redraw();
@@ -292,11 +294,12 @@ async function deleteRole(client: QueryClient, id: string): Promise<void> {
  *
  * @param client The cache.
  * @param id The role.
+ * @param tappedIn The panel the deletion was asked from.
  */
-async function deleted(client: QueryClient, id: string): Promise<void> {
+async function deleted(client: QueryClient, id: string, tappedIn: number | null): Promise<void> {
   try {
     const answer = await send("DELETE", `/api/v1/roles/${encodeURIComponent(id)}`);
-    panel?.close();
+    closePanelOf(tappedIn);
     if (answer === HELD) return;
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     toast?.show({ message: i18next.t("screens.accounts.roleDelete.done") });

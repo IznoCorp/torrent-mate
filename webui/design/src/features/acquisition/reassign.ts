@@ -17,7 +17,8 @@ import { isOfMedium } from "../../lib/follow-key";
 import { asMediaKind, type MediaKind } from "../../lib/held-identity";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere } from "../../lib/queue";
 import { sendVerb } from "./verb-outcome";
-import { icons, panel, toast } from "../../lib/shell-doors";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
+import { icons, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -197,6 +198,7 @@ export function reassignAction(kind: "follow" | "card", followKey: string, mediu
 export function installReassignVerb(client: QueryClient): void {
   registerVerb("reassign-to", (value, element) => {
     const [kind, , from, to] = value.split(PART);
+    const tappedIn = currentPanel();
     return (async () => {
       // THE ACQUISITION IS NAMED BY ITS MEDIUM'S KEY (K3-G4), the one the chooser carried; an act that
       // carried none is refused, never found again by the title.
@@ -209,7 +211,7 @@ export function installReassignVerb(client: QueryClient): void {
       if (sent.kind === "refused") return void toast?.show({ message: i18next.t("verbs.reassign.refused") });
       const roster = client.getQueryData<Schemas["Roster"]>(accountsQuery.queryKey);
       const name = roster?.accounts.find((one) => one.id === to)?.name ?? to;
-      panel?.close();
+      closePanelOf(tappedIn);
       toast?.show({ message: i18next.t("verbs.reassign.done", { name }) });
       await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
       await client.refetchQueries({ queryKey: ["/api/v1/acquisition/followed"] });
