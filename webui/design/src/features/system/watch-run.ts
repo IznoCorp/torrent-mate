@@ -18,7 +18,7 @@ import { toast } from "../../lib/shell-doors";
 import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 import { heldRights } from "../../lib/account";
 import { checkScope } from "../../lib/check-scope";
-import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
+import { IN_FLIGHT, fly, useFlights } from "../../lib/acts-in-flight";
 
 /** « Vérifier maintenant »'s act: in flight from the tap until the server names the run or refuses. */
 export const WATCH_NOW = "watch-now";
@@ -72,11 +72,36 @@ async function launchTheWatch(refused?: (failure: unknown) => void): Promise<boo
   return true;
 }
 
+/** The outcomes of a run that has not ended. */
+const NOT_ENDED: ReadonlySet<string | null | undefined> = new Set(["queued", "running"]);
+
+/**
+ * Whether the veille this session asked for has not ended: accepted and not read yet, waiting, or running.
+ *
+ * A RUN NOBODY COULD READ holds nothing back: its button would stay busy over a check the screen knows nothing of.
+ *
+ * @param launched What the interface holds about the run it asked for.
+ * @param run The run, once read.
+ * @param unread Whether its read failed.
+ * @returns True while it goes.
+ */
+const stillGoes = (launched: Launched | undefined, run: Pick<RunDetail, "outcome"> | undefined, unread: boolean): boolean =>
+  launched?.runUid !== undefined && (run === undefined ? !unread : NOT_ENDED.has(run.outcome));
+
+/** The same question for a tap, over what the reads hold now. */
+function checkGoes(): boolean {
+  const launched = sharedQueryClient?.getQueryData<Launched>(LAUNCHED);
+  const held = sharedQueryClient?.getQueryState<RunDetail>([HISTORY, launched?.runUid]);
+  return stillGoes(launched, held?.data, held?.status === "error");
+}
+
 // THE ACT ANSWERS WHERE THE FINGER PRESSED (DOIT-4). The message is the
 // verb's, so it says the same from either emitter — a refusal too. A named
 // state launching a veille goes through `watchNow` and raises none.
 registerVerb("watch-now", () => {
   // ONE ASK AT A TIME, drawn busy by the block while it is out: a second press launched a second veille.
+  // AND NONE WHILE ITS CHECK GOES: each press of the button given back at the answer sent the ask again.
+  if (checkGoes()) return;
   void fly(WATCH_NOW, "", () => launchTheWatch(sayWriteFailure)).then((launched) => {
     if (launched === IN_FLIGHT || !launched) return;
     // AN ACCOUNT THAT MAY NOT SEARCH IS TOLD OF A DETECTION, never of a search its tap does not start.
@@ -119,4 +144,17 @@ export function useWatchRun(runUid: string | undefined) {
     queryFn: async () => (await read(`${HISTORY}/${runUid}`)) as RunDetail,
     enabled: runUid !== undefined,
   });
+}
+
+/**
+ * The words of the check's button while it takes no press, for the surfaces that draw it.
+ *
+ * @returns The key of what it says: the ask is out, or its check goes; undefined when a press asks a check.
+ */
+export function useCheckBusy(): "screens.system.watchAsked" | "screens.system.watchRunning" | undefined {
+  const asking = useFlights().has(WATCH_NOW);
+  const launched = useLaunchedWatch();
+  const { data: run, isError: unread } = useWatchRun(launched?.runUid);
+  if (asking) return "screens.system.watchAsked";
+  return stillGoes(launched, run, unread) ? "screens.system.watchRunning" : undefined;
 }

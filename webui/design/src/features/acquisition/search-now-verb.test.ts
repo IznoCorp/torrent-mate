@@ -77,6 +77,15 @@ describe("« chercher maintenant »", () => {
     expect(said).toEqual([i18next.t("verbs.acquisition.searchQueued", { title: "Lucky" })]);
   });
 
+  it("asks one search for two taps, and another once the first was answered", async () => {
+    answer = { queued: true, runUid: "run-1" };
+    verbs.get("sheetprim")?.("Lucky|followed", { dataset: { followKey: "tvdb:1" } });
+    await search();
+    expect(sent).toHaveLength(1);
+    await search();
+    expect(sent).toHaveLength(2);
+  });
+
   it("leaves the result to be read later, from the follow and its releases", async () => {
     answer = { queued: true, runUid: "run-1" };
     await search();
