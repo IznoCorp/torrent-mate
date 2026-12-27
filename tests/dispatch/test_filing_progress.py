@@ -10,7 +10,6 @@ import os
 import shutil
 import subprocess
 import threading
-import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -284,9 +283,9 @@ def test_a_copy_whose_every_byte_is_there_finishes(clock: _Clock) -> None:
 
 
 def test_a_file_is_the_same_whichever_way_its_accents_are_spelt(tmp_path: Path) -> None:
-    """A disk may give back « é » in two characters: what it holds of the film still counts."""
-    composed = _tree(tmp_path / "a", {unicodedata.normalize("NFC", "Été.mkv"): 5})
-    decomposed = _tree(tmp_path / "b", {unicodedata.normalize("NFD", "Été.mkv"): 5})
+    """A disk may give back an accented letter in two characters: what it holds of the film still counts."""
+    composed = _tree(tmp_path / "a", {"Caf\u00e9.mkv": 5})
+    decomposed = _tree(tmp_path / "b", {"Cafe\u0301.mkv": 5})
 
     assert filing_progress._sizes(composed) == filing_progress._sizes(decomposed)
 
