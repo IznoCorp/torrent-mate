@@ -157,7 +157,6 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
  */
 function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> } | null {
   if (sharedQueryClient === undefined) return null;
-  const { title } = target;
   const followed = sharedQueryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
   const follow = followOf(target, followed);
   const held = identityOf(target);
@@ -170,9 +169,11 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   }
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
-  const completeness = completenessQuery(title, follow === undefined ? null : followKeyOf(follow));
-  const followedHere = follow !== undefined;
-  if (followedHere && sharedQueryClient.getQueryData(completeness.queryKey) === undefined) return completeness;
+  // UNDER THE FOLLOW'S OWN TITLE, where the facts and the season block read it.
+  if (follow !== undefined) {
+    const completeness = completenessQuery(follow.title, followKeyOf(follow));
+    if (sharedQueryClient.getQueryData(completeness.queryKey) === undefined) return completeness;
+  }
   // AND THE SHEET, FOR A SERIES THOSE READS GAVE NO SEASON (row 786): its catalogue is what the media screen
   // says of the same series, so the panel reads the same source before it says what is known. Asked of the
   // facts, never re-derived: the note this read feeds and the wait for it stand on one derivation.
@@ -381,6 +382,22 @@ function sharedNeeds(): PanelNeed[] {
 }
 
 /**
+ * Whether the membership a card's panel states is held, for the card as it is served now.
+ *
+ * Args:
+ *     which: What tells the card its address names.
+ *
+ * Returns:
+ *     True when it is held, and when no held answer serves the card: there is then no membership to ask for.
+ */
+function membershipHeld(which: (card: QueueCard) => boolean): boolean {
+  const client = sharedQueryClient;
+  if (client === undefined) return true;
+  const card = heldCardWhere((key) => client.getQueryData(key as unknown[]), which);
+  return card === undefined || client.getQueryData(membershipOf({ title: card.title, own: which, card }).queryKey) !== undefined;
+}
+
+/**
  * A read that lands the card a panel's subject names, and the membership of its medium.
  *
  * THE MEDIUM IS KNOWN ONLY ONCE THE CARD IS SERVED, so the membership read cannot be a fixed need:
@@ -406,8 +423,10 @@ function cardNeed(key: readonly unknown[], which: (card: QueueCard) => boolean):
     },
     // AN ID NO SERVED ANSWER CARRIED YET IS ASKED AGAIN at the next open (the auditor's round 2 on
     // torrent-mate#1416, answer b): a null kept for the session left the card served later unopenable, its title's
-    // membership never asked. A resolved title stands, as every read does until a mutation moves it.
-    staleTime: (query) => (query.state.data === null ? 0 : Infinity),
+    // membership never asked. A resolved title stands, as every read does until a mutation moves it — SO LONG AS THE
+    // MEMBERSHIP OF THE CARD SERVED NOW IS HELD: a card identified since, or retitled, is another medium's question,
+    // and its panel opened no more.
+    staleTime: (query) => (query.state.data === null || !membershipHeld(which) ? 0 : Infinity),
   };
 }
 
@@ -495,15 +514,15 @@ const LIBRARY_LISTING = "/api/v1/library/items";
 
 /** A page of the library listing, as its infinite read holds it. */
 type LibraryListing = {
-  pages?: { items?: { title: string; ids?: Record<string, unknown> | null; kind?: string | null; year?: number | null }[] }[];
+  pages?: { items?: { title: string; ids?: Record<string, string | number> | null; kind?: string | null; year?: number | null }[] }[];
 };
 
 /**
  * The target of a library folder's `dossier:` panel, named by its title — the library serves a folder no id.
  *
- * THE TITLE FALLBACK, AND THE ONLY ONE (auditor, 2026-12-23). A library card that names no medium (no provider
- * ids) addresses `dossier:<title>`, because the contract serves no id for a library folder; a staged card is
- * never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
+ * THE TITLE FALLBACK, AND THE ONLY ONE (auditor, 2026-12-23). A library card that names no medium (no TVDB nor
+ * TMDB id: the card's own test) addresses `dossier:<title>`, because the contract serves no id for a library
+ * folder; a staged card is never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
  * ID (row 704): the card addresses that id and this function is deleted.
  *
  * TWO FOLDERS OF ONE TITLE OPEN NO FOLDER'S PANEL: the title cannot say which one was tapped, and opening the
@@ -523,7 +542,7 @@ function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
   const folders = listings.map((listing) =>
     ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
       .flatMap((page) => page.items ?? [])
-      .filter((row) => row.title === title && row.ids == null));
+      .filter((row) => row.title === title && providerAddress(row.ids) === null));
   const most = Math.max(0, ...folders.map((rows) => rows.length));
   if (most > 1) return "ambiguous";
   const row = folders.find((rows) => rows.length === 1)?.[0];

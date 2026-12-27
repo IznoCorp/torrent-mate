@@ -105,6 +105,23 @@ export function heldIdentity(title: string): CarriedIdentity | null {
 }
 
 /**
+ * Whether a record is of the medium an identity names: it carries that provider's identifier, whatever others it
+ * carries beside it. A kind nobody says, on either side, tells nothing apart.
+ *
+ * Args:
+ *     medium: Anything carrying a medium's identifiers and its kind: a follow, a card, a held record.
+ *     address: The medium's provider, its identifier there, and its kind when known.
+ *
+ * Returns:
+ *     True when the record carries the identifier and the kinds do not differ.
+ */
+export function carriesIdentity(medium: { ids?: Identifiers; kind?: unknown }, address: ProviderAddress): boolean {
+  if (String(medium.ids?.[address.provider] ?? "") !== address.id) return false;
+  const own = asMediaKind(medium.kind);
+  return address.kind === undefined || own === null || own === address.kind;
+}
+
+/**
  * What the cache holds about the medium one identity names.
  *
  * Args:
@@ -114,10 +131,7 @@ export function heldIdentity(title: string): CarriedIdentity | null {
  *     Its title, poster, identifiers and kind, or null when no landed read carries that medium.
  */
 export function heldMedium(address: ProviderAddress): CarriedIdentity | null {
-  for (const held of everyHeld()) {
-    if (String(held.ids[address.provider] ?? "") !== address.id) continue;
-    if (address.kind === undefined || held.kind == null || held.kind === address.kind) return held;
-  }
+  for (const held of everyHeld()) if (carriesIdentity(held, address)) return held;
   return null;
 }
 

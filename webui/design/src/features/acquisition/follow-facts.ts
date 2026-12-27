@@ -362,6 +362,8 @@ function namedByTitleAlone(target: MediumTarget): boolean {
  * The membership read of a panel's medium: by its provider identity wherever the target serves one.
  *
  * A bare title alone is asked of the library's own search (`membershipQuery`): it answers a title, never an act.
+ * THE ADDRESS'S OWN IDENTITY BEFORE ITS FOLLOW'S: the panel's needs asked the membership under the address, and the
+ * follow may put another provider first.
  *
  * Args:
  *     target: What the panel is about.
@@ -370,7 +372,7 @@ function namedByTitleAlone(target: MediumTarget): boolean {
  *     The query, its key the same for the panel's need and for its producer.
  */
 export function membershipOf(target: MediumTarget): ReturnType<typeof membershipQuery> | ReturnType<typeof membershipByRefQuery> {
-  const medium = target.card ?? target.follow ?? target.identity;
+  const medium = target.card ?? target.identity ?? target.follow;
   const ref = medium == null ? null : mediaRefOf(medium.ids, medium.kind);
   return ref === null ? membershipQuery(target.title) : membershipByRefQuery(ref);
 }
@@ -509,8 +511,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS (NE-DOIT-PAS-1): the
   // Médiathèque sheet reads the same answer, so the two cannot disagree. A
   // medium nobody follows keeps the figures its seasons read crosses.
+  // UNDER THE FOLLOW'S OWN TITLE, where the season block reads it and a season's act invalidates it: the library, or
+  // a card, may title the same show otherwise.
   const completeness = isFollowed
-    ? cache.held<FollowCompleteness>(completenessQuery(title, followKeyOf(follow)).queryKey)
+    ? cache.held<FollowCompleteness>(completenessQuery(follow.title, followKeyOf(follow)).queryKey)
     : undefined;
   const seasons = (isFollowed ? completenessHeld(completeness) : seasonsHeld(seasonsAnswer))
     .slice()
@@ -529,6 +533,11 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // the queue serves the medium — one still waiting to be taken has its own ladder, its journey.
   const ladderCard = recovery ?? acquisition ?? arrival ?? subject.card
     ?? everyCard(answer, stagingHeld(cache.held<Staging>(currentStagingQuery().queryKey))).find(subject.own);
+  // THE JOURNEY A DECISION NAMES, where no card does: by the title the panel was addressed under, else by its follow's.
+  const decided = () => {
+    const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
+    return decisionJourneyOf(decisions, title) ?? decisionJourneyOf(decisions, follow.title);
+  };
   const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
   // « RÉSOUDRE » IS THE CARD'S FOOT'S OWN DERIVATION (R43, one card, one behaviour): a card the triage leaves alone
@@ -606,9 +615,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     origin: acquisition
       ? originLine(acquisition) ?? null
       : (follow.requesters?.length ?? 0) > 1 ? originLine({ requesters: follow.requesters }) ?? null : null,
-    // NO CARD: the journey its decision names, read by the medium's title until P3 keys decisions by id.
-    journey: ladderCard !== undefined ? ladderIdOf(ladderCard)
-      : subject.card === undefined ? decisionJourneyOf(cache.held<Decisions>(DECISIONS_QUERY.queryKey), title) : null,
+    // NO CARD: its decision's, read by title until P3 keys decisions by id.
+    journey: ladderCard !== undefined ? ladderIdOf(ladderCard) : subject.card === undefined ? decided() : null,
     acquisitionCard: acquisition,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.
