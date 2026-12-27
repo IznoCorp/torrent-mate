@@ -242,7 +242,7 @@ class TestAQueuedDeletion:
         assert first["act"] == second["act"]
         assert len(_acts(client)) == 1
 
-    @pytest.mark.parametrize("change", ["another_file", "another_video", "another_folder"])
+    @pytest.mark.parametrize("change", ["another_file", "a_subtitle", "another_video", "another_folder"])
     def test_what_changed_since_is_refused_and_nothing_goes(
         self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, change: str
     ) -> None:
@@ -252,6 +252,8 @@ class TestAQueuedDeletion:
             [answer] = _delete(client, _FILM)
         if change == "another_file":
             (shelf.folder / "director notes.pdf").write_bytes(b"kept by hand")
+        elif change == "a_subtitle":
+            (shelf.folder / "movie.fr.srt").write_bytes(b"1")
         elif change == "another_video":
             (shelf.folder / "other cut.mkv").write_bytes(b"yy")
         else:
@@ -265,6 +267,23 @@ class TestAQueuedDeletion:
         assert (shelf.folder / "movie.mkv").is_file()
         [act] = _acts(client)
         assert (act["outcome"], act["reason"]) == ("refused", "library.folders_changed")
+
+    def test_a_folder_that_cannot_be_compared_is_refused(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, tmp_path: Path
+    ) -> None:
+        """A symlinked folder hides what is there, now as when it was asked: nothing goes."""
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (shelf.folder / "extras").symlink_to(elsewhere, target_is_directory=True)
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+
+        assert _run(client, test_config, answer["act"]) == FAILED_EXIT
+
+        assert (shelf.folder / "movie.mkv").is_file()
+        [act] = _acts(client)
+        assert (act["outcome"], act["reason"]) == ("refused", "library.folder_unreadable")
 
     def test_a_seeding_owed_since_keeps_it(
         self,

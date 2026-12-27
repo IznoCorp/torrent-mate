@@ -165,7 +165,8 @@ class ConfirmedDeletion:
 def _state_of(plan: _DeletionPlan) -> str:
     """Name the state of what a medium's deletion touches, so a later look tells whether it is the same.
 
-    What a scrape writes again (a NFO, an artwork) is no part of it: a file that would be lost for good is.
+    What a scrape writes again (a NFO, an artwork) is no part of it: a file that would be lost for good is, a
+    subtitle among them.
 
     Args:
         plan: What the deletion touches.
@@ -176,7 +177,15 @@ def _state_of(plan: _DeletionPlan) -> str:
     folders = []
     for _root, folder in plan.targets:
         content = read_folder(folder)
-        files = None if content is None else [sorted(content.videos.items()), sorted(content.others)]
+        files = (
+            None
+            if content is None
+            else [
+                sorted(content.videos.items()),
+                sorted(content.subtitles),
+                sorted(content.others),
+            ]
+        )
         folders.append([unicodedata.normalize("NFC", str(folder)), files])
     state = {
         "item": int(plan.item_id),
@@ -750,8 +759,9 @@ class LibraryDeletion:
 
         Raises:
             AppInternalError: ``internal`` when no deletion authority is wired.
-            AppConflict: ``library.folders_changed`` when it is no longer what was confirmed; ``library.locked``
-                while something still holds a folder of it; ``media.ambiguous``. Nothing is deleted.
+            AppConflict: ``library.folders_changed`` when it is no longer what was confirmed;
+                ``library.folder_unreadable`` when that cannot be told; ``library.locked`` while something still
+                holds a folder of it; ``media.ambiguous``. Nothing is deleted.
             AppNotFound: ``media.not_found`` when the library no longer holds it.
             AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``. Nothing is deleted.
         """
@@ -778,7 +788,8 @@ class LibraryDeletion:
             The plan.
 
         Raises:
-            AppConflict: ``library.folders_changed``, or ``media.ambiguous``.
+            AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` when what a folder holds
+                cannot be compared, or ``media.ambiguous``.
             AppNotFound: ``media.not_found``.
             AppUnavailable: ``library.unavailable``.
         """
@@ -786,6 +797,9 @@ class LibraryDeletion:
         if int(plan.item_id) != confirmed.item_id or _state_of(plan) != confirmed.fingerprint:
             log.warning("app.library.delete_confirmed_changed", item_id=plan.item_id)
             raise AppConflict("The folders changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
+        if any(read_folder(folder) is None for _root, folder in plan.targets):
+            # Two unreadable looks are equal and say nothing: what is there may be more than what was shown.
+            raise AppConflict("A folder cannot be read whole.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE)
         return plan
 
     def _required_permit(self) -> DeletePermit:
