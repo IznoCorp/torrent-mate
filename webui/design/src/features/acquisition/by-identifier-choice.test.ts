@@ -39,16 +39,16 @@ vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: {} }), touch: () => undefined, write: () => undefined },
   useUiState: () => ({}),
 }));
-vi.mock("./follow-verbs", () => ({
-  followVerbs: {
-    follow: async (title: string, kind: string, ids: unknown) => {
+// THE REAL FOLLOW VERB RUNS: it is what records an add as out, or kept.
+vi.mock("./queries", () => ({
+  followActions: {
+    all: () => follows,
+    add: async ({ title, kind, ids }: Follow) => {
       followed.push([title, kind, ids]);
       return answered;
     },
   },
-  sayFollowed: (title: string) => void said.push(`already:${title}`),
 }));
-vi.mock("./queries", () => ({ followActions: { all: () => follows } }));
 
 await import("./add-verbs");
 await import("./panel-add");
@@ -173,7 +173,7 @@ describe("« ou ajouter par identifiant »", () => {
     expect(card).not.toContain("data-add=");
     await verbs.get("add")!(positionById(1));
     expect(followed).toEqual([]);
-    expect(said).toEqual(["already:Matrix"]);
+    expect(said).toEqual([i18next.t("verbs.follows.already", { title: "Matrix" })]);
   });
 
   it("goes on offering the series that shares the number of a film already followed", () => {

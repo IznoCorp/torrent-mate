@@ -4116,6 +4116,7 @@
       "forbidden": "“{{title}}”: your role does not give you this right on this follow.",
       "actRefused": "“{{title}}”: the change did not go through.",
       "already": "“{{title}}” is already in your follows: nothing was added.",
+      "underWay": "“{{title}}”: the request has already left, its answer is on its way.",
       "restored": "“{{title}}” is back in your follows.",
       "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone."
     },

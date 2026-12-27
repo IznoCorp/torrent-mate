@@ -4116,6 +4116,7 @@
       "forbidden": "« {{title}} » : votre rôle ne vous donne pas ce droit sur ce suivi.",
       "actRefused": "« {{title}} » : le changement n'a pas abouti.",
       "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
+      "underWay": "« {{title}} » : la demande est déjà partie, la réponse arrive.",
       "restored": "« {{title}} » est de retour dans vos suivis.",
       "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé."
     },
