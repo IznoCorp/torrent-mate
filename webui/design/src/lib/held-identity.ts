@@ -1,14 +1,12 @@
-// WHAT THE CACHE ALREADY KNOWS ABOUT AN ITEM, by the title a surface drew it under.
+// WHAT THE CACHE ALREADY KNOWS ABOUT A MEDIUM, and the identity an act carries.
 //
-// A tap names a TITLE — a card's markup carries nothing else — and the screen it
-// opens is addressed by PROVIDER IDENTITY (DOIT-11). Every card is drawn from a
-// read that landed, and the list schemas declare `ids` and `poster`, so that read
-// already holds the identity the tap needs. The crossing asks the cache, which is
-// literally what the tap knew, rather than a table keyed by title.
+// THE SCREEN OF A MEDIUM IS ADDRESSED BY PROVIDER IDENTITY (DOIT-11), and so is every act on it: a card, a
+// poster, a panel's button carry the identity their row was drawn with (`identityTarget`). Two media may share a
+// title, so a title is never made into an identity where the row serves one.
 //
-// IT NAMES NO SUBJECT. It walks every cached answer for an object whose title is
-// the one asked and which carries identifiers, and takes the first: the frame
-// does not know which list the item came from, and must not.
+// WHAT STILL HOLDS A TITLE ALONE (a release screen's address, a key asked for a typed title) asks the cache here,
+// and is answered only where every medium of that title held is the same one. It names no subject: it walks every
+// cached answer, whichever list the item came from.
 import type { CarriedIdentity } from "./navigation-entry";
 import { sharedQueryClient } from "./query-client";
 
@@ -19,30 +17,24 @@ import { sharedQueryClient } from "./query-client";
 const DEPTH = 3;
 
 /**
- * Finds the first object under a value that is the titled item and carries ids.
+ * Every record of a cached answer that names a medium and carries its identifiers.
  *
  * Args:
  *     value: A cached answer, or a part of one.
- *     title: The title asked, NFC-normalised.
  *     depth: How many more levels may be walked.
  *
- * Returns:
- *     What that object knows, or null.
+ * Yields:
+ *     What each record knows of its medium.
  */
-function found(value: unknown, title: string, depth: number): CarriedIdentity | null {
-  if (value === null || typeof value !== "object" || depth < 0) return null;
+function* identified(value: unknown, depth: number): Generator<CarriedIdentity> {
+  if (value === null || typeof value !== "object" || depth < 0) return;
   const candidates = Array.isArray(value) ? value : [value];
   for (const candidate of candidates) {
     if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) continue;
     const record = candidate as Record<string, unknown>;
     const named = record.t ?? record.title;
-    if (
-      typeof named === "string" &&
-      named.normalize("NFC") === title &&
-      record.ids !== null &&
-      typeof record.ids === "object"
-    ) {
-      return {
+    if (typeof named === "string" && record.ids !== null && typeof record.ids === "object") {
+      yield {
         title: named,
         poster: typeof record.poster === "string" ? record.poster : null,
         ids: record.ids as CarriedIdentity["ids"],
@@ -52,32 +44,79 @@ function found(value: unknown, title: string, depth: number): CarriedIdentity | 
   }
   for (const candidate of candidates) {
     if (candidate === null || typeof candidate !== "object") continue;
-    for (const held of Object.values(candidate as Record<string, unknown>)) {
-      if (held === null || typeof held !== "object") continue;
-      const match = found(held, title, depth - 1);
-      if (match !== null) return match;
-    }
+    for (const held of Object.values(candidate as Record<string, unknown>)) yield* identified(held, depth - 1);
   }
-  return null;
 }
 
 /**
- * What the cache holds about the item drawn under one title.
+ * Every medium the landed reads carry, in the order they are held.
+ *
+ * Yields:
+ *     What each record knows of its medium; one medium comes once per read that lists it.
+ */
+function* everyHeld(): Generator<CarriedIdentity> {
+  for (const query of sharedQueryClient?.getQueryCache().getAll() ?? []) yield* identified(query.state.data, DEPTH);
+}
+
+/** Provider identifiers, as a record serves them. */
+type Identifiers = Readonly<Record<string, number | string | null | undefined>> | null | undefined;
+
+/**
+ * Whether two records are known to be of two media: a provider numbers them apart, or one is a film and the other
+ * a show. Two records that share no provider say nothing of it.
+ *
+ * Args:
+ *     left: One record's identifiers and kind.
+ *     right: The other's.
+ *
+ * Returns:
+ *     True when they cannot be one medium.
+ */
+export function differentMedia(
+  left: { ids?: Identifiers; kind?: unknown }, right: { ids?: Identifiers; kind?: unknown },
+): boolean {
+  const [one, other] = [asMediaKind(left.kind), asMediaKind(right.kind)];
+  if (one !== null && other !== null && one !== other) return true;
+  return Object.entries(left.ids ?? {}).some(([provider, id]) => {
+    const theirs = right.ids?.[provider];
+    return id != null && theirs != null && String(id) !== String(theirs);
+  });
+}
+
+/**
+ * What the cache holds about the one medium of a title.
  *
  * Args:
  *     title: The title a surface drew the item under.
  *
  * Returns:
- *     Its title, poster, identifiers and kind, or null when no landed read carries an
- *     item of that title with identifiers — §11's explicit case, a medium
- *     nobody has identified.
+ *     Its title, poster, identifiers and kind, or null when no landed read
+ *     carries that title with identifiers, and when two media held share it: the title cannot say which.
  */
 export function heldIdentity(title: string): CarriedIdentity | null {
-  if (sharedQueryClient === undefined) return null;
   const asked = title.normalize("NFC");
-  for (const query of sharedQueryClient.getQueryCache().getAll()) {
-    const match = found(query.state.data, asked, DEPTH);
-    if (match !== null) return match;
+  let match: CarriedIdentity | null = null;
+  for (const held of everyHeld()) {
+    if (held.title.normalize("NFC") !== asked) continue;
+    if (match === null) match = held;
+    else if (differentMedia(match, held)) return null;
+  }
+  return match;
+}
+
+/**
+ * What the cache holds about the medium one identity names.
+ *
+ * Args:
+ *     address: The medium's provider, its identifier there, and its kind when known.
+ *
+ * Returns:
+ *     Its title, poster, identifiers and kind, or null when no landed read carries that medium.
+ */
+export function heldMedium(address: ProviderAddress): CarriedIdentity | null {
+  for (const held of everyHeld()) {
+    if (String(held.ids[address.provider] ?? "") !== address.id) continue;
+    if (address.kind === undefined || held.kind == null || held.kind === address.kind) return held;
   }
   return null;
 }
@@ -151,6 +190,33 @@ export function identityTarget(
   const address = providerAddress(ids, kind);
   if (address === null) return {};
   return { provider: address.provider, "provider-id": address.id, ...(address.kind === undefined ? {} : { kind: address.kind }) };
+}
+
+/**
+ * The same identity written as an element's own attributes.
+ *
+ * @param ids The provider identifiers, when there are any.
+ * @param kind What the medium is, when the record the ids came from says it.
+ * @returns `data-provider`, `data-provider-id` and `data-kind`, or none where the medium names no provider.
+ */
+export function identityAttributes(
+  ids: Record<string, number | string> | null | undefined, kind?: unknown,
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(identityTarget(ids, kind)).map(([name, value]) => [`data-${name}`, value]));
+}
+
+/**
+ * The identity an element carries, as `identityAttributes` wrote it.
+ *
+ * @param element The element tapped.
+ * @returns The medium's address, or null when the element names no provider.
+ */
+export function identityOn(element: Element | null | undefined): ProviderAddress | null {
+  const provider = element?.getAttribute?.("data-provider");
+  const id = element?.getAttribute?.("data-provider-id");
+  if (!provider || !id) return null;
+  const kind = asMediaKind(element?.getAttribute("data-kind"));
+  return { provider, id, ...(kind === null ? {} : { kind }) };
 }
 
 /**

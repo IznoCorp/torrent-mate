@@ -44,7 +44,9 @@ describe("the follow panel's doors", () => {
   });
 
   it("asks the rescrape with the medium's provider, identifier and kind beside the title", () => {
-    expect(targetOf("rescrape", { inLibrary: true })).toEqual({
+    expect(targetOf("rescrape", {
+      inLibrary: true, hasSheet: true, sheetTarget: { provider: "tvdb", "provider-id": "424242", kind: "show" },
+    })).toEqual({
       rescrape: TITLE, provider: "tvdb", "provider-id": "424242", kind: "show",
     });
   });

@@ -47,7 +47,7 @@ A_RUN = "tap:[data-run]"
 # the newest row is a maintenance command that left nothing. The seeded newest pipeline passage counts a medium blocked.
 A_RUN_THAT_LEFT = 'tap:[data-run="2b598104071b470fb27ea0dd2c357a0f"]'
 A_RUBRIC = 'tap:[data-part="topic"][data-topic="rangement"]'
-SILO_PANEL = "tap:#view [data-panel='media:Silo']"
+SILO_PANEL = "tap:#view [data-part='card']:has([data-mediasheet='Silo']) [data-panel^='media:']"
 ADD_ACTION = 'tap:[data-part="shell/add-action"]'
 
 # A ratio deferral no seed carries at rest, posed the way `acq-card-deferred-ratio`

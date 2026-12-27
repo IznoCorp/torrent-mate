@@ -14,7 +14,7 @@ import {
   type CarriedIdentity,
   type LayerRecord,
 } from "../lib/navigation-entry";
-import { heldIdentity, kindSearch, providerAddress } from "../lib/held-identity";
+import { kindSearch, providerAddress } from "../lib/held-identity";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { go } from "../lib/navigate";
 import { firstStuckFolder } from "../lib/queue";
@@ -52,9 +52,8 @@ type Bridge = {
 // string — normalisation and encoding are this file's job, not the caller's.
 type Screens = {
   profile: (title: string) => void;
-  // The media sheet — the centre of the product. `title` crosses as a plain
-  // string here too; `carried` is what the caller knows of the item when it
-  // knows it, and the cache is asked otherwise.
+  // The media sheet — the centre of the product. `carried` is what the tapped
+  // item knows of its medium, its identity first; without one there is no sheet.
   mediaSheet: (title: string, carried?: CarriedIdentity) => void;
   // The release-choice screen — same `title`-crosses-as-a-plain-string
   // contract as `mediaSheet`/`profile` above. Unlike them, it also writes
@@ -250,20 +249,18 @@ fillScreensDoor({
       { to: "/quality/$name", params: { name: title.normalize("NFC") } },
       leavePanel,
     ),
-  // The sheet is addressed by PROVIDER ID (DOIT-11), and a tap holds a title,
-  // so the crossing happens here — the seam, which is where every other
-  // title-to-address translation already happens. WHAT THE TAP KNEW is the
-  // item the card was drawn from, and the cache holds it: its identity gives
-  // the address, and its title, poster and identity travel on the entry, so the
-  // screen draws them on its first frame while its own read is out.
+  // The sheet is addressed by PROVIDER ID (DOIT-11), the one the tapped item
+  // carries: its title, poster and identity travel on the entry, so the screen
+  // draws them on its first frame while its own read is out. A title is never
+  // crossed to an identity here: two media may share it, and the first one held
+  // was the sheet opened.
   //
   // §11's single exception is honoured rather than worked around: a medium with
-  // no provider id has NO sheet, and the surface must lead to the resolution
-  // instead of to a dead link.
+  // no provider id has NO sheet, and the surface must lead to ITS resolution,
+  // never to a dead link nor to another folder's.
   mediaSheet: (title: string, carried?: CarriedIdentity) => {
-    const known = carried ?? heldIdentity(title.normalize("NFC"));
-    const ids = providerAddress(known?.ids, known?.kind);
-    if (!known || !ids) return screens.resolution();
+    const ids = providerAddress(carried?.ids, carried?.kind);
+    if (!carried || !ids) return screens.resolution(title);
     // THE PANEL LEAVES INSIDE THE COMMIT, so the transition captures it OPEN
     // and its departure has something to draw.
     //
@@ -287,7 +284,7 @@ fillScreensDoor({
         // THE KIND RIDES THE ADDRESS (row 533): `?kind=` is what keeps a film's
         // link from answering the TV show that shares its TMDB number.
         search: kindSearch(ids),
-        state: carryingState(known),
+        state: carryingState(carried),
       },
       leavePanel,
     );

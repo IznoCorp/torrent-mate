@@ -92,6 +92,35 @@ OFFSET = 300
 TOLERANCE = 12
 
 
+# The list under the panel, and whether the panel stands over it.
+UNDER_PANEL = """(port) => ({
+  open: !!document.querySelector('#sheet')?.hasAttribute('data-open'),
+  at: document.querySelector(port)?.scrollTop ?? -1,
+  where: location.pathname + location.search})"""
+
+# The first element of a selector a finger can reach as it stands, with no scroll.
+REACHED = """(selector) => {
+  for (const one of document.querySelectorAll(selector)) {
+    const box = one.getBoundingClientRect();
+    const at = {x: box.left + box.width / 2, y: box.top + box.height / 2};
+    const hit = box.width > 0 && document.elementFromPoint(at.x, at.y);
+    if (hit && (hit === one || one.contains(hit))) return at;
+  }
+  return null;}"""
+
+
+async def tap(page, selector):
+    """Taps the first element of a selector that stands under a finger, the list left where it is.
+
+    Args:
+        page: The page.
+        selector: Where to look.
+    """
+    at = await page.evaluate(REACHED, selector)
+    if at is not None:
+        await page.touchscreen.tap(at["x"], at["y"])
+
+
 async def walk_a_page(page):
     """Scrolls a page, leaves it for a side-menu page, and comes back.
 
@@ -286,6 +315,42 @@ async def hold(journal):
                 f"{on_screen['reached']} — this half worked before B-140's "
                 "repair, and a repair that traded one port for the other would "
                 "pass every hold above and fail here")
+
+        # A LIST LEFT FROM A PANEL (2026-12-27): the sheet's entry stands on the panel's, and Retour lands on that one.
+        # The « + » screen left 361 px down came back at 0 under its panel.
+        await page.evaluate("()=>window.__go('acq-add-results')")
+        await page.evaluate("()=>window.__mocks.quiet()")
+        await page.wait_for_timeout(500)
+        left = await page.evaluate("""async ({ port, offset }) => {
+            const scroller = document.querySelector(port);
+            if (!scroller) return null;
+            scroller.scrollTop = Math.min(offset, scroller.scrollHeight - scroller.clientHeight);
+            await new Promise((r) => setTimeout(r, 200));
+            return scroller.scrollTop;}""", {"port": SCREEN_PORT, "offset": OFFSET})
+        await tap(page, '[data-region="screen-add/body"] [data-panel^="add:"]')
+        await page.wait_for_timeout(1100)
+        await tap(page, "#sheetin [data-mediasheet]")
+        await page.wait_for_timeout(1100)
+        away = await page.evaluate("()=>location.pathname")
+        await page.evaluate("()=>window.__bridge.back()")
+        await page.evaluate("()=>window.__mocks.quiet()")
+        await page.wait_for_timeout(1100)
+        back = await page.evaluate(UNDER_PANEL, SCREEN_PORT)
+        await page.evaluate("()=>window.__bridge.back()")
+        await page.wait_for_timeout(900)
+        closed = await page.evaluate(UNDER_PANEL, SCREEN_PORT)
+        journal.check(
+            "« Voir la fiche » of a scrolled list's panel really opened a sheet",
+            left is not None and left >= OFFSET / 2 and away.startswith("/media/"),
+            f"left at {left}, on {away!r}")
+        journal.check(
+            "Retour from that sheet gives the panel back over the list WHERE IT WAS LEFT",
+            back["open"] and left is not None and abs(back["at"] - left) <= TOLERANCE,
+            f"left at {left}, came back to {back}")
+        journal.check(
+            "and the list stays there once the panel is closed",
+            not closed["open"] and left is not None and abs(closed["at"] - left) <= TOLERANCE,
+            f"left at {left}, then {closed}")
 
         # A LAYER IS NOT A PAGE. Scrolling with one open, then closing it, must
         # leave the offset exactly where the operator put it.

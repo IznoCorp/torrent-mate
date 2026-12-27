@@ -12,6 +12,8 @@ import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { libraryCardMarkup } from "./card-markup";
 import { tileMarkup } from "../../ui/tile";
 import { Markup } from "../../ui/markup";
+import { identityAttributes } from "../../lib/held-identity";
+import { mediumAddress } from "../../lib/medium-address";
 import { heldOverTotal } from "../../lib/season-rows";
 
 /**
@@ -111,7 +113,10 @@ export function IncompleteLens({ rows }: {
                 // The sheet first: the registry answers the first registered
                 // key in attribute order, and a tap opens the medium while the
                 // long press opens its panel.
-                attributes: { "data-mediasheet": show.title, "data-panel": `media:${show.title}` },
+                attributes: {
+                  "data-mediasheet": show.title, ...identityAttributes(show.ids, show.kind),
+                  "data-panel": mediumAddress(show.title, show),
+                },
               }),
             ).join("")}
         />
@@ -126,6 +131,7 @@ export function IncompleteLens({ rows }: {
                 chip: { tone: "warning", text: t("screens.library.incompleteChip") },
                 poster: show.poster,
                 ids: show.ids,
+                kind: show.kind,
               }),
             ).join("")}
         />

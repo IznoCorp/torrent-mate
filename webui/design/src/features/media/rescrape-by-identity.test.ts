@@ -2,7 +2,8 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. Two media share one title; the cache answers the title with the FIRST of them
 // (`heldIdentity`), and the panel was opened on the second. The verb read the title alone and asked the first
-// medium's rescrape. The address asked is read off the wire.
+// medium's rescrape. The address asked is read off the wire. An act that carries no identity asks nothing: it
+// asked the first medium held under its title.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
@@ -21,15 +22,13 @@ vi.mock("../../app/popover-host", () => ({ popover: undefined }));
 vi.mock("./popover-episode", () => ({ episodeSaying: () => null }));
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
+  // WHAT THE LISTS HOLD: the first of two media of one title.
+  sharedQueryClient: { getQueryCache: () => ({ getAll: () => [{ state: { data: {
+    items: [{ title: "Invented Twin", poster: "first.jpg", ids: { tmdb: 1001 }, kind: "movie" }] } } }] }) },
   send: async (_method: string, path: string) => {
     world.asked.push(path);
     return { queued: true };
   },
-}));
-// THE FIRST MEDIUM OF THE TITLE is what the cache answers a title with.
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ title: TITLE, poster: "first.jpg", ids: { tmdb: "1001" }, kind: "movie" }),
 }));
 
 const TITLE = "Invented Twin";
@@ -58,9 +57,9 @@ describe("the follow panel's rescrape", () => {
     expect(world.asked).toEqual(["/api/v1/media/tvdb/2002/rescrape?kind=show"]);
   });
 
-  it("still asks by the title's held identity for an act that carries none", async () => {
+  it("asks nothing for an act that carries none: a title names no medium", async () => {
     await rescrape(button({}));
-    expect(world.asked).toEqual(["/api/v1/media/tmdb/1001/rescrape?kind=movie"]);
+    expect(world.asked).toEqual([]);
   });
 });
 
@@ -76,5 +75,10 @@ describe("a sheet opened by the identity its act carries", () => {
 
   it.each([["2002", "movie"], ["1001", "show"]])("never lends it another's (%s, %s)", (id, kind) => {
     expect(open(id, kind)).toEqual([TITLE, { title: TITLE, poster: null, ids: { tmdb: id }, kind }]);
+  });
+
+  it("carries nothing for an act that names no identity, so that no sheet is guessed", () => {
+    world.verbs.get("mediasheet")?.(TITLE, button({}));
+    expect(world.sheets.at(-1)).toEqual([TITLE]);
   });
 });

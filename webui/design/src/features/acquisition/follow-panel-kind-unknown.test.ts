@@ -25,6 +25,8 @@ vi.mock("../../lib/store-access", () => ({
 vi.mock("../../lib/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/queue")>()),
   queueKey: (scenario: string) => ["queue", scenario],
+  heldCardWhere: (held: PanelCache["held"], which: (one: QueueCard) => boolean) =>
+    held<{ blocked: QueueCard[] }>(["queue", ""])?.blocked.find(which),
   queueNow: () => ({ takeable: [], blocked: [], stuck: [], moving: [], settled: [], inFlight: [] }),
 }));
 vi.mock("../../lib/held-identity", async (importOriginal) => ({

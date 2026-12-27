@@ -136,7 +136,7 @@ export function seedKeyOf(element: Element): string {
     kind === "journey" ? (one) => one.journeyId === id
       : kind === "acquisition" ? (one) => one.acquisitionId === id
         : kind === "dossier" ? (one) => one.mediaId === id
-          : kind === "media" ? (one) => one.title === id
+          : kind === "media" ? (one) => cardBodyAddress(one) === address
             : null;
   const held = <Result,>(key: readonly unknown[]) => sharedQueryClient?.getQueryData<Result>(key as unknown[]);
   const served = which === null ? undefined : heldCardWhere(held, which);

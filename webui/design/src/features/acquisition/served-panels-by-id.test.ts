@@ -14,7 +14,7 @@ import i18next from "../../lib/unit-words";
 import type { QueueCard } from "../../lib/engine-queue";
 import { holderFor, needsFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { queueKey, stagingKey } from "../../lib/queue";
-import { membershipQuery } from "../../lib/membership";
+import { membershipByRefQuery } from "../../lib/membership";
 import { followsQuery, incompleteShowsQuery } from "./queries";
 import { mediumCardMarkup } from "./card-markup";
 import { followFacts } from "./follow-facts";
@@ -66,13 +66,18 @@ const waiting = {
 } as unknown as QueueCard;
 const searchingFollow = { title: SEARCHING, kind: "movie", status: "pending", year: 2026, ids: { tmdb: 3 }, poster: null };
 
+/** The membership read of one medium, by its identity: the title is two shows'. */
+const membershipKey = (provider: "tvdb" | "tmdb", providerId: string) =>
+  membershipByRefQuery({ provider, providerId }).queryKey;
+
 /** What the cache holds: the cards in the queue, the follows, no title in the library. */
 const answers = new Map<string, unknown>([
   [JSON.stringify(queueKey("")), { takeable: [waiting], inFlight: [flying], blocked: [], arrivals: [filed] }],
   [JSON.stringify(stagingKey("")), { stuck: [], moving: [], settled: [] }],
   [JSON.stringify(followsQuery().queryKey), [follow, searchingFollow]],
-  [JSON.stringify(membershipQuery(TITLE).queryKey), { inLibrary: false, kind: "show" }],
-  [JSON.stringify(membershipQuery(SEARCHING).queryKey), { inLibrary: false, kind: "movie" }],
+  [JSON.stringify(membershipKey("tvdb", "1")), { inLibrary: false, kind: "show" }],
+  [JSON.stringify(membershipKey("tvdb", "2")), { inLibrary: false, kind: "show" }],
+  [JSON.stringify(membershipKey("tmdb", "3")), { inLibrary: false, kind: "movie" }],
   [JSON.stringify(incompleteShowsQuery.queryKey), []],
 ]);
 const cache = { held: (key: readonly unknown[]) => answers.get(JSON.stringify(key)) } as unknown as PanelCache;
@@ -252,7 +257,7 @@ describe("a card's tunnel closing under its open panel", () => {
       [queueKey(""), { takeable: [], inFlight: [], blocked: [closedNow], arrivals: [] }],
       [stagingKey(""), { stuck: [], moving: [], settled: [] }],
       [followsQuery().queryKey, [follow]],
-      [membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "show" }],
+      [membershipKey("tvdb", "2"), { inLibrary: false, kind: "show" }],
       [incompleteShowsQuery.queryKey, []],
     ]);
     expect(followFacts(target, after)?.closure).toBe(TITLE);
@@ -266,7 +271,7 @@ describe("an acquiring follow with no journey held", () => {
     const acquiring = { ...follow, status: "acquiring" };
     const reads = cacheOf([
       [followsQuery().queryKey, [acquiring]],
-      [membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "show" }],
+      [membershipKey("tvdb", "2"), { inLibrary: false, kind: "show" }],
       [incompleteShowsQuery.queryKey, []],
     ]);
     const acts = targets(producerFor("follow")?.("tvdb:2", reads) ?? null);
@@ -297,7 +302,7 @@ describe("a follow whose one card stands in staging", () => {
       [queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] }],
       [stagingKey(""), { stuck: [], moving: [], settled: [stagedCard] }],
       [followsQuery().queryKey, [{ ...follow, status: "acquiring" }]],
-      [membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "show" }],
+      [membershipKey("tvdb", "2"), { inLibrary: false, kind: "show" }],
       [incompleteShowsQuery.queryKey, []],
     ]);
     const journeys = targets(producerFor("follow")?.("tvdb:2", reads) ?? null)
@@ -331,7 +336,7 @@ describe("two cards of one acquisition, a closed tunnel served first", () => {
     [queueKey(""), { takeable: [waiting], inFlight: [], blocked: [], arrivals: [closed] }],
     [stagingKey(""), { stuck: [], moving: [], settled: [] }],
     [followsQuery().queryKey, [searchingFollow]],
-    [membershipQuery(SEARCHING).queryKey, { inLibrary: false, kind: "movie" }],
+    [membershipKey("tmdb", "3"), { inLibrary: false, kind: "movie" }],
     [incompleteShowsQuery.queryKey, []],
   ]);
 

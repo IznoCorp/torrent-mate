@@ -8,7 +8,7 @@ RE-AIMED: the incomplete shows are the served answer in the query cache
 
 THE PREMISE THIS RULE REFUSES was written in the code as a comment: « the panel
 is only ever drawn for [a follow] ». It was false. A card in the library's
-« Incomplets » lens carries `data-panel="media:<title>"`, the engine's
+« Incomplets » lens carries `data-panel="media:<kind>:<provider>:<id>"`, the engine's
 delegation discards the genre and produces the FOLLOW panel for any title, and
 `followFacts` synthesises a record for an incomplete show. So the follow panel's
 season grab was reachable, with one tap, for a medium nobody follows — and its
@@ -155,7 +155,7 @@ EXPECTED_SUBJECTS = {"Les Animaniacs", "Les aventures de Tintin"}
 PANEL = "panel"
 SHEET = "sheet"
 REACHED_BY = {
-    PANEL: ("card/body", "data-panel", "media:{title}", "#sheetin"),
+    PANEL: ("card/body", "data-panel", "{title}", "#sheetin"),
     SHEET: ("card/poster", "data-mediasheet", "{title}", '[data-region="screen-media/body"]'),
 }
 
@@ -244,10 +244,13 @@ async def close_the_message(page, journal, where):
                   "before a finger aims at anything",
                   gone["gone"], str(gone))
 
-# WHAT A TAP AT THE ELEMENT'S CENTRE WOULD HIT, after bringing it into view.
+# WHAT A TAP AT THE ELEMENT'S CENTRE WOULD HIT, after bringing it into view. A card's body names its medium by its
+# identity, so it is found by the title its poster carries.
 AIM = """([part, attribute, value])=>{
   const target = [...document.querySelectorAll(`[data-part="${part}"]`)].find(
-    (one) => one.getAttribute(attribute) === value);
+    (one) => (attribute === "data-panel"
+      ? one.closest('[data-part="card"]')?.querySelector('[data-mediasheet]')?.dataset.mediasheet
+      : one.getAttribute(attribute)) === value);
   if (!target) return {found: false};
   target.scrollIntoView({block: "center"});
   const box = target.getBoundingClientRect();

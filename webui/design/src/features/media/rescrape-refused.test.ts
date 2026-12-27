@@ -8,13 +8,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
 const world = vi.hoisted(() => ({
-  verbs: new Map<string, (subject: string) => void>(),
+  verbs: new Map<string, (subject: string, cell?: HTMLElement) => void>(),
   said: [] as string[],
   refusal: null as unknown,
 }));
 
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, act: (subject: string) => void) => world.verbs.set(name, act),
+  registerVerb: (name: string, act: (subject: string, cell?: HTMLElement) => void) => world.verbs.set(name, act),
 }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: {
@@ -31,18 +31,21 @@ vi.mock("../../lib/query-client", () => ({
     throw world.refusal;
   },
 }));
-vi.mock("../../lib/held-identity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ title: TITLE, ids: { tmdb: "9101" }, kind: "movie" }),
-}));
 
 const TITLE = "Invented Film (2031)";
 const { installMediaVerbs } = await import("./media-verbs");
 installMediaVerbs({ refetchQueries: async () => undefined } as never);
 
+/** The act's button, carrying its medium's identity beside the verb. */
+const BUTTON = {
+  getAttribute: (name: string) =>
+    ({ "data-provider": "tmdb", "data-provider-id": "9101", "data-kind": "movie" })[name] ?? null,
+  setAttribute: () => undefined, removeAttribute: () => undefined,
+} as unknown as HTMLElement;
+
 /** Taps « Re-scraper les métadonnées » and lets the refused ask settle. */
 async function rescrape(): Promise<void> {
-  world.verbs.get("rescrape")?.(TITLE);
+  world.verbs.get("rescrape")?.(TITLE, BUTTON);
   await new Promise((settled) => setTimeout(settled, 0));
 }
 

@@ -21,6 +21,8 @@ import { useRights } from "../../lib/account";
 import { actOffered, offeredFeet } from "./act-rights";
 import { FOLLOW_KEY, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
+import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { mediumAddress } from "../../lib/medium-address";
 import {
   STATUS_TONE,
   cadenceSentence,
@@ -223,7 +225,11 @@ export function FollowsTab(): ReactElement {
       // answers the first registered key in ATTRIBUTE order, so `data-panel`
       // written first would make a tap on the tile open the panel the LONG
       // PRESS is for. A tap opens the medium; the press opens its panel.
-      attributes: { "data-mediasheet": follow.title, "data-panel": `media:${follow.title}` },
+      attributes: {
+        ...(providerAddress(follow.ids) === null ? {}
+          : { "data-mediasheet": follow.title, ...identityAttributes(follow.ids, follow.kind) }),
+        "data-panel": mediumAddress(follow.title, follow),
+      },
     });
   };
 
