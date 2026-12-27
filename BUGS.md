@@ -40,12 +40,6 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- **The library's list still gives an NFO's English synopsis** (code). A medium's sheet says the provider's text in
-  the configured language first, but `LibraryItem.overview` (`GET /api/v1/library/items`) is the index's copy of the
-  NFO, English where the medium was scraped before the translation existed. The media sheet shows it for the second
-  before its own read lands. Not a wording fix: nothing stored says which language an NFO's text is in, and the list
-  cannot ask the provider for each row. It takes a stored synopsis per medium in the configured language (a column of
-  `library.db`) and a pass that fills it, one provider request per medium. A rescrape rewrites the NFO of one medium.
 - On dev a restart kills the work under way: `torrentmate-supervisor-dev` runs with PM2's default `treekill`, on, where
   the committed declaration of the preprod's and production's supervisors turns it off, and no committed declaration
   holds dev's. A running maintenance command, pass or job is settled `killed` and nothing starts it again. The question
@@ -53,9 +47,6 @@ Nothing known.
 - « Retour » from the creation of a role or of an account drops what was typed without asking: the two forms do not hold
   their fields as a draft of the screen (`webui/design/src/lib/screen-draft.ts`), as a follow's quality and the ranking
   do. A provisional password is typed there, and a draft outlives its screen: it must not be kept so. Code, 2026-12-26.
-- **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
-  page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
-  which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
 
 ## 5. Not defects: not built
 

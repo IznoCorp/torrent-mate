@@ -104,7 +104,7 @@ class LibraryItem(ContractModel):
     Attributes:
         title: The title the library files it under.
         category: The engine leaf category it is filed under.
-        overview: The NFO's synopsis, or ``None``.
+        overview: The synopsis in the metadata language where one is held, else the NFO's, or ``None``.
         ids: Its provider ids, at least one.
         poster: Its poster's address, or ``None``.
         year: Its year, or ``None``.

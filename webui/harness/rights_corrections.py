@@ -171,7 +171,7 @@ async def main():
         # THE TARGET IS A TEST ACCOUNT, out of the tester's default world: its roster is turned on.
         await page.evaluate("()=>window.__mocks.setTestRoster(true)")
         await sign_in("camille", {"page": "acq", "acqTab": "now", "scen": "loaded"})
-        await panel("reassign", f"card|{MOVED}|{follow_key(MOVED)}")
+        await panel("reassign", f"card:{follow_key(MOVED)}")
         await page.click('#sheet [data-reassign-to$="|household-member-sees-all"]')
         await page.wait_for_timeout(ACTED + SETTLED * 2)
         card = await page.evaluate("(title)=>[...document.querySelectorAll('#view [data-part=\"card\"]')].find((one)=>one.textContent.includes(title))?.textContent || ''", MOVED)

@@ -18,14 +18,14 @@
 // `ui/panel/contract`'s open union, which is not a feature import — invariant 7
 // holds.
 import i18next from "i18next";
-import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { asMediaKind, heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { membershipQuery } from "../../lib/membership";
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
 import { completenessQuery, seasonsQuery } from "../../lib/season-rows";
 import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
-import { followKeyOf } from "../../lib/follow-key";
+import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
@@ -37,6 +37,7 @@ import { requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
+import { mediumAddress, sheetOfSubject, targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
@@ -355,7 +356,7 @@ function followPanel(
           ...(facts.isFollowed && facts.followKey !== null && !(soleRequester(follow, rights) && actOffered("pause", follow, rights))
             ? offeredActs([pause.act], follow, rights) : []),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
-          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", follow.title, facts.followKey) : null,
+          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
         ],
       },
       // Only a film someone FOLLOWS leaves the list once acquired; one the
@@ -414,12 +415,13 @@ function resolvedNeed(key: readonly unknown[], resolve: () => Promise<string | u
  * Args:
  *     key: The follow's key.
  *     followed: The follows held.
+ *     kind: The medium's kind, where the caller knows it: a film and a show can share a key.
  *
  * Returns:
  *     The follow, or undefined where none carries that key.
  */
-function followOfKey(key: string, followed: readonly Follow[] | undefined): Follow | undefined {
-  return followed?.find((one) => followKeyOf(one) === key);
+function followOfKey(key: string, followed: readonly Follow[] | undefined, kind: MediaKind | null = null): Follow | undefined {
+  return followed?.find((one) => isOfMedium(one, key, kind));
 }
 
 /**
@@ -434,7 +436,7 @@ function followOfKey(key: string, followed: readonly Follow[] | undefined): Foll
  */
 function followTarget(key: string, cache: PanelCache): MediumTarget | null {
   const follow = followOfKey(key, cache.held<Follow[]>(followsQuery().queryKey));
-  return follow === undefined ? null : { title: follow.title, follow, own: (card) => followKeyOf(card) === key };
+  return follow === undefined ? null : { title: follow.title, follow, own: (card) => isOfMedium(card, key, asMediaKind(follow.kind)) };
 }
 
 /** The three kinds a card's own panel is addressed by, each with the id it reads off the card. */
@@ -458,7 +460,7 @@ function cardTarget(which: (card: QueueCard) => boolean, cache: PanelCache): Med
   const card = heldCardWhere(cache.held, which);
   if (card === undefined) return null;
   const key = followKeyOf(card);
-  const follow = key === null ? null : followOfKey(key, cache.held<Follow[]>(followsQuery().queryKey)) ?? null;
+  const follow = key === null ? null : followOfKey(key, cache.held<Follow[]>(followsQuery().queryKey), asMediaKind(card.kind)) ?? null;
   // A LIVE CARD'S PANEL IS ITS OWN: the closed tunnel sharing its acquisition's id is no card of it (`liveFirst`).
   const own = card.closure == null ? (one: QueueCard) => which(one) && one.closure == null : which;
   return { title: card.title, card, own, follow };
@@ -567,19 +569,22 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
 }
 
 registerProducer("media", {
-  // A MEDIUM NAMED BY ITS TITLE ALONE — a library card, a follows tile, a card that serves no id — until P3
-  // gives it its kind and provider id. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow, so a
-  // reload reopens it by key; else `media:<title>`, which no typed address reopens.
-  produce: (title, cache) =>
-    followPanel(
-      // THE FOLLOW THE PANEL SHOWS, by its served key: a reload reopens exactly what was drawn.
+  // A MEDIUM A TAP NAMES BY ITS TITLE ALONE — a library card, a follows tile, a card that serves no id — and
+  // an ADDRESS names by its kind and provider id (`medium-address.ts`). ITS ADDRESS IS ITS FOLLOW'S where it
+  // shows a served follow, else its medium's: a reload reopens exactly what was drawn.
+  produce: (subject, cache) => {
+    const target = sheetOfSubject(subject) === null
+      ? titleTarget(subject)
+      : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
+    return target === null ? null : followPanel(
       (facts) => {
         const key = facts.isFollowed ? followKeyOf(facts.follow) : null;
-        return key === null ? "media:" + title : "follow:" + key;
+        return key === null ? mediumAddress(target.title, identityOf(target)) : "follow:" + key;
       },
-      titleTarget(title),
+      target,
       cache,
-    ),
+    );
+  },
   // THE FOLLOWS, AND THE READ THAT CARRIES THE IDENTITY OF A MEDIUM NOBODY
   // FOLLOWS. Without the second, a panel typed onto any page but the
   // Médiathèque waits for an identity nobody asks for: no « Voir la fiche »,
@@ -588,5 +593,15 @@ registerProducer("media", {
   // exact and per subject, so the kind's needs are a function of it — which
   // takes the follow panel out of the boot's prefill by construction, and its
   // first open about any title goes down the deferred path.
-  needs: (title) => [followsQuery(), membershipQuery(title), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds()],
+  // AND THE SHEET OF A MEDIUM NAMED BY ITS IDS, which says its title.
+  needs: (subject) => {
+    const named = sheetOfSubject(subject);
+    return [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
+      ...(named === null ? [membershipQuery(subject)] : [named.sheet, resolvedNeed(["media", subject], async () => {
+        const title = (await sharedQueryClient?.ensureQueryData(named.sheet))?.title;
+        return typeof title === "string" && title !== "" ? title : undefined;
+      })])];
+  },
+  // HELD ONCE ITS SHEET ANSWERS, for an address of ids; a title is held by no address (ruling).
+  holds: (subject, cache) => targetOfSubject(subject, undefined, cache) !== null,
 });

@@ -12,8 +12,10 @@
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { read } from "../../lib/query-client";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
+import { isOfMedium } from "../../lib/follow-key";
+import { asMediaKind, type MediaKind } from "../../lib/held-identity";
+import { currentQueueQuery, currentStagingQuery, heldCardWhere } from "../../lib/queue";
 import { sendVerb } from "./verb-outcome";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { icons, toast } from "../../lib/shell-doors";
@@ -21,14 +23,13 @@ import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { rightsOf } from "../../lib/rights";
-import { accountsQuery, roleLabel } from "../../lib/account";
+import { accountQuery, accountsQuery, heldRights, roleLabel } from "../../lib/account";
 import { heldAcquisition } from "./act-rights";
 import { requesterName } from "./card-markup";
 import { followsQuery } from "./queries";
-import { queueKey } from "../../lib/queue";
+import type { Follow } from "./types";
 
-// What separates the parts of a subject and of a verb's value: a title may
-// carry a colon, never this.
+// What separates the parts of the verb's value: a title may carry a colon, never this.
 const PART = "|";
 
 /**
@@ -87,18 +88,53 @@ export function reassignOffered(cache: PanelCache, title: string): boolean {
   return receivers(roster, heldAcquisition(title).requesters ?? []).length > 0;
 }
 
+/** An acquisition the chooser moves, as the answer that serves it carries it. */
+type Moved = { title: string; requesters?: readonly { id: string; name: string; removed?: boolean }[] };
+
+/** The subject: what is moved, the medium's kind where its card says one, the medium's key. */
+const SUBJECT = /^(follow|card):(?:(movie|show):)?([^:]+:[^:]+)$/;
+
+/**
+ * The acquisition a chooser's subject names, among the served follows and cards.
+ *
+ * BY SERVED IDS, NEVER BY A TITLE (served-state P2): `follow:show:tvdb:1` or `card:movie:tmdb:1`, the kind the move
+ * is sent with, the medium's kind — a film and a show can share a key — and its key. A reload finds the
+ * acquisition again from that alone, and its title is read off what the server serves.
+ *
+ * @param subject `<kind>:<movie|show>:<provider>:<providerId>`, the medium's kind left out where nothing says it.
+ * @param cache What the query cache holds.
+ * @returns The kind, the key and the acquisition, or null where no held answer serves it.
+ */
+function movedOf(subject: string, cache: PanelCache): { kind: "follow" | "card"; key: string; moved: Moved } | null {
+  const named = SUBJECT.exec(subject);
+  if (named === null) return null;
+  const kind = named[1] as "follow" | "card";
+  const medium = (named[2] ?? null) as MediaKind | null;
+  const key = named[3];
+  const follow: Moved | undefined = cache.held<Follow[]>(followsQuery().queryKey)
+    ?.find((one) => isOfMedium(one, key, medium));
+  const card: Moved | undefined = heldCardWhere(cache.held, (one) => isOfMedium(one, key, medium));
+  const [own, other] = kind === "follow" ? [follow, card] : [card, follow];
+  // THE ANSWER THAT NAMES WHO ASKED comes first: a card may serve no requester where its follow does.
+  const moved = [own, other].find((one) => (one?.requesters ?? []).length > 0) ?? own ?? other;
+  return moved === undefined ? null : { kind, key, moved };
+}
+
 /**
  * The chooser's descriptor.
  *
- * @param subject `kind|title|key` — a follow or a card, the acquisition's title, and its medium's key.
+ * @param subject `<kind>:<movie|show>:<provider>:<providerId>` — a follow or a card, by its medium's kind and key.
  * @param cache What the query cache holds.
- * @returns The descriptor, or null while the roster has not landed.
+ * @returns The descriptor, or null while the roster has not landed, and where no held answer serves the acquisition.
  */
 function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
   const roster = cache.held<Schemas["Roster"]>(accountsQuery.queryKey);
-  if (roster === undefined) return null;
-  const [kind, title, key = ""] = subject.split(PART);
-  const requesters = heldAcquisition(title).requesters ?? [];
+  const named = movedOf(subject, cache);
+  // NOTHING FOR AN ACCOUNT THAT MAY MOVE NO REQUEST: an address is typed by anyone, the act is offered to a few.
+  if (roster === undefined || named === null || !heldRights().holds("acquisition.reassign")) return null;
+  const { kind, key } = named;
+  const { title } = named.moved;
+  const requesters = named.moved.requesters ?? [];
   const from = movedOff(requesters);
   const translate = i18next.t.bind(i18next);
   const choices = receivers(roster, requesters);
@@ -122,30 +158,35 @@ function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | nu
   };
 }
 
-// THE ACQUISITION'S REQUESTERS ARE READ FROM THE LISTS, so the chooser waits
-// for them as it waits for the roster: the queue at rest and the follows.
-const queueAtRest = {
-  queryKey: queueKey(""),
-  queryFn: async () => read<Schemas["AcquisitionQueue"]>("/api/v1/acquisition/to-handle"),
-};
+/**
+ * What the chooser reads: the roster, and the lists its acquisition and the requesters of it are served in.
+ *
+ * @returns The reads, under the world in force.
+ */
+const chooserNeeds = () => [accountsQuery, accountQuery, followsQuery(), currentQueueQuery(), currentStagingQuery()];
 
-registerProducer("reassign", { produce: reassignPanel, needs: () => [accountsQuery, queueAtRest, followsQuery()] });
+registerProducer("reassign", {
+  produce: reassignPanel,
+  needs: chooserNeeds,
+  // HELD WHEN A SERVED FOLLOW OR CARD CARRIES THE KEY; reads still out are waited for by the host.
+  holds: (subject, cache) => movedOf(subject, cache) !== null,
+});
 
 /**
  * The act that opens the chooser, for a panel to carry.
  *
  * @param kind A follow or a card.
- * @param title The acquisition, for the words of the chooser.
- * @param followKey The acquisition's medium key (K3-G4), which the move is addressed by; the caller offers
- *   the act only where it holds one.
+ * @param followKey The acquisition's medium key (K3-G4), which the chooser and the move are addressed by; the
+ *   caller offers the act only where it holds one.
+ * @param mediumKind The medium's kind, as its follow or its card serves it.
  * @returns The action.
  */
-export function reassignAction(kind: "follow" | "card", title: string, followKey = "") {
+export function reassignAction(kind: "follow" | "card", followKey: string, mediumKind: string | null | undefined) {
   return {
     text: i18next.t("panels.reassign.act"),
     // THE ACT'S ICON, like its neighbours' (the person: the move is to another account).
     icone: icons.user,
-    target: { panel: ["reassign", [kind, title, followKey].join(PART)].join(":") },
+    target: { panel: ["reassign", kind, asMediaKind(mediumKind), followKey].filter((part) => part !== null).join(":") },
   };
 }
 

@@ -41,24 +41,30 @@ function servedId(kind: string): Opener {
 }
 
 /**
- * The kinds that name a medium's panel — by a served id, or by a title (`media:`) no address reopens until P3.
+ * The kinds that name a medium's panel, each by a served id.
  * One of them refused by a typed address is SAID on the screen (auditor, 2026-12-23): the reader typed or
  * reloaded a medium, and a silent nothing would read as a medium the interface lost.
  */
-const MEDIUM_KINDS: ReadonlySet<string> = new Set(["follow", "journey", "acquisition", "dossier", "ladder", "media"]);
+const MEDIUM_KINDS: ReadonlySet<string> = new Set(["follow", "journey", "acquisition", "dossier", "ladder", "media", "reassign"]);
+
+/** What `media:` carries in an address: a kind, then a provider and its id. */
+const MEDIUM_ID = /^(movie|show):(tvdb|tmdb):[^:]+$/;
 
 const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   /* BY THE ID A SERVED ANSWER CARRIES, never a title (served-state P2, DESIGN § 3.2): a follow by the
      contract's key, a card by its tunnel's, its wanted row's or its staged folder's id, a journey sheet
      by its card's or its decision's. Each feature answers whether it holds that id — and starts the
      read it answers from, so a cold load waits rather than refuses. A title is NOT an id: `follow:Silo`
-     opens nothing, with no compatibility (ruling). A medium named by its title alone (`media:`) is not
-     carried until P3 gives it its kind and provider id. */
+     opens nothing, with no compatibility (ruling). A medium nobody follows is named by its kind and its
+     provider id (`media:show:tvdb:1`), and a reassignment by what it moves, then the medium the same way
+     (`reassign:follow:show:tvdb:1`). */
   follow: servedId("follow"),
   journey: servedId("journey"),
   acquisition: servedId("acquisition"),
   dossier: servedId("dossier"),
   ladder: servedId("ladder"),
+  media: servedId("media"),
+  reassign: servedId("reassign"),
   /* « COMPTES »' TWO PANELS, an account's and a role's: each by the id the roster serves. */
   roster: servedId("roster"),
   role: servedId("role"),
@@ -112,7 +118,9 @@ export function reopenAddressedPanel(
   const separator = asked.panel.indexOf(":");
   const kind = separator > 0 ? asked.panel.slice(0, separator) : "";
   const subject = separator > 0 ? asked.panel.slice(separator + 1) : "";
-  const entry = REOPEN[kind];
+  /* A TITLE IS NO ID, and no read to come makes one of it: `media:<title>`, which a tap inside the application
+     may produce, is refused from an address at once, as a kind the table does not carry. */
+  const entry = kind === "media" && !MEDIUM_ID.test(subject) ? undefined : REOPEN[kind];
   /* NOT YET IS NOT NO, and telling them apart is what a cold load needs. Every
      entry of `REOPEN` answers « does this interface HOLD the subject », and
      those answers come from the query cache — the follows, the acquisitions in
