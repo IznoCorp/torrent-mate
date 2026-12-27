@@ -800,6 +800,7 @@ class MediaIndex:
                     category_id=resolved_id,
                     kind=kind,
                     now_s=now_ts,
+                    disks=disk_configs,
                 )
                 if item_id is None:
                     continue

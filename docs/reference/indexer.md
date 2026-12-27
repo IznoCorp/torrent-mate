@@ -114,14 +114,17 @@ obligations and the trailers read it. When several folders name the same provide
 (`personalscraper/indexer/own_folder.py`):
 
 - the recorded folder stays the medium's own while it is there, or cannot be told gone (its disk is unplugged, its
-  parent does not list);
+  parent does not list). A disk removed from the configuration holds nothing back: a medium recorded there follows
+  its copy on a configured disk;
 - another folder naming the id is recorded beside it as a second folder. It never gives the medium its title, its NFO
   state nor its images;
-- once the recorded folder is gone, the next folder scanned that names the id becomes the medium's own.
+- once the recorded folder is gone, the next folder scanned that names the id becomes the medium's own;
+- a folder whose NFO is corrected to another id is that medium's alone: the first one no longer records it.
 
-A full scan ends by attaching the unlinked files of every recorded folder to their medium
-(`release_linker.link_recorded_folders`): it reads the index alone, no disk and no stream, so the library says an id
-held twice without waiting for an enrich pass.
+A full scan attaches the files of every recorded folder to its medium, those another medium holds included
+(`release_linker.link_recorded_folders`), after its item stage and again after its walk. The deletions take the folders
+holding a medium's files, so a corrected folder's files never stay with the first medium. The step reads the index
+alone, no disk and no stream, so the library says an id held twice without waiting for an enrich pass.
 
 ### Ghost items
 

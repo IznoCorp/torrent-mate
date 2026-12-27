@@ -511,6 +511,9 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
         from personalscraper.indexer.scanner._modes.full import stage_items_pass1  # noqa: PLC0415
 
         stage_items_pass1(conn, config, skipped=state.folders_without_identity)
+        # At once: a walk that freezes or fails would leave a corrected folder's files with the medium it had before,
+        # whose deletion would take the folder.
+        link_recorded_folders(conn)
 
     # Non-video category roots (audiobooks, …) are structurally unlinkable —
     # the item stage never creates a media_item for them, so indexing their

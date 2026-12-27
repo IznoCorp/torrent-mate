@@ -144,7 +144,7 @@ def stage_corrected_folder(
                 label, stays = others[0]
                 # NO FILE IS FORGOTTEN: the row only stops naming the folder it is about to leave.
                 forget_copy_files(db_path, ItemId(owner), [], kept_disk=label, kept_folder=stays)
-        staged = scan_and_stage_dir(conn, scraped, disk, category, kind)
+        staged = scan_and_stage_dir(conn, scraped, disk, category, kind, disks=config.disks)
         # A folder that kept its name keeps its files' rows: the refresh sees nothing moved, so they follow here.
         for file_id, _item_id, path in _files_of(conn, [scraped]) if staged is not None else ():
             relink_after_rename(conn, file_id, path)

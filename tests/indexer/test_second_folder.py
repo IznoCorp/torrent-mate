@@ -6,8 +6,10 @@ whichever folder it read last points them at a copy. A temporary disk and an in-
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -20,12 +22,12 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.duplicates import find_provider_id_duplicates, item_copies
-from personalscraper.indexer.release_linker import find_item_for_path
+from personalscraper.indexer.release_linker import find_item_for_path, link_recorded_folders
 from personalscraper.indexer.repos import disk_repo, item_repo
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.scanner._modes._item_stage import stage_library_items
 from personalscraper.indexer.scanner._modes.enrich import _enrich_one_file
-from personalscraper.indexer.schema import DiskRow
+from personalscraper.indexer.schema import DiskRow, ItemAttributeRow
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _MIGRATIONS = Path(__file__).resolve().parents[2] / "personalscraper" / "indexer" / "migrations"
@@ -124,6 +126,17 @@ class _Library:
         )
         assert result.status == "ok"
 
+    def holds(self, item_id: int) -> set[str]:
+        """The folders whose live files a medium holds: what its deletion takes from the disk.
+
+        Args:
+            item_id: The medium.
+
+        Returns:
+            The folders' names.
+        """
+        return {Path(copy.folder).name for copy in item_copies(self.conn, item_id)}
+
     def own_folder(self) -> list[str]:
         """The folder each medium is recorded in.
 
@@ -132,6 +145,19 @@ class _Library:
         """
         rows = self.conn.execute("SELECT value FROM item_attribute WHERE key = 'dispatch_path' ORDER BY item_id")
         return [Path(row[0]).name for row in rows]
+
+
+def _name(folder: Path, title: str, tvdb: str) -> None:
+    """Correct the identity a show's NFO names.
+
+    Args:
+        folder: The show's folder.
+        title: Its title.
+        tvdb: Its id.
+    """
+    (folder / "tvshow.nfo").write_text(
+        f'<tvshow><title>{title}</title><uniqueid type="tvdb">{tvdb}</uniqueid></tvshow>'
+    )
 
 
 @pytest.fixture
@@ -218,6 +244,7 @@ def test_an_original_on_an_unplugged_disk_stays_the_mediums(library: _Library) -
     )
     library.conn.execute("UPDATE item_attribute SET value = ? WHERE key = 'dispatch_path'", (away,))
     library.conn.execute("UPDATE item_attribute SET value = 'away' WHERE key = 'dispatch_disk'")
+    library.config.disks.append(DiskConfig(id="away", path=Path("/Volumes/Away"), categories=["tv_shows"]))
 
     stage_library_items(library.conn, library.config)
 
@@ -314,3 +341,108 @@ def test_a_folder_given_to_another_medium_is_no_longer_a_second_one(library: _Li
     assert item_repo.second_folders(library.conn) == []
     found = find_item_for_path(library.conn, str(copy / "Saison 01"))
     assert found is not None and found[0] == 2
+
+
+def test_a_corrected_copys_files_leave_the_first_medium(library: _Library) -> None:
+    """The copy's NFO corrected, its files are the new medium's: deleting the first one never takes the folder.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The copy's NFO corrected, its files are the new medium's, and the id is no longer held twice.
+    """
+    copy = _show(library.series, _COPY, (1, 4))
+    library.index()
+    _name(copy, "Southern Lights", "77")
+    library.index()
+
+    assert (library.holds(1), library.holds(2)) == ({_ORIGINAL}, {_COPY})
+    assert find_provider_id_duplicates(library.conn) == []
+
+
+def test_a_corrected_copys_files_leave_even_when_the_walk_fails(
+    library: _Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The item stage gives the folder away before the walk: a walk that freezes leaves no file behind.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A walk that fails after the item stage leaves no file of a corrected folder with the first medium.
+    """
+    copy = _show(library.series, _COPY, (1,))
+    library.index()
+    _name(copy, "Southern Lights", "77")
+
+    def freeze(*_args: object) -> None:
+        """Fail as a frozen disk does."""
+        raise RuntimeError("frozen")
+
+    monkeypatch.setattr("personalscraper.indexer.scanner._run_sequential_walk", freeze)
+    with pytest.raises(RuntimeError, match="frozen"):
+        library.index()
+
+    assert (library.holds(1), library.holds(2)) == ({_ORIGINAL}, {_COPY})
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_corrected_original_leaves_its_medium_to_the_copy(library: _Library, held: bool) -> None:
+    """The original's NFO corrected, its first medium is the copy's alone, whether the new id has a folder or not.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The original's NFO corrected, no medium of the first id records it or holds a file of it.
+    """
+    _show(library.series, _COPY, (1, 4))
+    if held:
+        _show(library.series, "Southern Lights (2025)", (7,), tvdb="77")
+    library.index()
+    _name(library.series / _ORIGINAL, "Southern Lights", "77")
+    library.index()
+
+    by_id = {
+        str(json.loads(row[1])["tvdb"]["series_id"]): int(row[0])
+        for row in library.conn.execute("SELECT id, external_ids_json FROM media_item")
+    }
+    assert set(by_id) == {"4242", "77"}
+    assert library.holds(by_id["4242"]) == {_COPY}
+    own = item_repo.get_attr(library.conn, by_id["4242"], "dispatch_path")
+    assert own is not None and own.value == str(library.series / _COPY)
+    assert library.holds(by_id["77"]) == {_ORIGINAL, *(["Southern Lights (2025)"] if held else [])}
+
+
+def test_a_corrected_folder_is_found_in_either_spelling_of_its_accents(library: _Library) -> None:
+    """The walk may read decomposed the accents the index records composed: the files still follow the folder.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The files of a corrected folder follow it whatever the Unicode form each side is spelled in.
+    """
+    spelled = unicodedata.normalize("NFD", "\u00c9t\u00e9 polaire (2025)")
+    copy = _show(library.series, spelled, (1,))
+    library.index()
+    composed = unicodedata.normalize("NFC", str(copy))
+    other = library.conn.execute(
+        "INSERT INTO media_item (kind, title, title_sort, category_id, external_ids_json, date_created, date_modified)"
+        " VALUES ('show', 'Other', 'Other', 'tv_shows', '{}', 0, 0)"
+    ).lastrowid
+    assert other is not None
+    item_repo.upsert_attr(library.conn, ItemAttributeRow(item_id=other, key="dispatch_path", value=composed))
+
+    assert link_recorded_folders(library.conn) == 3
+    assert library.holds(1) == {_ORIGINAL}
+    assert library.holds(other) == {unicodedata.normalize("NFC", spelled)}
+
+
+def test_a_medium_leaves_a_disk_removed_from_the_configuration(library: _Library, tmp_path: Path) -> None:
+    """A disk retired once its content was copied to another: the media are recorded on the new one.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A folder recorded on a disk removed from the configuration gives way to the medium's copy.
+    """
+    new = tmp_path / "Disk2"
+    shutil.copytree(library.disk, new)
+    shutil.rmtree(library.disk)
+    library.config.disks[:] = [DiskConfig(id="disk2", path=new, categories=["tv_shows"])]
+    stage_library_items(library.conn, library.config)
+
+    recorded = {key: item_repo.get_attr(library.conn, 1, key) for key in ("dispatch_path", "dispatch_disk")}
+    assert {key: one.value for key, one in recorded.items() if one is not None} == {
+        "dispatch_path": str(new / "series" / _ORIGINAL),
+        "dispatch_disk": "disk2",
+    }
+    assert item_repo.second_folders(library.conn) == []

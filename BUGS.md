@@ -28,7 +28,10 @@ A defect the operator or a tester reports enters here the same day, in their wor
 
 ## 1. Can lose a file
 
-Nothing known.
+- **A double folder corrected by hand stays its first medium's until the next full scan.** When two folders hold one id
+  and one's NFO is changed outside the app (MediaElch), the index still lists both under the first medium: deleting that
+  medium before « Indexer la médiathèque » has run takes the corrected folder too. The deletion says how many folders
+  go. A full scan settles it; the deletion does not read the NFO again. Code, 2026-12-27.
 
 ## 2. Can spend his ratio or lie about a seeding obligation
 

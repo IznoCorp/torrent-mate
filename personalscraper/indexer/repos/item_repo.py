@@ -1127,6 +1127,51 @@ def hold_one_id(first: str | None, second: str | None) -> bool:
     return any(theirs.get(provider) == value for provider, value in ours.items())
 
 
+def _ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[int]:
+    """Return every item recording a media folder as its own.
+
+    Args:
+        conn: Open SQLite connection.
+        dispatch_path: The folder, in any spelling.
+
+    Returns:
+        Their ids.
+    """
+    key = dispatch_path_key(dispatch_path)
+    rows = conn.execute(
+        "SELECT item_id, value FROM item_attribute WHERE key = ? AND value LIKE ? ESCAPE '\\'",
+        (_ATTR_DISPATCH_PATH, _like_skeleton(dispatch_path)),
+    ).fetchall()
+    return [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
+
+
+def withdraw_folder(conn: sqlite3.Connection, path: str, item_id: int, external_ids_json: str | None) -> None:
+    """Take a folder back from the other items recording it as their own, when its NFO names another medium than them.
+
+    A folder is one medium's. An item still recording it would keep its files, and deleting that item would delete
+    the folder. The next folder scanned that names the item's id becomes its own. An item whose ids do not contradict
+    the folder's is left as it is.
+
+    Args:
+        conn: Open SQLite connection.
+        path: The folder, in any spelling.
+        item_id: The item the folder is recorded for.
+        external_ids_json: The ids its NFO names.
+    """
+    named = _provider_ids(external_ids_json)
+    for other in _ids_by_dispatch_path(conn, path):
+        row = get_by_id(conn, other) if other != item_id else None
+        if row is None or hold_one_id(row.external_ids_json, external_ids_json):
+            continue
+        if named.keys().isdisjoint(_provider_ids(row.external_ids_json)):
+            continue
+        conn.execute(
+            "DELETE FROM item_attribute WHERE item_id = ? AND key IN (?, ?, ?)",
+            (other, _ATTR_DISPATCH_PATH, _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_NORM_TITLE),
+        )
+        log.info("indexer.item.folder_withdrawn", item_id=other, folder=path, given_to=item_id)
+
+
 def find_id_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> int | None:
     """Return the id of the item that owns a media folder, by its ``dispatch_path``.
 
@@ -1143,13 +1188,7 @@ def find_id_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> in
     Returns:
         The owning ``media_item.id``, or ``None`` when no item carries the path.
     """
-    key = dispatch_path_key(dispatch_path)
-    rows = conn.execute(
-        "SELECT item_id, value FROM item_attribute WHERE key = ? AND value LIKE ? ESCAPE '\\'",
-        (_ATTR_DISPATCH_PATH, _like_skeleton(dispatch_path)),
-    ).fetchall()
-    owners = [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
-    return min(owners) if owners else None
+    return min(_ids_by_dispatch_path(conn, dispatch_path), default=None)
 
 
 def find_by_normalized_name(

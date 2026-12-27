@@ -23,6 +23,7 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree as ET
@@ -215,6 +216,7 @@ def upsert_item_with_attrs(
     issues: list[dict[str, Any]] | None = None,
     *,
     now_s: int | None = None,
+    disks: Sequence[DiskConfig] | None = None,
 ) -> int:
     """Write a media_item row plus its flex attributes and issue set.
 
@@ -243,6 +245,7 @@ def upsert_item_with_attrs(
             to write into ``item_issue``. ``None`` replaces with the empty set.
         now_s: Unix epoch seconds stamped on the row + issue rows; defaults to
             ``int(time.time())``.
+        disks: The configured disks, for :func:`~personalscraper.indexer.own_folder.own_folder_elsewhere`.
 
     Returns:
         PK of the inserted-or-updated ``media_item`` row, or of the medium the folder is a second folder of.
@@ -264,9 +267,10 @@ def upsert_item_with_attrs(
     owner_id = item_repo.find_id_by_dispatch_path(conn, dispatch_path) if dispatch_path else None
     incoming = MediaItemRow(**write_row)
     match = item_repo.match_existing(conn, incoming, existing_id=owner_id, dispatch_path=dispatch_path)
-    if match.row is not None and dispatch_path and own_folder_elsewhere(conn, match.row.id, Path(dispatch_path)):
+    if match.row is not None and dispatch_path and own_folder_elsewhere(conn, match.row.id, Path(dispatch_path), disks):
         if same_medium(match.row, incoming):
             item_repo.record_second_folder(conn, match.row.id, dispatch_path)
+            item_repo.withdraw_folder(conn, dispatch_path, match.row.id, incoming.external_ids_json)
             log.info("indexer.item.second_folder", item_id=match.row.id, folder=dispatch_path)
             return match.row.id
         match = item_repo.ItemMatch(None, "none")
@@ -277,6 +281,8 @@ def upsert_item_with_attrs(
     # media-index, release_linker) can locate the on-disk media directory.
     for key, value in attrs.items():
         item_repo.upsert_attr(conn, ItemAttributeRow(item_id=item_id, key=key, value=value))
+    if dispatch_path:
+        item_repo.withdraw_folder(conn, dispatch_path, item_id, incoming.external_ids_json)
 
     # Replace the row's whole issue set on every scan: a previously-flagged
     # issue that has since been cleaned up (e.g. .actors/ removed) must drop
@@ -971,6 +977,7 @@ def scan_and_stage_dir(
     kind: MediaItemKind,
     now_s: int | None = None,
     skipped: dict[str, int] | None = None,
+    disks: Sequence[DiskConfig] | None = None,
 ) -> int | None:
     """Scan a single media directory and stage its full DB end-state.
 
@@ -1001,6 +1008,8 @@ def scan_and_stage_dir(
             ``int(time.time())``.
         skipped: When given, receives ``+1`` under the reason (:func:`idless_reason`) of a directory
             skipped for holding no provider id: the scan's counts say what it could not identify.
+        disks: The configured disks: a medium recorded on none of them follows the folder scanned. ``None`` when
+            the caller does not know them.
 
     Returns:
         PK of the inserted-or-updated ``media_item`` row (of the medium it is a second folder of, when it is
@@ -1062,7 +1071,7 @@ def scan_and_stage_dir(
         attrs[item_repo._ATTR_DISPLAY_TITLE] = _nfo_title(media_dir, is_tvshow, title)
 
     try:
-        item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
+        item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp, disks=disks)
     except item_repo.MissingProviderIdError:
         reason = idless_reason(nfo_status, meta["legacy_ids_conflict"], meta["nfo_unreadable"])
         log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
@@ -1205,8 +1214,8 @@ def stage_library_items(
     staged = 0
     for disk_cfg, category_id, kind, media_dir in found:
         try:
-            if scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s, skipped) is not None:
-                staged += 1
+            item_id = scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s, skipped, config.disks)
+            staged += item_id is not None
         except OSError as exc:
             log.warning("item_stage_item_error", media_dir=str(media_dir), error=str(exc), exc_info=True)
     return staged
