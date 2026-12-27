@@ -152,6 +152,9 @@ function removedLine(own: QueueCard | undefined, stages: readonly Stage[]): stri
   return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
 }
 
+/** What holds a journey that nobody has to lift: it goes on by itself, and its sheet says what it waits for. */
+const HELD_UP: ReadonlySet<string> = new Set(["pipeline_paused", "medium_held"]);
+
 /**
  * What the merged metadata line says when a part of it failed: which one, and why where the part says.
  *
@@ -413,6 +416,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // reads « en attente », and this line says of what.
       ...(own === undefined || triageWait(own) === null ? []
         : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${triageWait(own)}`) }]),
+      // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
+      ...stages.filter((stage) => stage.state === "waiting" && HELD_UP.has(stage.reason ?? ""))
+        .map((stage) => ({ type: "note" as const, text: translate(`surfaces.ladder.reasons.${stage.reason}`) })),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).
