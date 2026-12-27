@@ -537,6 +537,30 @@ class TestAcquisition:
 
         assert [facts.acquisition(wanted).dispatched for wanted in ids] == [True, False]  # type: ignore[union-attr]
 
+    def test_a_release_of_another_film_is_said_for_what_it_is(self, test_config: Config) -> None:
+        """« Avatar 5 », of 2031, holds the « Avatar » of 2009: the card names what was downloaded."""
+        ref = MediaRef(tmdb_id=393209)
+        with _store(test_config) as store:
+            followed = store.follow.add(FollowedSeries(media_ref=ref, title="Avatar 5", added_at=10, kind="movie"))
+            store.follow.set_release(followed, release_date="2031-12-17", unreleased=True, read_at=11)
+            wanted = store.wanted.add(
+                WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=20, followed_id=followed)
+            )
+            store.wanted.mark_grabbed(wanted, "1" * 40)
+            store.provenance.upsert_grab(
+                "1" * 40,
+                followed_id=followed,
+                media_ref=ref,
+                kind="movie",
+                grabbed_at=30,
+                release_name="Avatar.2009.Extended.MULTi.1080p.BluRay.x264-GRP",
+            )
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None
+        assert (acquisition.title, acquisition.taken_instead) == ("Avatar 5", "Avatar (2009)")
+
     def test_an_absent_row_is_none(self, test_config: Config) -> None:
         """No such wanted row: ``None``."""
         assert _facts(test_config).acquisition(999) is None

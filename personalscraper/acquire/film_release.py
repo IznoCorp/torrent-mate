@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import FollowCard, FollowedSeries
 
 __all__ = [
     "RELEASED_STATUS",
@@ -23,6 +24,7 @@ __all__ = [
     "awaited_of",
     "film_release_of",
     "followed_film_can_exist",
+    "other_film_taken",
     "release_can_exist",
 ]
 
@@ -109,6 +111,26 @@ def awaited_of(release_date: str | None, unreleased: bool, today: date) -> Await
     except ValueError:
         return None
     return Awaited(release_date) if ahead else None
+
+
+def other_film_taken(release_name: str | None, follow: FollowedSeries | None, card: FollowCard | None) -> str | None:
+    """Name the film a taken release states when it is not the one its follow asked for.
+
+    Args:
+        release_name: The name of the release taken, ``None`` when it is not known.
+        follow: The film's follow.
+        card: The follow's card, whose release date gives the year a follow without one lacks.
+
+    Returns:
+        What was taken instead (« Avatar (2009) »); ``None`` when the name contradicts nothing.
+    """
+    from personalscraper.acquire._filters import other_film_named  # noqa: PLC0415 — the matcher, read for a grab only
+
+    if not release_name or follow is None or follow.kind != "movie":
+        return None
+    dated = card.release_date if card is not None else None
+    year = follow.year or (int(dated[:4]) if dated is not None and dated[:4].isdigit() else None)
+    return other_film_named(release_name, (follow.title, follow.original_title), year)
 
 
 def release_can_exist(

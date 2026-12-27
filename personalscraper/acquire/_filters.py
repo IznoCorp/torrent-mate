@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
@@ -1003,6 +1004,36 @@ _PART_WORDS = frozenset({"part", "vol", "chapter", "episode"})
 _DIGIT_ORDINAL = re.compile(r"^(\d+)(?:er|ere|re|e|eme|st|nd|rd|th)$")
 
 
+@lru_cache(maxsize=512)
+def other_film_named(release_name: str, titles: tuple[str | None, ...], year: int | None) -> str | None:
+    """Name the film a release states when what it states contradicts the wanted one.
+
+    NARROWER THAN :func:`filter_to_movie`, which refuses what it cannot confirm before a download: here the
+    release is taken already, and a name merely unknown (a title in another language) contradicts nothing. Only a
+    stated year more than one year off the film's, or a part's number where the film bears another, does.
+
+    Args:
+        release_name: The release's whole name.
+        titles: Every known title of the wanted film.
+        year: The wanted film's year, or ``None``: a year then contradicts nothing.
+
+    Returns:
+        What the release names, with its year (« Avatar (2009) »); ``None`` when it contradicts nothing.
+    """
+    known_titles = [t for t in titles if t]
+    parsed_title, parsed_year = _parse_release_identity(release_name)
+    named = " ".join([parsed_title, *_numbering_words(release_name)])
+    said = named if parsed_year is None else f"{named} ({parsed_year})"
+    if year is not None:
+        _title, stated = _year_of_the_title(release_name, parsed_title, parsed_year, known_titles, year)
+        if stated is not None and abs(stated - year) > 1:
+            return said
+    numbers = _numbers(_title_words(named))
+    matching = [t for t in known_titles if _titles_match(parsed_title, t) or _titles_match(named, t)]
+    wanted = [_numbers(_title_words(title)) for title in matching]
+    return said if any(numbers - one and one - numbers for one in wanted) else None
+
+
 def _title_words(title: str) -> list[str]:
     """Split a title into comparable words: lower case, no accent, no punctuation.
 
@@ -1575,6 +1606,7 @@ __all__ = [
     "filter_to_episode",
     "filter_to_movie",
     "filter_to_season",
+    "other_film_named",
     "refusal_of",
     "screen",
     "season_year_window",

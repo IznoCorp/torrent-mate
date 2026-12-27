@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem, grab_failure_of
-from personalscraper.acquire.film_release import awaited_of
+from personalscraper.acquire.film_release import awaited_of, other_film_taken
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
@@ -333,6 +333,7 @@ class AcquireFacts:
             grabbed_hash=item.grabbed_hash,
             grabbed_at=provenance.grabbed_at if provenance is not None else None,
             release_name=(provenance.release_name or None) if provenance is not None else None,
+            taken_instead=other_film_taken(provenance.release_name, follow, card) if provenance is not None else None,
             release_cost=self._release_cost(store, item.grabbed_hash),
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,

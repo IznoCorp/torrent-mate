@@ -959,6 +959,7 @@
       "acquisitionToHandle": "to handle",
       "seeRequest": "See the request",
       "acquisitionInFlight": "in progress",
+      "acquisitionTakenInstead": "downloaded: {{taken}}, another film",
       "releaseFreeleech": "Freeleech at grab",
       "releaseFreeleechYes": "yes, stated by the tracker",
       "releaseFreeleechNo": "no",
@@ -3073,6 +3074,7 @@
     },
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
+      "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -4277,6 +4279,11 @@
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
     "deckSource": "Suggestions from {{provider}}.",
+    "about": {
+      "from": "These titles resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
+    },
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
     "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",

@@ -926,7 +926,8 @@ class SuggestionRow:
             (``"imdb"`` / ``"tmdb"`` / ``"tvdb"`` → the id as text): a provider that names its titles
             by a slug is matched to the library and the follows by these. Empty when it gave none.
         details_at: Unix epoch seconds TMDB answered for the card's title (in the configured metadata
-            language) and poster (migration 045); ``None`` while not done, for the next refresh to take.
+            language; a show's is TVDB's, migration 056) and poster (migration 045); ``None`` while not
+            done, for the next refresh to take.
     """
 
     provider: str

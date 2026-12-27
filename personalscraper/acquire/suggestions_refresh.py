@@ -24,7 +24,8 @@ The sources are asked in priority order and the deck is fed by the FIRST that an
 the reason a deck another source can fill stays empty. A TMDB show card is given its TVDB id before it is stored
 (the library knows most shows by it); a card whose ids could not be read is left out. Then the deck's cards take
 their title in the configured metadata language and their poster from TMDB by their TMDB id (rows 941, 942),
-stored with the instant TMDB answered (``details_at``), at most :data:`DEFAULT_MAX_DETAILS` calls a run.
+stored with the instant TMDB answered (``details_at``), at most :data:`DEFAULT_MAX_DETAILS` calls a run. A show
+TVDB knows then takes TVDB's title: its sheet is TVDB's answer, and a card names what it opens.
 
 Each run that asks keeps, per source it asked, how its calls ended (``suggestion_source``, row 916): a call answered;
 none did and one was refused (401, 403: the source refuses our key); none did and none was refused (an outage). It is
@@ -41,7 +42,8 @@ import requests
 
 from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
-from personalscraper.api.metadata._base import Recommendation, TitleCard
+from personalscraper.api.metadata._base import MediaDetails, Recommendation, TitleCard
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -58,6 +60,7 @@ __all__ = [
     "HeldTitle",
     "IdsReader",
     "Recommender",
+    "SheetTitleReader",
     "SuggestionsRefreshReport",
     "refresh_suggestions",
 ]
@@ -145,6 +148,21 @@ class CardReader(Protocol):
 
         Returns:
             Its title, poster and, for a show, ids.
+        """
+        ...
+
+
+class SheetTitleReader(Protocol):
+    """Reads a show as its sheet does (TVDB): its title in the configured language, else its default one."""
+
+    def get_series(self, series_id: int) -> MediaDetails:
+        """Read one show.
+
+        Args:
+            series_id: The show's TVDB id.
+
+        Returns:
+            Its details, whose title is the sheet's.
         """
         ...
 
@@ -320,6 +338,7 @@ def refresh_suggestions(
     min_interval_s: int = DEFAULT_MIN_INTERVAL_S,
     force: bool = False,
     cards: CardReader | None = None,
+    show_titles: SheetTitleReader | None = None,
     max_details: int = DEFAULT_MAX_DETAILS,
 ) -> SuggestionsRefreshReport:
     """Rebuild the suggestions deck from the first source that answers, politely, then complete its cards.
@@ -342,7 +361,8 @@ def refresh_suggestions(
         min_interval_s: A deck refreshed less than this long ago is not asked again.
         force: Ask even when the deck is fresh.
         cards: Reads a card's title, poster and ids from TMDB by its TMDB id; ``None`` completes nothing.
-        max_details: The most TMDB calls the run spends completing cards.
+        show_titles: Reads a show as its sheet does, by its TVDB id; ``None`` leaves TMDB's title on every card.
+        max_details: The most provider calls the run spends completing cards.
 
     Returns:
         The run's report.
@@ -356,7 +376,7 @@ def refresh_suggestions(
 
     def settled(report: SuggestionsRefreshReport) -> SuggestionsRefreshReport:
         """Complete the deck's cards, then report the run with the calls it has left."""
-        details_remaining = _complete_details(store, cards, now, budget)
+        details_remaining = _complete_details(store, cards, show_titles, now, budget)
         return replace(report, details_remaining=details_remaining, calls_left=budget.left)
 
     last = store.suggestions.refreshed_at()
@@ -383,7 +403,11 @@ def refresh_suggestions(
         failed += source.failed
         remaining = source.remaining
         answered_seeds.update(source.asked_seeds)
-        rows = _complete_ids(provider, [_carried(row, previous) for row in _interleaved(source.answers)], budget)
+        laid = _interleaved(source.answers)
+        if show_titles is not None:
+            # NO SOURCE GIVES A SHOW ITS SHEET'S TITLE, TMDB's own recommendations included: it is read below.
+            laid = [replace(row, details_at=None) if row.kind == "show" else row for row in laid]
+        rows = _complete_ids(provider, [_carried(row, previous) for row in laid], budget)
         if not rows:
             continue  # nothing this source gave can be shown: the next source is asked (row 924)
         rows += _kept_for_failed_seeds(provider, source, previous, rows)
@@ -711,7 +735,38 @@ def _tmdb_id(row: SuggestionRow) -> str | None:
     return row.provider_id if row.provider == _DETAILS_PROVIDER else row.external_ids.get(_DETAILS_PROVIDER)
 
 
-def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, budget: _Budget) -> int:
+def _sheet_title(titles: SheetTitleReader | None, tvdb_id: str | None, budget: _Budget) -> str | None:
+    """Read the title a show's sheet carries.
+
+    Args:
+        titles: Reads a show from TVDB; ``None`` when TVDB is not built.
+        tvdb_id: The show's TVDB id, ``None`` when it has none: its sheet is then TMDB's, and so is its title.
+        budget: The run's calls left.
+
+    Returns:
+        TVDB's title; ``None`` when the card keeps TMDB's (no reader, no id, or TVDB knows no such show).
+
+    Raises:
+        ApiError: TVDB failed, or the run's bound is reached: the card waits for a later run.
+        CircuitOpenError: TVDB's circuit is open.
+        requests.RequestException: TVDB could not be reached.
+    """
+    if titles is None or tvdb_id is None or not tvdb_id.isdecimal():
+        return None
+    if not budget.take():
+        raise ApiError(provider="tvdb", http_status=0, message="the run's bound on provider calls is reached")
+    try:
+        with title_mode(TitleMode.AS_SERVED):
+            return titles.get_series(int(tvdb_id)).title.strip() or None
+    except ApiError as exc:
+        if exc.http_status == _NOT_FOUND:
+            return None
+        raise
+
+
+def _complete_details(
+    store: AcquireStore, cards: CardReader | None, titles: SheetTitleReader | None, now: int, budget: _Budget
+) -> int:
     """Give the deck's cards their title in the configured language and their poster, from TMDB (rows 941, 942).
 
     Each card TMDB has not answered for yet and that holds a TMDB id is read once, within the run's bound, in deck
@@ -723,6 +778,7 @@ def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, b
     Args:
         store: The acquire store.
         cards: Reads a card from TMDB; ``None`` completes nothing.
+        titles: Reads a show's title where its sheet reads it; ``None`` keeps TMDB's.
         now: The refresh's unix time.
         budget: The run's TMDB calls left.
 
@@ -764,11 +820,20 @@ def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, b
             # A DEFECT IS NO OUTAGE: taken for one, it would spend a call on every card at every run, unseen.
             log.error("acquire.suggestions_refresh.details_defect", tmdb_id=tmdb_id, exc_info=True)
             raise
+        ids = {**card.external_ids, **row.external_ids}
+        try:
+            sheet_title = _sheet_title(titles, ids.get("tvdb"), budget) if row.kind == "show" else None
+        except _TRANSPORT_FAILURES as exc:  # TVDB failed: the card waits whole, never under a title its sheet denies
+            log.warning("acquire.suggestions_refresh.sheet_title_failed", tvdb_id=ids.get("tvdb"), error=str(exc))
+            if isinstance(exc, ApiError) and exc.http_status == _TOO_MANY:
+                budget.stop()
+            left += 1
+            continue
         store.suggestions.set_details(
             row.id,
-            title=card.title.strip() or row.title,
+            title=sheet_title or card.title.strip() or row.title,
             poster=card.poster or row.poster,
-            external_ids={**card.external_ids, **row.external_ids},
+            external_ids=ids,
             details_at=now,
         )
     return left

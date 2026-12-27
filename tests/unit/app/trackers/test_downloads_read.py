@@ -21,6 +21,7 @@ from personalscraper.app.trackers.downloads import (
     DownloadsRead,
     DownloadState,
 )
+from personalscraper.app.trackers.media import composed_title, wanted_by_hash
 from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead, TorrentCrossSeed
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.repository import TunnelRepository
@@ -1179,3 +1180,27 @@ def test_a_known_freeleech_grab_older_than_the_record_cost_nothing(
         [row] = _read(config, stores, tunnels, FakeClient([entry(HASH_A)])).downloads
 
         assert row.ratio_cost == RatioCost(1_000, factor)
+
+
+def test_a_torrent_of_another_film_is_named_by_what_it_holds(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """« Avatar » of 2009, taken for « Avatar 5 »: neither its title, nor its ids, nor its poster are « Avatar 5 »'s."""
+    ref = MediaRef(tmdb_id=393209)
+    followed = stores.follow("Avatar 5", ref=ref, kind="movie", poster="https://image.tmdb.org/t/p/w342/five.jpg")
+    stores.seeding.follow.set_release(followed, release_date="2031-12-17", unreleased=True, read_at=NOW)
+    stores.grabbed(HASH_A, followed, kind="movie", season=None, episode=None, ref=ref)
+    stores.seeding.provenance.upsert_grab(
+        HASH_A,
+        followed_id=followed,
+        media_ref=ref,
+        kind="movie",
+        grabbed_at=NOW,
+        release_name="Avatar.2009.Extended.MULTi.1080p.BluRay.x264-GRP",
+    )
+
+    (row,) = _read(config, stores, tunnels, FakeClient([entry(HASH_A)])).downloads
+    (wanted,) = wanted_by_hash(stores.seeding, [HASH_A]).values()
+
+    assert (row.title, row.kind, row.ids, row.poster) == ("Avatar (2009)", "movie", None, None)
+    assert composed_title(stores.seeding, wanted, None) == "Avatar (2009)"

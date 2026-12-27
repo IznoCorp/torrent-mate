@@ -12,7 +12,7 @@ import threading
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from personalscraper.acquire.publication_sheet import SheetMedium, tmdb_poster
-from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
+from personalscraper.app.trackers.media import follow_title, ids_of, taken_instead, wanted_by_hash
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -185,9 +185,11 @@ class LibrarySheetMedium:
             info_hash: The torrent's hash, lower-case.
 
         Returns:
-            ``(ids, kind, follow's title)``, or ``None`` when no id is known.
+            ``(ids, kind, follow's title)``, or ``None`` when no id is known or the torrent holds another film.
         """
         wanted = wanted_by_hash(self._store, [info_hash]).get(info_hash)
+        if taken_instead(self._store, wanted) is not None:
+            return None  # another film than the one asked for: its sheet would describe the wrong one
         if wanted is not None:
             follow = self._store.follow.get(wanted.followed_id)
             ref = wanted.media_ref

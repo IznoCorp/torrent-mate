@@ -114,6 +114,8 @@ export type MediumCard = {
   nextSearchAt?: number | null;
   /** Its film's release date, while it is ahead and the request waits on a search: no search before it (row 813). */
   releaseDate?: string;
+  /** What the release taken names, when it is another film than the one asked for. */
+  takenInstead?: string;
   /** Its film is announced with no release date (row 813). */
   releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
@@ -588,6 +590,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
         nothingFound ? "surfaces.card.plexNotFound"
           : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))
+      // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
+      : medium.takenInstead
+      ? escapeMarkup(i18next.t("surfaces.card.takenInstead", { taken: medium.takenInstead }))
       : onLadder?.setAside
       ? escapeMarkup(onLadder.setAside)
       : medium.reason

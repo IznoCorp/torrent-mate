@@ -21,6 +21,7 @@ import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._factory import build_orchestrator_resolvers
+from personalscraper.acquire._filters import other_film_named
 from personalscraper.acquire.domain import FollowedSeries, WantedCandidate, WantedItem
 from personalscraper.acquire.film_release import release_can_exist
 from personalscraper.acquire.orchestrator import GrabOrchestrator, filter_to_movie
@@ -326,3 +327,23 @@ def test_the_pick_list_offers_no_other_film(store: ConcreteAcquireStore) -> None
     row = store.wanted.get(wid)
 
     assert ReleaseReads(store, owner=MagicMock())._offers_of_row(row) == ()
+
+
+@pytest.mark.parametrize(
+    ("release", "titles", "year", "said"),
+    [
+        (TAKEN, ("Avatar 5", None), 2031, "Avatar (2009)"),
+        ("Kill.Bill.Vol.1.MULTi.1080p.BluRay.x264-GRP", ("Kill Bill: Vol. 2", None), 2004, "Kill Bill vol 1"),
+        # What only fails to confirm the film contradicts nothing: a title in a language the follow does not know.
+        ("Before.I.Go.To.Sleep.2014.MULTi.1080p.BluRay.x264-GRP", ("Avant d'aller dormir", None), 2014, None),
+        ("Heat.1995.MULTi.1080p.BluRay.x264-GRP", ("Heat", "Heat"), 1996, None),
+        ("Heat.MULTi.1080p.BluRay.x264-GRP", ("Heat", "Heat"), 1995, None),
+        ("1917.MULTi.1080p.BluRay.x264-GRP", ("1917", "1917"), 2019, None),
+        ("Heat.1995.MULTi.1080p.BluRay.x264-GRP", ("Heat", None), None, None),
+    ],
+)
+def test_a_release_taken_is_said_another_film_only_where_its_name_contradicts_it(
+    release: str, titles: tuple[str | None, ...], year: int | None, said: str | None
+) -> None:
+    """A stated year or a part's number contradicts; an unknown title does not."""
+    assert other_film_named(release, titles, year) == said

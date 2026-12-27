@@ -959,6 +959,7 @@
       "acquisitionToHandle": "à traiter",
       "seeRequest": "Voir la demande",
       "acquisitionInFlight": "en cours",
+      "acquisitionTakenInstead": "téléchargé : {{taken}}, un autre film",
       "releaseFreeleech": "Freeleech à la prise",
       "releaseFreeleechYes": "oui, annoncé par le tracker",
       "releaseFreeleechNo": "non",
@@ -3073,6 +3074,7 @@
     },
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
+      "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -4277,6 +4279,11 @@
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
+    "about": {
+      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
+      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
+      "leaves": "Un titre quitte la liste quand vous le suivez, quand il arrive dans la médiathèque, ou quand vous touchez « Pas intéressé »."
+    },
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
     "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",

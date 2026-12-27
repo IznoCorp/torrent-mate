@@ -2335,6 +2335,8 @@ export interface components {
             trigger?: "manual" | "automatic" | null;
             /** @description the release this acquisition follows — the name its torrent carries, a season's pack for a whole season's recovery, an episode's own for an episode; null until one is taken, and then no release is named. The engine holds it on the wanted row's grab and does not serve it on the card yet: demand SR4 (a journey per acquisition, with the release it followed). */
             release?: string | null;
+            /** @description what that release names, with its year, when it is another film than the one asked for (« Avatar (2009) » taken for « Avatar 5 »): the card says what was downloaded; left out when the release contradicts nothing */
+            takenInstead?: string;
             /** @description what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it */
             releaseCost?: components["schemas"]["RatioCost"];
             /** @description the tunnel's closure, until the account has seen it — the card then sits in « À traiter » (Q8, Q9) */

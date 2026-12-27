@@ -80,6 +80,9 @@ export function acquisitionStanding(
       : i18next.t("screens.media.acquisitionAwaited", { date }), "upcoming");
   }
   if (card === null) return null;
+  // WHAT CAME IS ANOTHER FILM: the sheet says what was taken, never that this one is on its way.
+  if (card.takenInstead !== undefined)
+    return still(i18next.t("screens.media.acquisitionTakenInstead", { taken: card.takenInstead }), "warning");
   if (card.foundNothing === true)
     return still(card.allFiltered === true ? filteredWord(card.searchRefusals, i18next.t)
       : i18next.t("surfaces.ladder.foundNothing"), "neutral");
