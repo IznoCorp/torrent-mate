@@ -83,7 +83,7 @@ describe("a panel opened and closed over the list", () => {
 
 // PLAYED: Réglages with a change unsaved, Retour, « Rester », then « Abandonner »: the library came back where Réglages
 // had been scrolled.
-describe("a Retour the unsaved changes hold", () => {
+describe("a step back the unsaved changes hold", () => {
   it("keeps the page where it was, and the one below where IT was", () => {
     world.port.scrollTop = 420;
     entries.push("/settings");
