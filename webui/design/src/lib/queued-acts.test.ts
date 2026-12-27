@@ -93,7 +93,7 @@ describe("where an act is shown", () => {
     expect(showsAct(ACT, { of: { tmdb: 8, tvdb: 7 } })).toBe(false);
   });
 
-  it("keeps there the ends that need a look for an hour, and every end in Système", () => {
+  it("keeps there the ends that need a look for an hour, and every end in the System page", () => {
     expect(showsAct(recent, {})).toBe(true);
     expect(showsAct({ ...recent, settledAt: Date.now() / 1000 - 7200 }, {})).toBe(false);
     expect(showsAct({ ...recent, outcome: "done" }, {})).toBe(false);
