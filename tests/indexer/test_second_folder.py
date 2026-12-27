@@ -455,7 +455,7 @@ def test_a_corrected_copy_left_by_a_deletion_is_filed_by_the_next_indexing(libra
     """The first medium deleted but for the corrected folder: its row gone, the scan files the folder by its NFO.
 
     Design: docs/reference/indexer.md#two-folders-holding-one-id
-    Contract: A corrected folder a deletion left in place, its first medium's row gone, is filed under the medium it names.
+    Contract: A corrected folder a deletion left, its first medium's row gone, is filed under the medium it names.
     """
     copy = _show(library.series, _COPY, (1, 4))
     library.index()

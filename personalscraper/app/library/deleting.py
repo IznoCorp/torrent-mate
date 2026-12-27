@@ -365,6 +365,35 @@ def _folder_identity(folder: Path) -> tuple[int, int] | None:
     return stat.st_dev, stat.st_ino
 
 
+def _not_all_its_own(
+    reader: LibraryReader,
+    group: DuplicateGroup,
+    copies: Sequence[IndexCopy],
+    targets: Sequence[tuple[Path, Path]],
+) -> tuple[KeptWhole, str | None] | None:
+    """Say why one of a medium's folders is not its own, or not its own alone.
+
+    Args:
+        reader: The open index.
+        group: The medium's group, of one row.
+        copies: Its copies.
+        targets: Their folders on the disks, in the order of *copies*.
+
+    Returns:
+        The reason, and the folder it is about when one is; ``None`` when each folder is this medium's alone.
+    """
+    [row] = group.rows
+    ids = parse_ids(row.external_ids_json)
+    for (_root, folder), copy in zip(targets, copies, strict=True):
+        # Two media under one id, one of them corrected outside the application: they are no copies of each other.
+        if names_another_medium(folder, group.kind, ids):
+            return KeptWhole.ANOTHER_MEDIUM, f"{copy.disk_label}:{copy.folder}"
+    held = reader.folder_holders({f"{copy.disk_id}:{copy.folder}" for copy in copies})
+    if any(holders - {row.item_id} for holders in held.values()):
+        return KeptWhole.FOLDER_SHARED, None
+    return None
+
+
 def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]) -> tuple[GroupReport, ...]:
     """Add to each dry-run report the parent folders its deletion would leave empty.
 
@@ -949,13 +978,9 @@ class LibraryDeletion:
         if len(targets) != len(copies) or len({_folder_identity(found[1]) for found in targets}) != len(copies):
             return replace(report, reason=KeptWhole.FOLDER_UNRESOLVED), None
         ids = parse_ids(row.external_ids_json)
-        for (_root, folder), one in zip(targets, reports, strict=True):
-            # Two media under one id, one of them corrected outside the application: they are no copies of each other.
-            if names_another_medium(folder, group.kind, ids):
-                return replace(report, reason=KeptWhole.ANOTHER_MEDIUM, detail=one.folder), None
-        held = reader.folder_holders({f"{copy.disk_id}:{copy.folder}" for copy in copies})
-        if any(holders - {row.item_id} for holders in held.values()):
-            return replace(report, reason=KeptWhole.FOLDER_SHARED), None
+        foreign = _not_all_its_own(reader, group, copies, targets)
+        if foreign is not None:
+            return replace(report, reason=foreign[0], detail=foreign[1]), None
         for copy, content, one in zip(copies, contents, reports, strict=True):
             if content is None or content.videos != indexed_videos(copy):
                 return replace(report, reason=KeptWhole.FILES_DIFFER, detail=one.folder), None
@@ -1263,8 +1288,9 @@ class LibraryDeletion:
         """Delete several plans as one act, all of them or none, and tell Plex once.
 
         A folder vetoed or refused by the sandbox's guard keeps every folder of every plan: the operator asked
-        for one outcome, never for part of it. A folder that names another medium is no part of it: it stays alone. A removal that fails stops the act there, the later plans kept.
-        The caller holds the folders' locks (:meth:`_hold`) and read the decisions under them.
+        for one outcome, never for part of it. A folder that names another medium is no part of it: it stays
+        alone. A removal that fails stops the act there, the later plans kept. The caller holds the folders'
+        locks (:meth:`_hold`) and read the decisions under them.
 
         Args:
             actor: Who deletes.

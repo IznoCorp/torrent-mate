@@ -403,6 +403,31 @@ async def main():
             f"{survived} on disk — dropped, every queued mutation goes with the "
             "session one after another")
 
+        # --- a settings save that waits is shown on its row --------------------
+        # THE WRITE OUTLIVES THE DOCUMENT and the edits did not: a page reloaded read the file's value. A write
+        # issued under the interface, before Réglages was ever opened, is one an earlier document left.
+        # Réglages is reached by the menu: driving to a named state empties the outbox.
+        await page.evaluate("()=>window.__go('lib-grid')")
+        await page.wait_for_timeout(800)
+        await page.evaluate("()=>window.__mocks.setOffline(true)")
+        await page.evaluate(
+            """async()=>{ await window.__outbox.issue("PUT", "/api/v1/config/files/thresholds",
+                 {digest: "any", edits: {"thresholds.min_free_space_staging_gb": 4321}}); }""")
+        await page.evaluate("()=>window.__mocks.setOffline(false)")
+        await page.click("[data-drawer]")
+        await page.wait_for_timeout(800)
+        await page.click('#drawer [data-navgo="cfg"]')
+        await page.wait_for_timeout(1500)
+        await page.fill("#qsettings", "min_free_space_staging_gb")
+        await page.wait_for_timeout(500)
+        row = await page.evaluate(
+            """()=>{ const one = document.querySelector('[data-setting="thresholds:thresholds.min_free_space_staging_gb"]');
+                 return { waits: !!one?.querySelector('[data-part="setting/waiting"]'),
+                   value: (one?.querySelector('[data-part="setting/value"]')?.textContent ?? "").replace(/[^0-9]/g, "") }; }""")
+        journal.check("a settings save that waits is shown on its row, marked as waiting",
+                      row == {"waits": True, "value": "4321"}, str(row))
+        await page.evaluate("()=>window.__outbox.forget()")
+
         await context.close()
         await browser.close()
     journal.summary(errors)
