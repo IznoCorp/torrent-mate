@@ -4169,7 +4169,7 @@
         "bodyFollow": " The follow continues: another release will be searched for.",
         "confirm": "Quarantine",
         "cancel": "Cancel",
-        "done": "“{{title}}” quarantined: {{path}}",
+        "done": "“{{title}}” put in quarantine: nothing is deleted.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."

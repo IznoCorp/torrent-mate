@@ -15,6 +15,7 @@ const runner = (globalThis as unknown as {
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
 const invalidated: unknown[] = [];
+let closed = 0;
 let refusal: unknown = null;
 let answer: unknown;
 const addressed: string[] = [];
@@ -35,6 +36,7 @@ vi.mock("../../lib/query-client", () => ({
 vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => said.push(message) },
+  panel: { close: () => { closed += 1; } },
 }));
 // THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
 const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
@@ -59,6 +61,7 @@ function tap(title: string, carried?: string): void {
 }
 
 await import("./abandon-verb");
+const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
 
 /**
  * Taps « Abandonner » on a card and runs the action that confirms it, as the dialog's button does.
@@ -82,6 +85,7 @@ describe("abandoning a tunnel error", () => {
     said.length = 0;
     invalidated.length = 0;
     escaped.length = 0;
+    closed = 0;
     refusal = null;
     answer = { quarantine_path: "/q/Lucky" };
     runner.on("unhandledRejection", catchEscaped);
@@ -95,10 +99,23 @@ describe("abandoning a tunnel error", () => {
     expect(addressed).toEqual(["POST /api/v1/staging/media/staged-Lucky/discard"]);
   });
 
-  it("says where the folder went when the layer accepts", async () => {
+  it("says the folder is set aside when the layer accepts, with no path of the server's", async () => {
     await confirm("Lucky");
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Lucky", path: "/q/Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Lucky" })]);
+    expect(said[0]).not.toContain("/q/");
     expect(invalidated).toHaveLength(3);
+  });
+
+  it("closes the panel it was tapped in once the folder is gone, and keeps it on a refusal", async () => {
+    panelOpened();
+    refusal = { status: 409, title: "held", code: "library.locked" };
+    await confirm("Lucky");
+    expect(closed).toBe(0);
+    refusal = null;
+    opened.length = 0;
+    await confirm("Lucky");
+    expect(closed).toBe(1);
+    panelLeft();
   });
 
   it("says the refusal and lets nothing escape the act", async () => {

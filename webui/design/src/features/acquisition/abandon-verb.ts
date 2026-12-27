@@ -11,6 +11,7 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
@@ -42,13 +43,14 @@ function askedByFollow(title: string): boolean {
  *
  * @param title The folder.
  * @param mediaId The staged medium the tapped card named.
+ * @param tappedIn The panel the act was tapped in, which offers acts on a folder that is no longer there.
  */
-async function quarantine(title: string, mediaId: string | null): Promise<void> {
+async function quarantine(title: string, mediaId: string | null, tappedIn: number | null): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
   // ADDRESSED BY THE STAGED MEDIUM the tapped card named (row 106), never re-found by its title; a
   // card no staged folder backs has nothing to quarantine, and says so as a failure.
   if (mediaId === null) return void toast?.show({ message: say("failed") });
-  const outcome = await sendVerb<{ quarantine_path?: string }>("POST", stagedMediaAddress(mediaId, "discard"), {});
+  const outcome = await sendVerb("POST", stagedMediaAddress(mediaId, "discard"), {});
   // HELD: the outbox keeps the quarantine, the folder has not moved, and the reads are not asked again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
@@ -61,9 +63,9 @@ async function quarantine(title: string, mediaId: string | null): Promise<void> 
     return void toast?.show({ message: say("failed") });
   }
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
-  toast?.show({
-    message: i18next.t("verbs.acquisition.abandon.done", { title: title, path: outcome.answer?.quarantine_path ?? "" }),
-  });
+  closePanelOf(tappedIn);
+  // NO PATH: where the server keeps it, with a number for a name, tells the reader nothing.
+  toast?.show({ message: say("done") });
 }
 
 /**
@@ -73,6 +75,7 @@ async function quarantine(title: string, mediaId: string | null): Promise<void> 
  * @param mediaId The staged medium the tapped card named; null where it named none.
  */
 export function openAbandonConfirm(title: string, mediaId: string | null): void {
+  const tappedIn = currentPanel();
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
   dialog?.open({
     heading: say("heading"),
@@ -86,7 +89,7 @@ export function openAbandonConfirm(title: string, mediaId: string | null): void 
       ],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => quarantine(title, mediaId) },
+      { text: say("confirm"), tone: "danger", run: () => quarantine(title, mediaId, tappedIn) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

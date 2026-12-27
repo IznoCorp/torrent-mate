@@ -153,6 +153,8 @@ export function closeLayers(): void {
      `history.state` still reads the entry we just asked to pop, and a second
      call within the same task would ask for one entry too many. */
 let unwindInProgress = 0;
+/* WHICH LAYER'S OWN UNWIND IS IN FLIGHT, null for a settlement of several entries. */
+let unwinding: string | null = null;
 
 /**
  * Pops the entry a layer pushed, announced so the handler does not read it.
@@ -164,10 +166,12 @@ export function unwindLayer(name: string): void {
   if (unwindInProgress) return;
   if (!history.state || history.state.layer !== name) return;
   unwindInProgress += 1;
+  unwinding = name;
   try {
     bridge.back();
   } catch {
     unwindInProgress -= 1;
+    unwinding = null;
   }
 }
 
@@ -240,6 +244,13 @@ export function onEngineBack(
     const settle = walk.afterUnwind;
     walk.afterUnwind = null;
     if (settle) settle();
+    const unwound = unwinding;
+    unwinding = null;
+    /* A PANEL CLOSED OVER ANOTHER LEAVES NO ENTRY OF EITHER. The page is what is on screen, and the entry landed on
+       is the first panel's: the address named a panel nobody saw, one Back did nothing and a reload opened it
+       (a tracker's panel after « Valider » in its threshold's, dev, 2026-12-27). A Back still gives the first one
+       back: that is the branch below, and no close announces it. */
+    if (unwound === "sheet" && !registeredLayers.isOpen("sheet")) unwindLayer("sheet");
     return;
   }
 
