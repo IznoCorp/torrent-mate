@@ -39,6 +39,42 @@ DOOR_WORDS = {
 }
 
 
+# Taps the Plex button twice while its start is out, then answers it: what the button says, and what was asked.
+PLEX_TWICE = """
+const script = process.argv[1];
+const made = {};
+const element = () => ({
+  hidden: true, disabled: false, textContent: '', listeners: {}, dataset: {},
+  setAttribute() {}, querySelector() { return element(); },
+  addEventListener(name, handler) { this.listeners[name] = handler; },
+});
+const found = (selector) => (made[selector] = made[selector] || element());
+let asked = 0;
+let opened = 0;
+let answer;
+globalThis.window = { open: () => { opened += 1; return { location: {}, close() {} }; } };
+globalThis.document = {
+  currentScript: { dataset: { refusals: '{"": "refused"}' } },
+  querySelector: (selector) =>
+    selector === 'script[data-return-to]' ? { dataset: { returnTo: '"/"' } } : found(selector),
+};
+globalThis.fetch = () => { asked += 1; return new Promise((resolve) => { answer = resolve; }); };
+const submit = found('[data-part="login/plex-submit"]');
+submit.textContent = 'offered';
+submit.dataset.asked = 'asked';
+const read = () => ({ words: submit.textContent, disabled: submit.disabled });
+(async () => {
+  new Function(script)();
+  submit.listeners.click();
+  submit.listeners.click();
+  const waiting = read();
+  answer({ ok: false, status: 429, json: () => Promise.resolve({}) });
+  await new Promise((settle) => setTimeout(settle, 20));
+  console.log(JSON.stringify({ asked, opened, waiting, refused: read() }));
+})();
+"""
+
+
 def _serve() -> ModuleType:
     """Loads ``serve.py`` by its location, as ``scripts/csstokens_login.py`` does.
 
@@ -190,7 +226,7 @@ const script = process.argv[1];
 const answered = { status: Number(process.argv[2]), code: process.argv[3] };
 const made = {};
 const element = () => ({
-  hidden: true, textContent: '', type: 'password', listeners: {},
+  hidden: true, textContent: '', type: 'password', listeners: {}, dataset: {},
   setAttribute() {}, querySelector() { return element(); },
   addEventListener(name, handler) { this.listeners[name] = handler; },
 });
@@ -269,3 +305,27 @@ def test_a_503_with_no_code_the_page_words_still_says_plex_does_not_answer() -> 
     """A proxy's 503, or a code the page carries no words for: the door of last resort opens."""
     assert _tap_plex(503) == {"refusal": None, "unreachable": True, "password": True}
     assert _tap_plex(503, "plex.unknown_later")["unreachable"] is True
+
+
+def test_the_plex_button_says_it_was_tapped_and_asks_once() -> None:
+    """Rehearsal of 2026-12-27: nothing moved while the server was slow, and a second tap asked a second PIN."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node on this machine — the doors' script cannot be driven here")
+    script = (DESIGN / "boot" / "doors.js").read_text(encoding="utf-8")
+    run = subprocess.run([node, "-e", PLEX_TWICE, script], capture_output=True, text=True, timeout=30, check=True)
+
+    assert json.loads(run.stdout) == {
+        "asked": 1,
+        "opened": 1,
+        "waiting": {"words": "asked", "disabled": True},
+        "refused": {"words": "offered", "disabled": False},
+    }
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_the_plex_button_carries_the_words_of_its_wait(language: str) -> None:
+    """The script words nothing itself: the page hands it the gate's own words."""
+    page = SERVE.login_page(False, language=language).decode()
+    word = CATALOGUES[language]["screens"]["gate"]["plexConnecting"]
+    assert f'data-asked="{html.escape(word, quote=False)}"' in element(page, "login/plex-submit")

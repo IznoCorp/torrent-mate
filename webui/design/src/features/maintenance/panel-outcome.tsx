@@ -6,8 +6,7 @@
 // reaches it, and no clock of this file's own decides when the words change.
 //
 // THE OUTPUT IS TEXT. The server stores it with no escape and no object repr; this block prints what the command
-// wrote, and says so when it wrote nothing. THE CLI'S OWN INFO LOG IS LEFT TO « VOIR LE PASSAGE »: a timestamped
-// `[info]` line is the program talking to itself, and it buried the command's result under it (D19, dev audit 2).
+// wrote, and says so when it wrote nothing. The program's own log is parted from it by `command-output.tsx`.
 // A COMMAND'S OWN SENTENCES (« 12 fichiers sans NFO ») are printed as they are; a result it returned as data is worded
 // by `command-result.ts`.
 import { useEffect, type ReactElement } from "react";
@@ -18,9 +17,9 @@ import { runErrorInWords } from "../../lib/reasons";
 import { panel } from "../../lib/shell-doors";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
-import { actionButton, ruleNote, runLog, sheetActions } from "../../ui/variants";
+import { actionButton, ruleNote, sheetActions } from "../../ui/variants";
 import type { components } from "../../contract/types";
-import { resultInWords } from "./command-result";
+import { CommandOutput } from "./command-output";
 import { trialDrawnAbove, trialQuery } from "./trial";
 import { outcomePlace, outcomeText } from "./variants";
 import { LOCKS_ADDRESS, LOCKS_KEY, waitingWords } from "./waiting";
@@ -82,23 +81,6 @@ function stateKey(run: RunDetail | undefined): string {
   return run.outcome === "success" && run.dryRun ? "successDry" : (run.outcome ?? "running");
 }
 
-/** A structured-log line of the debug or info level, as the CLI's console renderer writes it. */
-const LOG_LINE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z? \[(?:debug|info)\s*\]/;
-
-/**
- * What a command wrote, without the program's own info log.
- *
- * Warnings and errors stay: they say something went wrong, which the command's result may not.
- *
- * @param output The run's output tail, or null.
- * @returns The lines the command wrote, or null when nothing is left.
- */
-export function writtenBy(output: string | null): string | null {
-  if (output === null) return null;
-  const kept = output.split("\n").filter((line) => !LOG_LINE.test(line)).join("\n").trim();
-  return kept === "" ? null : kept;
-}
-
 /**
  * Whether a run has ended.
  *
@@ -151,7 +133,6 @@ export function CommandOutcomeView(
       </div>
     );
   }
-  const output = writtenBy(run?.outputTail ?? null);
   // THE FAILURE IN THE READER'S WORDS; the engine's own text is on the run's page, folded.
   const error = run === undefined ? null : runErrorInWords(run);
   return (
@@ -162,10 +143,8 @@ export function CommandOutcomeView(
         </p>
         {error !== null ? <SurfaceError tone="danger" part="maintenance/outcome-error">{error}</SurfaceError> : null}
         {/* ONE RUN'S OUTPUT IS DRAWN ONCE: the open trial's stands above, under « Lancer pour de vrai ». */}
-        {!ended(run) || outputAbove ? null : output ? (
-          <pre className={runLog({ inPanel: true })} data-part="maintenance/outcome-output">{resultInWords(output)}</pre>
-        ) : (
-          <p className={ruleNote()} data-part="maintenance/outcome-output">{say("wroteNothing")}</p>
+        {!ended(run) || outputAbove ? null : (
+          <CommandOutput output={run?.outputTail ?? null} nothing={say("wroteNothing")} data-part="maintenance/outcome-output" />
         )}
       </div>
       <div className={sheetActions({ flush: true })} data-part="sheet/actions">

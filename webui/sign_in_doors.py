@@ -75,10 +75,12 @@ def _plex_block(gate: dict[str, str], password_open: bool) -> str:
     Raises:
         KeyError: When a word is missing — a page must not be served with a hole where one goes.
     """
-    said = {key: _text(gate[key]) for key in ("plex", "plexUnreachable", "plexPending", "plexReopen", "plexCancel")}
+    keys = ("plex", "plexConnecting", "plexUnreachable", "plexPending", "plexReopen", "plexCancel")
+    said = {key: _text(gate[key]) for key in keys}
     return (
         '<div class="logincard" data-part="login/plex">'
-        f'<button type="button" class="loginsubmit" data-part="login/plex-submit">{said["plex"]}</button>'
+        f'<button type="button" class="loginsubmit" data-part="login/plex-submit"'
+        f' data-asked="{said["plexConnecting"]}">{said["plex"]}</button>'
         f'<p class="loginerr" data-part="login/plex-unreachable" hidden>{said["plexUnreachable"]}</p>'
         '<p class="loginerr" data-part="login/plex-refusal" role="status" hidden></p>'
         '<div data-part="login/plex-pending" role="status" hidden>'

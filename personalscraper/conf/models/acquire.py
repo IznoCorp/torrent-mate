@@ -27,8 +27,8 @@ class CadenceTierConfig(_StrictModel):
         interval_minutes: Minimum gap between searches in this tier, in minutes.
     """
 
-    max_age_hours: int
-    interval_minutes: int
+    max_age_hours: int = Field(gt=0)
+    interval_minutes: int = Field(gt=0)
 
 
 def _default_tiers() -> list[CadenceTierConfig]:
@@ -55,7 +55,7 @@ class CadenceConfig(_StrictModel):
     """
 
     tiers: list[CadenceTierConfig] = Field(default_factory=_default_tiers)
-    cutoff_days: int = 30
+    cutoff_days: int = Field(default=30, gt=0)
 
     @model_validator(mode="after")
     def _validate_tier_ladder(self) -> CadenceConfig:

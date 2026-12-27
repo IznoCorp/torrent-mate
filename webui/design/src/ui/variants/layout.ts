@@ -374,10 +374,14 @@ export const avatarImage = cva(
 export const comingSoon = cva(
   "soon text-1 font-bold tracking-[0.03em] py-1 px-3 rounded-full bg-muted text-muted-foreground",
   {
-    variants: { beside: { true: "", false: "ml-auto" } },
+    // AT THE FAR END IT KEEPS ITS LINE, whatever the words beside it take: « non détenu » broke in two.
+    variants: { beside: { true: "", false: "ml-auto flex-none whitespace-nowrap" } },
     defaultVariants: { beside: false },
   },
 );
+
+/** The words of an action whose mention stands at its far end: they take what the mention leaves, from the left. */
+export const mentionedAction = cva("flex-1 min-w-0 text-left");
 
 /** The sheet's actions. `secondary` separates what is not the main path. */
 export const sheetActions = cva("sheetacts flex flex-col gap-3 mt-2 mx-0", {

@@ -20,9 +20,9 @@ import { store, useUiState } from "../../lib/store-access";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
-import { actionButton, comingSoon, ruleNote, runLog, sheetActions } from "../../ui/variants";
+import { actionButton, comingSoon, ruleNote, sheetActions } from "../../ui/variants";
 import { runFailureWords, sendRun } from "./action-verbs";
-import { resultInWords } from "./command-result";
+import { CommandOutput } from "./command-output";
 import { realRunOf, trialQuery, type RealRun } from "./trial";
 
 declare module "../../ui/panel/contract" {
@@ -81,14 +81,9 @@ export function RealRunView({ state, refusal, asking, unavailable = null, onRun 
       {words === null ? null : <p className={ruleNote()} data-part="maintenance/real-said">{words}</p>}
       <div className={sheetActions()} data-part="sheet/actions">
         {/* WHAT THE TRIAL NAMED, before the button that acts on it. */}
-        {state.kind !== "open" ? null : state.trial.output ? (
-          <pre className={runLog({ inPanel: true })} data-part="maintenance/trial-output" tabIndex={0}>
-            {resultInWords(state.trial.output)}
-          </pre>
-        ) : (
-          <p className={ruleNote()} data-part="maintenance/trial-output">
-            {i18next.t("panels.maintenance.real.namedNothing")}
-          </p>
+        {state.kind !== "open" ? null : (
+          <CommandOutput output={state.trial.output} nothing={i18next.t("panels.maintenance.real.namedNothing")}
+            data-part="maintenance/trial-output" />
         )}
         <button
           className={actionButton({ kind: "panelAction", tone: open ? "danger" : "plain" })}

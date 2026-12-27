@@ -135,9 +135,25 @@ describe("scheduleInWords", () => {
     expect(scheduleInWords("30 4 * * 0")).toBe("le dimanche à 04 h 30");  // french-ok: the app's rendered output
   });
 
+  it("says every other schedule the scheduler takes, for the code typed by hand", () => {
+    const said = {
+      "* * * * *": "toutes les minutes", // french-ok: the app's rendered output
+      "*/5 * * * *": "toutes les 5 minutes", // french-ok: the app's rendered output
+      "20 */6 * * *": "toutes les 6 heures, à partir de 00 h 20", // french-ok: the app's rendered output
+      "0,30 8,9 * * *": "toutes les 30 minutes, pendant les heures 8 et 9", // french-ok: the app's rendered output
+      "5,20 * * * *": "aux minutes 5 et 20 de chaque heure", // french-ok: the app's rendered output
+      "0 3 1 * *": "à 03 h 00, le 1er du mois", // french-ok: the app's rendered output
+      "0 3 * * 1-5": "à 03 h 00, les lundi, mardi, mercredi, jeudi et vendredi", // french-ok: the app's rendered output
+      "0 3 * * 7": "le dimanche à 03 h 00", // french-ok: the app's rendered output
+      "0 3 1 1,7 *": "à 03 h 00, le 1er du mois, en janvier et juillet", // french-ok: the app's rendered output
+      "0 3 1 * 1": "à 03 h 00, le 1er du mois ou le lundi", // french-ok: the app's rendered output
+    };
+    for (const [code, words] of Object.entries(said)) expect(scheduleInWords(code)).toBe(words);
+  });
+
   it("answers with the expression itself when it cannot read one", () => {
     // A schedule nobody can read is not a schedule that runs at midnight.
-    for (const unreadable of ["*/5 * * * *", "0 3 1 * *", "not a cron", "0 3 * *"]) {
+    for (const unreadable of ["not a cron", "0 3 * *", "40 3 31 2 *"]) {
       expect(scheduleInWords(unreadable)).toBe(unreadable);
     }
   });
