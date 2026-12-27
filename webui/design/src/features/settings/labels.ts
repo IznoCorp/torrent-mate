@@ -41,7 +41,7 @@ import { scheduleInWords, settingInWords } from "../../lib/setting-words";
  * @param table Which table.
  * @returns It, the French one when the resources are not loaded.
  */
-function words(table: "labels" | "notes" | "subjects" | "units"): Record<string, string> {
+function words(table: "labels" | "notes" | "subjects" | "units" | "emptied" | "withoutValue"): Record<string, string> {
   const held = i18next.getResource?.(i18next.resolvedLanguage ?? i18next.language, "translation", `settings.${table}`);
   return (held as Record<string, string> | undefined) ?? fr.settings[table];
 }
@@ -210,7 +210,10 @@ export function settingSaid(setting: Setting, value: unknown, whole = false): st
   if (setting.type === "schedule" && setting.fallback !== undefined && (value === null || value === undefined || value === "")) {
     return i18next.t("settingValue.defaultScheduleNamed", { words: scheduleInWords(setting.fallback) });
   }
-  return settingInWords(setting.type, valueWord(setting.key, value), setting.precision, whole);
+  // A SETTING EMPTIED ON PURPOSE says what that does: « aucune valeur » read as a threshold nobody had set, over an
+  // alert that was switched off.
+  const none = value === null ? entryWords(words("withoutValue"), setting.key) : undefined;
+  return none ?? settingInWords(setting.type, valueWord(setting.key, value), setting.precision, whole);
 }
 
 /**
@@ -234,7 +237,27 @@ const NOTE_ENTRIES = ["tracker.providers.", "categories.", "torrent.clients."];
  * @returns The note, or undefined.
  */
 export function settingNote(key: string): string | undefined {
-  const notes = words("notes");
+  return entryWords(words("notes"), key);
+}
+
+/**
+ * What emptying a setting does, for one whose emptiness has an effect of its own.
+ *
+ * @param key The setting's key.
+ * @returns The sentence, or undefined for a setting that simply holds nothing then.
+ */
+export function emptiedNote(key: string): string | undefined {
+  return entryWords(words("emptied"), key);
+}
+
+/**
+ * What a table of sentences says of a setting: by its full key, else by the entry of the table it belongs to.
+ *
+ * @param notes The table, keyed by dotted key, `*` standing for an entry's name.
+ * @param key The setting's key.
+ * @returns The sentence, or undefined.
+ */
+export function entryWords(notes: Record<string, string>, key: string): string | undefined {
   if (notes[key] !== undefined) return notes[key];
   const segments = keySegments(key);
   // A GENRE TABLE'S ENTRIES say what their table says.

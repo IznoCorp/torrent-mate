@@ -589,6 +589,12 @@
           "both": "Films et séries"
         }
       }
+    },
+    "emptied": {
+      "tracker.providers.*.economy.alert_threshold": "Laisser ce champ vide coupe l'alerte de ratio de ce tracker : plus aucune notification ne la signale."
+    },
+    "withoutValue": {
+      "tracker.providers.*.economy.alert_threshold": "alerte coupée"
     }
   },
   "screens": {
@@ -3903,7 +3909,8 @@
       "restartToast": "Redémarrage nécessaire pour en tenir compte.",
       "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente.",
       "namedIn": "{{settings}}, dans {{file}}",
-      "rankingElsewhere": "Les critères et leurs poids se règlent sur l'écran « Classement des releases »."
+      "rankingElsewhere": "Les critères et leurs poids se règlent sur l'écran « Classement des releases ».",
+      "backToDefault": "Pour revenir à la valeur par défaut, saisissez {{value}}."
     },
     "sort": {
       "title": "Trier la médiathèque",
@@ -4298,7 +4305,9 @@
       "replaceRefused": "La clé n'a pas pu être remplacée.",
       "replaceEmpty": "Saisir la nouvelle valeur avant de valider.",
       "removeDone": "Clé retirée.",
-      "removeRefused": "La clé n'a pas pu être retirée."
+      "removeRefused": "La clé n'a pas pu être retirée.",
+      "addDone": "Clé ajoutée.",
+      "addRefused": "La clé n'a pas pu être ajoutée."
     },
     "system": {
       "watchLaunched": "Vérification lancée — ce qu'elle détecte est cherché et récupéré aussitôt, son résultat s'affichera ici et dans Système.",

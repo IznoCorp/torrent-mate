@@ -15,7 +15,7 @@ import { icons, panel } from "../../lib/shell-doors";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerProducer, type Action, type FactLine, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { written } from "../../lib/byte-size";
-import { settingInWords } from "../../lib/setting-words";
+import { settingSaid } from "../settings/labels";
 import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
@@ -157,7 +157,7 @@ export function policyActions(tracker: string, settings: Setting[]): Action[] {
     return setting === undefined
       ? []
       : [{
-          text: say("panel.policyRow", { label: i18next.t(label), value: settingInWords(setting.type, setting.raw, setting.precision) }),
+          text: say("panel.policyRow", { label: i18next.t(label), value: settingSaid(setting, setting.raw) }),
           target: { setting: `${setting.file}:${key}` },
         }];
   });

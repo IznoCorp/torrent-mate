@@ -589,6 +589,12 @@
           "both": "Films and series"
         }
       }
+    },
+    "emptied": {
+      "tracker.providers.*.economy.alert_threshold": "Leaving this field empty switches this tracker's ratio alert off: no notification reports it any more."
+    },
+    "withoutValue": {
+      "tracker.providers.*.economy.alert_threshold": "alert off"
     }
   },
   "screens": {
@@ -3903,7 +3909,8 @@
       "restartToast": "A restart is needed for it to apply.",
       "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending.",
       "namedIn": "{{settings}}, in {{file}}",
-      "rankingElsewhere": "The criteria and their weights are set on the “Release ranking” screen."
+      "rankingElsewhere": "The criteria and their weights are set on the “Release ranking” screen.",
+      "backToDefault": "To go back to the default value, enter {{value}}."
     },
     "sort": {
       "title": "Sort the library",
@@ -4298,7 +4305,9 @@
       "replaceRefused": "The key could not be replaced.",
       "replaceEmpty": "Enter the new value before confirming.",
       "removeDone": "Key removed.",
-      "removeRefused": "The key could not be removed."
+      "removeRefused": "The key could not be removed.",
+      "addDone": "Key added.",
+      "addRefused": "The key could not be added."
     },
     "system": {
       "watchLaunched": "Check launched — what it detects is searched for and grabbed at once, its result will appear here and in System.",

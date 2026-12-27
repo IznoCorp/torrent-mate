@@ -139,6 +139,8 @@ class Setting:
         choices_from: The dotted key whose names are taken too: an object's keys, a list's items (the
             field's ``choices_from`` mark); never served.
         fallback: The schedule that applies when the key is emptied; ``None`` for every other setting.
+        default_number: The number that applies while no file writes the key, for a number that may be emptied:
+            emptied, it holds none, which is not the same; ``None`` for every other setting.
         written: Whether that file holds the key. ``False`` where it holds none and ``raw`` is the default
             that applies: a reader must not call that value stored.
     """
@@ -158,6 +160,7 @@ class Setting:
     choices: tuple[str, ...] | None = None
     choices_from: str | None = None
     fallback: str | None = None
+    default_number: float | None = None
     written: bool = True
 
 
@@ -373,6 +376,7 @@ def _walk(
     if not written:
         value = None if default is _MISSING else to_jsonable_python(default)
     kind = _type_of(base, value, marks)
+    emptiable = kind is SettingType.NUMBER and base is not annotation
     bounds = _bounds(base, constraints) if kind is SettingType.NUMBER else _Bounds()
     yield Setting(
         file="",
@@ -393,6 +397,7 @@ def _walk(
         # The catalogue adds the names the other key holds.
         choices_from=marks.get("choices_from"),
         fallback=default if kind is SettingType.SCHEDULE and isinstance(default, str) else None,
+        default_number=default if emptiable and isinstance(default, int | float) else None,
         written=written,
     )
 

@@ -40,7 +40,8 @@ def write_env_keys(keys: dict[str, str], env_path: Path) -> None:
 
     Existing lines whose key matches one in *keys* are replaced in place;
     every other line (comments, blanks, unrelated keys) is preserved.
-    Keys not already present are appended.  The write is atomic and
+    Keys not already present are appended. An empty value takes the key's
+    line out: a ``KEY=`` left behind reads as a key somebody set to nothing.  The write is atomic and
     crash-durable via :func:`personalscraper.io_utils.atomic_write_text`
     (temp file + fsync + rename + parent-dir fsync), written with
     ``mode=0o600`` so the secrets file — and its temp — are owner-only from
@@ -48,7 +49,7 @@ def write_env_keys(keys: dict[str, str], env_path: Path) -> None:
     by this function.
 
     Args:
-        keys: Mapping of KEY → value to upsert.
+        keys: Mapping of KEY → value to upsert; an empty value removes the key.
         env_path: Path to the .env file (created if absent).
     """
     # Defense in depth: reject control characters that could inject new
@@ -75,15 +76,16 @@ def write_env_keys(keys: dict[str, str], env_path: Path) -> None:
         stripped = line.lstrip()
         key = stripped.split("=", 1)[0] if ("=" in stripped and not stripped.startswith("#")) else None
         if key is not None and key in keys:
-            out_lines.append(f"{key}={keys[key]}")
+            if keys[key]:
+                out_lines.append(f"{key}={keys[key]}")
             seen.add(key)
         else:
             out_lines.append(line)
     for key, value in keys.items():
-        if key not in seen:
+        if value and key not in seen:
             out_lines.append(f"{key}={value}")
 
-    content = "\n".join(out_lines) + "\n"
+    content = "".join(f"{line}\n" for line in out_lines)
 
     try:
         # mode=0o600: a .env holds secrets and must be owner-only from creation

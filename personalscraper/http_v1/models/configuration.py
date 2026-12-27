@@ -32,6 +32,7 @@ class SettingModel(ContractModel):
         absolute: Whether its path must be absolute; left out when it need not.
         choices: The only values it, or each item of a list, may take; left out when any value is taken.
         fallback: The schedule that applies when it is emptied; left out for every other setting.
+        default_number: The number that applies while no file writes it, for a number that may be emptied.
         written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.
     """
 
@@ -49,6 +50,7 @@ class SettingModel(ContractModel):
     absolute: bool = False
     choices: list[str] = []
     fallback: str = ""
+    default_number: float = 0
     written: bool = True
 
     @classmethod
@@ -69,7 +71,7 @@ class SettingModel(ContractModel):
             "raw": setting.raw,
             "written": setting.written,
         }
-        for name in ("precision", "minimum", "maximum", "exclusive_minimum", "exclusive_maximum", "fallback"):
+        for name in ("precision", "minimum", "maximum", "exclusive_minimum", "exclusive_maximum", "fallback", "default_number"):
             if (stated := getattr(setting, name)) is not None:
                 fields[name] = stated
         for name, holds in (("integer", setting.whole), ("required", setting.required), ("absolute", setting.absolute)):

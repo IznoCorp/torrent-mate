@@ -2848,6 +2848,8 @@ export interface components {
             choices?: string[];
             /** @description the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting. */
             fallback?: string;
+            /** @description the number that applies while no file writes the key, for a number that may be emptied and has such a default (a tracker's `economy.alert_threshold`). Emptied, the setting holds none, which is another thing: the alert is switched off. Left out for every other setting. */
+            defaultNumber?: number;
         };
         SettingsTopic: {
             /** @description the topic, by the address the page opens it at; the interface words it */
