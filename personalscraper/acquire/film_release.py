@@ -45,7 +45,7 @@ class FilmRelease:
     Attributes:
         release_date: The release date, ISO-8601 (``YYYY-MM-DD``); ``None`` when the provider names
             none or names one that is no date.
-        unreleased: The provider names a status and it is not « Released ».
+        unreleased: The provider's status is not « Released », or it dates the film and names no status.
     """
 
     release_date: str | None
@@ -63,7 +63,8 @@ def film_release_of(details: object) -> FilmRelease:
             ``release_date`` and ``release_status``.
 
     Returns:
-        The release; a date that does not parse is no date.
+        The release; a date that does not parse is no date. With no status named, a dated film is said not
+        released: its date alone tells, once past, that it is out (:func:`awaited_of`).
     """
     raw = getattr(details, "release_date", None)
     release_date: str | None = None
@@ -73,7 +74,8 @@ def film_release_of(details: object) -> FilmRelease:
         except ValueError:
             release_date = None
     status = getattr(details, "release_status", None)
-    unreleased = isinstance(status, str) and bool(status.strip()) and status.strip() != RELEASED_STATUS
+    named = status.strip() if isinstance(status, str) else ""
+    unreleased = named != RELEASED_STATUS if named else release_date is not None
     return FilmRelease(release_date=release_date, unreleased=unreleased)
 
 
@@ -92,9 +94,11 @@ class Awaited:
 def awaited_of(release_date: str | None, unreleased: bool, today: date) -> Awaited | None:
     """Tell whether a film is still awaited, from what was kept of the provider's answer.
 
-    A date ahead is awaited until its day. With no date, the film is awaited only when the provider says
-    it is not released: an old film whose date the provider never had is not « announced ». A date that
-    is today or past is a film that is out, whatever status the provider still names.
+    A FILM THE PROVIDER SAYS RELEASED IS OUT, whatever its date: TMDB's is the primary one, which can be a
+    cinema's still ahead of a film already on sale or broadcast in another country. Of a film not said released, a
+    date ahead is awaited until its day, and one with no date is awaited too; an old film whose date the
+    provider never had is not « announced ». A date that is today or past is a film that is out, whatever
+    status the provider still names.
 
     Args:
         release_date: The release date kept, ISO-8601, or ``None``.
@@ -104,8 +108,10 @@ def awaited_of(release_date: str | None, unreleased: bool, today: date) -> Await
     Returns:
         What to say of the wait, or ``None`` when the film is not awaited (or nothing is known).
     """
+    if not unreleased:
+        return None
     if release_date is None:
-        return Awaited(None) if unreleased else None
+        return Awaited(None)
     try:
         ahead = date.fromisoformat(release_date) > today
     except ValueError:
@@ -163,6 +169,8 @@ def release_can_exist(
 def followed_film_can_exist(store: AcquireStore, followed_id: int, today: date, *, lead_days: int = 0) -> bool:
     """Tell whether a release of a followed film can exist yet, from its row (:func:`release_can_exist`).
 
+    A film the library holds and is asked to replace has had one already, whatever date its provider names.
+
     Args:
         store: The acquire store.
         followed_id: The film's follow.
@@ -174,6 +182,8 @@ def followed_film_can_exist(store: AcquireStore, followed_id: int, today: date, 
     """
     card = store.follow.card(followed_id)
     row = store.follow.get(followed_id)
+    if row is not None and row.replace_owned:
+        return True
     return release_can_exist(
         card.release_date if card is not None else None,
         card.unreleased if card is not None else False,

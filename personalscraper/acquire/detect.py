@@ -740,9 +740,7 @@ class DetectService:
                 continue
             if card.release_read_at is None:
                 due.append((0, mf))
-            elif (card.unreleased or card.awaited_release(today) is not None) and (
-                now - card.release_read_at >= _RELEASE_REREAD_S
-            ):
+            elif card.unreleased and now - card.release_read_at >= _RELEASE_REREAD_S:
                 due.append((card.release_read_at, mf))
         if not due:
             return

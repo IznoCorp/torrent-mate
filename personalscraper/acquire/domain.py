@@ -765,22 +765,6 @@ class FollowCard:
     unreleased: bool = False
     release_read_at: int | None = None
 
-    def awaited_release(self, today: date) -> str | None:
-        """The film's release date while it is still ahead.
-
-        Args:
-            today: The reference day.
-
-        Returns:
-            The ISO date when it is later than *today*; ``None`` when it is today, past, unknown or unreadable.
-        """
-        if self.release_date is None:
-            return None
-        try:
-            return self.release_date if date.fromisoformat(self.release_date) > today else None
-        except ValueError:
-            return None
-
     def announced_undated(self) -> bool:
         """Whether the provider announces the film and names no date for it.
 

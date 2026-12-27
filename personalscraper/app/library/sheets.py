@@ -43,7 +43,7 @@ from personalscraper.app.library.facts import (
 )
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
-from personalscraper.app.library.provider_episodes import ProviderEpisodes
+from personalscraper.app.library.provider_episodes import SHEET_WAIT_S, ProviderEpisodes
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
@@ -345,7 +345,7 @@ class MediaSheets:
             if key is not None:
                 episodes = self._view.episodes_at(key)
             if episodes is None and held is None:
-                episodes = self.provider_episodes(provider, provider_id, details)
+                episodes = self.provider_episodes(provider, provider_id, details, wait_s=SHEET_WAIT_S)
         provider_poster = poster_of(details)
         poster_url = provider_poster or (https_url(held.poster_url) if held is not None else None)
         refreshed = held.date_provider_read if held is not None else None
@@ -495,7 +495,7 @@ class MediaSheets:
         return answer
 
     def provider_episodes(
-        self, provider: str, provider_id: str, details: MediaDetails
+        self, provider: str, provider_id: str, details: MediaDetails, *, wait_s: float | None = None
     ) -> list[CatalogueEpisode] | None:
         """Read the episodes of a show the library does not hold, which no catalogue refresh stores.
 
@@ -503,12 +503,13 @@ class MediaSheets:
             provider: ``"tvdb"`` or ``"tmdb"``.
             provider_id: The show's id at that provider.
             details: What the provider answered of it, whose seasons are read.
+            wait_s: How long its answer is waited for, seconds; ``None`` waits for it.
 
         Returns:
-            Its episodes, or ``None`` when the provider does not say them.
+            Its episodes, or ``None`` when the provider does not say them, or not yet.
         """
         seasons = [season.season_number for season in details.seasons]
-        return self._provider_episodes.read(provider, provider_id, seasons) if seasons else None
+        return self._provider_episodes.read(provider, provider_id, seasons, wait_s=wait_s) if seasons else None
 
     @staticmethod
     def _episode_facts(episodes: Sequence[CatalogueEpisode] | None) -> dict[int, tuple[EpisodeFact, ...]] | None:

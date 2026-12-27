@@ -50,7 +50,7 @@ def _tvdb_client(transport: MagicMock) -> TVDBClient:
 
 def _page(*episodes: dict[str, Any]) -> dict[str, Any]:
     """One single page of a season's episode list."""
-    return {"status": "success", "data": {"episodes": list(episodes), "links": {"next": None}}}
+    return {"status": "success", "data": {"series": {}, "episodes": list(episodes)}, "links": {"next": None}}
 
 
 def _episode(episode_id: int, number: int, name: str | None, season: int | None = 1) -> dict[str, Any]:
@@ -85,11 +85,26 @@ class TestTvdbWholeShow:
         """A list cut at the last page read would say a season whole that is not."""
         transport = MagicMock()
         page = _page(_episode(1, 1, "One", season=1))
-        page["data"]["links"]["next"] = "more"
+        page["links"] = {"next": "page=1", "total_items": 5588, "page_size": 500}
         transport.get.side_effect = lambda path, params: page
 
         with pytest.raises(ApiError):
             _tvdb_client(transport).get_every_episode(81189, [1])
+        # Its first page says its length: no other is asked, of either list.
+        assert [call.kwargs["params"] for call in transport.get.call_args_list] == [{"page": 0}, {"page": 0}]
+
+    def test_every_page_of_a_long_show_is_read(self) -> None:
+        """« One Piece » is three pages: the seasons past the first 500 episodes are listed too."""
+        links = [{"next": "page=1", "total_items": 1242, "page_size": 500}] * 2 + [{"next": None}]
+        transport = MagicMock()
+        transport.get.side_effect = lambda path, params: {
+            **_page(_episode(params["page"] + 1, 1, "Opener", season=params["page"] + 1)),
+            "links": links[params["page"]],
+        }
+
+        episodes = _tvdb_client(transport).get_every_episode(81797, [1])
+
+        assert [one.season_number for one in episodes] == [1, 2, 3]
 
 
 class TestTvdbAsksTheClientLanguage:
@@ -384,7 +399,7 @@ class TestTvdbDefaultListIsTheReference:
 
         def two_pages(first: dict[str, Any], second: dict[str, Any]) -> list[dict[str, Any]]:
             """Chain two single pages into a two-page list."""
-            first["data"]["links"] = {"next": "page=1"}
+            first["links"] = {"next": "page=1"}
             return [first, second]
 
         transport.get.side_effect = [

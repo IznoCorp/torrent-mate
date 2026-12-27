@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet } from "./queries";
+import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -130,6 +130,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // read is asked as it always was, so a series' rows can be drawn before its sheet lands.
   const seasonsWanted = kind !== "movie" && isFilm !== true;
   const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
+  useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   const catalogue = seasonsRead.data;
   // The seasons have no placeholder — nothing the tap knew says what is
   // aired — so their flight is the plain one. A read never asked is not in

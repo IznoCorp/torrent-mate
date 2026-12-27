@@ -305,7 +305,7 @@ class AcquireFacts:
         card = store.follow.card(item.followed_id)
         awaited = (
             awaited_of(card.release_date, card.unreleased, self._today())
-            if card is not None and item.kind == "movie"
+            if card is not None and item.kind == "movie" and not (follow is not None and follow.replace_owned)
             else None
         )
         title = (follow.title if follow is not None else "") or key

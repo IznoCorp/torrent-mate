@@ -2,9 +2,9 @@
 
 The aired catalogue (``acquire.db``) is filled for the shows the library holds. The sheet of any other show, opened
 from a search or a suggestion, named its seasons and said « diffusion inconnue » of each and « no episode read » of a
-show ended decades ago. Its episodes are read here when its sheet is opened: at once for the whole show (two calls at
-TVDB, two at most at TMDB, never one per season), kept for :data:`EPISODES_TTL_S`, and never stored — nothing of a
-show merely looked at enters ``acquire.db``.
+show ended decades ago. Its episodes are read here when its sheet is opened: at once for the whole show (two calls per
+500 episodes at TVDB, one per twenty seasons at TMDB, never one per season), kept for :data:`EPISODES_TTL_S`, and never
+stored — nothing of a show merely looked at enters ``acquire.db``.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future
+from contextvars import copy_context
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup, air_date_of
@@ -27,6 +29,8 @@ log = get_logger("app.library.provider_episodes")
 EPISODES_TTL_S: Final[float] = 6 * 3600.0
 #: How long a read that failed is not asked again, seconds: a sheet makes two reads, and each would wait for it.
 FAILED_TTL_S: Final[float] = 60.0
+#: How long a sheet waits for its episodes, seconds: past it the sheet opens without them, its seasons' read follows.
+SHEET_WAIT_S: Final[float] = 5.0
 #: How many shows' episodes are kept.
 EPISODES_MAX: Final[int] = 64
 
@@ -54,32 +58,63 @@ class ProviderEpisodes:
         self._clock = clock
         self._entries: OrderedDict[tuple[str, str], tuple[tuple[CatalogueEpisode, ...] | None, float]] = OrderedDict()
         self._lock = threading.Lock()
-        self._reading: dict[tuple[str, str], threading.Lock] = {}
+        self._reading: dict[tuple[str, str], Future[tuple[CatalogueEpisode, ...] | None]] = {}
 
-    def read(self, provider: str, provider_id: str, seasons: Sequence[int]) -> list[CatalogueEpisode] | None:
+    def read(
+        self, provider: str, provider_id: str, seasons: Sequence[int], *, wait_s: float | None = None
+    ) -> list[CatalogueEpisode] | None:
         """Read a show's episodes, from what is kept or from its provider.
 
         THE SHEET AND ITS SEASONS ASK TOGETHER: the second waits for the first one's answer instead of asking the
-        provider again. A provider that does not answer leaves the episodes unknown, never a sheet unopened.
+        provider again. A provider that does not answer leaves the episodes unknown, never a sheet unopened. The
+        provider is asked on a thread of its own: a reader that stops waiting (*wait_s*) leaves the read running,
+        and the next one finds its answer.
 
         Args:
             provider: ``"tvdb"`` or ``"tmdb"``.
             provider_id: The show's id at that provider.
             seasons: The seasons its sheet names.
+            wait_s: How long the answer is waited for, seconds; ``None`` waits for it.
 
         Returns:
-            The episodes, by season then number; ``None`` when they are not known.
+            The episodes, by season then number; ``None`` when they are not known, or not yet.
         """
         key = (provider, provider_id)
         with self._lock:
-            turn = self._reading.setdefault(key, threading.Lock())
-        with turn:
-            with self._lock:
-                entry = self._entries.get(key)
-                if entry is not None and entry[1] > self._clock():
-                    self._entries.move_to_end(key)
-                    return None if entry[0] is None else list(entry[0])
-            episodes = self._ask(provider, provider_id, seasons)
+            entry = self._entries.get(key)
+            if entry is not None and entry[1] > self._clock():
+                self._entries.move_to_end(key)
+                return None if entry[0] is None else list(entry[0])
+            answer = self._reading.get(key)
+            if answer is None:
+                answer = self._reading[key] = Future()
+                threading.Thread(
+                    target=copy_context().run,
+                    args=(self._fill, key, seasons, answer),
+                    name=f"provider-episodes-{provider}-{provider_id}",
+                    daemon=True,
+                ).start()
+        try:
+            episodes = answer.result(timeout=wait_s)
+        except TimeoutError:
+            log.info("app.library.provider_episodes_not_waited", provider=provider, provider_id=provider_id)
+            return None
+        return None if episodes is None else list(episodes)
+
+    def _fill(
+        self, key: tuple[str, str], seasons: Sequence[int], answer: Future[tuple[CatalogueEpisode, ...] | None]
+    ) -> None:
+        """Ask the provider, keep what it answered and hand it to every reader waiting.
+
+        Args:
+            key: The provider and the show's id there.
+            seasons: The seasons its sheet names.
+            answer: What the readers wait on.
+        """
+        episodes: tuple[CatalogueEpisode, ...] | None = None
+        try:
+            episodes = self._ask(*key, seasons)
+        finally:
             with self._lock:
                 kept_for = FAILED_TTL_S if episodes is None else EPISODES_TTL_S
                 self._entries[key] = (episodes, self._clock() + kept_for)
@@ -87,7 +122,7 @@ class ProviderEpisodes:
                 while len(self._entries) > EPISODES_MAX:
                     self._entries.popitem(last=False)
                 self._reading.pop(key, None)
-        return None if episodes is None else list(episodes)
+            answer.set_result(episodes)
 
     def _ask(self, provider: str, provider_id: str, seasons: Sequence[int]) -> tuple[CatalogueEpisode, ...] | None:
         """Ask the provider for every episode of a show.

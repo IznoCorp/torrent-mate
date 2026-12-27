@@ -74,7 +74,7 @@ _DEFAULT_CIRCUIT = CircuitPolicy(failure_threshold=5, cooldown_seconds=300.0)
 _DEFAULT_RATE = RateLimitPolicy(requests_per_second=20.0)
 _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
 
-#: How many pages (500 episodes each) are read of a whole show's list: past it, the show is read season by season.
+#: How many pages (500 episodes each) are read of a whole show's list: a longer one is refused at its first page.
 _WHOLE_SHOW_PAGES = 6
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TVDB holds for the series
@@ -84,6 +84,23 @@ _TITLE_CONFIRM_SCORE = 80.0
 
 # The provider's own id of the record an endpoint reads, for the log line of a repaired answer.
 _RECORD_IN_PATH = re.compile(r"^/(series|movies)/(\d+)")
+
+
+def _pages_of(links: dict[str, Any], page: int) -> int:
+    """Return how many pages a list holds, from the links served with one of them.
+
+    Args:
+        links: The page's links; ``total_items`` and ``page_size`` say the whole list's length.
+        page: The page's number, from 0.
+
+    Returns:
+        The number of pages; at least one more than those read while a next one is named.
+    """
+    named = page + (2 if links.get("next") else 1)
+    total, size = links.get("total_items"), links.get("page_size")
+    if isinstance(total, int) and isinstance(size, int) and size > 0:
+        return max(named, -(-total // size))
+    return named
 
 
 class ProviderTitleUnreadableError(ApiError):
@@ -324,6 +341,20 @@ class TVDBClient(
         Returns:
             Unwrapped data payload (dict or list).
         """
+        return self._get_with_links(path, params)[0]
+
+    def _get_with_links(self, path: str, params: dict[str, object] | None = None) -> tuple[Any, dict[str, Any]]:
+        """GET request with envelope unwrapping, keeping the envelope's page links.
+
+        TVDB serves ``links`` BESIDE ``data``, not in it: once the envelope is off, nothing says that a list goes on.
+
+        Args:
+            path: API path appended to base URL.
+            params: Optional query parameters.
+
+        Returns:
+            ``(unwrapped data payload, the page links)``; the links are empty for an answer of one page.
+        """
         raw = self._transport.get(path, params=params)
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response from TVDB, got {type(raw).__name__}")
@@ -345,7 +376,8 @@ class TVDBClient(
                 log.info("tvdb_text_repaired", **fields)
             else:
                 log.warning("tvdb_text_marks_left", **fields)
-        return data
+        links = raw.get("links")
+        return data, links if isinstance(links, dict) else {}
 
     def _get_dict(self, path: str, params: dict[str, object] | None = None) -> Any:
         """GET request returning unwrapped dict.
@@ -766,7 +798,7 @@ class TVDBClient(
     def get_every_episode(self, series_id: str | int, seasons: Sequence[int]) -> list[EpisodeInfo]:
         """Fetch every episode of a show at once, titled as :meth:`get_series_episodes` titles one season.
 
-        TVDB lists a whole show in pages of 500: a show is read in two calls, whatever its number of seasons.
+        TVDB lists a whole show in pages of 500: a show is read in two calls a page, whatever its number of seasons.
 
         Args:
             series_id: TVDB series identifier.
@@ -865,6 +897,7 @@ class TVDBClient(
         a list that answers other seasons too (or the specials) must not hand their episodes,
         whose numbers collide, to the asked season. An episode carrying no ``seasonNumber``
         cannot be placed and is dropped: it is given to no season, so no file is named after it.
+        A translated list ignores ``season``: the asked season may stand on any of its pages.
 
         Args:
             path: The episodes endpoint (default language or a translated one).
@@ -880,22 +913,23 @@ class TVDBClient(
         page = 0
         while True:
             params: dict[str, object] = {"page": page} if season is None else {"season": season, "page": page}
-            raw = self._get_dict(path, params=params)
+            raw, links = self._get_with_links(path, params=params)
+            if not isinstance(raw, dict):
+                raise TypeError(f"Expected dict from {path}, got {type(raw).__name__}")
+            if season is None and _pages_of(links, page) > _WHOLE_SHOW_PAGES:
+                # A list cut short would say a season whole that is not: the whole show stays unread.
+                raise ApiError(
+                    provider="tvdb", http_status=0, message="the show's episode list is too long to read at once"
+                )
             all_episodes.extend(
                 ep
                 for ep in raw.get("episodes", []) or []
                 if isinstance(ep, dict)
                 and (isinstance(ep.get("seasonNumber"), int) if season is None else ep.get("seasonNumber") == season)
             )
-            links = raw.get("links", {}) or {}
             if not links.get("next"):
                 return raw, all_episodes
             page += 1
-            if season is None and page >= _WHOLE_SHOW_PAGES:
-                # A list cut short would say a season whole that is not: the whole show stays unread.
-                raise ApiError(
-                    provider="tvdb", http_status=0, message="the show's episode list is too long to read at once"
-                )
 
     # -- Protocol: get_videos -----------------------------------------------
 

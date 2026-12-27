@@ -69,7 +69,7 @@ _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
 
 #: How many seasons TMDB appends to one show's answer, and how many such calls are made of one show.
 _APPENDED_SEASONS = 20
-_WHOLE_SHOW_CALLS = 2
+_WHOLE_SHOW_CALLS = 5
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TMDB holds for the series
 # for ``TMDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
@@ -739,20 +739,23 @@ class TMDBClient(
     def get_every_episode(self, series_id: str | int, seasons: Sequence[int]) -> list[EpisodeInfo]:
         """Fetch the episodes of several seasons at once.
 
-        TMDB appends up to :data:`_APPENDED_SEASONS` seasons to one show's answer: a show is read in one call,
-        two at most (:data:`_WHOLE_SHOW_CALLS`).
+        TMDB appends up to :data:`_APPENDED_SEASONS` seasons to one show's answer: most shows are read in one call,
+        the longest-running in three (:data:`_WHOLE_SHOW_CALLS` at most).
 
         Args:
             series_id: TMDB TV show ID.
             seasons: The seasons to read; TMDB appends none it is not asked for.
 
         Returns:
-            The episodes, each carrying its season, ordered by season; none of a season past the calls allowed.
+            The episodes, each carrying its season, ordered by season.
 
         Raises:
-            ApiError: Propagated from the transport.
+            ApiError: Propagated from the transport; or a show of more seasons than the calls allowed read.
         """
-        wanted = sorted(set(seasons))[: _APPENDED_SEASONS * _WHOLE_SHOW_CALLS]
+        wanted = sorted(set(seasons))
+        if len(wanted) > _APPENDED_SEASONS * _WHOLE_SHOW_CALLS:
+            # The seasons past the last call would be said undated and unlisted: the whole show stays unread.
+            raise ApiError(provider="tmdb", http_status=0, message="the show has too many seasons to read at once")
         episodes: list[EpisodeInfo] = []
         for start in range(0, len(wanted), _APPENDED_SEASONS):
             lot = wanted[start : start + _APPENDED_SEASONS]

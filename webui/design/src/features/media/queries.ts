@@ -10,8 +10,8 @@
 // the seasons are that crossed with what we HOLD, and the layer answers both
 // halves — the catalogue and the owned numbers — so the crossing happens in one
 // place rather than once per surface (§13).
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import type { MediaKind } from "../../lib/held-identity";
@@ -103,6 +103,40 @@ export function useMediaSeasons(
     ...seasonsQuery(provider, identifier, kind),
     enabled: wanted && provider !== "" && identifier !== "",
   });
+}
+
+/** What a read says of itself, as far as the sheet's episodes are concerned. */
+type Landed = { data?: unknown; dataUpdatedAt: number };
+
+/**
+ * Whether a sheet opened before its episodes were read, and they have been since.
+ *
+ * THE SERVER DOES NOT HOLD A SHEET FOR A SLOW PROVIDER: of a show nobody holds it answers without the episodes, and
+ * the seasons read waits for them. Once that one has landed, the sheet read again carries them.
+ *
+ * @param sheet The sheet's read.
+ * @param seasons The seasons' read.
+ * @returns True when the sheet is worth reading again; false once it has been, whatever it then carries.
+ */
+export function sheetLacksItsEpisodes(sheet: Landed, seasons: Landed): boolean {
+  const held = sheet.data as { owned?: boolean | null; episodes?: unknown } | null | undefined;
+  const listed = (seasons.data as SeasonsAnswer | null | undefined)?.seasons ?? [];
+  return held?.owned === false && held.episodes == null && listed.length > 0
+    && seasons.dataUpdatedAt > sheet.dataUpdatedAt;
+}
+
+/**
+ * Read a sheet again where its episodes came after it (`sheetLacksItsEpisodes`).
+ *
+ * @param sheet The sheet's read.
+ * @param seasons The seasons' read.
+ */
+export function useSheetEpisodesAfterwards(sheet: UseQueryResult<unknown>, seasons: UseQueryResult<unknown>): void {
+  const lacks = sheetLacksItsEpisodes(sheet, seasons);
+  const { refetch } = sheet;
+  useEffect(() => {
+    if (lacks) void refetch();
+  }, [lacks, refetch]);
 }
 
 /**

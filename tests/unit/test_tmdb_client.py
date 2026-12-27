@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper.api._contracts import MediaType
+from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.metadata._base import (
     ArtworkItem,
     MediaDetails,
@@ -433,7 +433,7 @@ def test_get_synopsis_asks_the_clients_language_alone(
 
 
 class TestGetEveryEpisode:
-    """A whole show's seasons are appended to its one answer, twenty to a call, two calls at most."""
+    """A whole show's seasons are appended to its one answer, twenty to a call, five calls at most."""
 
     def test_the_seasons_come_from_one_call_and_carry_their_number(self) -> None:
         """Only the seasons TMDB appended are answered, each episode with its own season."""
@@ -457,10 +457,25 @@ class TestGetEveryEpisode:
             (2, "Two", "1962-09-26"),
         ]
 
-    def test_a_show_of_many_seasons_is_bounded(self) -> None:
-        """Sixty seasons are two calls, never three."""
+    def test_the_newest_seasons_of_a_long_show_are_read(self) -> None:
+        """Fifty-three seasons are three calls, the last seasons among them."""
         transport = MagicMock()
-        transport.get.return_value = {"id": 5}
+        transport.get.side_effect = lambda path, params: {
+            f"season/{number}": {
+                "episodes": [{"episode_number": 1, "name": "One", "air_date": "", "season_number": number}]
+            }
+            for number in (int(one.removeprefix("season/")) for one in params["append_to_response"].split(","))
+        }
 
-        assert TMDBClient(transport=transport, language="fr-FR").get_every_episode(5, range(1, 61)) == []
-        assert transport.get.call_count == 2
+        episodes = TMDBClient(transport=transport, language="fr-FR").get_every_episode(5, range(1, 54))
+
+        assert [one.season_number for one in episodes] == list(range(1, 54))
+        assert transport.get.call_count == 3
+
+    def test_a_show_of_too_many_seasons_is_refused_never_cut_short(self) -> None:
+        """Past five calls the show stays unread: no season is said undated for want of a call."""
+        transport = MagicMock()
+
+        with pytest.raises(ApiError):
+            TMDBClient(transport=transport, language="fr-FR").get_every_episode(5, range(1, 102))
+        transport.get.assert_not_called()

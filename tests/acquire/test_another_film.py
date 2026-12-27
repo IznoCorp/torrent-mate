@@ -83,6 +83,15 @@ THE_GOOD = [
 ]
 
 
+WICKED = ["Wicked", "Wicked"]
+KAAMELOTT_1 = ["Kaamelott : Deuxième Volet, partie 1"] * 2  # french-ok: a French title the matcher reads
+KAAMELOTT_2 = ["Kaamelott : Deuxième Volet, partie 2"] * 2  # french-ok: a French title the matcher reads
+CITY_OF_GOD = ["La Cité de Dieu", "Cidade de Deus"]  # french-ok: a French title the matcher reads
+OSS_3 = ["OSS 117 : Alerte rouge en Afrique noire"] * 2  # french-ok: a French title the matcher reads
+MANOR = ["Le Manoir du diable"] * 2  # french-ok: a French title the matcher reads
+ROGUE_ONE = ["Rogue One : A Star Wars Story", "Rogue One: A Star Wars Story"]
+
+
 def _result(title: str, seeders: int = 50) -> TrackerResult:
     """A conforming French 1080p release of a fake tracker."""
     return TrackerResult(
@@ -157,6 +166,28 @@ def test_no_avatar_already_out_is_avatar_5(titles: list[str | None], year: int |
         # The same numbers in another order, and a title made of a number for one that only holds it.
         (["Fahrenheit 9/11", "Fahrenheit 9/11"], 2004, "Fahrenheit.11.9.MULTi.1080p"),
         (["Class 1984", "Class of 1984"], 1982, "1984.MULTi.1080p"),
+        # The subtitle stands after a dash.
+        (WICKED, 2024, "Wicked.-.For.Good.2025.MULTi.1080p.WEB"),
+        (WICKED, 2024, "Wicked- For Good 2025 2160p iT WEB-DL DDP 5.1 Atmos-GRP"),
+        (["28 Years Later"] * 2, 2025, "28 Years Later - The Bone Temple 2026 1080p WEB-GRP"),
+        (ROGUE_ONE, 2016, "Star.Wars.-.Les.Derniers.Jedi.2017.MULTi.1080p"),
+        (["Tintin au Tibet"] * 2, 1992, "Tintin.-.Tintin.en.Amerique.1992.MULTi.1080p"),
+        (["Avatar", "Avatar"], None, "Avatar- Fire and Ash 2160p iT WEB-DL-GRP"),
+        (["Avatar", "Avatar"], 2024, "Avatar- Fire and Ash AKA Avatar 3 2025 2160p WEB-GRP"),
+        # The part's number, where the title holds the same one already.
+        (KAAMELOTT_2, 2026, "Kaamelott.Deuxieme.Volet.Partie.1.2025.FRENCH.1080p.WEB"),
+        (KAAMELOTT_1, 2025, "Kaamelott.Deuxieme.Volet.Partie.2.2026.FRENCH.1080p.WEB"),
+        (KAAMELOTT_1, 2025, "Kaamelott.Deuxieme.Volet.Partie.2.FRENCH.1080p.WEB"),
+        # No year, and words before the title or missing from its front.
+        (["Justice League", "Justice League"], 2017, "Zack.Snyder.s.Justice.League.MULTi.1080p"),
+        (["Spider-Man", "Spider-Man"], 2002, "The.Amazing.Spider.Man.MULTi.1080p"),
+        (["Star Wars", "Star Wars"], 1977, "Rogue.One.A.Star.Wars.Story.MULTi.1080p"),
+        (["Le Roi lion", "The Lion King"], 1994, "Mufasa.Le.Roi.Lion.MULTi.1080p"),
+        (ROGUE_ONE, 2016, "Star.Wars.MULTi.1080p"),
+        (["Beetlejuice Beetlejuice"] * 2, 2024, "Beetlejuice.MULTi.1080p.BluRay"),
+        (["Beetlejuice", "Beetlejuice"], 1988, "Beetlejuice.Beetlejuice.MULTi.1080p.BluRay"),
+        # The same, its year one off.
+        (["The Wild", "The Wild"], 2006, "Into.the.Wild.2007.MULTi.1080p.BluRay"),
     ],
 )
 def test_another_film_is_refused(titles: list[str | None], year: int | None, release: str) -> None:
@@ -216,6 +247,31 @@ def test_another_film_is_refused(titles: list[str | None], year: int | None, rel
         (AVATAR_3, 2025, "Avatar.3.Fire.and.Ash.MULTi.1080p"),
         (PADDINGTON_3, 2024, "Paddington.3.Au.Perou.2025.MULTi.1080p"),
         (PADDINGTON_3, 2024, "Paddington.3.Au.Perou.MULTi.1080p"),
+        # Its subtitle after a dash, or a translation of it no provider names.
+        (["Alien : Romulus", "Alien: Romulus"], 2024, "Alien - Romulus 2025 MULTi 1080p"),
+        (["Alien : Romulus", "Alien: Romulus"], 2024, "Alien.-.Romulus.MULTi.1080p"),
+        (AVATAR_3, 2025, "Avatar- Fire and Ash 2160p iT WEB-DL-GRP"),
+        (["Alien", "Alien"], 1979, "Alien - Le huitieme passager 1979 MULTi 1080p"),
+        (["Heat", "Heat"], 1995, "Heat.1996.Pacino.De.Niro.MULTi.1080p"),
+        # Its two titles in one name.
+        (CITY_OF_GOD, 2002, "Cidade.de.Deus.AKA.City.of.God.2003.MULTi.1080p"),
+        (CITY_OF_GOD, 2002, "La.Cite.de.Dieu.-.Cidade.de.Deus.2003.MULTi.1080p"),
+        (["Mandibules", "Mandibules"], 2021, "Mandibules AKA Mandibles 2020 1080p BluRay"),
+        # A title the parser cuts at a word it takes for a tag.
+        (OSS_3, 2021, "OSS.117.Alerte.Rouge.En.Afrique.Noire.2020.FRENCH.1080p.WEB"),
+        (OSS_3, 2021, "OSS.117.Alerte.Rouge.En.Afrique.Noire.FRENCH.1080p.WEB"),
+        (["South Park: Bigger, Longer & Uncut"] * 2, 1999, "South.Park.Bigger.Longer.and.Uncut.2000.1080p"),
+        (
+            ["A Nightmare on Elm Street Part 2: Freddy's Revenge"] * 2,
+            1985,
+            "A.Nightmare.on.Elm.Street.Part.2.Freddys.Revenge.1986.1080p.BluRay",
+        ),
+        # A film of the 1890s, its year named.
+        (MANOR, 1896, "Le.Manoir.du.Diable.1896.FRENCH.1080p.BluRay"),
+        (MANOR, 1897, "Le.Manoir.du.Diable.1896.FRENCH.1080p.BluRay"),
+        # Every part of a numbered title there, and a studio before it.
+        (KAAMELOTT_2, 2026, "Kaamelott.Deuxieme.Volet.Partie.2.FRENCH.1080p.WEB"),
+        (["Avengers", "The Avengers"], 2012, "Marvels.The.Avengers.MULTi.1080p.BluRay"),
     ],
 )
 def test_the_film_itself_is_kept(titles: list[str | None], year: int, release: str) -> None:
@@ -237,6 +293,8 @@ def test_the_film_itself_is_kept(titles: list[str | None], year: int, release: s
         ("2027-01-10", True, 2027, 30, True),
         ("2026-12-27", True, 2026, 0, True),
         ("2009-12-16", False, 2009, 0, True),
+        # Said released by its provider, its primary date (one country's cinemas) still ahead.
+        ("2027-05-03", False, 2027, 0, True),
         (None, False, 2009, 0, True),
         (None, False, None, 0, True),
     ],
@@ -361,6 +419,24 @@ def test_a_film_announced_for_2031_asks_no_tracker(store: ConcreteAcquireStore, 
     registry.search_candidates.assert_not_called()
 
 
+@pytest.mark.parametrize(("release_date", "unreleased"), [("2027-05-03", False), ("2027-05-03", True)])
+def test_a_film_said_released_or_replaced_is_searched_before_its_primary_date(
+    store: ConcreteAcquireStore, release_date: str, unreleased: bool
+) -> None:
+    """A later primary date holds back neither a film its provider says out, nor one a copy is held of."""
+    fid = _follow(store, year=2027)
+    _want(store, fid)
+    store.follow.set_release(fid, release_date=release_date, unreleased=unreleased, read_at=_NOW)
+    if unreleased:
+        store.follow.set_replace_owned(fid)
+    service, registry, _client = _service(store, [])
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        service.run_search()
+
+    registry.search_candidates.assert_called_once()
+
+
 def _keep_the_old_set(store: ConcreteAcquireStore, wid: int) -> None:
     """Keep on the row what the preprod's search of 2026-12-23 kept."""
     store.candidates.replace(
@@ -433,6 +509,14 @@ def test_the_pick_list_offers_no_other_film(store: ConcreteAcquireStore) -> None
         ("20000.Leagues.Under.the.Sea.1954.MULTi.1080p", tuple(LEAGUES), 1954, None),
         ("Blade.Runner.2049.MULTi.1080p.BluRay.x264-GRP", ("Blade Runner", None), 1982, "Blade Runner 2049"),
         ("Blade.Runner.2049.MULTi.1080p.BluRay.x264-GRP", ("Blade Runner 2049", None), 2017, None),
+        ("Le.manoir.du.diable.1896.4K.Remastered.2019", tuple(MANOR), 1896, None),
+        ("Avatar- Fire and Ash 2025 2160p WEB-GRP", ("Avatar 5", None), 2031, "Avatar Fire and Ash (2025)"),
+        (
+            "Kaamelott.Deuxieme.Volet.Partie.1.2025.FRENCH.1080p.WEB",
+            tuple(KAAMELOTT_2),
+            2026,
+            "Kaamelott Deuxieme Volet Partie 1 (2025)",
+        ),
     ],
 )
 def test_a_release_taken_is_said_another_film_only_where_its_name_contradicts_it(

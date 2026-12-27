@@ -6,9 +6,12 @@ unknown of each season and listed no episode (read on the preprod, 2026-12-27).
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
+
+import pytest
 
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonInfo
 from personalscraper.app.library.provider_episodes import EPISODES_MAX, EPISODES_TTL_S, FAILED_TTL_S, ProviderEpisodes
@@ -90,6 +93,28 @@ def test_a_provider_that_does_not_answer_leaves_the_dates_unknown_and_the_sheet_
     world.clock[0] += FAILED_TTL_S + 1
     whole.down = False
     assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=393159), "show").episodes is not None
+
+
+def test_a_slow_provider_does_not_hold_the_sheet(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sheet opens without the episodes; its seasons' read waits for them, and the next sheet has them."""
+    monkeypatch.setattr("personalscraper.app.library.sheets.SHEET_WAIT_S", 0.01)
+    whole = _serving(world)
+    answers = threading.Event()
+
+    def slow(series_id: str | int, seasons: Sequence[int]) -> list[EpisodeInfo]:
+        """Answer once told to."""
+        answers.wait(5)
+        return whole.get_every_episode(series_id, seasons)
+
+    world.tvdb.get_every_episode = slow  # type: ignore[attr-defined]
+
+    assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=393159), "show").episodes is None
+    answers.set()
+    facts = world.library.read_seasons(world.actor, MediaRef(tvdb_id=393159), "show")
+
+    assert dict(facts.aired) == {1: 2, 2: 1}
+    assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=393159), "show").episodes is not None
+    assert len(whole.asked) == 1
 
 
 def test_a_kept_catalogue_is_read_before_the_provider(world: World) -> None:

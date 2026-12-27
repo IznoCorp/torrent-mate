@@ -17,7 +17,7 @@ import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
 import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
-import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
+import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
 import { completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
 import { servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -346,6 +346,7 @@ function SeasonsAt({
   // 404 `media.not_found` on every render of the panel.
   const seasonsRead = useMediaSeasons(provider, id, kind, kind !== "movie");
   const sheetRead = useMediaSheet(provider, id, kind);
+  useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   // WHETHER WE HOLD IT, read where the sheet reads it — the sheet's own
   // `owned` — so the panel and the sheet state one fact about one season.
   const owns = (sheetRead.data as { owned?: boolean } | null | undefined)?.owned === true;

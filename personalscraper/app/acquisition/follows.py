@@ -1589,9 +1589,10 @@ class FollowService:
             card: Its card facts.
 
         Returns:
-            The wait to say; ``None`` for a show, a film that is out, or one nothing is known of.
+            The wait to say; ``None`` for a show, a film that is out, one nothing is known of, or one the library
+            holds and is asked to replace.
         """
-        if row.kind != "movie" or card is None:
+        if row.kind != "movie" or card is None or row.replace_owned:
             return None
         return awaited_of(card.release_date, card.unreleased, self._today())
 
