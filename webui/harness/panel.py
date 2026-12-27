@@ -864,6 +864,9 @@ async def main():
 
         if check("an incomplete series nobody follows is offered « Suivre » on its panel",
                  found["complete"] is not None, str(found)):
+            # OPENED AGAIN: the primary act above closed the panel it was read on.
+            await acquisition_page.evaluate("()=>window.__go('followsheet-gaps')")
+            await acquisition_page.wait_for_timeout(500)
             await acquisition_page.click("#sheet [data-follow]")
             await acquisition_page.wait_for_timeout(700)
             closed = not await acquisition_page.evaluate(panel_open)
