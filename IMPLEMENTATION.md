@@ -5,7 +5,7 @@ still owed. The method is `docs/reference/method.md`; what is known broken is `B
 `git log -- IMPLEMENTATION.md` (the page of the previous method, with its lots K0–K9 and its dispatch
 rows, is this file at `b085e2bb0`).
 
-Written on 2026-12-25 by the session that took the work over that day, and brought to `8cd0be217` on
+Written on 2026-12-25 by the session that took the work over that day, and brought to `32258fb7e` on
 2026-12-27, after the second wave. What it says of the code was read in the code; what it says of the
 application is marked « played » only when a journey was run on the real application since 2026-12-25.
 
@@ -14,8 +14,8 @@ application is marked « played » only when a journey was run on the real appli
 | Environment | Branch | Runs | State on 2026-12-27 |
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
-| preprod (`tm-staging`) | `staging` at `8cd0be217` | v1 | `main` and `develop` at the same commit; torrent client, trackers, schedules and supervisor active; no follow, two test torrents of earlier agents left seeding until their obligation is met |
-| dev (`tm-design`) | `develop` at `8cd0be217` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; c411 and digitalcore in freeleech only) |
+| preprod (`tm-staging`) | `staging` at `32258fb7e` | v1 | `main` and `develop` at the same commit; torrent client, trackers, schedules and supervisor active; no follow, two test torrents of earlier agents left seeding until their obligation is met |
+| dev (`tm-design`) | `develop` at `32258fb7e` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; c411 and digitalcore in freeleech only) |
 
 `develop` is v1 whole: v0 is deleted from it. Production moves to v1 by the switchover, on the
 operator's word, under the conditions of § 4.
@@ -44,8 +44,8 @@ Merged on 2026-12-26 and 2026-12-27, the second wave, by area: torrent-mate#1543
 (what the whole application, played on dev at phone width, writes included, found false: sessions and
 accounts, settings, library, acquisition), torrent-mate#1576 (a deletion reads each folder's NFO on the
 disk before it takes it), torrent-mate#1577 (a sheet opens by identity), torrent-mate#1578 and
-torrent-mate#1579 (what the ten-journey rehearsal found), torrent-mate#1580 and torrent-mate#1581
-(what the reading of the preprod found, the film matcher included).
+torrent-mate#1579 (what the ten-journey rehearsal found), torrent-mate#1580, torrent-mate#1581 and torrent-mate#1582
+(what the readings of the preprod found, the film matcher included).
 
 ## 3. The journeys
 
