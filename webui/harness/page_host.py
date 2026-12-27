@@ -490,10 +490,11 @@ async def main():
         lens = await page.evaluate("""()=>({
           lens: window.__store.read().state.libLens,
           drawn: (document.querySelector('#view [data-part="count-line"]')||{}).textContent || '',
+          title: window.__i18n.t('screens.library.recentTitle'),
         })""")
         journal.check(
             "a real tap on a lens opens THAT lens",
-            not refused and lens["lens"] == "rec" and "index" in lens["drawn"],
+            not refused and lens["lens"] == "rec" and lens["title"] in lens["drawn"],
             str(lens)[:120] if not refused else f"data-lens {refused}")
 
         await page.evaluate("()=>window.__store.write({libLens: 'cat'})")

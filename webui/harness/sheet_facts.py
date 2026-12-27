@@ -63,7 +63,7 @@ DELETE = '[data-part="sheet/action"][data-del]'
 
 
 def size_word(bytes_):
-    """Writes a byte count as the interface does, in binary gigabytes (« Gio », on 1024).
+    """Writes a byte count as the interface does, in binary gigabytes or, under one, megabytes (on 1024).
 
     Args:
         bytes_: The byte count.
@@ -71,7 +71,8 @@ def size_word(bytes_):
     Returns:
         The figure and its unit, with a decimal comma.
     """
-    return f"{bytes_ / 1024**3:.1f}".replace(".", ",") + f" {WORDS['screens']['torrents']['units']['gib']}"
+    unit, step = ("gib", 1024**3) if bytes_ >= 1024**3 else ("mib", 1024**2)
+    return f"{bytes_ / step:.1f}".replace(".", ",") + f" {WORDS['screens']['torrents']['units'][unit]}"
 
 
 async def read_sheet(page, errors, journal, where):
