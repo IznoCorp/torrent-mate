@@ -192,5 +192,38 @@ def test_a_restart_is_owed_once_a_file_read_at_boot_differs(
     assert restart.owed() is False
 
     paths = config_dir / "paths.json5"
-    paths.write_text(paths.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    loaded = paths.read_text(encoding="utf-8")
+    paths.write_text(loaded.replace("./.data", "./.other"), encoding="utf-8")
+    assert restart.owed() is True
+    paths.write_text(loaded, encoding="utf-8")
+    assert restart.owed() is False
+
+
+def test_a_value_put_back_owes_no_restart_however_it_is_written(
+    build: Callable[..., ConfigurationRestart], config_dir: Path, tmp_path: Path, store: AppStore
+) -> None:
+    """The page writes ``4`` where the file said ``4.0``: the same value, the notice stayed (2026-12-27)."""
+    restart = build(_NAMES, _Spawner())
+    encoding = config_dir / "encoding.json5"
+    loaded = encoding.read_text(encoding="utf-8")
+    assert "max_size_movie_gb: 4.0" in loaded
+    record_boot(store.boots, BootProcess.WEB, config_dir=config_dir, env_path=tmp_path / ".env")
+
+    encoding.write_text(loaded.replace("max_size_movie_gb: 4.0", "max_size_movie_gb: 4.5"), encoding="utf-8")
+    assert restart.owed() is True
+
+    encoding.write_text(loaded.replace("max_size_movie_gb: 4.0", "max_size_movie_gb: 4"), encoding="utf-8")
+    assert restart.owed() is False
+
+
+def test_the_order_of_a_list_is_a_value(
+    build: Callable[..., ConfigurationRestart], config_dir: Path, tmp_path: Path, store: AppStore
+) -> None:
+    """An order changed is a preference changed: the restart is owed."""
+    restart = build(_NAMES, _Spawner())
+    encoding = config_dir / "encoding.json5"
+    encoding.write_text('{ library: { audio: { profile_priority: ["vf", "multi"] } } }', encoding="utf-8")
+    record_boot(store.boots, BootProcess.WEB, config_dir=config_dir, env_path=tmp_path / ".env")
+
+    encoding.write_text('{ library: { audio: { profile_priority: ["multi", "vf"] } } }', encoding="utf-8")
     assert restart.owed() is True

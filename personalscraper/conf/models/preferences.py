@@ -21,8 +21,8 @@ class VideoPrefs(_StrictModel):
     fallback_codecs: list[str] = Field(default_factory=lambda: ["av1"])
     rejected_codecs: list[str] = Field(default_factory=lambda: ["mpeg2", "mpeg4"])
     preferred_resolution: str = Field(default="1080p")
-    max_size_movie_gb: float = Field(default=4.0)
-    max_size_episode_gb: float = Field(default=2.0)
+    max_size_movie_gb: float = Field(default=4.0, gt=0)
+    max_size_episode_gb: float = Field(default=2.0, gt=0)
 
     @model_validator(mode="after")
     def _codecs_disjoint(self) -> "VideoPrefs":
@@ -114,7 +114,8 @@ class EncodingRule(_StrictModel):
     criteria: RuleCriteria
     resolution: str | None = Field(default=None)
     codec: str | None = Field(default=None)
-    max_size_gb: float | None = Field(default=None)
+    # 0 is taken: the recommender reads it as « no override », like ``None``.
+    max_size_gb: float | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _has_at_least_one_target(self) -> "EncodingRule":

@@ -202,8 +202,11 @@ export function NotificationsSection(): ReactElement | null {
   if (!data || data.preferences.length === 0) return null;
 
   function toggle(type: NotificationType, enabled: boolean): void {
-    void togglePreference(client, type, enabled,
-      t("screens.accountPage.notifications.refused", { type: t(`${typeKey(type)}.label`) }));
+    const named = { type: t(`${typeKey(type)}.label`) };
+    void togglePreference(client, type, enabled, {
+      refused: t("screens.accountPage.notifications.refused", named),
+      changed: t(enabled ? "screens.accountPage.notifications.turnedOn" : "screens.accountPage.notifications.turnedOff", named),
+    });
   }
 
   return (

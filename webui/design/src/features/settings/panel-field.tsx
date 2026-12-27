@@ -27,6 +27,7 @@ import {
   fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listMove, listRemove, panelField, structureEntry, structureLine,
 } from "./variants";
 import { settingInWords } from "../../lib/setting-words";
+import { ScheduleField } from "./schedule-field";
 import { ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
 
@@ -233,6 +234,11 @@ function FieldBlock({
   }
 
   const empty = v === null || v === undefined || v === "";
+  // KEYED BY THE SETTING, for the reason the input below is.
+  if (setting.type === "schedule")
+    return <ScheduleField key={id} id={id} label={settingLabel(setting)} held={empty ? "" : String(v)}
+      onKeyDown={(event) => onEnter(event, "[data-commitsetting]")} />;
+
   const mono = setting.type === "path";
   const numeric = setting.type === "number";
   const unit = unitOf(setting);
@@ -271,8 +277,6 @@ function FieldBlock({
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
         <span className={fieldUnit({ sentence: true })}>{t("settings.field.durationFormat")}</span>
-      ) : setting.type === "schedule" ? (
-        <span className={fieldUnit()}>{t("settings.field.scheduleFormat")}</span>
       ) : null}
     </div>
   );

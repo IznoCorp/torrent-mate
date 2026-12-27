@@ -382,14 +382,16 @@
         "key": "library.video.max_size_movie_gb",
         "type": "number",
         "raw": 4,
-        "precision": 1
+        "precision": 1,
+        "exclusiveMinimum": 0
       },
       {
         "file": "encoding",
         "key": "library.video.max_size_episode_gb",
         "type": "number",
         "raw": 2,
-        "precision": 1
+        "precision": 1,
+        "exclusiveMinimum": 0
       },
       {
         "file": "encoding",

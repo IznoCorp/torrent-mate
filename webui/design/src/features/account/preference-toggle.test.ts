@@ -10,10 +10,15 @@ const net = vi.hoisted(() => ({
   sent: [] as { address: string; body: unknown }[],
   open: [] as { resolve: (answer: unknown) => void; reject: (failure: unknown) => void }[],
   toasts: [] as string[],
+  up: null as string | null,
 }));
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
-  toast: { show: ({ message }: { message: string }) => net.toasts.push(message) },
+  toast: {
+    show: ({ message }: { message: string }) => { net.toasts.push(message); net.up = message; },
+    read: () => ({ shown: net.up !== null, message: { message: net.up } }),
+    hide: () => { net.up = null; },
+  },
 }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
@@ -27,6 +32,7 @@ const { PREFERENCES_KEY, preferenceAct, togglePreference } = await import("./pre
 const { flightOf, forgetFlights } = await import("../../lib/acts-in-flight");
 
 const TYPE = "system.disk_full";
+const SAID = { refused: "refused", changed: "changed" };
 type Held = { preferences: { type: string; enabled: boolean }[] };
 
 /** Lets every promise chained so far run. */
@@ -38,6 +44,7 @@ beforeEach(() => {
   net.sent.length = 0;
   net.open.length = 0;
   net.toasts.length = 0;
+  net.up = null;
   forgetFlights();
   client = new QueryClient();
   client.setQueryData(PREFERENCES_KEY, { preferences: [{ type: TYPE, enabled: true }] });
@@ -46,8 +53,8 @@ beforeEach(() => {
 
 describe("a notification's switch, while its write is out", () => {
   it("shows the choice at once, is in flight, and a second tap sends nothing", async () => {
-    void togglePreference(client, TYPE as never, false, "refused");
-    void togglePreference(client, TYPE as never, true, "refused");
+    void togglePreference(client, TYPE as never, false, SAID);
+    void togglePreference(client, TYPE as never, true, SAID);
 
     expect(net.sent).toEqual([{ address: `/api/v1/notifications/preferences/${TYPE}`, body: { enabled: false } }]);
     expect(client.getQueryData<Held>(PREFERENCES_KEY)!.preferences[0].enabled).toBe(false);
@@ -56,11 +63,25 @@ describe("a notification's switch, while its write is out", () => {
     net.open[0].resolve(undefined);
     await settled();
     expect(flightOf(preferenceAct(TYPE as never))).toBeUndefined();
-    expect(net.toasts).toEqual([]);
+    expect(net.toasts).toEqual(["changed"]);
+  });
+
+  // Rehearsal of 2026-12-27: « n'a pas été changé » stood over the switch the next tap had just changed.
+  it("takes the refusal down at the next tap, and says the success", async () => {
+    void togglePreference(client, TYPE as never, false, SAID);
+    net.open[0].reject({ status: 503 });
+    await settled();
+    expect(net.up).toBe("refused");
+
+    void togglePreference(client, TYPE as never, false, SAID);
+    expect(net.up).toBeNull();
+    net.open[1].resolve(undefined);
+    await settled();
+    expect(net.up).toBe("changed");
   });
 
   it("is given back, the refusal said and the list read again, when the server refuses", async () => {
-    void togglePreference(client, TYPE as never, false, "refused");
+    void togglePreference(client, TYPE as never, false, SAID);
     net.open[0].reject({ status: 403 });
     await settled();
 
