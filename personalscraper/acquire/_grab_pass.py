@@ -18,6 +18,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
+from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
     CHOSEN_RELEASE_GONE,
@@ -50,7 +51,7 @@ class GrabClaimLost(Exception):
     """
 
 
-class GrabPassMixin(PassGatesMixin):
+class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
     """The grab pass: one available item in, one torrent added + recorded."""
 
     _store: AcquireStore
@@ -239,12 +240,19 @@ class GrabPassMixin(PassGatesMixin):
             # re-search concluded with nothing takeable. Revert honestly to
             # 'pending' with the new verdict (found=0 — this search DID
             # conclude) rather than adding something else or freezing the row on
-            # « À récupérer ».
-            self._store.wanted.record_search_outcome(wanted_id, outcome.reason or "no_candidates", 0)
+            # « À récupérer ». Recorded as the search pass records its own conclusion: what refused the
+            # releases, and those it left for a person's pick, which are the ones the picker then offers.
+            searched = outcome.searched
+            self._store.wanted.record_search_outcome(
+                wanted_id,
+                outcome.reason or "no_candidates",
+                0,
+                refusals=None if searched is None else refusals_of(searched),
+            )
             # This re-search concluded (found = 0), so the stored candidates are stale as the search
             # pass would have cleared them: the release picker must never offer a set the grab found
             # empty. After the verdict, before the status (the #320 order).
-            self._store.candidates.replace(wanted_id, [])
+            self._store_candidates(current, () if searched is None else searched.ranked)
             if not self._hand_back(wanted_id, "pending"):
                 return "skipped"
             if release is not None:

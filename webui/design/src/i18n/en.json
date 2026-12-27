@@ -2689,6 +2689,10 @@
       "partial": {
         "library-folder": "the folder's deletion stopped before the end: part of it is gone, the rest is still on the disk",
         "other": "{{sentence}}, in part only: the operation stopped before the end"
+      },
+      "unconfirmed": {
+        "library-folder": "the folder's deletion started and its end is not known: it is still running, or it stopped on the way",
+        "other": "{{sentence}}, unconfirmed: how the operation ended is not known"
       }
     },
     "settings": {

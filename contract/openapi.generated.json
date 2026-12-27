@@ -3329,7 +3329,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.",
         "properties": {
           "actor": {
             "enum": [
@@ -3434,6 +3434,11 @@
               }
             ],
             "title": "Title"
+          },
+          "unconfirmed": {
+            "default": false,
+            "title": "Unconfirmed",
+            "type": "boolean"
           }
         },
         "required": [

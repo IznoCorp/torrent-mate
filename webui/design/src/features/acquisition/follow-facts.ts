@@ -108,7 +108,7 @@ export type FollowFacts = {
   costDoor?: { label: string; setting: string } | null;
   /** A cost limit refused some of them and the profile the others: the limit's door, offered beside the profile's. */
   costDoorBeside?: { label: string; setting: string } | null;
-  /** The last search kept releases for a person's pick alone (`waitsForAPick`): the picker is the way out. */
+  /** A search kept releases for a person's pick alone (`waitsForAPick`): the picker is the way out. */
   toPick?: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
@@ -584,7 +584,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     toResolve,
     toProfile,
     costDoor: allRefused ? costDoor(lastRefusals, i18next.t) : null,
-    toPick: allRefused && waitsForAPick(lastRefusals),
+    // NOT ONLY WHERE THE LAST SEARCH REFUSED THEM: the releases kept outlive one that concludes nothing.
+    toPick: !toTake && waitsForAPick(lastRefusals),
     costDoorBeside: allRefused ? costDoorBesideProfile(lastRefusals, i18next.t) : null,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).

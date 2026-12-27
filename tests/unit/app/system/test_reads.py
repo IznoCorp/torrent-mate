@@ -42,7 +42,9 @@ from personalscraper.http_v1.models.maintenance import DeletionJournal
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.destructive_journal import (
     DOWNLOAD_DETAIL,
+    INTENT_PREFIX,
     PARTIAL_PREFIX,
+    UNKNOWN_PREFIX,
     AppDestructionJournal,
     record_destruction,
 )
@@ -1176,6 +1178,7 @@ def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStor
         record_destruction(config.app_db_path, op="delete", path=films / name, actor="web:account-1", detail=detail)
     client = f"{PARTIAL_PREFIX}{DOWNLOAD_DETAIL}Pack"
     record_destruction(config.app_db_path, op="delete", path="/downloads/Pack", actor="web", detail=client)
+    assert not any(row.unconfirmed for row in _reads(config, store, clock).deletion_journal().rows)
 
     rows = _reads(config, store, clock).deletion_journal().rows
 
@@ -1185,6 +1188,32 @@ def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStor
         ("Pack", "download", True),
     ]
     assert [row.partial for row in DeletionJournal.from_page(reads.DeletionJournal(3, rows)).rows] == [
+        True,
+        False,
+        True,
+    ]
+
+
+def test_a_deletion_whose_end_is_not_known_is_told_as_such(config: Config, store: AppStore, clock: _Clock) -> None:
+    """One a crash cut, and one the client answered with an error, read as done."""
+    films = config.disks[0].path / "films"
+    for path, detail in (
+        (films / "Cut (2020)", f"{INTENT_PREFIX}web: library delete"),
+        (films / "Whole (2021)", f"{INTENT_PREFIX}web: library delete"),
+        (films / "Whole (2021)", "web: library delete"),
+        (Path("/downloads/Pack"), f"{INTENT_PREFIX}{DOWNLOAD_DETAIL}Pack"),
+        (Path("/downloads/Pack"), f"{UNKNOWN_PREFIX}{DOWNLOAD_DETAIL}Pack"),
+    ):
+        record_destruction(config.app_db_path, op="delete", path=path, actor="web:account-1", detail=detail)
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [(Path(row.path).name, row.removed, row.partial, row.unconfirmed) for row in reversed(rows)] == [
+        ("Cut (2020)", "library-folder", False, True),
+        ("Whole (2021)", "library-folder", False, False),
+        ("Pack", "download", False, True),
+    ]
+    assert [row.unconfirmed for row in DeletionJournal.from_page(reads.DeletionJournal(3, rows)).rows] == [
         True,
         False,
         True,

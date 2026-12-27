@@ -7,7 +7,7 @@ service, orchestrator and store; the trackers, the torrent client and TMDB are f
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -98,6 +98,7 @@ class _World:
             registry: The metadata registry.
         """
         self.store = store
+        self.now = NOW
         self.fid = store.follow.add(
             FollowedSeries(
                 media_ref=FILM, title="Mulan", original_title="Mulan", added_at=1, kind="movie", year=2020
@@ -107,9 +108,8 @@ class _World:
             WantedItem(media_ref=FILM, kind="movie", status="pending", enqueued_at=NOW - 3600, followed_id=self.fid)
         )
         trackers = MagicMock()
-        trackers.search_candidates.return_value = SearchOutcome(
-            results=results, trackers_queried=1, trackers_errored=0
-        )  # fmt: skip
+        self.trackers = trackers
+        self.offer(results)
         trackers.transports.return_value = {"c411": MagicMock()}
         orchestrator = GrabOrchestrator(
             torrent_client=MagicMock(),
@@ -117,7 +117,9 @@ class _World:
             event_bus=EventBus(),
             ranking=RankingConfig(min_seeders=0),
             bandwidth=BandwidthConfig(),
-            **build_orchestrator_resolvers(store, {}, other_film=ProviderOtherFilm(registry)),
+            **build_orchestrator_resolvers(
+                store, {}, other_film=ProviderOtherFilm(registry, clock=lambda: float(self.now))
+            ),
         )
         config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
         self.orchestrator = orchestrator
@@ -125,10 +127,27 @@ class _World:
             store=store, orchestrator=orchestrator, event_bus=EventBus(), config=config
         )  # type: ignore[arg-type]  # fmt: skip
 
+    def offer(self, results: list[TrackerResult], *, errored: int = 0) -> None:
+        """Set what the one tracker answers from now on, *errored* being 1 when it does not."""
+        self.trackers.search_candidates.return_value = SearchOutcome(
+            results=results, trackers_queried=1, trackers_errored=errored
+        )
+
     def search(self) -> WantedItem:
         """Run the scheduled search and return the row it leaves."""
-        with patch("personalscraper.acquire.service.time.time", return_value=NOW):
+        with patch("personalscraper.acquire.service.time.time", return_value=self.now):
             self.service.run_search()
+        return self.row()
+
+    def search_again(self) -> WantedItem:
+        """Run the scheduled search once the cadence allows another one."""
+        self.now += 8 * 86_400
+        return self.search()
+
+    def grab(self) -> WantedItem:
+        """Run the scheduled grab and return the row it leaves."""
+        with patch("personalscraper.acquire.service.time.time", return_value=self.now):
+            self.service.run()
         return self.row()
 
     def row(self) -> WantedItem:
@@ -237,6 +256,101 @@ def test_a_person_can_pick_one_the_engine_leaves(store: ConcreteAcquireStore) ->
 
     assert [pair[0].title for pair in walk.call_args.args[0]] == [UNSAID]
     assert world.row().attempts == attempts, "a grab counts as no search"
+
+
+def _outage(world: _World, tmdb: MagicMock) -> None:
+    """The tracker does not answer."""
+    world.offer([], errored=1)
+
+
+def _dead_swarm(world: _World, tmdb: MagicMock) -> None:
+    """The release is still listed, and nobody seeds it."""
+    world.orchestrator._ranking = RankingConfig(min_seeders=1)
+    world.offer([_result(UNSAID, 0)])
+
+
+def _tmdb_silent(world: _World, tmdb: MagicMock) -> None:
+    """TMDB does not say whether another film bears the title."""
+    tmdb.search_movie.side_effect = ApiError(provider="tmdb", http_status=503, message="down")
+
+
+@pytest.mark.parametrize(
+    ("meets", "outcome"),
+    [(_outage, "trackers_unavailable"), (_dead_swarm, "no_seeders"), (_tmdb_silent, "search_api_error")],
+)
+def test_a_search_that_does_not_conclude_keeps_the_pick(
+    store: ConcreteAcquireStore, meets: Callable[[_World, MagicMock], None], outcome: str
+) -> None:
+    """The releases stay listed, so a pick of one stays possible, for the reason the last conclusion gave."""
+    registry, tmdb = _tmdb(OWN, NAMESAKE)
+    world = _World(store, [_result(UNSAID, 900)], registry)
+    world.search()
+    meets(world, tmdb)
+
+    for _ in range(2):
+        row = world.search_again()
+
+        assert (row.status, row.last_search_outcome, row.last_search_found) == ("pending", outcome, None)
+        assert world.kept() == [UNSAID]
+        assert takes_a_pick(row)
+        assert row.last_search_refusals is not None
+        assert row.last_search_refusals.causes[RefusalCause.YEAR] == 1
+        assert (RefusalCause.SEEDERS in row.last_search_refusals.causes) is (outcome == "no_seeders")
+
+
+def test_the_next_search_that_concludes_says_its_own_verdict(store: ConcreteAcquireStore) -> None:
+    """The doubt lasts as long as the releases kept: a search that finds none ends both."""
+    registry, tmdb = _tmdb(OWN, NAMESAKE)
+    world = _World(store, [_result(UNSAID, 900)], registry)
+    world.search()
+    _outage(world, tmdb)
+    world.search_again()
+    world.offer([])
+
+    row = world.search_again()
+
+    assert (row.last_search_outcome, world.kept(), takes_a_pick(row)) == ("no_candidates", [], False)
+
+
+def test_other_audio_accepted_ends_the_pick_with_its_releases(store: ConcreteAcquireStore) -> None:
+    """They were kept under the audio accepted before: the next search says what the new one lets through."""
+    registry, _ = _tmdb(OWN, NAMESAKE)
+    world = _World(store, [_result(UNSAID, 900)], registry)
+    world.search()
+
+    assert store.follow.set_subtitles_accepted(world.fid, True)
+
+    assert (world.kept(), takes_a_pick(world.row())) == ([], False)
+
+
+def test_a_grab_that_meets_the_doubt_keeps_the_releases_for_a_pick(store: ConcreteAcquireStore) -> None:
+    """The release that stated the year is gone at the grab: what is left is a person's to choose, and it says why."""
+    registry, _ = _tmdb(OWN, NAMESAKE)
+    world = _World(store, [_result(SAID, 10), _result(UNSAID, 900)], registry)
+    assert world.search().status == "available"
+    world.offer([_result(UNSAID, 900)])
+
+    row = world.grab()
+
+    assert (row.status, row.last_search_outcome, row.last_search_found) == ("pending", "all_filtered", 0)
+    assert row.last_search_refusals is not None
+    assert dict(row.last_search_refusals.causes) == {RefusalCause.YEAR: 1}
+    assert world.kept() == [UNSAID]
+    assert takes_a_pick(row)
+
+
+def test_a_grab_that_finds_nothing_left_offers_nothing(store: ConcreteAcquireStore) -> None:
+    """Nothing on the trackers any more: the list empties, and the verdict says the trackers returned none."""
+    registry, _ = _tmdb(OWN)
+    world = _World(store, [_result(UNSAID, 900)], registry)
+    assert world.search().status == "available"
+    world.offer([])
+
+    row = world.grab()
+
+    assert (row.status, row.last_search_outcome) == ("pending", "no_candidates")
+    assert row.last_search_refusals is not None and row.last_search_refusals.raw == 0
+    assert (world.kept(), takes_a_pick(row)) == ([], False)
 
 
 class TestProviderOtherFilm:

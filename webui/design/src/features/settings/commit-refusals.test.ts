@@ -68,6 +68,20 @@ describe("the commit button of a setting's panel", () => {
     expect(shown.toasts).toEqual([i18next.t("settings.field.emptyRow")]);
   });
 
+  // « Ajouter » said it in the toast alone, which leaves after six seconds: the field then held no word of it.
+  it.each(["commitsetting", "addfield"])("says it at the field too, whichever button was tapped (%s)", async (verb) => {
+    await import("./verbs");
+    const { dropRefusal, refusalAt } = await import("./refusal-toast");
+    const identifier = "encoding:library.video.rejected_codecs";
+    dropRefusal();
+    SETTINGS_STATE.adding = identifier;
+    shown.fields.set(`field/list-input|${identifier}`, { value: "" });
+
+    shown.verbs.get(verb)!(identifier, {} as HTMLElement);
+
+    expect(refusalAt(identifier)).toBe(i18next.t("settings.field.emptyRow"));
+  });
+
   it("files the typed row, and says nothing", () => {
     SETTINGS_STATE.adding = "encoding:library.video.rejected_codecs";
     shown.fields.set("field/list-input|encoding:library.video.rejected_codecs", { value: "vc1" });

@@ -27,7 +27,7 @@ from personalscraper.acquire.domain import (
     WantedKind,
     WantedStatus,
 )
-from personalscraper.acquire.refusals import SearchRefusals
+from personalscraper.acquire.refusals import SearchRefusals, with_kept_pick
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.wanted_store")
@@ -1135,11 +1135,18 @@ class _WantedSubStore:
                 describes the LAST pass, never a stale one.
             refusals: What a concluded search found and which profile demand refused it
                 (row 857), or ``None``. ALWAYS written, like *best*: a search that did not
-                conclude clears it, so a screen never names the cause of an older pass.
+                conclude clears it, so a screen never names the cause of an older pass. One cause
+                outlives it: the releases kept for a person's pick stay, and so does why
+                (:func:`~personalscraper.acquire.refusals.with_kept_pick`).
         """
         best_json = None if best is None else json.dumps(best)
-        refusals_json = None if refusals is None else refusals.to_json()
         with self._write_tx(self._conn):
+            if found is None:
+                held = self._conn.execute(
+                    "SELECT last_search_refusals_json FROM wanted WHERE id = ?", (wanted_id,)
+                ).fetchone()
+                refusals = with_kept_pick(refusals, None if held is None else SearchRefusals.from_json(held[0]))
+            refusals_json = None if refusals is None else refusals.to_json()
             self._conn.execute(
                 "UPDATE wanted SET last_search_outcome = ?, last_search_found = ?, "
                 "last_search_best_json = ?, last_search_refusals_json = ?, "

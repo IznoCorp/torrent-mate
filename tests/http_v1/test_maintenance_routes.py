@@ -237,6 +237,7 @@ def test_the_journal_is_paged_newest_first(index: Path, journal: Path, reader: T
                 "rewritten": None,
                 "removed": "work",
                 "partial": False,
+                "unconfirmed": False,
             }
         ],
     }

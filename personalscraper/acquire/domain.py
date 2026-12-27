@@ -19,7 +19,7 @@ from enum import IntEnum
 from typing import Final, Literal
 
 from personalscraper.acquire.ratio_cost import RatioCost
-from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.core.identity import MediaRef
 
 #: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
@@ -181,9 +181,7 @@ def takes_a_pick(row: WantedItem) -> bool:
         ``True`` when a pick of one of its stored releases can be asked.
     """
     refusals = row.last_search_refusals
-    return row.status == "available" or (
-        row.status == "pending" and refusals is not None and RefusalCause.YEAR in refusals.causes
-    )
+    return row.status == "available" or (row.status == "pending" and refusals is not None and refusals.leaves_a_pick)
 
 
 def held_pick_of(grab_reason: str | None) -> str | None:

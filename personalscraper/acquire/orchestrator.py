@@ -590,6 +590,8 @@ class GrabOutcome:
     tags: tuple[str, ...] = ()
     found: int | None = None
     already_held: bool | None = None
+    searched: SearchVerdict | None = None
+    """What the grab's own re-search concluded, on a ``not_found`` path: recorded as a search pass's verdict is."""
 
 
 def _already_held(client: TorrentAdder, source: TorrentSource) -> bool | None:
@@ -1683,8 +1685,19 @@ class GrabOrchestrator:
         Returns:
             A :class:`SearchVerdict` describing availability.
         """
-        result = self._search_chain(item, profile, exclude_hashes=exclude_hashes)
+        return self._verdict_of(item, self._search_chain(item, profile, exclude_hashes=exclude_hashes))
 
+    @staticmethod
+    def _verdict_of(item: WantedItem, result: _SearchChainResult) -> SearchVerdict:
+        """State what a run of the shared chain concluded, by the table of :meth:`search`.
+
+        Args:
+            item: The wanted item searched.
+            result: The chain's result.
+
+        Returns:
+            The verdict.
+        """
         mapping: dict[str, tuple[SearchDisposition, str, int | None]] = {
             "circuit_open": ("retryable", "circuit_open", None),
             "tracker_auth": ("terminal", "tracker_auth", None),
@@ -1825,12 +1838,8 @@ class GrabOrchestrator:
         if result.exit_path == "trackers_degraded":
             # A partial outage: the search did not conclude, so it is retried like the unanimous one.
             return self._retryable(media_ref, "trackers_degraded")
-        if result.exit_path == "no_candidates":
-            return self._not_found(media_ref, "no_candidates")
-        if result.exit_path == "no_matching_episode":
-            return self._not_found(media_ref, "no_matching_episode")
-        if result.exit_path == "no_matching_season":
-            return self._not_found(media_ref, "no_matching_season")
+        if result.exit_path in ("no_candidates", "no_matching_episode", "no_matching_season"):
+            return self._not_found(media_ref, result.exit_path, self._verdict_of(item, result))
         if result.exit_path == "all_filtered":
             if release is not None:
                 # The release a person picked is still offered and a cost limit is what refuses it: the search
@@ -1843,7 +1852,7 @@ class GrabOrchestrator:
                 refused_by = self._cost_refusal_of_pick(item, profile, picked)
                 if refused_by is not None:
                     return self._retryable(media_ref, refused_by)
-            return self._not_found(media_ref, "all_filtered")
+            return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")
 
@@ -2082,6 +2091,7 @@ class GrabOrchestrator:
         self,
         media_ref: MediaRef | None,
         reason: str,
+        searched: SearchVerdict | None = None,
     ) -> GrabOutcome:
         """Emit ``GrabFailed`` and return a NOT-FOUND outcome (B.4).
 
@@ -2095,13 +2105,14 @@ class GrabOrchestrator:
             media_ref: The item's provider-ID key (carried into the event).
             reason: Machine-readable reason (``no_candidates`` /
                 ``no_matching_episode`` / ``all_filtered``).
+            searched: What the re-search concluded, when it is what found nothing.
 
         Returns:
             A :class:`GrabOutcome` with ``disposition="not_found"``.
         """
         self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=None, reason=reason, code=reason))
         log.info("acquire.grab.not_found", reason=reason)
-        return GrabOutcome(disposition="not_found", reason=reason, found=0)
+        return GrabOutcome(disposition="not_found", reason=reason, found=0, searched=searched)
 
     def _terminal(
         self,

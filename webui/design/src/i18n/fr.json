@@ -2689,6 +2689,10 @@
       "partial": {
         "library-folder": "suppression du dossier arrêtée avant la fin : une partie est effacée, le reste est encore sur le disque",
         "other": "{{sentence}}, en partie seulement : l'opération s'est arrêtée avant la fin"
+      },
+      "unconfirmed": {
+        "library-folder": "suppression du dossier commencée, sa fin n'est pas connue : elle est encore en cours, ou s'est arrêtée en chemin",
+        "other": "{{sentence}}, sans confirmation : la fin de l'opération n'est pas connue"
       }
     },
     "settings": {

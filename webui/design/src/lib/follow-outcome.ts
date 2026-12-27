@@ -342,13 +342,20 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
  * A show has many rows, and the follow serves the refusal of the one searched last: the sentence names that row and
  * when it ran, so it never passes for the search of the row a screen shows. A film has one row: nothing to name.
  *
+ * THE RELEASES KEPT FOR A PICK OUTLIVE A SEARCH THAT CONCLUDED NOTHING, and the server goes on serving their cause:
+ * it opens the way to them (`waitsForAPick`), and is no word of what that search met.
+ *
  * @param follow The follow.
  * @param t The translation function.
  * @returns The sentence, or null when the follow serves no refusal one cause accounts for.
  */
-export function refusalSentence(follow: Pick<Follow, "searchRefusals">, t: TFunction): string | null {
-  const refusals = follow.searchRefusals;
-  if (refusals === undefined) return null;
+export function refusalSentence(
+  follow: Pick<Follow, "searchRefusals" | "searchInconclusive">, t: TFunction,
+): string | null {
+  const served = follow.searchRefusals;
+  if (served === undefined) return null;
+  const refusals = follow.searchInconclusive === true
+    ? { ...served, causes: served.causes.filter((one) => one.cause !== YEAR_CAUSE) } : served;
   const verdict = refusalVerdict(refusals, t);
   if (verdict === null || refusals.season === undefined) return verdict;
   const row = rowCode(refusals.season, refusals.episode);

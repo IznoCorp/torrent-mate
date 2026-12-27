@@ -83,6 +83,12 @@ function opWords(row: DeletionJournal["rows"][number]): string {
       ? i18next.t("screens.maintenance.partial.library-folder")
       : i18next.t("screens.maintenance.partial.other", { sentence: wholeWords(row) });
   }
+  // NOR IS ONE WHOSE END NOTHING RECORDS told as done: it still runs, or it was cut in the middle.
+  if (row.unconfirmed) {
+    return row.op === "delete" && row.removed === "library-folder"
+      ? i18next.t("screens.maintenance.unconfirmed.library-folder")
+      : i18next.t("screens.maintenance.unconfirmed.other", { sentence: wholeWords(row) });
+  }
   return wholeWords(row);
 }
 

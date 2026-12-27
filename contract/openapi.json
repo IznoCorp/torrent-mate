@@ -9940,7 +9940,7 @@
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",
-            "description": "what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886)."
+            "description": "what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. The cause `year` stays through a search that concludes nothing, as long as the releases it kept for a person's pick are listed. Left out otherwise (row 886)."
           },
           "searchQueued": {
             "type": "boolean",
@@ -10300,7 +10300,7 @@
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",
-            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857)"
+            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857)"
           },
           "pickHeld": {
             "$ref": "#/components/schemas/HeldPick",
@@ -11183,6 +11183,10 @@
           "partial": {
             "type": "boolean",
             "description": "the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole"
+          },
+          "unconfirmed": {
+            "type": "boolean",
+            "description": "how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded"
           }
         },
         "required": [

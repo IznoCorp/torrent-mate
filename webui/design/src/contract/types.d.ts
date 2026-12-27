@@ -2355,7 +2355,7 @@ export interface components {
             subtitlesAccepted?: boolean;
             /** @description why the release a person picked for this acquisition was not taken, while its row is held for that pick and waits to be taken again: the card says the limit or the loss in words. Left out for a row no pick holds. */
             pickHeld?: components["schemas"]["HeldPick"];
-            /** @description what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886). */
+            /** @description what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. The cause `year` stays through a search that concludes nothing, as long as the releases it kept for a person's pick are listed. Left out otherwise (row 886). */
             searchRefusals?: components["schemas"]["SearchRefusals"];
             /** @description a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise. */
             searchQueued?: boolean;
@@ -2479,7 +2479,7 @@ export interface components {
             searchKeyRefused?: boolean;
             /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
-            /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
+            /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];
             /** @description why the release a person picked for one of the follow's rows was not taken, while that row waits to be taken again; of several, the oldest. Left out when no row is held for a pick */
             pickHeld?: components["schemas"]["HeldPick"];
@@ -2768,6 +2768,8 @@ export interface components {
             removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | null;
             /** @description the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole */
             partial?: boolean;
+            /** @description how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded */
+            unconfirmed?: boolean;
         };
         DeletionJournal: {
             total: number;
