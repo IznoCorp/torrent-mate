@@ -175,3 +175,43 @@ describe("the password door over a server error", () => {
     expect(refusal.textContent).not.toContain(NO_ANSWER);
   });
 });
+
+// Rehearsal of 2026-12-27: the button kept its words, enabled, while the server was slow, and a second tap asked a
+// second PIN and opened a second page.
+describe("Plex's button, while the sign-in is asked", () => {
+  it("is off with its words, asks once, and is given back by the way out", async () => {
+    let asked = 0;
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", () => {
+      asked += 1;
+      return new Promise<Response>((resolve) => { answer = resolve; });
+    });
+    const { restGate } = await import("./gate");
+    restGate(false);
+    const button = part("plex-submit");
+    const offered = button.textContent;
+
+    button.listeners.click(undefined);
+    button.listeners.click(undefined);
+
+    expect(asked).toBe(1);
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe(i18next.t("screens.gate.plexConnecting"));
+    expect(button.textContent).not.toBe(offered);
+
+    // IT STAYS OFF WHILE THE PIN IS UNCLAIMED, and « Annuler » gives it back.
+    answer(new Response(JSON.stringify({ pinId: 1, signInUrl: "https://example.invalid" }), { status: 200 }));
+    await settle();
+    expect(button.disabled).toBe(true);
+    part("plex-cancel").listeners.click(undefined);
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toBe(offered);
+  });
+
+  it("is given back by a refusal, so the sign-in can be asked again", async () => {
+    await tapPlex(429, { code: "auth.rate_limited" });
+
+    expect(part("plex-submit").disabled).toBe(false);
+    expect(part("plex-submit").textContent).toBe(i18next.t("screens.gate.plex"));
+  });
+});

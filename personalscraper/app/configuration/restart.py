@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import IO, Final, Protocol
+from typing import IO, Any, Final, Protocol
 
 import json5
 
@@ -73,7 +73,7 @@ def boot_digests(config_dir: Path, env_path: Path) -> dict[str, str]:
 
     Returns:
         The digest of what is held of each configuration file, by name, and of the env file when there
-        is one: its SHA-256, less the switches for a file holding some.
+        is one: a configuration file by its values, less its switches; the env file by its bytes.
 
     Raises:
         ConfigLoadError: The master file is missing.
@@ -94,16 +94,34 @@ def _held_digest(name: str, path: Path) -> str:
         path: The file.
 
     Returns:
-        The SHA-256 of its bytes; for a file holding switches, of its content without them, so its
-        comments and layout count for nothing there.
+        The SHA-256 of its values, less the switches it holds: its comments and its layout count for
+        nothing, nor does the way a number is written. A value changed then put back is the one loaded,
+        though the save writes ``4`` where the file said ``4.0``. A file that is no JSON5 object stands
+        by its bytes.
     """
     try:
-        held = without_switches(name, json5.loads(path.read_text(encoding="utf-8")))
+        values = json5.loads(path.read_text(encoding="utf-8"))
+        held = without_switches(name, values)
     except (ValueError, TypeError, AttributeError):  # not a JSON5 object: its bytes stand for it
-        held = None
-    if held is None:
         return _sha256(path)
-    return hashlib.sha256(json.dumps(held).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(_one_writing(values if held is None else held)).encode()).hexdigest()
+
+
+def _one_writing(value: Any) -> Any:
+    """Give each number the one writing its value has.
+
+    Args:
+        value: What a file holds, at any depth.
+
+    Returns:
+        The same, a whole decimal (``4.0``) written as the whole number; the order of the keys and of
+        the lists is kept, since it can be a preference.
+    """
+    if isinstance(value, dict):
+        return {key: _one_writing(held) for key, held in value.items()}
+    if isinstance(value, list):
+        return [_one_writing(held) for held in value]
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 def record_boot(

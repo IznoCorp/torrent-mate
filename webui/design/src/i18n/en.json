@@ -370,6 +370,25 @@
         "3": "the month",
         "4": "the day of the week"
       },
+      "schedule": {
+        "kind": "Frequency",
+        "kinds": {
+          "hours": "At a regular interval",
+          "day": "Every day",
+          "week": "Every week",
+          "code": "Cron code (advanced)"
+        },
+        "every": "Interval",
+        "everyHours_one": "every hour",
+        "everyHours_other": "every {{count}} hours",
+        "from": "Starting at",
+        "at": "Time",
+        "weekday": "Day",
+        "code": "Cron code",
+        "meaning": "Runs {{words}}.",
+        "unread": "This code does not give a run yet.",
+        "unset": "No time chosen: the job keeps its default schedule."
+      },
       "notAChoice": "“{{value}}” is not a name this list takes. Possible names: {{choices}}. Nothing was added.",
       "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured."
     },
@@ -2387,7 +2406,9 @@
           "enabling": "Turning on…",
           "failed": "Turning on did not go through: try again in a moment."
         },
-        "refused": "“{{type}}” was not changed: the server refused the request."
+        "refused": "“{{type}}” was not changed: the server refused the request.",
+        "turnedOn": "“{{type}}”: notification turned on.",
+        "turnedOff": "“{{type}}”: notification turned off."
       },
       "addressSub": "your sign-in identifier",
       "signIn": "Sign-in",
@@ -2751,6 +2772,7 @@
       "reasonPasswordReset": "Your password was changed by an administrator: sign in with the new one.",
       "reasonSignOutUnconfirmed": "Sign-out not confirmed: the server did not answer. Your session may still be open.",
       "plex": "Sign in with Plex",
+      "plexConnecting": "Signing in with Plex…",
       "plexUnreachable": "Plex is not answering: sign in with a password.",
       "showPassword": "Show password",
       "usePassword": "Use a password",
@@ -3313,6 +3335,7 @@
   },
   "settingValue": {
     "undefined": "not set",
+    "defaultSchedule": "default schedule",
     "none": "none",
     "entries_one": "{{count}} entry",
     "entries_other": "{{count}} entries",
@@ -3320,7 +3343,19 @@
     "everyHourAtMinute": "every hour, at minute {{minute}}",
     "everyDayAt": "every day at {{time}}",
     "onDayAt": "on {{day}} at {{time}}",
-    "atTimes": "at {{first}} and {{last}}",
+    "atTime": "at {{time}}",
+    "andLast": "{{first}} and {{last}}",
+    "everyMinute": "every minute",
+    "everyMinutes": "every {{minutes}} minutes",
+    "atMinutes": "at minutes {{minutes}} of every hour",
+    "everyHoursFrom": "every {{hours}} hours, starting at {{time}}",
+    "duringHours": "{{often}}, during hours {{hours}}",
+    "onMonthDay": "on day {{days}} of the month",
+    "onMonthDays": "on days {{days}} of the month",
+    "onWeekday": "on {{days}}",
+    "onWeekdays": "on {{days}}",
+    "eitherDay": "{{first}} or {{second}}",
+    "inMonths": "in {{months}}",
     "days": {
       "0": "Sunday",
       "1": "Monday",
@@ -3342,7 +3377,8 @@
       "d_other": "{{count}} days",
       "w_one": "{{count}} week",
       "w_other": "{{count}} weeks"
-    }
+    },
+    "firstOfMonth": "1"
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
@@ -3460,6 +3496,10 @@
         "killed": "Interrupted before the end.",
         "paused": "Paused.",
         "wroteNothing": "The command wrote nothing.",
+        "loggedErrors_one": "{{count}} error reported during the run",
+        "loggedErrors_other": "{{count}} errors reported during the run",
+        "rawLog_one": "{{count}} alert in the technical log",
+        "rawLog_other": "{{count}} alerts in the technical log",
         "seeRun": "See the run",
         "neverRan": "The command could not start: it left no run in the history.",
         "unreadable": "The command's run could not be read: try again in a moment.",

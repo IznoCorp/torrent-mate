@@ -365,6 +365,42 @@ def test_a_decimal_carries_its_strict_bound_and_a_whole_number_says_it_is_one(
     assert found["thresholds.min_free_space_disk_gb"][1].exclusive_minimum is None
 
 
+def test_no_size_no_duration_and_no_count_is_served_without_its_floor(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """Rehearsal of 2026-12-27: the largest film took -3, shown « -3,0 Go » and offered to be saved.
+
+    A priority and a score may be of any sign, or hold no bound of their own: they are not in this list.
+    """
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    floors = {
+        key: (found[key][1].minimum, found[key][1].exclusive_minimum)
+        for key in (
+            "library.video.max_size_movie_gb",
+            "library.video.max_size_episode_gb",
+            "acquire.cadence.cutoff_days",
+            "web.stream_maxlen",
+            "tracker.max_total_results",
+            "tracker.max_per_tracker",
+            "tracker.timeout_per_tracker",
+            "ranking.min_seeders",
+        )
+    }
+    assert floors == {
+        "library.video.max_size_movie_gb": (None, 0),
+        "library.video.max_size_episode_gb": (None, 0),
+        "acquire.cadence.cutoff_days": (1, None),
+        "web.stream_maxlen": (1, None),
+        "tracker.max_total_results": (0, None),
+        "tracker.max_per_tracker": (0, None),
+        "tracker.timeout_per_tracker": (1, None),
+        "ranking.min_seeders": (0, None),
+    }
+
+
 def test_v0_s_session_lifetime_is_no_setting(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
     """``web.session_ttl_hours`` is read by nothing on v1: served, it took 0 and -3 and changed no session."""
     found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))

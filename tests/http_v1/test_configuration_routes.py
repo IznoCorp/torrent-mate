@@ -396,7 +396,9 @@ class TestReads:
         }
 
         path = config_dir / "thresholds.json5"
-        path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        held = json5.loads(path.read_text(encoding="utf-8"))
+        held["thresholds"]["circuit_breaker_threshold"] = 7
+        path.write_text(json5.dumps(held), encoding="utf-8")
 
         assert client.get("/config/status").json() == {
             "restartRequired": True,

@@ -370,6 +370,25 @@
         "3": "le mois",
         "4": "le jour de la semaine"
       },
+      "schedule": {
+        "kind": "Fréquence",
+        "kinds": {
+          "hours": "À intervalle régulier",
+          "day": "Chaque jour",
+          "week": "Chaque semaine",
+          "code": "Code cron (avancé)"
+        },
+        "every": "Intervalle",
+        "everyHours_one": "toutes les heures",
+        "everyHours_other": "toutes les {{count}} heures",
+        "from": "À partir de",
+        "at": "Heure",
+        "weekday": "Jour",
+        "code": "Code cron",
+        "meaning": "Passage : {{words}}.",
+        "unread": "Ce code ne donne pas encore un passage.",
+        "unset": "Aucun horaire choisi : la tâche garde son horaire par défaut."
+      },
       "notAChoice": "« {{value}} » n'est pas un nom que cette liste accepte. Noms possibles : {{choices}}. Rien n'a été ajouté.",
       "noChoice": "« {{value}} » n'a pas été ajouté : aucune valeur n'est possible pour cette liste tant que rien n'est configuré."
     },
@@ -2387,7 +2406,9 @@
           "enabling": "Activation…",
           "failed": "L'activation n'a pas abouti : réessayez dans un instant."
         },
-        "refused": "« {{type}} » n'a pas été changé : le serveur a refusé la demande."
+        "refused": "« {{type}} » n'a pas été changé : le serveur a refusé la demande.",
+        "turnedOn": "« {{type}} » : notification activée.",
+        "turnedOff": "« {{type}} » : notification désactivée."
       },
       "addressSub": "votre identifiant de connexion",
       "signIn": "Connexion",
@@ -2751,6 +2772,7 @@
       "reasonPasswordReset": "Votre mot de passe a été changé par un administrateur : connectez-vous avec le nouveau.",
       "reasonSignOutUnconfirmed": "Déconnexion non confirmée : le serveur n'a pas répondu. Votre session est peut-être encore ouverte.",
       "plex": "Se connecter avec Plex",
+      "plexConnecting": "Connexion à Plex…",
       "plexUnreachable": "Plex ne répond pas : connectez-vous avec un mot de passe.",
       "showPassword": "Afficher le mot de passe",
       "usePassword": "Utiliser un mot de passe",
@@ -3313,6 +3335,7 @@
   },
   "settingValue": {
     "undefined": "non défini",
+    "defaultSchedule": "horaire par défaut",
     "none": "aucun",
     "entries_one": "{{count}} entrée",
     "entries_other": "{{count}} entrées",
@@ -3320,7 +3343,19 @@
     "everyHourAtMinute": "toutes les heures, à la {{minute}}ᵉ minute",
     "everyDayAt": "chaque jour à {{time}}",
     "onDayAt": "le {{day}} à {{time}}",
-    "atTimes": "à {{first}} et {{last}}",
+    "atTime": "à {{time}}",
+    "andLast": "{{first}} et {{last}}",
+    "everyMinute": "toutes les minutes",
+    "everyMinutes": "toutes les {{minutes}} minutes",
+    "atMinutes": "aux minutes {{minutes}} de chaque heure",
+    "everyHoursFrom": "toutes les {{hours}} heures, à partir de {{time}}",
+    "duringHours": "{{often}}, pendant les heures {{hours}}",
+    "onMonthDay": "le {{days}} du mois",
+    "onMonthDays": "les {{days}} du mois",
+    "onWeekday": "le {{days}}",
+    "onWeekdays": "les {{days}}",
+    "eitherDay": "{{first}} ou {{second}}",
+    "inMonths": "en {{months}}",
     "days": {
       "0": "dimanche",
       "1": "lundi",
@@ -3342,7 +3377,8 @@
       "d_other": "{{count}} jours",
       "w_one": "{{count}} semaine",
       "w_other": "{{count}} semaines"
-    }
+    },
+    "firstOfMonth": "1er"
   },
   "connection": {
     "since": "Les informations affichées datent de {{time}}.",
@@ -3460,6 +3496,10 @@
         "killed": "Interrompue avant la fin.",
         "paused": "En pause.",
         "wroteNothing": "La commande n'a rien écrit.",
+        "loggedErrors_one": "{{count}} erreur signalée pendant le passage",
+        "loggedErrors_other": "{{count}} erreurs signalées pendant le passage",
+        "rawLog_one": "{{count}} alerte du journal technique",
+        "rawLog_other": "{{count}} alertes du journal technique",
         "seeRun": "Voir le passage",
         "neverRan": "La commande n'a pas pu démarrer : elle n'a laissé aucun passage dans l'historique.",
         "unreadable": "Le passage de la commande n'a pas pu être lu : réessayez dans un instant.",

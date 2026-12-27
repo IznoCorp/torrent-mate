@@ -314,7 +314,7 @@ describe("the settings are served without words (K8-G7)", () => {
     for (const topic of call("GET", "/config/schema").payload as any[]) {
       expect(Object.keys(topic).sort()).toEqual(["fileNames", "files", "id", "settings"]);
       expect(topic.files.map((one: { name: string }) => one.name)).toEqual(topic.fileNames);
-      for (const setting of topic.settings) expect(["file", "key", "precision", "raw", "type"]).toEqual(expect.arrayContaining(Object.keys(setting)));
+      for (const setting of topic.settings) expect(["exclusiveMinimum", "file", "key", "precision", "raw", "type"]).toEqual(expect.arrayContaining(Object.keys(setting)));
     }
     expect(shapes("/config/secrets")).toEqual(["defined,key"]);
   });
