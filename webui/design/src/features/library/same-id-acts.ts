@@ -18,7 +18,7 @@ import { dialog, screens, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { keptReason, sayAnotherStays } from "./delete-dialog";
+import { anotherStays, keptReason, sayAnotherStays } from "./delete-dialog";
 
 export type SameIdMedium = Schemas["SameIdMedium"];
 export type SameIdFolder = Schemas["SameIdFolder"];
@@ -88,7 +88,10 @@ export function episodesMissingFrom(held: readonly SameIdFolder[], without: read
  * @returns True when the server would take it as it is read now.
  */
 export function keepable(medium: SameIdMedium, folder: SameIdFolder): boolean {
-  return folder.kept !== "another_medium" && medium.folders.every((one) => one.block === null && (one === folder || one.kept === null));
+  if (folder.kept === "another_medium" || medium.folders.some((one) => one.block !== null)) return false;
+  // A FOLDER THAT IS ANOTHER MEDIUM stays whatever is kept: it holds nothing back, and is nothing to delete.
+  const copies = medium.folders.filter((one) => one !== folder && one.kept !== "another_medium");
+  return copies.every((one) => one.kept === null) && (copies.length > 0 || medium.folders.length === 1);
 }
 
 /**
@@ -112,7 +115,8 @@ export function mayReidentify(rights: Rights): boolean {
  * @param kept The folder that stays.
  */
 function askToKeep(client: QueryClient, medium: SameIdMedium, kept: SameIdFolder): void {
-  const going = medium.folders.filter((one) => one !== kept);
+  const going = medium.folders.filter((one) => one !== kept && one.kept !== "another_medium");
+  const staying = medium.folders.filter((one) => one !== kept && one.kept === "another_medium");
   const lost = episodesMissingFrom(going, [kept]);
   const others = going.reduce((sum, one) => sum + one.otherFiles, 0);
   const text = (sentence: string): DialogBlock => ({ type: "paragraph", runs: [{ text: sentence }] });
@@ -132,6 +136,7 @@ function askToKeep(client: QueryClient, medium: SameIdMedium, kept: SameIdFolder
     body.push({ type: "warning", strong: say("confirm.lostStrong"), text: say("confirm.lost", { episodes: episodesNamed(lost) }) });
   if (others > 0) body.push(text(say("confirm.others", { count: others })));
   if (medium.emptyEntries > 0) body.push(text(say("emptyEntries", { count: medium.emptyEntries })));
+  if (staying.length > 0) body.push(text(anotherStays(medium.title, staying.map((one) => one.folder))));
   if (going.length > 0) body.push(text(say("confirm.allOrNone")));
   dialog?.open({
     heading: say("confirm.heading", { title: medium.title }),

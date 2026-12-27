@@ -41,8 +41,8 @@ vi.mock("./queries", () => ({
   libraryIncompleteQuery: { queryKey: ["incomplete"] },
   deleteLibraryItems: async (doomed: { title: string; ref: MediaRef }[]) =>
     doomed.map((one) => kept
-      ? { ref: one.ref, outcome: "kept", reason: "ratio", owedUntil: null }
-      : { ref: one.ref, outcome: "deleted", reason: null, owedUntil: null }),
+      ? { ref: one.ref, outcome: "kept", reason: "ratio", owedUntil: null, foldersOfAnotherMedium: [] }
+      : { ref: one.ref, outcome: "deleted", reason: null, owedUntil: null, foldersOfAnotherMedium: [] }),
 }));
 vi.mock("../../lib/shell-doors", () => ({
   redraw: () => undefined,

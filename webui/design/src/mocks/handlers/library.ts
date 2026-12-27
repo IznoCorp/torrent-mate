@@ -194,14 +194,15 @@ export function libraryRoutes(): MockRoute[] {
       const { medium, folder } = held;
       if (medium.folders.some((one) => one.block !== null))
         return refused(409, "a folder cannot be read whole", "library.folder_unreadable");
-      const going = medium.folders.filter((one) => one !== folder);
+      const going = medium.folders.filter((one) => one !== folder && one.kept !== "another_medium");
+      const foldersOfAnotherMedium = medium.folders.filter((one) => one !== folder && one.kept === "another_medium").map((one) => one.folder);
       const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
       // ALL OF THEM OR NONE: one that is kept keeps them all.
       const kept = going.find((one) => one.kept !== null);
       if (kept !== undefined)
         return { ...none, outcome: "kept", reason: kept.kept, owedUntil: kept.owedUntil, tracker: kept.tracker };
       mockState().sameIdMedia = mockState().sameIdMedia.filter((one) => one !== medium);
-      return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length };
+      return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length, foldersOfAnotherMedium };
     }),
     route("reidentifyLibraryFolder", POST, "/library/duplicates/reidentify", (request) => {
       const held = sameIdAsked(request, "folder");

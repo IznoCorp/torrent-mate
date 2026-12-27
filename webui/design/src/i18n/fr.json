@@ -2454,7 +2454,7 @@
       "op": {
         "overwrite": "contenu remplacé par une nouvelle version",
         "delete": "supprimé",
-        "metadata-refresh": "fichiers d'accompagnement réécrits",
+        "metadata-refresh": "fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels)",
         "move": "renommé ou déplacé"
       },
       "rewritten": {
@@ -2668,6 +2668,10 @@
       "restartDone": "Service redémarré — les réglages sont pris en compte.",
       "allTopics": "Tous les réglages",
       "leaveHeading": "Modifications non enregistrées",
+      "leaveHeadingForm": "Saisie non terminée",
+      "leaveBodyForm": "Rien n'a encore été créé : ce qui est saisi sur {{page}} sera perdu si vous quittez.",
+      "leaveAbandonForm": "Abandonner la saisie",
+      "waitingToLeave": "Enregistré sur cet appareil, en attente d'envoi au serveur",
       "leaveBodyOne": "{{count}} modification attend d'être enregistrée. Que faire avant de quitter {{page}} ?",
       "leaveBodyMany": "{{count}} modifications attendent d'être enregistrées. Que faire avant de quitter {{page}} ?",
       "leaveSave": "Enregistrer",
@@ -2822,6 +2826,7 @@
         "email": "Adresse e-mail",
         "nameRequired": "Un compte porte un nom : il est obligatoire.",
         "roleRequired": "Choisissez le rôle de départ du compte.",
+        "passwordAgain": "Le mot de passe n'a pas été gardé en quittant la page : saisissez-le à nouveau.",
         "chooseRole": "Choisir un rôle…"
       },
       "accountDelete": {

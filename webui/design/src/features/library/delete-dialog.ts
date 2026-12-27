@@ -197,14 +197,11 @@ export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" 
 /**
  * The sentence naming the folders left in place because they are another medium.
  *
- * Args:
- *     title: The medium that was asked.
- *     folders: The folders that stay.
- *
- * Returns:
- *     The sentence, with what to do for them to take their own title.
+ * @param title The medium that was asked.
+ * @param folders The folders that stay.
+ * @returns The sentence, with what to do for them to take their own title.
  */
-function anotherStays(title: string, folders: readonly string[]): string {
+export function anotherStays(title: string, folders: readonly string[]): string {
   return say(folders.length > 1 ? "anotherStaysMany" : "anotherStaysOne", { title, count: folders.length, folders: folders.join(", ") });
 }
 

@@ -109,6 +109,23 @@ describe("an identifier several folders hold", () => {
     expect(drawn(show(FIRST, unread)).match(/disabled=""/g)).toHaveLength(3);
   });
 
+  it("offers no « keep » on a folder that names another medium, nor any that would take it", () => {
+    const corrected = folder("tv/Demo Uncut", ["S01E01"], { kept: "another_medium" });
+    expect(drawn(show(FIRST, corrected)).match(/disabled=""/g)).toHaveLength(2);
+    // A third, true copy can go: the corrected one stays whatever is kept.
+    expect(drawn(show(FIRST, corrected, folder("tv/Demo Copy", ["S01E01"]))).match(/disabled=""/g)).toHaveLength(1);
+  });
+
+  it("names the folder the act left because it is another medium", async () => {
+    const medium = show(FIRST, SECOND, folder("tv/Demo Copy", ["S01E01"]));
+    drawn(medium);
+    answer = { ref: medium.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: ["tv/Demo Uncut"] };
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(said()).toContain("tv/Demo Uncut");
+  });
+
   it("asks before anything goes, naming what goes and what the kept folder lacks", async () => {
     const medium = show(FIRST, SECOND);
     drawn(medium);

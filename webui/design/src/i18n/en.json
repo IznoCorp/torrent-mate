@@ -2454,7 +2454,7 @@
       "op": {
         "overwrite": "content replaced by a new version",
         "delete": "deleted",
-        "metadata-refresh": "companion files rewritten",
+        "metadata-refresh": "companion files rewritten (the journal did not yet note which)",
         "move": "renamed or moved"
       },
       "rewritten": {
@@ -2668,6 +2668,10 @@
       "restartDone": "Service restarted — the settings are in effect.",
       "allTopics": "All settings",
       "leaveHeading": "Unsaved changes",
+      "leaveHeadingForm": "Form not finished",
+      "leaveBodyForm": "Nothing has been created yet: what is typed on {{page}} will be lost if you leave.",
+      "leaveAbandonForm": "Discard what was typed",
+      "waitingToLeave": "Saved on this device, waiting to be sent to the server",
       "leaveBodyOne": "{{count}} change is waiting to be saved. What should happen before leaving {{page}}?",
       "leaveBodyMany": "{{count}} changes are waiting to be saved. What should happen before leaving {{page}}?",
       "leaveSave": "Save",
@@ -2822,6 +2826,7 @@
         "email": "E-mail address",
         "nameRequired": "An account carries a name: it is required.",
         "roleRequired": "Choose the account’s starting role.",
+        "passwordAgain": "The password was not kept when the page was left: type it again.",
         "chooseRole": "Choose a role…"
       },
       "accountDelete": {

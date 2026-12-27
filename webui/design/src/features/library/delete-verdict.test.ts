@@ -83,6 +83,8 @@ const CANNOT = "« Yannick » ne peut pas être supprimé"; // french-ok: the re
 const UNREAD = "Ce que le serveur ferait de cette suppression n'a pas pu être lu."; // french-ok: the read failed
 const PART_GONE = "Une partie des fichiers a été supprimée avant"; // french-ok: a removal failed part way
 const STAYS_WHOLE = "Ce qui est gardé reste entier"; // french-ok: the closing line when no file went
+const ANOTHER_STAYS = "Un dossier de « Yannick » est gardé, car son fichier NFO nomme un autre média"; // french-ok: the folder that stays
+const INDEX = "Lancez « Indexer la médiathèque »"; // french-ok: what to do about it
 const DELETE = "Supprimer"; // french-ok: the confirming button
 
 /** Every sentence of the dialog's body, manifest entries included. */
@@ -131,7 +133,7 @@ describe("the delete dialog over the server's verdict", () => {
   it("is about what goes: its title, its first list, its totals and its request; what stays is said apart", async () => {
     rows = 1;
     preview = [verdict(YANNICK, { verdict: "keeps", reason: "disk_unreachable" }), verdict(SAMBRE)];
-    deleted = [{ ref: SAMBRE.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1 }];
+    deleted = [{ ref: SAMBRE.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersOfAnotherMedium: [] }];
 
     await openDeleteDialog([YANNICK, SAMBRE]);
 
@@ -197,6 +199,34 @@ describe("the delete dialog over the server's verdict", () => {
     const said = JSON.stringify(opened[1].body);
     expect(said).toContain(PART_GONE);
     expect(said).not.toContain(STAYS_WHOLE);
+  });
+
+  it("names, before and after, the folder that stays because its NFO names another medium", async () => {
+    const [mine, corrected] = ["films/Yannick (2023)", "films/Sambre (2023)"];
+    preview = [verdict(YANNICK, { folders: [mine], foldersOfAnotherMedium: [corrected] })];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [corrected] }];
+
+    await openDeleteDialog([YANNICK]);
+    expect(body()).toContain(mine);
+    expect(body()).toContain(ANOTHER_STAYS);
+    expect(body()).toContain(corrected);
+    await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
+
+    expect(sent).toEqual([YANNICK]);
+    const said = JSON.stringify(opened[1].body);
+    expect(said).toContain(corrected);
+    expect(said).toContain(INDEX);
+  });
+
+  it("says a medium whose only folder is another medium is kept, and to index the library", async () => {
+    preview = [verdict(YANNICK, { verdict: "keeps", reason: "another_medium", foldersOfAnotherMedium: ["films/One (2023)"] })];
+
+    await openDeleteDialog([YANNICK]);
+
+    expect(opened[0].heading).toBe(WOULD_BE_KEPT);
+    expect(body()).toContain("contient un autre média"); // french-ok: the kept reason, as rendered
+    expect(body()).toContain(INDEX);
+    expect(buttons()).not.toContain(DELETE);
   });
 
   it("offers nothing for an identity two library rows hold", async () => {

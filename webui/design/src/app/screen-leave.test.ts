@@ -121,9 +121,27 @@ describe("the way back off a screen with a change unsaved", () => {
     drawn(1, async () => { writes += 1; return true; });
     const draft = drafts.draftsHeld(SCREEN)!;
 
-    await Promise.all([draft.save(), draft.save()]);
+    await Promise.all([draft.save!(), draft.save!()]);
 
     expect(writes).toBe(1);
+  });
+});
+
+// PLAYED ON DEV, 2026-12-26: « Retour » dropped what was typed in the creation of a role or of an account.
+describe("the way back off a creation half filled", () => {
+  it("asks, and offers no save: nothing but its own button creates", async () => {
+    drafts.sayDrawn("/accounts/new", { nameKey: "screens.accounts.accountCreate.title", waiting: 2 });
+    at("/accounts");
+
+    expect(heldScreen("/accounts/new")).toBe(true);
+    walk.afterUnwind?.();
+
+    expect(question().heading).toBe("Saisie non terminée"); // french-ok: the rendered copy
+    expect(question().actions.map((action) => action.text))
+      .toEqual(["Abandonner la saisie", "Rester sur Nouveau compte"]); // french-ok: the rendered copy
+    await choose(0);
+    expect(doors.steps).toEqual(["forward", "back"]);
+    expect(heldScreen("/accounts/new")).toBe(false);
   });
 });
 
