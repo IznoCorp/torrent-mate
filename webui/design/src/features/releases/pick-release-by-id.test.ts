@@ -11,20 +11,28 @@ import { createQueryClient } from "../../lib/query-client";
 type Target = { followKey: string; acquisitionId: string | null };
 const taken: [Target, string | undefined][] = [];
 const said: string[] = [];
+let left = 0;
 const verbs = new Map<string, (value: string) => void>();
 let takeable: { title: string; acquisitionId: string | null }[] = [];
+// What the server answers the take with.
+let outcome: "taken" | "held" | "refused" = "taken";
 let identity: { ids: Record<string, number>; kind: string } | null = null;
 
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: ({ message }: { message: string }) => void said.push(message) },
   panel: { close: () => undefined, redraw: () => undefined, produce: () => undefined },
-  bridge: { back: () => undefined },
+  bridge: { back: () => void (left += 1) },
   screens: {},
   redraw: () => undefined,
 }));
 vi.mock("../../lib/queue", () => ({
   queueNow: () => ({ takeable }),
-  queueActions: { take: (target: Target, releaseId?: string) => void taken.push([target, releaseId]) },
+  queueActions: {
+    take: async (target: Target, releaseId?: string) => {
+      taken.push([target, releaseId]);
+      return outcome;
+    },
+  },
 }));
 vi.mock("../../lib/held-identity", () => ({ heldIdentity: () => identity }));
 vi.mock("../../lib/query-client", async (original) => ({
@@ -50,6 +58,8 @@ describe("a tap on the release picker, by the ids it crosses", () => {
   beforeEach(() => {
     taken.length = 0;
     said.length = 0;
+    left = 0;
+    outcome = "taken";
     takeable = [];
     identity = { ids: { tvdb: 42 }, kind: "show" };
     client.setQueryData(["/api/v1/acquisition/releases", "Silo"],
@@ -69,7 +79,24 @@ describe("a tap on the release picker, by the ids it crosses", () => {
     await settled();
 
     expect(taken).toEqual([[{ followKey: "tvdb:42", acquisitionId: "wanted-silo" }, "silo-1"]]);
-    expect(said).toEqual([i18next.t("verbs.releases.taken", { quality: "1080p WEB-DL MULTi", title: "Silo" })]);
+    // In progress at the tap, retained once the server has answered, and the picker leaves with it.
+    expect(said).toEqual([
+      i18next.t("message.underWay", { act: "" }),
+      i18next.t("verbs.releases.taken", { quality: "1080p WEB-DL MULTi", title: "Silo" }),
+    ]);
+    expect(left).toBe(1);
+  });
+
+  it("never says « retained » over a refusal, and leaves the picker standing", async () => {
+    outcome = "refused";
+    takeable = [{ title: "Silo", acquisitionId: "wanted-silo" }];
+
+    verbs.get("pick-release")?.("0");
+    await settled();
+
+    expect(taken).toHaveLength(1);
+    expect(said).toEqual([i18next.t("message.underWay", { act: "" })]);
+    expect(left).toBe(0);
   });
 
   it("takes no card out of the queue for a direct add, which serves no acquisition id", async () => {
@@ -99,6 +126,7 @@ describe("a tap on the release picker, by the ids it crosses", () => {
     await settled();
 
     expect(taken).toEqual([]);
-    expect(said).toEqual([REFUSED]);
+    expect(said.at(-1)).toBe(REFUSED);
+    expect(left).toBe(0);
   });
 });

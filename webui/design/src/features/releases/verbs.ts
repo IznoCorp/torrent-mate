@@ -17,17 +17,13 @@
 // registry holds ONE handler per name, which is exactly why one shared name
 // could never have moved onto it, and why two names can.
 //
-// WHY IT SAYS ONE SENTENCE, and it is B-322. The branch this replaces wrote
-// TWO into the single message element — `actionTake`'s « … récupéré — suivez-le
-// dans « En vol ». » and the delegation's own « « res src lang » retenue —
-// récupération lancée. » The second overwrote the first inside the same task,
-// so which one the operator read was a race, and each carried only half of
-// what they needed to know. What they need after choosing a release is both
-// halves at once: WHICH candidate was retained, and WHERE the medium went.
+// WHAT IT SAYS ONCE TAKEN is one sentence with both halves (B-322): WHICH
+// candidate was retained, and WHERE the medium is followed from there.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
-import { queueActions, queueNow } from "../../lib/queue";
+import { queueActions, queueNow, type TakeTarget } from "../../lib/queue";
+import { whileTaken } from "../../lib/act-taken";
 import { followKeyOf, followKeyOfTitle } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { releases } from "./queries";
@@ -112,72 +108,71 @@ function acquisitionOfKey(
   return only ?? null;
 }
 
+/** The release picked, as the picker's list holds it. */
+type Chosen = { id: string; resolution: string; source: string; language: string };
+
+/**
+ * Asks for the release chosen, and says it retained once the server has accepted it.
+ *
+ * THE PICKER STAYS UNTIL THEN, its button busy: it was left at the tap under « retenue … suivez-le », and a refusal
+ * left the person on another screen, told of a take that had not happened. Accepted, or kept by the outbox, the act is
+ * done and the picker leaves — unless the person has left it already. Refused, the queue says why and the row is
+ * there to press again.
+ *
+ * @param target The follow and its card, by their ids.
+ * @param chosen The release.
+ * @param title The medium's title.
+ */
+async function takeChosen(target: TakeTarget, chosen: Chosen, title: string): Promise<void> {
+  const from = window.location.href;
+  const outcome = await queueActions?.take(target, chosen.id);
+  if (outcome === undefined || outcome === "refused") return;
+  if (window.location.href === from) bridge.back();
+  redraw();
+  if (outcome !== "taken") return;
+  toast?.show({
+    message: i18next.t("verbs.releases.taken", {
+      quality: `${chosen.resolution} ${chosen.source} ${chosen.language}`,
+      title: baseTitle(title),
+    }),
+  });
+}
+
 /**
  * Takes the release the tapped row names.
  *
- * THE ACT HAPPENS IN THE TAP'S OWN COMMIT. The branch this replaces popped the
- * router and then waited 260 ms before doing anything, which is B-249's shape:
- * long enough for the operator to wonder whether the tap registered, and long
- * enough for a rule reading the queue promptly to see nothing at all. The
- * screen is left first, because leaving is what the operator asked for by
- * choosing; the act follows immediately.
+ * SAID IN PROGRESS AT THE TAP, and once: a second row pressed while the first is out asks nothing.
  *
  * A VALUE NAMING NO ROW DOES NOTHING, and it is not defensive dressing: the
  * list is asked rather than the value's spelling, so a picker drawn from a
  * list that has since been answered again cannot take a candidate nobody is
  * looking at.
  */
-registerVerb("pick-release", (value) => {
+registerVerb("pick-release", (value, element) => {
   const title = titleOnScreen();
   if (title === null) return;
   const carried = keyOnScreen();
   const chosen = (releases?.(title, carried ?? "") ?? [])[value as unknown as number];
   if (chosen === undefined) return;
-  bridge.back();
+  const underWay = i18next.t("message.underWay", { act: (element?.textContent ?? "").replace(/\s+/g, " ").trim() });
+  const refuse = () => void toast?.show({ message: i18next.t("verbs.acquisition.refused") });
   // BY THE KEY ITS ADDRESS CARRIES (rows 736, 643): the take names the medium and the row's own card, and the
   // title is never crossed again — two media of one title, or two episodes of one show, each keep their take.
-  if (carried !== null) {
-    const ofKey = acquisitionOfKey(carried, chosen);
-    if (ofKey === undefined) {
-      toast?.show({ message: i18next.t("verbs.acquisition.refused") });
-      return;
+  const acquisitionId = carried !== null ? acquisitionOfKey(carried, chosen) : oneAcquisitionOf(title);
+  // A TITLE OR A ROW that cards of different ids answer to is refused, never taken for the first of them.
+  if (acquisitionId === undefined) return refuse();
+  return whileTaken(`pick-release:${carried ?? title}`, underWay, null, async () => {
+    // AN ADDRESS WITH NO KEY: the follow's key is crossed from its title here, at the door, once (served-state P4).
+    // A title no read identifies has no key, and the act does not leave.
+    let followKey = carried;
+    try {
+      followKey ??= await followKeyOfTitle(title);
+    } catch {
+      return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
     }
-    queueActions?.take({ followKey: carried, acquisitionId: ofKey }, chosen.id);
-    redraw();
-    toast?.show({
-      message: i18next.t("verbs.releases.taken", {
-        quality: `${chosen.resolution} ${chosen.source} ${chosen.language}`,
-        title: baseTitle(title),
-      }),
-    });
-    return;
-  }
-  // THE SCREEN IS ADDRESSED BY A TITLE UNTIL ITS ROUTE IS BY ID (served-state P4): the card's acquisition id and
-  // the follow's key are crossed from it HERE, at the door, once, and the take itself is by those two ids. A
-  // title that two cards of different ids answer to is refused, never taken for the first of them.
-  const acquisitionId = oneAcquisitionOf(title);
-  if (acquisitionId === undefined) {
-    toast?.show({ message: i18next.t("verbs.acquisition.refused") });
-    return;
-  }
-  // « TAKEN » IS SAID ONLY ONCE THE KEY IS KNOWN: a title no read identifies has no key, and the operator is told
-  // the act did not leave, as the take by title told him before.
-  void followKeyOfTitle(title)
-    .then((followKey) => {
-      if (followKey === null) {
-        toast?.show({ message: i18next.t("verbs.acquisition.refused") });
-        return;
-      }
-      queueActions?.take({ followKey, acquisitionId }, chosen.id);
-      redraw();
-      toast?.show({
-        message: i18next.t("verbs.releases.taken", {
-          quality: `${chosen.resolution} ${chosen.source} ${chosen.language}`,
-          title: baseTitle(title),
-        }),
-      });
-    })
-    .catch(() => toast?.show({ message: i18next.t("verbs.acquisition.failed") }));
+    if (followKey === null) return refuse();
+    await takeChosen({ followKey, acquisitionId }, chosen, title);
+  });
 });
 
 /* THE TWO SURFACE-OPENERS. Each opens its screen at once: the screen's door

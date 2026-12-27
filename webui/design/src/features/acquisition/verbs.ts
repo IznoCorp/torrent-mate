@@ -14,6 +14,7 @@
 // verb that still shares its page with the engine's drawing redraws it
 // (`features/acquisition/resolution-verbs.ts` is the precedent).
 import { landingTab, rememberTab } from "./tab-memory";
+import { takeWaiting } from "./take-waiting";
 import { dialParts, landOnCard, staysOn } from "./landing";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
@@ -65,12 +66,7 @@ registerVerb("sheetprim", (value, element) => {
   const key = idOn(element, "followKey");
   if (key === null) return void toast?.show({ message: i18next.t("verbs.acquisition.refused") });
   if (status === "to_grab") {
-    queueActions?.take({ followKey: key, acquisitionId: idOn(element, "acquisitionId") });
-    redraw();
-    toast?.show({
-      message: i18next.t("verbs.acquisition.taken", { title: baseTitle(title) }),
-    });
-    return;
+    return takeWaiting({ followKey: key, acquisitionId: idOn(element, "acquisitionId") }, title);
   }
   return searchNow(title, key);
 });

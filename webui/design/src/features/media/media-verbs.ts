@@ -171,9 +171,11 @@ export function installMediaVerbs(client: QueryClient): void {
     const identifier = cell?.getAttribute("data-provider-id");
     // THE KIND THE CARD WAS DRAWN WITH rides the poster as it rides the card (row 533).
     const kind = asMediaKind(cell?.getAttribute("data-kind"));
-    screens.mediaSheet(title, provider && identifier
-      ? { title, poster: null, ids: { [provider]: identifier }, kind }
-      : undefined);
+    if (!provider || !identifier) return screens.mediaSheet(title);
+    // THE CACHE LENDS THE POSTER of the first frame where it holds that very medium, never another's.
+    const held = heldIdentity(title);
+    const same = held !== null && String(held.ids[provider] ?? "") === identifier && (kind === null || held.kind === kind);
+    screens.mediaSheet(title, { title, poster: same ? held.poster : null, ids: { [provider]: identifier }, kind });
   });
   // A season cell's episode: the feature says it, the frame places it.
   registerVerb("ep", (written, cell) => {

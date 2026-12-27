@@ -10,7 +10,7 @@ import i18next from "../../i18n";
 import { FOLLOW_FILTERS } from "./follow-order";
 import type { Follow } from "./types";
 
-const held = vi.hoisted(() => ({ follows: [] as unknown[], pill: "" }));
+const held = vi.hoisted(() => ({ follows: [] as unknown[], pill: "", filter: "" }));
 
 vi.mock("./queries", () => ({
   useFollows: () => ({ data: held.follows, error: null, isError: false }),
@@ -18,7 +18,7 @@ vi.mock("./queries", () => ({
   useGrabNextSearch: () => ({ data: undefined }),
 }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ phase: "ready", scen: "", followMode: "list", pill: held.pill, filter: "" }),
+  useUiState: () => ({ phase: "ready", scen: "", followMode: "list", pill: held.pill, filter: held.filter }),
   useStoreContent: () => 0,
 }));
 vi.mock("../../lib/account", () => ({
@@ -80,5 +80,18 @@ describe("a list holding active and paused follows", () => {
     const text = await textOf([active, paused], "movies");
     expect(text).not.toContain(i18next.t("screens.acquisition.emptyNoFollows"));
     expect(text).toContain(i18next.t("screens.acquisition.emptyPill", { pill: i18next.t("screens.acquisition.pillMovies") }));
+  });
+});
+
+describe("a name filter that keeps nothing", () => {
+  it("says one whole sentence, for one follow and for several", async () => {
+    held.filter = "zzz";
+    try {
+      // The note broke its own sentence in three lines, « Sur vos / 1 / suivis », its figure drawn as a block.
+      expect(await textOf([active])).toContain(i18next.t("screens.acquisition.emptyFilterBody", { count: 1 }).trim());
+      expect(await textOf([active, paused])).toContain(i18next.t("screens.acquisition.emptyFilterBody", { count: 2 }).trim());
+    } finally {
+      held.filter = "";
+    }
   });
 });

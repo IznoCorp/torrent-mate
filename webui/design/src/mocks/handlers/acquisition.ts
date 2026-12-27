@@ -5,6 +5,7 @@ import { knownMedium } from "./media";
 import { sameItem } from "./same-item";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import SEARCH_RESULTS from "../seeds/search-results.json";
+import HOMONYMS_BY_IDENTIFIER from "../seeds/by-identifier-homonyms.json";
 import SUGGESTIONS from "../seeds/suggestions.json";
 import { DELETE, GET, PATCH, POST, field, route, text } from "./shared";
 import { launchDetection } from "./pipeline";
@@ -486,7 +487,9 @@ export function acquisitionRoutes(): MockRoute[] {
     route("searchProviderById", GET, "/acquisition/search/by-id", (request: MockRequest) => {
       const source = request.query.get("provider") ?? "";
       const id = (request.query.get("id") ?? "").trim();
-      const results = SEARCH_RESULTS.results.filter(
+      // A NUMBER CAN NAME TWO MEDIA: TMDB counts its films and its series apart, and answers the series first. These
+      // are found by their number alone, never by the title search.
+      const results = [...HOMONYMS_BY_IDENTIFIER, ...SEARCH_RESULTS.results].filter(
         (result) => id !== "" && String((result.ids as Record<string, unknown> | undefined)?.[source] ?? "") === id,
       );
       return { ...SEARCH_RESULTS, total: results.length, shown: results.length, results };

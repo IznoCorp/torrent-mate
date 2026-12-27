@@ -98,7 +98,9 @@ import { installQueueActions } from "../lib/queue";
 import { installPanelPress } from "../lib/press-arbitration";
 import { installTapGuard } from "../lib/tap-guard";
 import { installRedraw } from "./redraw";
+import { onMessageShown } from "./toast-host";
 import { installReleasesLookup } from "../features/releases/queries";
+import { installByIdLookup } from "../features/acquisition/by-id-search";
 import { installSearchLookup } from "../features/acquisition/search-queries";
 import { installStore } from "../lib/store-access";
 import { fillIconsDoor } from "../lib/shell-doors";
@@ -143,7 +145,7 @@ const store = createStore();
 installStore(store);
 // A TAP ACTS ON WHAT THE FINGER AIMED AT: refused while a layer moves, and where the control under the last tap has
 // just changed. On the window, in capture, so it answers before every listener of the document whatever their order.
-installTapGuard(() => store.read().state, (changed) => void store.store.subscribe(changed));
+installTapGuard(() => store.read().state, (changed) => void store.store.subscribe(changed), onMessageShown);
 
 // THE QUERY CACHE (invariant 4): server state lives in it, the address in the
 // router, only ephemeral interface state in the store. Created in the BOOT for
@@ -281,6 +283,7 @@ installVerbs();
 installFeatureVerbs(queryClient);
 installReleasesLookup(queryClient);
 installSearchLookup(queryClient);
+installByIdLookup(queryClient);
 // The deck is drawn once from the cache, not by React: redrawn when a read lands.
 installLandingRedraw(queryClient);
 // WHAT THE PRODUCERS NEED, ASKED FOR ONCE THE MOCKS ANSWER. Each feature

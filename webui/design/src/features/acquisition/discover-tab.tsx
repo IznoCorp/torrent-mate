@@ -47,6 +47,8 @@ export function DiscoverTab(): ReactElement {
   const read = useQuery(suggestionsQuery);
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data, which stays drawn.
   const refused = read.isError && read.data === undefined;
+  // NOTHING ANSWERED YET IS NOT AN EMPTY DECK: the loading face, in every mode, never a blank body.
+  const loading = !refused && (state.phase === "loading" || read.data === undefined);
   // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
   const deckSource = <DeckSource source={read.data?.source} />;
   // THE SOURCE'S LAST OUTCOME IS SAID ABOVE THE DECK, in every mode (row 916): `./source-note`. The feed's empty mark
@@ -64,9 +66,9 @@ export function DiscoverTab(): ReactElement {
   // rest is filled the same way — its markup was part of the page's own HTML
   // in the legacy, and it is written into the body here.
   useEffect(() => {
-    const deckBody = document.querySelector(".deckbody");
+    const deckBody = document.querySelector("#deckpile");
     // A REFUSED READ HOLDING NOTHING writes no pile either: the body keeps the error surface React drew.
-    if (state.sugMode === "deck" && state.phase === "ready" && !refused && deckBody) {
+    if (state.sugMode === "deck" && state.phase === "ready" && !refused && !loading && deckBody) {
       // ONLY IF THE PILE IS NOT ALREADY THERE. Rewriting it on every commit
       // destroys the gesture in flight: « Passer » writes the order to the
       // store, which re-renders this component, whose effect would then replace
@@ -163,13 +165,16 @@ export function DiscoverTab(): ReactElement {
   // The deck at rest is the whole body: no notes, no containers, just the pile
   // the fragment fills. A REFUSED READ HOLDING NOTHING is not a pile: it takes
   // the general body, whose error surface says why and offers the retry.
-  if (state.sugMode === "deck" && state.phase === "ready" && !refused) {
+  if (state.sugMode === "deck" && state.phase === "ready" && !refused && !loading) {
     return (
       <>
         {selector}
         {sourceNote}
         {deckSource}
-        <div className={`${body()} ${deckBody()}`} data-part="surface/body" data-region="discover/body"></div>
+        {/* A NODE OF ITS OWN (`key`), never the general body's: the fragment rewrites this one whole, and what React
+            drew in the other — the loading face, the error — must never be under its hand, nor its pile under React's. */}
+        <div key="pile" id="deckpile" className={`${body()} ${deckBody()}`} data-part="surface/body"
+          data-region="discover/body"></div>
       </>
     );
   }
@@ -180,6 +185,7 @@ export function DiscoverTab(): ReactElement {
       {sourceNote}
       {deckSource}
       <div
+        key="feed"
         className={`${body()}${state.sugMode === "deck" ? ` ${deckBody()}` : ""}`}
         data-part="surface/body"
         data-region="discover/body"
@@ -222,15 +228,15 @@ export function DiscoverTab(): ReactElement {
             would otherwise stand over a server that answered. */}
         {state.phase === "error" || refused ? (
           <SurfaceError subject={t("screens.acquisition.errorSuggestions")} failure={read.error ?? undefined} />
-        ) : state.phase === "loading" ? (
+        ) : loading ? (
           <div className={sectionClass()} data-part="section"><Skeletons count={4} shape="card" /></div>
         ) : null}
         {/* FILLED BY THE FRAGMENT, never by React — see this file's header. */}
-        <div id="sugitems" hidden={state.phase !== "ready"}></div>
+        <div id="sugitems" hidden={state.phase !== "ready" || loading}></div>
         <div
           id="sugload"
           className={loadFooter()}
-          hidden={state.phase !== "ready" || state.sugMode === "deck"}
+          hidden={state.phase !== "ready" || loading || state.sugMode === "deck"}
         ></div>
         <div className="note" data-part="note">
           <b>{t("screens.acquisition.tmdbMissingNoteLead")}</b>

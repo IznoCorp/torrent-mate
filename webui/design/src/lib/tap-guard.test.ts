@@ -8,8 +8,8 @@ import { CHAIN_MILLISECONDS, createTapGuard, SETTLE_MILLISECONDS, type Control }
 
 const page = { now: 0, control: null as Control | null, shown: "/discover" };
 const AT = { x: 200, y: 600 };
-const FIRST: Control = { element: "a", subject: "follow=First" };
-const SECOND: Control = { element: "b", subject: "follow=Second" };
+const FIRST: Control = { element: "a", subject: "follow=First", owner: "First", acts: true };
+const SECOND: Control = { element: "b", subject: "follow=Second", owner: "Second", acts: true };
 
 /** A guard over the page above. */
 const guard = () => createTapGuard({ controlAt: () => page.control, pageShown: () => page.shown, now: () => page.now });
@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 
 describe("a tap where the last one landed", () => {
-  it("is refused while another control has only just come there, and taken once it has settled", () => {
+  it("is refused while another control has only just come there, and taken once the finger has rested", () => {
     const taps = guard();
     expect(taps.landed(AT)).toBe(true);
     page.control = SECOND;
@@ -29,7 +29,52 @@ describe("a tap where the last one landed", () => {
     taps.look();
     page.now += 100;
     expect(taps.landed(AT)).toBe(false);
-    page.now += SETTLE_MILLISECONDS;
+    page.now += CHAIN_MILLISECONDS + 1;
+    expect(taps.landed(AT)).toBe(true);
+  });
+
+  // « Marquer comme vu » tapped twice 500 ms apart marked two cards (dev, 2026-12-26).
+  it.each([500, 600, 800, 990])("never acts on the medium that took the place of the one acted on, %i ms apart", (gap) => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = SECOND;
+    const taken = [gap, gap, gap].map((wait) => {
+      page.now += 50;
+      taps.look();
+      page.now += wait - 50;
+      return taps.landed(AT);
+    });
+    expect(taken).toEqual([false, false, false]);
+  });
+
+  it("is refused on the same button kept for the next medium of the list", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = { ...SECOND, element: FIRST.element };
+    page.now += 50;
+    taps.look();
+    page.now += 500;
+    expect(taps.landed(AT)).toBe(false);
+  });
+
+  it("is taken on a switch that names its other side after the first tap", () => {
+    const taps = guard();
+    page.control = { element: "switch", subject: "uploads=off", owner: "", acts: true };
+    taps.landed(AT);
+    page.control = { element: "switch", subject: "uploads=on", owner: "", acts: true };
+    page.now += 50;
+    taps.look();
+    page.now += 550;
+    expect(taps.landed(AT)).toBe(true);
+  });
+
+  it("is taken on what only shows something, once it has settled: the next card, the way back", () => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = { element: "card", subject: "panel=Second", owner: "Second", acts: false };
+    page.now += 50;
+    taps.look();
+    page.now += 550;
     expect(taps.landed(AT)).toBe(true);
   });
 
@@ -58,6 +103,43 @@ describe("a tap where the last one landed", () => {
     page.control = { element: FIRST.element, subject: "follow=Second" };
     page.now += 80;
     expect(taps.landed(AT)).toBe(false);
+  });
+});
+
+// « Pas intéressé » tapped three times undid itself: the toast rose under the finger (dev, 2026-12-26).
+describe("a message that appears over the page", () => {
+  const undo: Control = { element: "undo", subject: "", owner: "", acts: true, inMessage: true };
+
+  it.each([250, 500, 600, 800])("is never answered by the burst that made it appear, %i ms apart", (gap) => {
+    const taps = guard();
+    taps.landed(AT);
+    page.control = undo;
+    taps.messageAppears();
+    const taken = [gap, gap, gap, gap].map((wait) => {
+      page.now += 50;
+      taps.look();
+      page.now += wait - 50;
+      return taps.landed(AT);
+    });
+    expect(taken).toEqual([false, false, false, false]);
+  });
+
+  it("refuses a tap meant for what it has just covered, and takes one made for it", () => {
+    const taps = guard();
+    page.control = undo;
+    taps.messageAppears();
+    page.now += SETTLE_MILLISECONDS - 1;
+    expect(taps.landed(AT)).toBe(false);
+    taps.letGo();
+    page.now += 1;
+    expect(taps.landed(AT)).toBe(true);
+  });
+
+  it("leaves the rest of the page alone", () => {
+    const taps = guard();
+    taps.messageAppears();
+    page.now += 20;
+    expect(taps.landed(AT)).toBe(true);
   });
 });
 
@@ -106,7 +188,7 @@ describe("a tap where a layer has just brought a control", () => {
       const taps = guard();
       taps.landed(AT);
       taps.layerMoves(300, false);
-      page.control = SECOND;
+      page.control = { ...SECOND, acts: false };
       page.now += 50;
       taps.look();
       page.now += gap - 50;
@@ -130,8 +212,8 @@ describe("a tap where a layer has just brought a control", () => {
 
 describe("taps that keep coming at one place, slower than a slide", () => {
   // « Ajouter » at 600 ms asked for a second film at the third tap, for a third one at the fifth (2026-12-26).
-  const act = (name: string): Control => ({ element: `act ${name}`, subject: `add=${name}` });
-  const card = (name: string): Control => ({ element: `card ${name}`, subject: `panel=${name}` });
+  const act = (name: string): Control => ({ element: `act ${name}`, subject: `add=${name}`, owner: "", acts: true });
+  const card = (name: string): Control => ({ element: `card ${name}`, subject: `panel=${name}`, owner: name, acts: false });
 
   /** A list whose cards open a panel under the finger, and whose panel's act closes it: what each tap does. */
   function burst(gaps: readonly number[], opens: "layer" | "page" | "addressed layer" = "layer") {
@@ -204,7 +286,7 @@ describe("taps that keep coming at one place, slower than a slide", () => {
     taps.landed(AT);
     taps.layerMoves(450, false);
     taps.layerMoves(300, true);
-    page.control = { element: "confirm", subject: "confirm=A" };
+    page.control = { element: "confirm", subject: "confirm=A", owner: "", acts: true };
     page.now += 50;
     taps.look();
     page.now += 550;

@@ -19,10 +19,13 @@
 // day it goes this file loses an importer rather than a subject.
 import i18next from "i18next";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton } from "../../ui/variants";
+import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton, surfaceError } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
-import { isReserveExhausted, isReserveRead, onSourcesLanded, reserveUnavailable, suggestions } from "./queries";
+import {
+  hasMoreSuggestions, isReserveExhausted, isReserveRead, loadMoreSuggestions, onSourcesLanded, reserveUnavailable, suggestions,
+} from "./queries";
+import { failureWords } from "../../lib/refusal";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
@@ -67,6 +70,9 @@ let sentinel: IntersectionObserver | null = null;
 // are the same ones.
 let lastList = "";
 let lastFooter = "";
+
+// WHY THE NEXT PAGE DID NOT COME, until it is asked again; null while none was refused.
+let pageFailure: { words: string | undefined } | null = null;
 
 const say = (key: string, values?: Record<string, unknown>) =>
   i18next.t(`discover.${key}`, values ?? {});
@@ -187,7 +193,7 @@ function aSourceFailed(): boolean {
   return sourcesFailedAlone(heldRecommendationSources());
 }
 
-export function nothingLeftHTML(inList = false): string {
+export function nothingLeftHTML(): string {
   // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded. And one
   // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
@@ -197,8 +203,10 @@ export function nothingLeftHTML(inList = false): string {
     if (aSourceFailed()) return "";
     return noSourceHTML() ?? `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
   }
-  const exhausted = isReserveExhausted();
-  const restKey = exhausted ? "allSeenRestExhausted" : inList ? "allSeenRestList" : "allSeenRest";
+  // AN OFFER TO LOAD STANDS ONLY WHERE A PAGE IS LEFT. The list and the posters read on by themselves, so they say
+  // « all seen » at the true end alone; the pile, which waits to be asked, says which of the two it is.
+  const exhausted = isReserveExhausted() || !hasMoreSuggestions();
+  const restKey = exhausted ? "allSeenRestExhausted" : "allSeenRest";
   const offer = exhausted
     ? ""
     : `<button class="${cx(actionButton({ size: "footer" }), loadFooterAction())}" data-sugmore="1">${svgIcon(icons.refresh)}${say("loadThirtyMore")}</button>`;
@@ -298,7 +306,9 @@ export function forgetDrawnFeed(): void {
 
 /** Rebuilds a spent pile, which is the one case rebuilding is right. */
 export function refreshDeck(): void {
-  const body = document.querySelector(".deckbody");
+  // THE PILE'S OWN BODY, never the loading face or the error, which are React's: rewritten here, they threw at React's
+  // next draw and took the whole application down.
+  const body = document.querySelector("#deckpile");
   if (!body) return;
   body.innerHTML = deckHTML();
   mountDeck();
@@ -349,7 +359,8 @@ export function fillSug(): void {
   // container holding nothing at all — no rows and no word — which reads as a
   // surface that has broken rather than one that has run out. It gets the
   // pile's end mark, with the list's own sentence.
-  const drawn = markup === "" ? nothingLeftHTML(true) : markup;
+  // AND ONE WITH A PAGE TO COME SAYS NOTHING YET: the foot under it is reading that page, or says why it cannot.
+  const drawn = markup === "" && !hasMoreSuggestions() ? nothingLeftHTML() : markup;
   // ONLY WHEN IT CHANGES. See `lastList` above: rewriting identical markup
   // replaces every node, and a tap between press and click is then lost. The
   // MARK is compared too, or it went on offering a load after « Réserve épuisée ».
@@ -383,7 +394,10 @@ export function redrawFeed(): void {
   sugFoot();
 }
 
-onReserveReplaced(redrawFeed);
+onReserveReplaced(() => {
+  pageFailure = null;
+  redrawFeed();
+});
 onSourcesLanded(redrawOnSourcesLanded);
 
 /**
@@ -410,12 +424,29 @@ export function dismissSug(position: number): void {
   window.setTimeout(() => row.remove(), COLLAPSE);
 }
 
-/** The footer: the end mark, or the sentinel that asks for more. */
+/** Whether anything is left to draw: a card held and not drawn, or a page not read. */
+function hasMoreToDraw(): boolean {
+  return (uiState().sugCount as number) < reserve().length || hasMoreSuggestions();
+}
+
+/**
+ * The foot of a list whose next page was refused: why, and « Réessayer ».
+ *
+ * @param words The server's own reason, when it gave one.
+ * @returns The markup, the same surface every failed read draws.
+ */
+function pageRefusedHTML(words: string | undefined): string {
+  return `<div class="${surfaceError()}" data-part="surface-error" role="alert"><b>${
+    escapeHtml(i18next.t("surfaces.error.lead", { subject: say("nextPageSubject"), interpolation: { escapeValue: false } }))
+  }</b><span data-part="surface-error/detail">${escapeHtml(words ?? i18next.t("surfaces.error.body"))}</span>
+    <button data-part="surface-error/retry" data-sugretry="">${escapeHtml(i18next.t("surfaces.error.retry"))}</button></div>`;
+}
+
+/** The footer: the end mark, why the next page did not come, or the sentinel that asks for more. */
 export function sugFoot(): void {
   const foot = document.querySelector<HTMLElement>("#sugload");
   if (!foot) return;
-  const state = uiState();
-  if ((state.sugCount as number) >= reserve().length) {
+  if (!hasMoreToDraw()) {
     // THE SENTENCE IS THE SAMPLE'S: a server's reserve says nothing at its end. And a deck that cannot be refilled
     // has no « reserve loaded of 503 » to speak of: the empty mark above says why it is empty.
     // NOR ONE WHOSE SOURCE REFUSED OR DID NOT ANSWER (row 916): the note above the deck says why it is empty.
@@ -426,6 +457,15 @@ export function sugFoot(): void {
     if (end !== lastFooter || (foot.innerHTML !== "") !== (end !== "")) {
       lastFooter = end;
       foot.innerHTML = end;
+    }
+    return;
+  }
+  if (pageFailure !== null) {
+    sentinel?.disconnect();
+    const refused = pageRefusedHTML(pageFailure.words);
+    if (refused !== lastFooter || foot.innerHTML === "") {
+      lastFooter = refused;
+      foot.innerHTML = refused;
     }
     return;
   }
@@ -448,13 +488,12 @@ export function sugFoot(): void {
   sentinel.observe(foot);
 }
 
-/** Asks for the next batch, once. */
+/** Asks for the next batch, once: the cards held and not drawn yet, else the next page. */
 export function loadMoreSug(): void {
-  const state = uiState();
-  if (state.sugLoading || (state.sugCount as number) >= reserve().length) return;
+  if (uiState().sugLoading || pageFailure !== null || !hasMoreToDraw()) return;
   store.write({ sugLoading: true });
   sentinel?.disconnect();
-  window.setTimeout(() => {
+  const reveal = () => {
     store.write({
       sugLoading: false,
       sugCount: Math.min(reserve().length, (uiState().sugCount as number) + BATCH),
@@ -462,7 +501,24 @@ export function loadMoreSug(): void {
     forgetDrawnFeed();
     fillSug();
     sugFoot();
-  }, 420);
+  };
+  // WHAT IS HELD FIRST, THEN THE NEXT PAGE, one at a time and only as the reader comes to it: the header announced
+  // 270 films over a list that ended at the twentieth, because nothing here ever sent the cursor back.
+  if ((uiState().sugCount as number) < reserve().length) {
+    window.setTimeout(reveal, 420);
+    return;
+  }
+  void loadMoreSuggestions().then(reveal, (failure: unknown) => {
+    pageFailure = { words: failureWords(failure) };
+    reveal();
+  });
+}
+
+/** Asks again for the page that was refused. */
+export function retryMoreSug(): void {
+  pageFailure = null;
+  loadMoreSug();
+  sugFoot();
 }
 
 /** Re-arms the sentinel from scratch — the engine's own `mountLoaders`. */

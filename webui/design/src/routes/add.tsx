@@ -13,6 +13,7 @@ import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
 import { gatedScreen } from "../app/screen-gate";
 import { AddScreen } from "../features/acquisition/add-screen";
+import { askedIdRead, askedIdWritten } from "../features/acquisition/by-id-search";
 
 // The second screen route, and the first whose OWN search params are
 // router-owned rather than merely read: `q` (the typed query) and `mode`
@@ -22,7 +23,9 @@ import { AddScreen } from "../features/acquisition/add-screen";
 // verbs and the panel read the mode through `features/acquisition/add-visit.ts`.
 // Absent means "follow" / no query, the same "absent is unchanged"
 // convention `catchAllRoute`'s `validateSearch` already uses above.
-type AddSearchParams = { q?: string; mode?: "follow" | "identify" };
+// `by` is the identifier asked (`tmdb:12180`), kept for the same reason `q` is: a
+// Retour from a candidate's sheet finds the choice where it was left.
+type AddSearchParams = { q?: string; mode?: "follow" | "identify"; by?: string };
 export const addRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/add",
@@ -30,6 +33,8 @@ export const addRoute = createRoute({
     const read: AddSearchParams = {};
     if (typeof raw.q === "string" && raw.q) read.q = raw.q;
     if (raw.mode === "identify") read.mode = "identify";
+    const asked = askedIdRead(raw.by);
+    if (asked !== null) read.by = askedIdWritten(asked);
     return read;
   },
   // ADDING A TITLE IS ASKING FOR A MEDIUM, whatever else opens Acquisition.

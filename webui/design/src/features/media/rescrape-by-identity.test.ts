@@ -8,13 +8,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const world = vi.hoisted(() => ({
   verbs: new Map<string, (subject: string, cell?: HTMLElement) => void>(),
   asked: [] as string[],
+  sheets: [] as unknown[][],
 }));
 
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (subject: string, cell?: HTMLElement) => void) => world.verbs.set(name, act),
 }));
 vi.mock("../../lib/shell-doors", () => ({
-  toast: { show: () => undefined }, panel: { redraw: () => undefined }, screens: undefined,
+  toast: { show: () => undefined }, panel: { redraw: () => undefined }, screens: { mediaSheet: (...opened: unknown[]) => void world.sheets.push(opened) },
 }));
 vi.mock("../../app/popover-host", () => ({ popover: undefined }));
 vi.mock("./popover-episode", () => ({ episodeSaying: () => null }));
@@ -28,7 +29,7 @@ vi.mock("../../lib/query-client", () => ({
 // THE FIRST MEDIUM OF THE TITLE is what the cache answers a title with.
 vi.mock("../../lib/held-identity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/held-identity")>()),
-  heldIdentity: () => ({ title: TITLE, ids: { tmdb: "1001" }, kind: "movie" }),
+  heldIdentity: () => ({ title: TITLE, poster: "first.jpg", ids: { tmdb: "1001" }, kind: "movie" }),
 }));
 
 const TITLE = "Invented Twin";
@@ -48,6 +49,7 @@ async function rescrape(cell?: HTMLElement): Promise<void> {
 
 beforeEach(() => {
   world.asked.length = 0;
+  world.sheets.length = 0;
 });
 
 describe("the follow panel's rescrape", () => {
@@ -59,5 +61,20 @@ describe("the follow panel's rescrape", () => {
   it("still asks by the title's held identity for an act that carries none", async () => {
     await rescrape(button({}));
     expect(world.asked).toEqual(["/api/v1/media/tmdb/1001/rescrape?kind=movie"]);
+  });
+});
+
+describe("a sheet opened by the identity its act carries", () => {
+  const open = (id: string, kind: string) => {
+    world.verbs.get("mediasheet")?.(TITLE, button({ "data-provider": "tmdb", "data-provider-id": id, "data-kind": kind }));
+    return world.sheets.at(-1);
+  };
+
+  it("draws the poster the cache holds of that very medium on its first frame", () => {
+    expect(open("1001", "movie")).toEqual([TITLE, { title: TITLE, poster: "first.jpg", ids: { tmdb: "1001" }, kind: "movie" }]);
+  });
+
+  it.each([["2002", "movie"], ["1001", "show"]])("never lends it another's (%s, %s)", (id, kind) => {
+    expect(open(id, kind)).toEqual([TITLE, { title: TITLE, poster: null, ids: { tmdb: id }, kind }]);
   });
 });

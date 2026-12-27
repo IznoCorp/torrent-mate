@@ -24,8 +24,9 @@ import { useTranslation } from "react-i18next";
 import { publishBarHeight } from "./bar-height";
 import { NAVIGATION, opensFor, rowFor } from "./navigation";
 import { mountDeck } from "../features/acquisition/discover-feed";
-import { useRights } from "../lib/account";
+import { useAccount, useRights } from "../lib/account";
 import { Icon } from "../ui/icon";
+import { SkeletonLine } from "../ui/state-surfaces";
 import { useServerStateVersion } from "../lib/query-client";
 import { useUiState } from "../lib/store-access";
 import {
@@ -56,8 +57,13 @@ export function TabBar(): ReactElement {
   // AND the account opens it. One page, or none, draws no bar at all (R232,
   // OPEN 7 = A): one page IS no bar, never a bar of one.
   const rights = useRights();
+  const account = useAccount();
   const rows = NAVIGATION.filter((row) => row.inBar && opensFor(row, rights));
-  const empty = rows.length < 2;
+  // THE BAR STANDS WHILE THE ACCOUNT IS READ, its places empty: it was missing whole on a slow opening, and came in
+  // under the finger once the account landed.
+  const opening = !rights.known && account.isPending;
+  const places = NAVIGATION.filter((row) => row.inBar);
+  const empty = !opening && rows.length < 2;
 
   // THE BAR'S HEIGHT IS PUBLISHED FROM HERE, and the move is not cosmetic.
   // `publishBarHeight()` used to run in the boot, after the engine had drawn
@@ -79,7 +85,13 @@ export function TabBar(): ReactElement {
       aria-label={t("navigation.barLabel")}
       className={tabBar({ selecting, empty })}
       data-empty={empty || undefined}
+      aria-busy={opening || undefined}
     >
+      {opening ? places.map((row) => (
+        <span key={row.id} className={tabBarButton()} data-part="shell/tab-opening">
+          <SkeletonLine width="half" />
+        </span>
+      )) : null}
       {(empty ? [] : rows).map((row) => {
         // Read at render time, not stored: the count is server state in the
         // query cache, and the store bump that redraws this bar is what makes

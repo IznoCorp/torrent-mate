@@ -28,7 +28,12 @@ vi.mock("../../lib/shell-doors", () => ({
 }));
 vi.mock("../../lib/queue", () => ({
   queueNow: () => ({ takeable }),
-  queueActions: { take: (target: Target, releaseId?: string) => void taken.push([target, releaseId]) },
+  queueActions: {
+    take: async (target: Target, releaseId?: string) => {
+      taken.push([target, releaseId]);
+      return "taken" as const;
+    },
+  },
 }));
 // The title crosses to ANOTHER medium of the same name: what the door must not read once it holds a key.
 vi.mock("../../lib/held-identity", () => ({ heldIdentity: () => ({ ids: { tmdb: 999 }, kind: "movie" }) }));
@@ -88,7 +93,7 @@ describe("the release picker, addressed by the medium's key", () => {
     await settled();
 
     expect(taken).toEqual([[{ followKey: "tmdb:438631", acquisitionId: "wanted-2021" }, "dune-1"]]);
-    expect(said).toEqual([i18next.t("verbs.releases.taken", { quality: "1080p WEB-DL MULTi", title: "Dune" })]);
+    expect(said).toEqual([i18next.t("message.underWay", { act: "" }), i18next.t("verbs.releases.taken", { quality: "1080p WEB-DL MULTi", title: "Dune" })]);
   });
 
   it("names the episode's own card when two cards of one show are takeable", async () => {

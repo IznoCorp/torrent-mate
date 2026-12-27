@@ -113,25 +113,27 @@ describe("« ce n'est pas un média »", () => {
 
   it("says a held undo is held and reads nothing again", async () => {
     await undo(HELD_ANSWER);
-    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.held")]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.held")]);
     expect(invalidated).toEqual([]);
   });
 
   it("says a refused undo is refused and reads nothing again", async () => {
     await undo(REFUSED);
-    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.refused")]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.refused")]);
+    // The folder is still filed: the undo is offered again.
+    expect(shown.at(-1)?.undo).toBeTypeOf("function");
     expect(invalidated).toEqual([]);
   });
 
   it("words a network error on the undo as failed and reads nothing again", async () => {
     await undo(new TypeError("network down"));
-    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.failed")]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.failed")]);
     expect(invalidated).toEqual([]);
   });
 
   it("reads the lists again once the undo is done", async () => {
     await undo({});
-    expect(shown).toEqual([]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.reclassifyUndone", { title: "Folder" })]);
     expect(invalidated).toHaveLength(2);
   });
 
@@ -150,7 +152,7 @@ describe("« ce n'est pas un média »", () => {
     shown.pop()?.undo?.();
     await settle();
     expect(addressed).toEqual([`POST /api/v1/staging/media/${STAGED}/reclassify`]);
-    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("verbs.acquisition.failed")]);
+    expect(shown.map((toast) => toast.message)).toEqual([i18next.t("message.undoUnderWay"), i18next.t("verbs.acquisition.failed")]);
     expect(invalidated).toEqual([]);
   });
 });

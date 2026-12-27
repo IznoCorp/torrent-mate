@@ -44,6 +44,7 @@ vi.mock("../../lib/navigation-entry", async (original) => ({
 vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () => undefined }));
 vi.mock("./add-visit", () => ({ identifying: () => true, markAdded: () => undefined, forgetAdded: () => undefined }));
 vi.mock("./follow-verbs", () => ({ followVerbs: {} }));
+vi.mock("./queries", () => ({ followActions: undefined }));
 vi.mock("./search-queries", () => ({
   searchResults: () => ({
     results: [{ title: "Chernobyl", kind: "show", ids: { tvdb: 360893, tmdb: 87108 } }],

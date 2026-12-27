@@ -13,7 +13,8 @@ import type { Schemas } from "../../lib/contract-schemas";
 
 // WHAT EACH READ ANSWERS, per test: the deck's first page and the sources' last outcome.
 const reads = vi.hoisted(() => ({
-  suggestions: { suggestions: [] as unknown[], nextCursor: null, source: null as string | null },
+  suggestions: { suggestions: [] as unknown[], nextCursor: null, source: null as string | null } as
+    { suggestions: unknown[]; nextCursor: null; source: string | null } | undefined,
   sources: [] as unknown[],
 }));
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -112,5 +113,17 @@ describe("the deck's feeder, as the tab hands it to the note (row 924)", () => {
     const html = await drawnFedBy("trakt");
     expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values()));
     expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values()));
+  });
+});
+
+describe("the tab while its first page is out", () => {
+  it("draws a loading sign, never a blank body", async () => {
+    reads.suggestions = undefined;
+    reads.sources = [];
+    const { DiscoverTab } = await import("./discover-tab");
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, { client: new QueryClient() }, createElement(DiscoverTab)),
+    );
+    expect(html).toContain("skcard");
   });
 });

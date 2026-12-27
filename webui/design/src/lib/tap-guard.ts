@@ -30,6 +30,14 @@
 // never act in what was opened that way. A person who opens a card and acts in it is not held: nothing had acted
 // before. Nor is one who goes on elsewhere, or at the same place after a pause.
 //
+// NOR DOES IT ACT ON WHAT TOOK THE PLACE OF WHAT IT ACTED ON, with nothing opened in between: « Marquer comme vu »
+// tapped twice 500 ms apart marked two cards, the second one risen where the first had been; « Pas intéressé » tapped
+// three times undid itself, the toast's « Annuler » risen where the button had been (2026-12-26). The same control is
+// tapped as often as wanted, and what only shows something (a card, a tab, the way back) is no act.
+//
+// A MESSAGE THAT HAS JUST APPEARED IS A NEWCOMER WHEREVER THE FINGER WAS: it rises over the page like a layer, and a
+// tap meant for what it covered is refused on it for `SETTLE_MILLISECONDS`.
+//
 // WHAT IT LEAVES ALONE. A key, a screen reader's or a switch control's activation and a script's `click()` carry no
 // finger: none has a place, none is ever refused. A scroll, a swipe and a drag are never refused either; each ends
 // the watch, since it is the finger itself that brought something else under it.
@@ -70,7 +78,16 @@ const LAYER_SLIDES: readonly LayerSlide[] = [
 type Point = { readonly x: number; readonly y: number };
 
 /** What stands at a place: the control itself, and what it acts on (empty when it does not say). */
-export type Control = { readonly element: unknown; readonly subject: string };
+export type Control = {
+  readonly element: unknown;
+  readonly subject: string;
+  /** The title of the card it stands in, if any: which medium it acts on. */
+  readonly owner?: string;
+  /** Whether a tap DOES something there, rather than shows something. */
+  readonly acts?: boolean;
+  /** Whether it belongs to the message laid over the page. */
+  readonly inMessage?: boolean;
+};
 
 /** What the guard asks of the page. */
 export type TapGuardPage = {
@@ -90,6 +107,8 @@ export type TapGuard = {
   readonly look: () => boolean;
   /** A layer began to move, for so long: it opens (or shows something else), or it closes. */
   readonly layerMoves: (milliseconds: number, opens: boolean) => void;
+  /** A message appeared over the page, or another took its place. */
+  readonly messageAppears: () => void;
   /** The history went back: the page shown now is one that was left, not one a tap opened. */
   readonly wentBack: () => void;
   /** The gesture is not a tap, or a key was pressed: the last place no longer counts. */
@@ -130,6 +149,21 @@ function sameControl(before: Control | null, after: Control | null): boolean {
 }
 
 /**
+ * Whether a tap would act on something else than what the chain has just acted on.
+ *
+ * A CONTROL THAT KEEPS ITS PLACE AND ITS CARD IS THE SAME ONE, whatever its data say now: a switch names the side it
+ * goes to next, and flips back under a second deliberate tap.
+ *
+ * @param before What the chain's last tap landed on.
+ * @param after What stands there now.
+ * @returns True when both act, and the second is another control or another medium's.
+ */
+function actsOnAnother(before: Control | null, after: Control | null): boolean {
+  if (before?.acts !== true || after?.acts !== true) return false;
+  return before.element !== after.element || before.owner !== after.owner;
+}
+
+/**
  * Creates the guard over a page.
  *
  * @param page What it asks of the page.
@@ -139,6 +173,7 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
   let last: LastTap | null = null;
   let layerMovedAt = Number.NEGATIVE_INFINITY;
   let layerStillAt = Number.NEGATIVE_INFINITY;
+  let messageAt = Number.NEGATIVE_INFINITY;
 
   /**
    * When what has just changed under the last tap counts as come there.
@@ -183,7 +218,7 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
    * @param chain The chain it goes on with, or null.
    * @param control What the tap lands on.
    * @returns The chain, or null when it refuses the tap: it lands in what a tap of the chain opened, after another
-   *   one had acted.
+   *   one had acted, or it would act on what took the place of what the last one acted on.
    */
   function goOn(chain: Chain | null, control: Control | null): Chain | null {
     const next = { aimed: control, page: page.pageShown(), layerOpened: false, left: false };
@@ -192,7 +227,7 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
     // GOING BACK OPENS NOTHING, though the page's name changes with it: a panel that closes gives its address back,
     // and an act made on a page of its own returns to the list.
     const opened = chain.layerOpened || (next.page !== chain.page && !chain.left);
-    if (!opened) return { ...next, acted: true };
+    if (!opened) return actsOnAnother(chain.aimed, control) ? null : { ...next, acted: true };
     return chain.acted ? null : { ...next, acted: false };
   }
 
@@ -204,7 +239,8 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       const control = page.controlAt(point);
       const chain = running(point, now);
       const after = goOn(chain, control);
-      const taken = now >= layerStillAt && !onNewcomer(point, now) && after !== null;
+      const onNewMessage = control?.inMessage === true && now - messageAt < SETTLE_MILLISECONDS;
+      const taken = now >= layerStillAt && !onNewMessage && !onNewcomer(point, now) && after !== null;
       // A REFUSED TAP IS PART OF THE GESTURE: the place is as new after it as it was before, and the chain goes on
       // from the last tap that was taken.
       last = { point, control, changedAt: taken ? Number.NEGATIVE_INFINITY : now, since: now, chain: taken ? after : chain };
@@ -217,6 +253,9 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       }
       layerMovedAt = page.now();
       layerStillAt = Math.max(layerStillAt, layerMovedAt + milliseconds);
+    },
+    messageAppears: () => {
+      messageAt = page.now();
     },
     wentBack: () => {
       if (last !== null && last.chain !== null) last = { ...last, chain: { ...last.chain, left: true } };
@@ -243,6 +282,34 @@ function subjectData(element: HTMLElement): string[] {
   return Object.entries(element.dataset ?? {}).filter(([name]) => !STATE_DATA.has(name)).map(([name, value]) => `${name}=${value}`);
 }
 
+/** The verbs that show something and do nothing: a page, a panel, a screen, a tab, a filter, an order. */
+const SHOWS = new Set([
+  "acqtab", "cat", "clearFilter", "clearSearch", "discoverHeader", "drawer", "ep", "fmode", "followSort",
+  "followsFilterPill", "followsSortPill", "go", "journey", "lens", "libraryFilterPill", "lmode", "maintopic", "manual",
+  "mediasheet", "more", "navgo", "nowFilter", "nowFilterPill", "nowSort", "nowSortPill", "openSetting", "page", "panel",
+  "pill", "profile", "qsettings", "rankingEditor", "releases", "resolution", "retry", "searchAgain", "selmode",
+  "setsort", "setting", "sort", "sugmode", "sugmore", "to", "todoFilter", "todoFilterPill", "todoSort", "todoSortPill",
+  "topic", "trackerOpen", "trackersChoose", "trackersSee", "trackersSelector", "trackersTab",
+]);
+
+/** The controls that show something by what they are: a link, a field, a fold, the way back, a switch of views. */
+const SHOWING = 'a, input, select, textarea, label, summary, [data-part="screen/back"], [data-part="view/switch"] *';
+
+/** The message laid over the page (`ui/toast.tsx`). */
+const MESSAGE = "#toast";
+
+/**
+ * Whether a tap on a control does something, rather than shows something.
+ *
+ * AN ACT UNLESS KNOWN OTHERWISE: a control nobody listed is held to a pause, where the other mistake writes twice.
+ *
+ * @param element The control.
+ * @returns True for an act.
+ */
+function doesSomething(element: HTMLElement): boolean {
+  return !element.matches(SHOWING) && !Object.keys(element.dataset ?? {}).some((name) => SHOWS.has(name));
+}
+
 /**
  * Reads the control an element belongs to, and what it acts on.
  *
@@ -257,7 +324,13 @@ function controlOf(target: Element | null): Control | null {
   while (element !== null && !element.matches(ACTS) && subjectData(element).length === 0) element = element.parentElement;
   if (element === null) return null;
   const title = element.closest('[data-part="card"]')?.querySelector('[data-part="card/title"]')?.textContent;
-  return { element, subject: [...subjectData(element), ...(title ? [title] : [])].join("\n") };
+  return {
+    element,
+    subject: [...subjectData(element), ...(title ? [title] : [])].join("\n"),
+    owner: title ?? "",
+    acts: doesSomething(element),
+    inMessage: element.closest(MESSAGE) !== null,
+  };
 }
 
 /**
@@ -294,8 +367,11 @@ function layerReading(state: LayerState, slide: LayerSlide): string | null {
  *
  * @param readState The state holding which layers are open.
  * @param followState Calls back at each change of that state.
+ * @param followMessages Calls back each time a message appears over the page.
  */
-export function installTapGuard(readState: () => LayerState, followState: (changed: () => void) => void): void {
+export function installTapGuard(
+  readState: () => LayerState, followState: (changed: () => void) => void, followMessages: (appeared: () => void) => void,
+): void {
   // THE CLOCK AND ITS TIMERS ARE TAKEN ONCE: a clock swapped under the page restarts at zero and knows none of the
   // timers already set, and a layer would never be still again.
   const now = performance.now.bind(performance);
@@ -314,6 +390,8 @@ export function installTapGuard(readState: () => LayerState, followState: (chang
       if (readings[at] !== before[at]) guard.layerMoves(slide.milliseconds, readings[at] !== null);
     });
   });
+
+  followMessages(guard.messageAppears);
 
   let watch = 0;
   let landing: Point | null = null;

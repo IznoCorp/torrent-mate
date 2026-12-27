@@ -118,3 +118,21 @@ export function sayUnderWay<Outcome>(label: string, act: () => Outcome, unseen: 
   void outcome.then(end, end);
   return outcome;
 }
+
+/** What the message layer drew at some instant. */
+type Shown = { message: Message | null; shown: boolean };
+
+/**
+ * Takes off the message an earlier act left, now that another is out.
+ *
+ * A NEW TRY CLEARS THE OLD REFUSAL: « le serveur a refusé » stayed on screen over the second attempt, and was read as
+ * its answer. A message that offers an undo, or says an act still in progress, is kept: neither is outdated.
+ *
+ * @param before What was shown before the new act was taken.
+ */
+export function dropOutdated(before: Shown | undefined): void {
+  if (before?.shown !== true || before.message === null) return;
+  if (before.message.undo !== undefined || before.message.standing === true) return;
+  const now = toast?.read?.();
+  if (now?.shown === true && now.message === before.message) toast?.hide();
+}

@@ -561,6 +561,9 @@ export type TakeTarget = { followKey: string; acquisitionId: string | null };
 /** What a resolve act came to: identified, only continued (no decision waited), or refused. */
 export type ResolveOutcome = "identified" | "continued" | "held" | "refused";
 
+/** What a take came to: the server took it, the outbox keeps it, or it was refused. */
+export type TakeOutcome = "taken" | "held" | "refused";
+
 /**
  * The pending decision that waits on a staged medium.
  *
@@ -878,7 +881,7 @@ export function installQueueActions(queryClient: QueryClient): void {
     take: (target, releaseId) => {
       const scenario = scenarioNow();
       const held = takeOutOfQueue(queryClient, scenario, ofAcquisition(target.acquisitionId));
-      void (target.followKey === ""
+      return (target.followKey === ""
         ? Promise.reject(new Error("no follow key names that card"))
         : send(
             "POST",
@@ -887,8 +890,7 @@ export function installQueueActions(queryClient: QueryClient): void {
           ))
         .catch((refusal) => {
           putBack(queryClient, scenario, held);
-          // SAID, in the refusal's own words: the tap announced the take, and a card
-          // coming back with no reason would leave that sentence standing.
+          // SAID, in the refusal's own words: a card coming back with no reason says nothing.
           toast?.show({
             message: isRequestFailure(refusal)
               ? refusalWords(refusal, "verbs.acquisition.refused")
@@ -897,14 +899,17 @@ export function installQueueActions(queryClient: QueryClient): void {
           throw refusal;
         })
         .then(
-          (outcome) => {
+          (outcome): TakeOutcome => {
             // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
             // take the mutation: the optimistic write is the truth the operator is
             // looking at, and refreshing over it replaces it with server state that
             // does not contain the mutation — the action snapping back with no
             // explanation, minutes before it actually applies.
-            // AND IT IS SAID KEPT ([850]): « récupéré » was said at the tap, over a grab that has not left.
-            if (outcome === HELD) return sayWriteHeld();
+            // AND IT IS SAID KEPT ([850]): the grab has not left.
+            if (outcome === HELD) {
+              sayWriteHeld();
+              return "held";
+            }
             // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
             // only the queue left staging holding the optimistic removal — the
             // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the
@@ -915,8 +920,9 @@ export function installQueueActions(queryClient: QueryClient): void {
             void queryClient.invalidateQueries({
               queryKey: queueKey(scenario),
             });
+            return "taken";
           },
-          () => {
+          (): TakeOutcome => {
             // AND ON A REFUSAL, which the `.finally` this replaced also covered.
             void queryClient.invalidateQueries({
               queryKey: stagingKey(scenario),
@@ -924,6 +930,7 @@ export function installQueueActions(queryClient: QueryClient): void {
             void queryClient.invalidateQueries({
               queryKey: queueKey(scenario),
             });
+            return "refused";
           },
         );
     },
@@ -949,7 +956,8 @@ declare global {
       /** Picks a candidate at once and sends it when the undo window closes. */
       pick: (title: string, choice?: string, carried?: string | null, identity?: Identity) => () => void;
       leave: (title: string, carried?: string | null) => boolean;
-      take: (target: TakeTarget, releaseId?: string) => void;
+      /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. */
+      take: (target: TakeTarget, releaseId?: string) => Promise<TakeOutcome>;
     };
   }
 }

@@ -20,7 +20,7 @@ import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { dayOf } from "../../lib/clock";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { searchResults } from "./search-queries";
+import { resultAt } from "./result-at";
 import { identifying } from "./add-visit";
 import { replacesHeld } from "./add-held";
 import type { SearchResult, SearchResults } from "./types";
@@ -185,7 +185,7 @@ export function askBeforeReplace(result: SearchResult): void {
 
 // THE « + » SCREEN'S ACT: the result by its position in the search on screen, as « add » carries it.
 registerVerb("replace", (value) => {
-  const result = searchResults?.().results[Number(value)];
+  const result = resultAt(value);
   if (result === undefined || !replacementOffered(result) || replacementAsked(result)) return;
   // The act lives in the result's panel, which must not stay open behind the confirmation.
   panel?.close();

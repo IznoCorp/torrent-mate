@@ -17,6 +17,8 @@ const releases = vi.hoisted(() => ({ data: [] as unknown[] | undefined }));
 const held = vi.hoisted(() => ({
   follow: undefined as Record<string, unknown> | undefined,
   ambiguous: false,
+  // Why the follows were not read, when their read is refused.
+  failure: undefined as unknown,
   audio: { identifier: "acquire:acquire.accepted_audio", value: ["VF"] } as {
     identifier: string;
     value: string[];
@@ -51,7 +53,8 @@ vi.mock("../../lib/own-quality", () => ({
   useFollowAt: () => ({
     follow: held.follow,
     ambiguous: held.ambiguous,
-    read: true,
+    read: held.failure === undefined,
+    ...(held.failure === undefined ? {} : { failure: held.failure }),
   }),
   useAcceptedAudio: () => held.audio,
   saveOwnQuality: vi.fn(),
@@ -431,5 +434,33 @@ describe("the quality screen of a medium nothing follows, by key and by title", 
     const { note, text } = await readQualityScreen();
     expect(text).toContain(i18next.t("screens.profile.followNote"));
     expect(note).toBe("Dune");
+  });
+});
+
+// A read the server refused left the screen blank, or grey, with nothing to press.
+describe("the quality screen over a read that failed", () => {
+  it("says the follows could not be read, and offers to ask again", async () => {
+    route.name = "tvdb:77041";
+    held.follow = undefined;
+    held.failure = new Error("refused");
+    try {
+      const { text } = await readQualityScreen();
+      expect(text).toContain(i18next.t("surfaces.error.retry"));
+    } finally {
+      held.failure = undefined;
+    }
+  });
+
+  it("says the audio setting could not be read, and offers to ask again", async () => {
+    route.name = "global";
+    const kept = held.audio;
+    held.audio = null;
+    try {
+      const { text } = await readQualityScreen();
+      expect(text).toContain(i18next.t("screens.profile.audioSubject"));
+      expect(text).toContain(i18next.t("surfaces.error.retry"));
+    } finally {
+      held.audio = kept;
+    }
   });
 });
