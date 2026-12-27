@@ -48,10 +48,10 @@ function serve(...cards: QueueCard[]): void {
 function panelOf(result: SearchResult) {
   held.results = [result];
   const drawn = producerFor("add")?.("0", { held: () => undefined });
-  const blocs = drawn?.blocs ?? [];
+  const blocks = drawn?.blocs ?? [];
   return {
-    words: JSON.stringify(blocs),
-    acts: blocs.flatMap((bloc) => (bloc?.type === "actions" ? bloc.actions : []))
+    words: JSON.stringify(blocks),
+    acts: blocks.flatMap((bloc) => (bloc?.type === "actions" ? bloc.actions : []))
       .flatMap((act) => (act ? [act as unknown as { target: Record<string, unknown>; desactive?: boolean; text: string }] : [])),
   };
 }

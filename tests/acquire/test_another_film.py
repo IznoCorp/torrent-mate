@@ -1,9 +1,9 @@
 """A film's search never takes another film: another year, another part of its saga, a film not out.
 
 Seen on the preprod (2026-12-23): the request for « Avatar 5 » (announced for 2031) took a release of
-« Avatar » (2009), and forty gigabytes of the operator's ratio with it. The follow held no year then, and
+« Avatar » (2009), at the cost of the operator's ratio. The follow held no year then, and
 the title guard let a release leave a word out. Every way in goes through the same chain: the scheduled
-search and « Chercher maintenant » (:meth:`AcquisitionService.run_search`), the scheduled grab and a
+search and a search asked by hand (:meth:`AcquisitionService.run_search`), the scheduled grab and a
 release picked by hand (:meth:`AcquisitionService.run`), and the list a pick is made from
 (:class:`ReleaseReads`). These tests drive the real matcher over real release names, the real orchestrator
 and a real store; the tracker registry and the provider read are fakes.
@@ -51,18 +51,21 @@ _TODAY = date(2026, 12, 27)
 #: Noon of :data:`_TODAY`.
 _NOW = 1_798_369_200
 
-DUNE_2 = ["Dune : Deuxième partie", "Dune: Part Two"]
+DUNE_2 = ["Dune : Deuxième partie", "Dune: Part Two"]  # french-ok: a French title the matcher reads
 HARRY_1 = [
-    "Harry Potter et les reliques de la mort : 1ère partie",
+    "Harry Potter et les reliques de la mort : 1ère partie",  # french-ok: a French title the matcher reads
     "Harry Potter and the Deathly Hallows: Part 1",
 ]
 HARRY_2 = [
-    "Harry Potter et les reliques de la mort : 2ème partie",
+    "Harry Potter et les reliques de la mort : 2ème partie",  # french-ok: a French title the matcher reads
     "Harry Potter and the Deathly Hallows: Part 2",
 ]
 KILL_BILL_2 = ["Kill Bill : Volume 2", "Kill Bill: Vol. 2"]
 WICKED_2 = ["Wicked : Partie II", "Wicked: For Good"]
-SPACE_ODYSSEY = ["2001 : L'Odyssée de l'espace", "2001: A Space Odyssey"]
+SPACE_ODYSSEY = [
+    "2001 : L'Odyssée de l'espace",
+    "2001: A Space Odyssey",
+]  # french-ok: a French title the matcher reads
 
 
 def _result(title: str, seeders: int = 50) -> TrackerResult:
@@ -335,7 +338,12 @@ def test_the_pick_list_offers_no_other_film(store: ConcreteAcquireStore) -> None
         (TAKEN, ("Avatar 5", None), 2031, "Avatar (2009)"),
         ("Kill.Bill.Vol.1.MULTi.1080p.BluRay.x264-GRP", ("Kill Bill: Vol. 2", None), 2004, "Kill Bill vol 1"),
         # What only fails to confirm the film contradicts nothing: a title in a language the follow does not know.
-        ("Before.I.Go.To.Sleep.2014.MULTi.1080p.BluRay.x264-GRP", ("Avant d'aller dormir", None), 2014, None),
+        (
+            "Before.I.Go.To.Sleep.2014.MULTi.1080p.BluRay.x264-GRP",
+            ("Avant d'aller dormir", None),
+            2014,
+            None,
+        ),  # french-ok: a French title the matcher reads
         ("Heat.1995.MULTi.1080p.BluRay.x264-GRP", ("Heat", "Heat"), 1996, None),
         ("Heat.MULTi.1080p.BluRay.x264-GRP", ("Heat", "Heat"), 1995, None),
         ("1917.MULTi.1080p.BluRay.x264-GRP", ("1917", "1917"), 2019, None),

@@ -1,7 +1,7 @@
 """The sheet of a show the library does not hold lists its seasons' dates and episodes, read from the provider.
 
-The aired catalogue is filled for the library's shows only: « The Dick Van Dyke Show », ended in 1966, said « diffusion
-inconnue » of each season and listed no episode (read on the preprod, 2026-12-27).
+The aired catalogue is filled for the library's shows only: « The Dick Van Dyke Show », ended in 1966, said its airing
+unknown of each season and listed no episode (read on the preprod, 2026-12-27).
 """
 
 from __future__ import annotations

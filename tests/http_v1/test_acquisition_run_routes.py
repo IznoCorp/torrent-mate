@@ -204,7 +204,7 @@ def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory
 def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
     v1_client: ClientFactory, paused: bool, code: str
 ) -> None:
-    """A paused follow, or one holding no ask that waits on a search: refused by its own code, never « en file »."""
+    """A paused follow, or one holding no ask that waits on a search: refused by its own code, never queued."""
     client = v1_client()
     _follow(client)
     if paused:
@@ -219,7 +219,7 @@ def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
 
 
 def test_a_search_of_a_film_not_out_is_a_409_and_queues_nothing(v1_client: ClientFactory) -> None:
-    """A film announced for 2099 has no release to find: refused by its own code, never « en file »."""
+    """A film announced for 2099 has no release to find: refused by its own code, never queued."""
     client = v1_client()
     asked = {"title": "Avatar 5", "kind": "movie", "year": 2099, "provider": "tmdb", "providerId": 393209}
     assert client.post("/acquisition/followed", json=asked).status_code == 200
