@@ -12,5 +12,5 @@ export const outcomeText = cva("outcome-text flex-1 min-h-0 overflow-y-auto over
 
 /** The errors a command logged, as they came: plain lines in the alert, bounded so the command's own text stays near. */
 export const loggedErrors = cva(
-  "logged-errors mt-2 max-h-[20dvh] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-1",
+  "logged-errors mt-2 mb-0 max-h-[20dvh] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-1",
 );
