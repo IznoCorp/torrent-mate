@@ -96,7 +96,7 @@ async function deleteAccount(client: QueryClient, account: Schemas["AccountSumma
  * @param account The account.
  * @param tappedIn The panel the deletion was asked from.
  */
-async function deleted(client: QueryClient, account: Schemas["AccountSummary"], tappedIn: number): Promise<void> {
+async function deleted(client: QueryClient, account: Schemas["AccountSummary"], tappedIn: number | null): Promise<void> {
   try {
     const answer = await send("DELETE", `/api/v1/accounts/${encodeURIComponent(account.id)}`);
     closePanelOf(tappedIn);

@@ -23,6 +23,7 @@ export const SETTINGS_STATE: SettingsState = {
   restarting: false,
   writingSecrets: new Map(),
   adding: null,
+  rowsTaken: 0,
   draft: null,
 };
 

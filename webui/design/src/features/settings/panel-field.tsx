@@ -206,9 +206,10 @@ function FieldBlock({
         )}
         {SETTINGS_STATE.adding === id ? (
           // THE NEW ROW IS A FIELD THE PERSON TYPES: « Ajouter » (or Enter) takes it into the list drawn and opens
-          // another, « Valider » takes it and files the list. KEYED BY THE LIST'S LENGTH: the next row is empty.
+          // another, « Valider » takes it and files the list. KEYED BY THE ROWS TAKEN: the next row is
+          // empty, and one being typed stays as it is while another item is removed.
           <input
-            key={`${id}:new:${items.length}`}
+            key={`${id}:new:${SETTINGS_STATE.rowsTaken}`}
             className={fieldInput({ mono: false })}
             data-part="field/list-input"
             data-field={id}

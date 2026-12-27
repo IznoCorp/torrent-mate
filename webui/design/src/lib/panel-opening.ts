@@ -13,8 +13,8 @@ import { panel } from "./shell-doors";
 
 /** How many openings there were: the number of the one drawn. */
 let openings = 0;
-/** How many times a panel was left, by a close or by another taking its place. */
-let departures = 0;
+/** Whether the last opening is still on screen: its number alone does not say it was left. */
+let onScreen = false;
 /** What acts on a panel being left, in the order it was declared. */
 const leavers: (() => void)[] = [];
 
@@ -30,6 +30,7 @@ export function panelOpening(): number {
 /** Counts a new opening, before its content is drawn. */
 export function panelOpened(): void {
   openings += 1;
+  onScreen = true;
 }
 
 /**
@@ -48,7 +49,7 @@ export function onPanelLeft(leave: () => void): void {
  * key must not stay in the page behind it.
  */
 export function panelLeft(): void {
-  departures += 1;
+  onScreen = false;
   globalThis.document
     ?.querySelectorAll<HTMLInputElement>('#sheetin input[type="password"]')
     .forEach((field) => {
@@ -60,17 +61,18 @@ export function panelLeft(): void {
 /**
  * The panel an act is tapped in, to give to `closePanelOf` once the act is answered.
  *
- * @returns Its token.
+ * @returns Its number, or null when the act was tapped with no panel open.
  */
-export function currentPanel(): number {
-  return departures;
+export function currentPanel(): number | null {
+  return onScreen ? openings : null;
 }
 
 /**
- * Closes the panel an act was tapped in, unless it was left since: another one keeps what is typed in it.
+ * Closes the panel an act was tapped in, unless it was left since: another one keeps what is typed in it. An act
+ * tapped with no panel open closes none.
  *
  * @param tappedIn What `currentPanel` answered at the tap.
  */
-export function closePanelOf(tappedIn: number): void {
-  if (tappedIn === departures) panel?.close();
+export function closePanelOf(tappedIn: number | null): void {
+  if (tappedIn !== null && tappedIn === currentPanel()) panel?.close();
 }

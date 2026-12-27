@@ -25,7 +25,7 @@
 // is the one that can move at any time, and moving it is forty lines of copy
 // into `fr.json` for no property this lot owes. WHO IS PROPOSED IT, AND WHEN, is
 // `install-state.ts`'s: once, right after the first sign-in.
-import { forgetPlace, installGate, keepPlace, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
+import { emptyForm, forgetPlace, installGate, keepPlace, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
 import i18next from "../i18n";
 import { forgetOutbox } from "./outbox";
 import { store } from "../lib/store-access";
@@ -34,6 +34,7 @@ import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
+import { pendingEdits } from "../lib/pending-edits-door";
 import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
 import { whileTaken } from "../lib/act-taken";
@@ -164,8 +165,8 @@ export function showSignIn(withError: boolean, silent = false, reason?: string):
   // WHY THE GATE IS UP — and no line at all for a plain visit, which also takes a previous reason down.
   sayReason(reason);
   if (refusal) refusal.hidden = !withError;
-  if (withError)
-    (document.querySelector("#loginform") as HTMLFormElement | null)?.reset();
+  // WHOEVER STANDS AT THE GATE STARTS FROM AN EMPTY FORM: what was typed in it is the person's who typed it.
+  emptyForm();
   if (silent) return;
   // THE PLACE IS KEPT BEFORE THE ADDRESS BECOMES THE GATE'S, so the sign-in
   // returns to it (the deep link is kept). Not the gate's own address: a gate
@@ -252,8 +253,7 @@ async function signedOut(): Promise<void> {
   // cache that does, one artefact along: queued offline by one operator, it
   // would otherwise depart under the next one's session.
   await forgetOutbox();
-  // AND WHAT A SCREEN HELD UNSAVED: typed by this session, it is not the next one's to save.
-  forgetDrafts();
+  forgetUnsaved();
   // AND THE ACCOUNT'S LANGUAGE. Nobody is signed in any more, so the sign-in
   // page speaks the browser's (before sign-in, the browser's). The account's
   // entry is left as it is: emptied, the frame behind the gate would read it
@@ -263,6 +263,15 @@ async function signedOut(): Promise<void> {
   // A SIGN-OUT IS A LEAVE, not a lost session: whoever signs in next starts at
   // their own entry page, not at the place the previous person left.
   forgetPlace();
+}
+
+/**
+ * Drops what the session typed and did not save, a screen's draft and the settings' pending edits, whichever way the
+ * session ends: it is not the next account's to see, to be asked about, nor to save.
+ */
+function forgetUnsaved(): void {
+  forgetDrafts();
+  pendingEdits()?.drop();
 }
 
 /**
@@ -374,6 +383,7 @@ function landOnGate(): void {
   const gate = node("#login");
   if (gate && !gate.hidden) return;
   panel?.close();
+  forgetUnsaved();
   // NOBODY IS SIGNED IN: the gate speaks the browser's language, as after a sign-out.
   speakAsNobody();
   showSignIn(false);

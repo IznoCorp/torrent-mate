@@ -66,7 +66,7 @@ describe("the way back off a screen with a change unsaved", () => {
     drawn(1);
     at("/acquisition");
 
-    expect(heldScreen()).toBe(true);
+    expect(heldScreen(encodeURI(SCREEN))).toBe(true);
     expect(doors.steps).toEqual(["forward"]);
     walk.afterUnwind?.();
 
@@ -79,32 +79,41 @@ describe("the way back off a screen with a change unsaved", () => {
     const answers = [false, true];
     drawn(1, async () => answers.shift()!);
     at("/acquisition");
-    heldScreen();
+    heldScreen(encodeURI(SCREEN));
     walk.afterUnwind?.();
 
     await choose(0);
     expect(doors.steps).toEqual(["forward"]);
     await choose(0);
     expect(doors.steps).toEqual(["forward", "back"]);
-    expect(heldScreen()).toBe(false);
+    expect(heldScreen(encodeURI(SCREEN))).toBe(false);
 
     drawn(1);
-    heldScreen();
+    heldScreen(encodeURI(SCREEN));
     walk.afterUnwind?.();
     await choose(1);
     expect(doors.steps.at(-1)).toBe("back");
-    expect(heldScreen()).toBe(false);
+    expect(heldScreen(encodeURI(SCREEN))).toBe(false);
   });
 
   it("asks nothing when nothing waits, nor for a layer closed over the screen", () => {
     drawn(0);
     at("/acquisition");
-    expect(heldScreen()).toBe(false);
+    expect(heldScreen(encodeURI(SCREEN))).toBe(false);
 
     drawn(1);
     at(SCREEN);
-    expect(heldScreen()).toBe(false);
+    expect(heldScreen(encodeURI(SCREEN))).toBe(false);
     expect(doors.asked).toEqual([]);
+  });
+
+  // Left by a jump of the history or a lost session, the screen is not what the next Retour steps off.
+  it("asks nothing for a Retour that stepped off another page, the draft's screen left some other way", () => {
+    drawn(1);
+    at("/media");
+
+    expect(heldScreen("/acquisition")).toBe(false);
+    expect(doors.steps).toEqual([]);
   });
 
   it("writes once for a save asked twice", async () => {

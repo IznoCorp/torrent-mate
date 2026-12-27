@@ -300,6 +300,16 @@ function showPassword(shown: boolean): void {
 }
 
 /**
+ * Empties the password form.
+ *
+ * THE FORM OUTLIVES THE SESSION IT OPENS: only hidden, it offered the e-mail and the password typed in it to whoever
+ * held the device at the next sign-out.
+ */
+export function emptyForm(): void {
+  node<HTMLFormElement>("#loginform")?.reset();
+}
+
+/**
  * Opens or closes the password form behind its disclosure.
  *
  * @param open True to show the form.
@@ -406,6 +416,8 @@ function stopPlex(): void {
  * interface on. Any other failure is left to surface.
  */
 async function land(): Promise<void> {
+  // SIGNED IN, BY EITHER DOOR: nothing typed at the gate stays behind it.
+  emptyForm();
   const client = sharedQueryClient;
   if (client === undefined) return ending();
   // SOMEBODY IS SIGNED IN AGAIN: the interface follows the account this landing reads.

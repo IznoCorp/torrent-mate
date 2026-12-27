@@ -131,12 +131,15 @@ function leftAt(addresses: string[]): DraftsLeft | null {
 /**
  * The draft of the screen a Retour has just stepped off.
  *
+ * THE SCREEN LEFT ALONE, never the last one that held a draft: that one may have been left without being asked (a jump
+ * of the history), and the Retour of a page gone to since would be held for it.
+ *
+ * @param left The address the Retour left.
  * @param landed The address the Retour landed on.
  * @returns The draft that would be lost, or null.
  */
-export function draftSteppedOff(landed: string): DraftsLeft | null {
-  if (lastDrawn === null || lastDrawn === landed) return null;
-  return leftAt([lastDrawn]);
+export function draftSteppedOff(left: string, landed: string): DraftsLeft | null {
+  return left === landed ? null : leftAt([left]);
 }
 
 /**

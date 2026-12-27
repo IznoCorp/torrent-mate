@@ -296,7 +296,7 @@ async function deleteRole(client: QueryClient, id: string): Promise<void> {
  * @param id The role.
  * @param tappedIn The panel the deletion was asked from.
  */
-async function deleted(client: QueryClient, id: string, tappedIn: number): Promise<void> {
+async function deleted(client: QueryClient, id: string, tappedIn: number | null): Promise<void> {
   try {
     const answer = await send("DELETE", `/api/v1/roles/${encodeURIComponent(id)}`);
     closePanelOf(tappedIn);

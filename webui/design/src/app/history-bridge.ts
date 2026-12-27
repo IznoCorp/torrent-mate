@@ -40,9 +40,10 @@ type Bridge = {
   // The callback is handed the entry's state AND the direction the
   // traversal came from: the same entry means opposite things stepped onto
   // forwards and stepped back onto, and only the caller of `subscribe` can
-  // tell them apart.
+  // tell them apart. And the path it LEFT, as the address bar held it: the
+  // entry landed on says nothing of the screen stepped off.
   onBack: (
-    callback: (state: unknown, direction: "BACK" | "FORWARD" | "GO") => void,
+    callback: (state: unknown, direction: "BACK" | "FORWARD" | "GO", left: string) => void,
   ) => () => void;
 };
 
@@ -200,16 +201,21 @@ fillBridgeDoor({
     history.go(1);
   },
   onBack: (
-    callback: (state: unknown, direction: "BACK" | "FORWARD" | "GO") => void,
-  ) =>
-    history.subscribe(({ action, location }) => {
+    callback: (state: unknown, direction: "BACK" | "FORWARD" | "GO", left: string) => void,
+  ) => {
+    // FOLLOWED THROUGH EVERY MOVE, a push and a replace included: what a Back leaves is where the last move led.
+    let drawn = history.location.pathname;
+    return history.subscribe(({ action, location }) => {
+      const left = drawn;
+      drawn = location.pathname;
       if (
         action.type === "BACK" ||
         action.type === "FORWARD" ||
         action.type === "GO"
       )
-        callback(location.state, action.type);
-    }),
+        callback(location.state, action.type, left);
+    });
+  },
 });
 }
 

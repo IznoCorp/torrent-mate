@@ -187,10 +187,11 @@ export function heldBack(to: string): boolean {
  * Read before anything of the landing: the entry under a screen is a page's, a panel's or another screen's, and the
  * question is the same over each. The screen is drawn again from its draft, which outlives it.
  *
+ * @param left The path the Retour left, as the address bar held it.
  * @returns True when the Retour is held; the ladder then does nothing more.
  */
-export function heldScreen(): boolean {
-  const draft = walk.driven ? null : draftSteppedOff(addressDrawn());
+export function heldScreen(left: string): boolean {
+  const draft = walk.driven ? null : draftSteppedOff(decodeURIComponent(left), addressDrawn());
   if (draft === null) return false;
   return steppedBackOn(() => askBeforeLeaving(draft, () => bridge.back()));
 }

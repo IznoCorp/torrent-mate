@@ -147,6 +147,7 @@ export function addListItem(identifier: string, text: string): boolean {
   }
   dropRefusal();
   SETTINGS_STATE.adding = null;
+  SETTINGS_STATE.rowsTaken += 1;
   draftSetting(identifier, [...items, added]);
   return true;
 }

@@ -7,6 +7,7 @@
 // read off the key React reconciles by.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { QueryClient } from "@tanstack/react-query";
 import i18next from "../i18n";
 
@@ -18,6 +19,7 @@ const page = vi.hoisted(() => ({
   toasts: [] as string[],
   verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
   written: [] as unknown[],
+  rows: [] as string[],
   answer: undefined as undefined | (() => void),
 }));
 const RETRIES = { file: "trailers", key: "trailers.ytdlp.retries", type: "number", raw: 3, required: true };
@@ -50,6 +52,16 @@ vi.mock("../lib/query-client", async (importOriginal) => ({
     invalidateQueries: async () => undefined,
   },
 }));
+// THE KEY OF THE LIST'S OPEN ROW is read where the element is made: static markup carries none.
+vi.mock("react/jsx-dev-runtime", async (importOriginal) => {
+  const real = await importOriginal<{ jsxDEV: (...made: unknown[]) => unknown }>();
+  return { ...real, jsxDEV: (...made: unknown[]) => {
+    if ((made[1] as Record<string, unknown>)["data-part"] === "field/list-input") page.rows.push(String(made[2]));
+    return real.jsxDEV(...made);
+  } };
+});
+vi.mock("../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
+vi.mock("../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => page.verbs.set(name, act),
 }));
@@ -85,6 +97,7 @@ function cached(key: readonly unknown[]): unknown {
 
 const doors = await import("../lib/shell-doors");
 const { installPanelHost } = await import("./panel-host");
+const { closePanelOf, currentPanel } = await import("../lib/panel-opening");
 const { openedContent } = await import("../ui/sheet");
 const { rendererFor } = await import("../ui/panel/contract");
 const { SETTINGS_STATE } = await import("../features/settings/state");
@@ -93,7 +106,15 @@ await import("../features/settings/panel-secret");
 await import("../features/settings/panel-secret-field");
 await import("../features/settings/secret-verbs");
 await import("../features/settings/panel-setting");
+await import("../features/settings/panel-field");
 await import("../features/settings/verbs");
+
+/** The key React reconciles the open row of the list by, as its field would draw it now. */
+function rowKey(): string | undefined {
+  page.rows.length = 0;
+  renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: CODECS } as never) as ReactElement);
+  return page.rows.at(-1);
+}
 
 /** The key React reconciles the panel's content by, as the sheet would draw it now. */
 function contentKey(): string | null {
@@ -242,6 +263,21 @@ describe("what is changed in a setting's panel and not validated", () => {
     expect(state.panelOpen).toBe(false);
   });
 
+  it("keeps what is being typed in a list's open row when another item is removed", () => {
+    page.verbs.get("setting")!(CODECS_ID, {} as HTMLElement);
+    page.verbs.get("addfield")!(CODECS_ID, {} as HTMLElement);
+    const first = rowKey();
+    expect(first).toBeDefined();
+    page.verbs.get("deletefield")!(CODECS_ID, { dataset: { index: "0" } } as never);
+    expect(rowKey()).toBe(first);
+
+    // A ROW TAKEN is another matter: the next one is empty.
+    field(CODECS_ID, "vc1");
+    page.verbs.get("addfield")!(CODECS_ID, {} as HTMLElement);
+    expect(rowKey()).toBeDefined();
+    expect(rowKey()).not.toBe(first);
+  });
+
   it("files a list changed when its open row was left empty", () => {
     page.verbs.get("setting")!(CODECS_ID, {} as HTMLElement);
     page.verbs.get("deletefield")!(CODECS_ID, { dataset: { index: "0" } } as never);
@@ -250,5 +286,30 @@ describe("what is changed in a setting's panel and not validated", () => {
     page.verbs.get("commitsetting")!(CODECS_ID, {} as HTMLElement);
 
     expect(SETTINGS_STATE.modifs.get(CODECS_ID)).toEqual([]);
+  });
+});
+
+describe("the panel an act was tapped in", () => {
+  it("is none when none was open: a panel opened since stays, with what is typed in it", () => {
+    const tappedIn = currentPanel();
+    page.verbs.get("secret")!("TMDB_API_KEY", {} as HTMLElement);
+    const typed = field("TMDB_API_KEY", "being typed");
+
+    closePanelOf(tappedIn);
+
+    expect(state.panelOpen).toBe(true);
+    expect(typed.value).toBe("being typed");
+  });
+
+  it("closes, and nothing does once it was left", () => {
+    page.verbs.get("secret")!("TMDB_API_KEY", {} as HTMLElement);
+    const left = currentPanel();
+    doors.panel.close();
+    page.verbs.get("secret")!("TMDB_API_KEY", {} as HTMLElement);
+    closePanelOf(left);
+    expect(state.panelOpen).toBe(true);
+
+    closePanelOf(currentPanel());
+    expect(state.panelOpen).toBe(false);
   });
 });

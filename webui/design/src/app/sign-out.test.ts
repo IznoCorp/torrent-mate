@@ -90,11 +90,15 @@ describe("signOut", () => {
     const drafts = await import("../lib/screen-draft");
     drafts.sayDrawn("/quality/tvdb:42", { nameKey: "screens.profile.name", waiting: 1, save: async () => true });
     expect(drafts.draftsHeld("/quality/tvdb:42")).not.toBeNull();
+    const { fillPendingEditsDoor } = await import("../lib/pending-edits-door");
+    const dropped = vi.fn();
+    fillPendingEditsDoor({ drop: dropped } as never);
 
     const { signOut } = await import("./entry");
     await signOut();
 
     expect(drafts.draftsHeld("/quality/tvdb:42")).toBeNull();
+    expect(dropped).toHaveBeenCalledTimes(1);
   });
 
   it("gives the sign-in page the browser's language, and a surface reading the account again does not take it back", async () => {
@@ -178,7 +182,7 @@ describe("signOut tells the truth about the device and the server", () => {
       querySelector: (selector: string) =>
         selector === "#login" ? { hidden: true, insertBefore: (line: never) => lines.push(line) }
           : selector === '[data-part="login/plex"]' ? {}
-          : selector === "#loginform" ? { hidden: true }
+          : selector === "#loginform" ? { hidden: true, reset: () => {} }
           : selector === '[data-part="login/reason"]' ? (lines[0] ?? null)
           : null,
       createElement: () => ({ dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {}, remove: () => {} }),
@@ -302,5 +306,22 @@ describe("a session lost under the interface", () => {
 
     client.setQueryData(accountQuery.queryKey, { id: 1, language: "fr", name: "late" });
     expect(i18next.language).toBe("en");
+  });
+
+  it("drops what was typed under it and not saved: the next account is neither shown it nor asked about it", async () => {
+    const drafts = await import("../lib/screen-draft");
+    const { fillPendingEditsDoor } = await import("../lib/pending-edits-door");
+    const { read } = await import("../lib/query-client");
+    const dropped = vi.fn();
+    fillPendingEditsDoor({ drop: dropped } as never);
+    drafts.sayDrawn("/quality/tvdb:42", { nameKey: "screens.profile.name", waiting: 1, save: async () => true });
+    const { installEntry } = await import("./entry");
+    installEntry();
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ code: "auth.required" }), { status: 401 }));
+
+    await read("/api/v1/library").catch(() => undefined);
+
+    expect(drafts.draftsHeld("/quality/tvdb:42")).toBeNull();
+    expect(dropped).toHaveBeenCalledTimes(1);
   });
 });
