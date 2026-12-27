@@ -108,7 +108,7 @@ describe("the way back off a screen with a change unsaved", () => {
   });
 
   // Left by a jump of the history or a lost session, the screen is not what the next Retour steps off.
-  it("asks nothing for a Retour that stepped off another page, the draft's screen left some other way", () => {
+  it("asks nothing for a way back that stepped off another page, the draft's screen left some other way", () => {
     drawn(1);
     at("/media");
 
