@@ -1276,7 +1276,7 @@ def _adds_a_year(release_title: str, wanted_title: str, year: int | None) -> boo
 #: A cut's name at the end of a title, in comparable words (:func:`_title_words`). guessit knows the usual
 #: editions (``Directors.Cut``, ``Extended``) and takes them out itself; these it leaves in the title.
 _CUT_NAME = re.compile(
-    r"(?: (?:the|la|le))?"
+    r"(?: (?:the|la|le))?"  # french-ok: matches French release titles
     r" (?:(?:final|assembly|rogue|ultimate|international|long|longer|original) cut"
     r"|redux"
     r"|version (?:longue|courte|integrale|originale|restauree|remasterisee|remastered|cinema|inedite)"
