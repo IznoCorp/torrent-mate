@@ -358,6 +358,8 @@
       "emptyRow": "Type a value before applying: an empty row adds nothing.",
       "numberNotAbove": "This value must be greater than {{minimum}}. Nothing was kept.",
       "numberNotBelow": "This value must stay under {{maximum}}. Nothing was kept.",
+      "numberUnreadable": "This number cannot be read: type it in digits, or empty the field to hold no value. Nothing was kept.",
+      "numberUnreadableRequired": "This number cannot be read: type it in digits. Nothing was kept.",
       "numberWhole": "This value is a whole number: no decimal. Nothing was kept.",
       "required": "This setting cannot stay empty. Nothing was kept.",
       "pathRelative": "This path must be absolute: it starts with “/”. Nothing was kept.",
@@ -549,7 +551,7 @@
         "role": "Role",
         "file_type": "File type",
         "max_age_hours": "Release age, up to",
-        "interval_minutes": "Searched every",
+        "interval_minutes": "Least time between two searches",
         "field": "Criterion",
         "prefer": "Preference",
         "thresholds": "Thresholds",
@@ -612,6 +614,7 @@
       "saving": "Saving…",
       "saveRefused": "Save refused by the server — the weights you entered are kept.",
       "conflictReload": "Reload the ranking",
+      "weightRefused": "This weight is empty or cannot be read: type a number. Nothing is saved until it can be read.",
       "previewTitle": "Live preview",
       "previewLead": "Sample releases, ranked the way the weights shown would rank them — before anything is saved.",
       "previewScore": "{{score}} points",
@@ -1070,7 +1073,8 @@
         "kept": "Kept for seeding only",
         "pending": "Waiting for a torrent",
         "announced": "Announced",
-        "unverified": "Not verified"
+        "unverified": "Not verified",
+        "not_held": "Not in the library"
       },
       "genreNames": {
         "action": "Action",
@@ -3023,7 +3027,7 @@
         "uploadEngineOff": "No torrent is created or published while the engine is off."
       },
       "switch": {
-        "engineOff": "The cross-seed engine is off: no tracker starts a new one, what is running continues.",
+        "engineOff": "Cross-seed is switched off: your files are no longer offered to other trackers. Those already shared there stay shared.",
         "on": "Cross-seed active on this tracker",
         "off": "Cross-seed off on this tracker",
         "onDetail": "The engine searches and injects cross-seeds there.",
@@ -3471,7 +3475,8 @@
       "light": "Light",
       "dark": "Dark"
     },
-    "accountSubject": "your account"
+    "accountSubject": "your account",
+    "followEndedIncomplete": "This medium is no longer followed. Your library holds part of it: aired episodes are missing."
   },
   "message": {
     "underWay": "{{act}}: in progress…",
@@ -3723,6 +3728,8 @@
       "cancelledToast": "Change cancelled — nothing had been written.",
       "cancelTooLate": "The value already sent to be saved can no longer be cancelled.",
       "savedToast": "Saved — {{files}}.",
+      "emptyDropsDefault": "Leaving this field empty sets the default value ({{value}}) aside: this setting then holds none.",
+      "emptyRemoves": "Leaving this field empty removes the saved value ({{value}}): this setting then holds none.",
       "commit": "Apply",
       "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
       "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
@@ -3892,8 +3899,6 @@
         "headingMany": "Delete {{media}} titles?",
         "headingSome": "Delete {{media}} of the {{asked}} selected titles?",
         "headingOne": "Delete “{{title}}”?",
-        "fileOne": "{{count}} file",
-        "fileMany": "{{count}} files",
         "others": "and {{count}} others: show them",
         "othersFold": "Fold the list",
         "exactly": "Here is exactly what would be deleted:",
@@ -3978,7 +3983,6 @@
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",
       "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
-      "completionUnfollowed": "“{{title}}”: nobody follows this series, nothing is searched — “{{follow}}” on its panel starts the search for its missing episodes.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",
@@ -4013,7 +4017,7 @@
         "actSeason": "Stop waiting for this season",
         "seasonSaid": "season {{season}}",
         "heading": "Stop waiting for {{unit}} of “{{title}}”?",
-        "bodyBefore": "{{unit}} of ",
+        "bodyBefore": "{{unit}} of {{title}}",
         "bodyAfter": " will no longer be searched nor downloaded: its download will not be shelved in the library. Its torrent stays in qBittorrent and keeps seeding; nothing is deleted, and the follow goes on for the other episodes. To wait for it again: “Resume”, on its season's row in the follow's sheet.",
         "confirm": "Stop waiting",
         "cancel": "Keep waiting",
@@ -4024,11 +4028,11 @@
       },
       "requestDrop": {
         "act": "Drop the request",
-        "bodyAfterLeft": " is dropped: its download will not be shelved in the library. Its torrent stays in qBittorrent and keeps seeding; nothing is deleted. To take it up again, ask for it again from its sheet.",
+        "bodyAfterLeft": " will be dropped: its download will not be shelved in the library. Its torrent will stay in qBittorrent and keep seeding; nothing will be deleted. To take it up again, ask for it again from its sheet.",
         "doneLeft": "Request for “{{title}}” dropped: its torrent keeps seeding, nothing is deleted.",
         "heading": "Drop the request for “{{title}}”?",
-        "bodyBefore": "The request for ",
-        "bodyAfter": " is dropped: nothing was downloaded and nothing is deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
+        "bodyBefore": "The request for {{title}}",
+        "bodyAfter": " will be dropped: nothing was downloaded and nothing will be deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
         "confirm": "Drop the request",
         "cancel": "Keep the request",
         "done": "Request for “{{title}}” dropped: nothing was downloaded.",
@@ -5221,5 +5225,9 @@
     "unknown": "unknown",
     "nil": "nil",
     "partial": "{{size}} ({{percent}}% of the size)"
+  },
+  "elision": {
+    "whole": "of ",
+    "short": "of "
   }
 }

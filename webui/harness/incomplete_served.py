@@ -1,7 +1,7 @@
 """R193 — « this series is incomplete » is the SERVED list's answer, wherever it is asked.
 
 A follow panel about a series the library holds with holes offers to complete
-it — « Compléter » is its primary act — and the removal dialog counts that
+it — « Compléter » is its primary act, or « Suivre » where nobody follows it — and the removal dialog counts that
 series' files from the same fact. Until this rule both read the dying engine's
 own copy of the incomplete shows, a list the served layer never writes, so what
 the library page drew from `/api/v1/library/incomplete` and what the panel said
@@ -40,7 +40,7 @@ PANEL = """async (title)=>{
   window.__panel.produce('media', title);
   await new Promise((done) => setTimeout(done, 900));
   const sheet = document.querySelector('#sheet');
-  const offered = !!sheet?.querySelector('[data-complete]');
+  const offered = !!sheet?.querySelector('[data-complete], [data-follow]');
   window.__panel.close();
   await new Promise((done) => setTimeout(done, 300));
   return {open: !!sheet, offered};

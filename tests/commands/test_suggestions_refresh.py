@@ -1616,3 +1616,42 @@ def test_the_calls_the_cards_leave_fill_the_librarys_synopses(configured: Path, 
 
     assert figures == [(False, 2, 1), (True, 1, 0)]
     assert asked == ["1", "2", "3"]
+
+
+def test_a_card_whose_title_waits_has_the_job_asked_after_a_start(configured: Path, test_config) -> None:
+    """Migration 056 leaves the shows to be read again: the job is asked at the start, not at 06:00.
+
+    A card with no TMDB id is read by nobody: no start asks for it.
+    """
+    from personalscraper.app.jobs.suggestions import lacks_first_fill
+
+    def row(provider_id: str, **ids: str) -> SuggestionRow:
+        return SuggestionRow(
+            provider="trakt",
+            provider_id=provider_id,
+            kind="show",
+            title="Leave It to Beaver",
+            year=1957,
+            rating=None,
+            poster=None,
+            reason="similar_to_owned",
+            seed_key="tmdb:603",
+            refreshed_at=_NOW,
+            external_ids=ids,
+        )
+
+    with patch("personalscraper.app.jobs.suggestions.held_titles", return_value=[]):
+        store = build_acquire_store(AcquireConfig(db_path=Path(test_config.acquire.db_path)))
+        try:
+            store.suggestions.replace_deck([row("slug")])
+            assert not lacks_first_fill(test_config)
+            store.suggestions.replace_deck([row("slug", tmdb="1"), row("other")])
+            assert lacks_first_fill(test_config)
+            (waiting,) = [one for one in store.suggestions.undetailed() if one.external_ids]
+            assert waiting.id is not None
+            store.suggestions.set_details(
+                waiting.id, title="Localized", poster=None, external_ids={"tmdb": "1"}, details_at=_NOW
+            )
+            assert not lacks_first_fill(test_config)
+        finally:
+            store.close()

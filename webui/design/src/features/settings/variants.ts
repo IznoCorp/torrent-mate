@@ -213,7 +213,9 @@ export const saveBarNotice = cva("basis-full min-w-0");
  */
 export const rankingCriterion = cva(
   "[&>label]:ml-5 [&>label]:mb-4 desk:[&>label]:ml-0 desk:[&>label]:mb-0 " +
-    "desk:flex desk:items-center desk:gap-x-4 desk:pr-5 desk:[&>.fw]:flex-1 desk:[&>.fw]:min-w-0",
+    "desk:flex desk:items-center desk:gap-x-4 desk:pr-5 desk:[&>.fw]:flex-1 desk:[&>.fw]:min-w-0 " +
+    // The refusal of what is typed keeps a line of its own, under the criterion.
+    "desk:flex-wrap [&>p]:basis-full [&>p]:mx-5 [&>p]:mt-0 [&>p]:mb-4",
 );
 
 /** A criterion's weight: its label, then its box, on one line. */

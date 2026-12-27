@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { keepDraft } from "../../lib/screen-draft";
 import { RankingScreen, rankingFileKey } from "./ranking-screen";
 
 // THE SERVER-RENDERED PASS has no snapshot to subscribe to: the version stands still.
@@ -24,4 +25,22 @@ it("draws « Poids » beside each weight's box, tied to it", async () => {
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(RankingScreen)));
 
   expect(html).toMatch(/<label[^>]*><span data-part="ranking\/weight-label">Poids<\/span><input[^>]*data-part="ranking\/weight"/);
+});
+
+it("says a weight that cannot be read, where it is typed", async () => {
+  await i18next.changeLanguage("fr");
+  const client = new QueryClient();
+  client.setQueryData(rankingFileKey, {
+    name: "ranking.json5", digest: "d",
+    values: { ranking: { criteria: [{ field: "resolution", weight: 4, values: {} }, { field: "codec", weight: 2, values: {} }] } },
+  });
+  const draw = () => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(RankingScreen)));
+  expect(draw()).not.toContain('data-part="ranking/weight-refused"');
+
+  // The browser answers an empty value for « 1e » as for an emptied box: the screen holds that text.
+  keepDraft("/settings/ranking", { resolution: "" });
+  const html = draw();
+
+  expect(html.split('data-part="ranking/weight-refused"')).toHaveLength(2);
+  expect(html).toContain(i18next.t("screens.ranking.weightRefused").replace(/'/g, "&#x27;"));
 });

@@ -30,7 +30,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { thresholdInWords } from "../../lib/setting-words";
 import {
   actionButton, backAction, body, factDetail, factList, factName, factRow, factRowBody, loadError, loadErrorAction,
-  screen, screenBar, scrollport,
+  ruleNote, screen, screenBar, scrollport,
 } from "../../ui/variants";
 import { configurationStatusQuery, writeConfigurationFile } from "./queries";
 import { rankingCriterion, readAgainAction, weightField, weightInput } from "./variants";
@@ -236,6 +236,12 @@ export function RankingScreen(): ReactElement {
                       setTyped({ ...typed, [criterion.field]: value });
                     }} />
                 </label>
+                {/* A WEIGHT NOBODY CAN READ IS SAID WHERE IT IS TYPED: « Enregistrer » only stood greyed, with no word. */}
+                {typed[criterion.field] === undefined || isWeight(typed[criterion.field]) ? null : (
+                  <p className={ruleNote()} data-part="ranking/weight-refused" role="status">
+                    {t("screens.ranking.weightRefused")}
+                  </p>
+                )}
               </li>
             ))}
           </ol>

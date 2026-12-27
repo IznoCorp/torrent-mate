@@ -1,5 +1,5 @@
 // Row 801: the follow panel prints the tally the seasons read SERVES — the « Incomplets » row's figure — and its
-// « À récupérer » status and « Compléter → Acquisitions » agree with that figure.
+// « À récupérer » status and the act it leads with agree with that figure.
 //
 // WHAT MAKES THIS NON-VACUOUS. The seasons read below serves a held-of-aired figure that differs from what the old
 // client rule (« held number <= aired count ») would count from the same held numbers: 27 aired episodes scattered
@@ -82,21 +82,21 @@ describe("the follow panel of a show nobody follows prints the served tally", ()
     expect(facts?.seasons).toEqual([[1, 27, 13]]);
   });
 
-  it("an incomplete show reads « À récupérer » and offers « Compléter → Acquisitions », beside an incomplete figure", () => {
+  it("an incomplete show reads « À récupérer » and offers « Suivre », which searches what is missing, beside an incomplete figure", () => {
     const facts = followFacts(TITLE, cacheOf(scattered(), [{ title: TITLE, owned: 13, aired: 27 }]));
     expect(facts?.incomplete).toBe(true);
     expect(facts?.follow.status).toBe("to_grab");
-    expect(primaryAction(facts!)?.text).toBe(i18next.t("panels.follow.complete"));
+    expect(primaryAction(facts!)?.text).toBe(i18next.t("panels.follow.offerFollow"));
     expect(facts?.fraction).not.toBe("27/27");
   });
 
-  it("a show whose served tally misses nothing is not incomplete, and offers no « Compléter »", () => {
+  it("a show whose served tally misses nothing is not incomplete, and offers no « Suivre » to complete it", () => {
     const whole: SeasonsAnswer = {
       ...scattered(), owned: { "1": upTo(98) }, tally: { aired: 27, owned: 27 }, heldAired: { "1": 27 }, missing: { "1": [] },
     };
     const facts = followFacts(TITLE, cacheOf(whole, []));
     expect(facts?.fraction).toBe("27/27");
     expect(facts?.incomplete).toBe(false);
-    expect(primaryAction(facts!)?.text).not.toBe(i18next.t("panels.follow.complete"));
+    expect(primaryAction(facts!)?.text).not.toBe(i18next.t("panels.follow.offerFollow"));
   });
 });

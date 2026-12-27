@@ -46,14 +46,14 @@ const ANSWER: FollowCompleteness = {
  * @param pending Whether the follow's completeness read is still out (or answered « unknown »).
  * @returns The rows the list draws.
  */
-async function drawnStates(served: boolean, pending = false): Promise<string[]> {
+async function drawnStates(served: boolean, pending = false, medium: { owns: boolean; followed: boolean } = { owns: true, followed: true }): Promise<string[]> {
   const { SeasonList } = await import("./season-list");
   const html = renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
       createElement(SeasonList, {
-        followed: true,
+        followed: medium.followed,
         followTitle: TITLE,
         title: TITLE,
         sheet: {
@@ -67,9 +67,9 @@ async function drawnStates(served: boolean, pending = false): Promise<string[]> 
         failed: false,
         ownershipKnown: true,
         seasons: [[2, 1, 0], [1, 3, 1]],
-        owned: { "1": [1] },
+        owned: medium.owns ? { "1": [1] } : {},
         offCatalogue: {},
-        owns: true,
+        owns: medium.owns,
         catalog: [{ number: 1, episodes: 3, airDate: null }, { number: 2, episodes: 1, airDate: null }],
         servedStates: served ? servedEpisodeStates(ANSWER) : undefined,
         servedPending: pending,
@@ -93,6 +93,12 @@ describe("SeasonList's episode states on a followed show", () => {
     // The ownership crossing would say `to_grab` of three episodes nobody has searched for:
     // held stays held, the rest is « non vérifié » until the server answers.
     expect(await drawnStates(false, true)).toEqual(["unverified", "in_library", "unverified", "unverified"]);
+  });
+
+  it("says of a show neither held nor followed that its aired episodes are not in the library", async () => {
+    // « Non vérifié » promised a check nobody makes; of a show somebody follows it stays what the server says.
+    expect(await drawnStates(false, false, { owns: false, followed: false })).toEqual(Array(4).fill("not_held"));
+    expect(await drawnStates(false, true, { owns: false, followed: true })).toEqual(Array(4).fill("unverified"));
   });
 
   it("says an episode grabbed on a torrent kept for seeding only as its own state, never « en cours » (row 866)", () => {

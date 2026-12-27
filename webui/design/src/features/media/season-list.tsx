@@ -226,7 +226,11 @@ export function SeasonList({
               const episodeState = upcoming
                 ? "announced"
                 : servedStates?.[row.n]?.[episode.number]
-                  ?? (!owns || !held
+                  // OF A SHOW NEITHER HELD NOR FOLLOWED, an episode aired is not in the library, and nothing waits to be
+                  // checked: « non vérifié » promised a check nobody makes (preprod reading, 2026-12-27).
+                  ?? (ownershipKnown && !owns && !followed
+                    ? "not_held"
+                    : !owns || !held
                     ? "unverified"
                     : held.has(episode.number)
                       ? "in_library"

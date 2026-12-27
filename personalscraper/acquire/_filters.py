@@ -1041,6 +1041,8 @@ def other_film_named(release_name: str, titles: tuple[str | None, ...], year: in
     stated year more than one year off the film's, a year-like number of its title the film's lacks
     (``Blade.Runner.2049`` for « Blade Runner »), or a part's number where the film bears another, does. A name
     that states the film's own year beside another (``Heat.1995.Remastered.2019``) is not contradicted by it.
+    With no year known, the title alone answers: a dated name without the number every known title ends with is
+    the saga's first film (:func:`_is_an_unnumbered_part`).
 
     Args:
         release_name: The release's whole name.
@@ -1059,7 +1061,37 @@ def other_film_named(release_name: str, titles: tuple[str | None, ...], year: in
         _title, stated = _year_of_the_title(release_name, parsed_title, parsed_year, known_titles, year)
         if stated is not None and abs(stated - year) > 1:
             return said
+    if year is None and _original_title_known(titles) and _is_an_unnumbered_part(release_name, known_titles):
+        return said
     return said if all(_contradicts_the_film(release_name, one, known_titles, year) for one in names) else None
+
+
+def _is_an_unnumbered_part(release_name: str, known_titles: Sequence[str]) -> bool:
+    """Tell whether a dated release bears the film's title without the number it ends with.
+
+    ``Avatar.2009.Extended`` is not « Avatar 5 », whatever year that one comes out: a follow removed before its
+    film's date was read holds no year to compare. Only what stands before the first year is read (the « 5 » of
+    ``DTS-HD.MA.5.1`` is no part's number), and it must be the title word for word: a subtitle of its own
+    (``Mission.Impossible.Ghost.Protocol`` for « Mission Impossible 4 ») contradicts nothing. A first part is
+    released without its number, and a number after « part » or « volume » is left out by some names: neither counts.
+
+    Args:
+        release_name: The release's whole name.
+        known_titles: Every known title of the wanted film, its original one among them.
+
+    Returns:
+        ``True`` when every known title is the release's with another part's number behind it.
+    """
+    dated = re.search(r"(?<![0-9A-Za-z])(?:19|20)\d{2}(?![0-9A-Za-z])", release_name)
+    stated = _title_words(release_name[: dated.start()]) if dated is not None else []
+    return bool(stated) and all(
+        (words := _title_words(title))[:-1] == stated
+        and words[-1].isdigit()
+        and words[-1] != "1"
+        and not _YEAR_WORD.fullmatch(words[-1])
+        and stated[-1] not in _PART_WORDS
+        for title in known_titles
+    )
 
 
 def _contradicts_the_film(release_name: str, parsed_title: str, known_titles: Sequence[str], year: int | None) -> bool:

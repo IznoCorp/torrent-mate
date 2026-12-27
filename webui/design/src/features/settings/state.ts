@@ -73,6 +73,19 @@ export function typedValue(setting: Setting, text: string): unknown {
 export type TextRefusal = { key: string; values?: Record<string, string> };
 
 /**
+ * The refusal of an entry that reads as no number: « 15- », « 1e », « 15.. ».
+ *
+ * EMPTYING THE FIELD IS ADVISED ONLY WHERE IT IS TAKEN: followed on a setting that must hold a value, the advice was
+ * refused in turn.
+ *
+ * @param setting The setting edited.
+ * @returns The refusal.
+ */
+export function unreadableNumber(setting: Setting): TextRefusal {
+  return { key: setting.required === true ? "settings.field.numberUnreadableRequired" : "settings.field.numberUnreadable" };
+}
+
+/**
  * A number as a refusal names it: written as the setting writes its own value.
  *
  * @param bound The bound.
@@ -152,7 +165,7 @@ export function refusalOf(setting: Setting, text: string): TextRefusal | null {
   }
   if (setting.type !== "number") return null;
   const number = Number(text);
-  return Number.isNaN(number) ? null : numberRefusal(setting, number);
+  return Number.isFinite(number) ? numberRefusal(setting, number) : unreadableNumber(setting);
 }
 
 /**

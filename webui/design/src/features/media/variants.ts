@@ -296,6 +296,7 @@ export const episodeRow = cva(
   {
     variants: {
       state: {
+        not_held: "not_held",
         unverified: "unverified",
         announced: "announced",
         pending: "pending",
@@ -317,6 +318,7 @@ export const episodeNumber = cva(
   {
     variants: {
       state: {
+        not_held: "text-muted-foreground",
         unverified: "text-muted-foreground",
         announced: "text-upcoming-text",
         pending: "text-waiting-text",
@@ -360,6 +362,7 @@ export const episodeCell = cva(
   {
     variants: {
       state: {
+        not_held: "not_held [border:1px_dashed_var(--color-border)] [background:transparent] text-muted-foreground",
         unverified: "unverified [border:1px_dashed_var(--color-border)] [background:transparent] text-muted-foreground",
         announced: "announced [border:0] [background:color-mix(in_oklab,var(--color-upcoming)_20%,transparent)] text-upcoming-text",
         pending: "pending [border:0] [background:color-mix(in_oklab,var(--color-waiting)_20%,transparent)] text-waiting-text",
@@ -373,7 +376,7 @@ export const episodeCell = cva(
 );
 
 /** An episode's state, as the matrix, the rows and the legend all name it. */
-export type EpisodeState = "unverified" | "announced" | "pending" | "to_grab" | "acquiring" | "kept" | "in_library";
+export type EpisodeState = "not_held" | "unverified" | "announced" | "pending" | "to_grab" | "acquiring" | "kept" | "in_library";
 
 /** A section heading of the sheet, a step above what it names. */
 export const sheetHeadingPlace = cva("mb-3");

@@ -104,7 +104,7 @@ function epState(
 ): string {
   const named = served.states?.[seasonNum]?.[number];
   if (named !== undefined) return named;
-  if (served.onlyListed === true) return "unverified";
+  if (served.onlyListed === true) return "not_held";
   const held = ownedSeason(served.owned, seasonNum);
   if (held)
     return held.has(number)

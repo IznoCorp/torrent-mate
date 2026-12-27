@@ -273,7 +273,15 @@ class Stores:
             if state == "draft_missing":
                 assert rows.draft_missing(source, tracker, NOW - 40)
 
-    def follow(self, title: str, *, ref: MediaRef | None = None, kind: str = "show", poster: str | None = None) -> int:
+    def follow(
+        self,
+        title: str,
+        *,
+        ref: MediaRef | None = None,
+        kind: str = "show",
+        poster: str | None = None,
+        original_title: str | None = None,
+    ) -> int:
         """Add a followed medium.
 
         Args:
@@ -281,6 +289,7 @@ class Stores:
             ref: Its provider ids.
             kind: ``"show"`` or ``"movie"``.
             poster: Its card's poster.
+            original_title: Its original title.
 
         Returns:
             The follow's id.
@@ -289,6 +298,7 @@ class Stores:
             FollowedSeries(
                 media_ref=ref or MediaRef(tvdb_id=81189),
                 title=title,
+                original_title=original_title,
                 active=True,
                 added_at=NOW,
                 kind=kind,  # type: ignore[arg-type]

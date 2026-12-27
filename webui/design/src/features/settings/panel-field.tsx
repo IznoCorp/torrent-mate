@@ -57,6 +57,23 @@ function structureEntries(raw: unknown): [string, unknown][][] {
     .map((member) => Object.entries(member));
 }
 
+// The larger unit a unit is counted in once it is whole there, and how many it takes.
+const LARGER_UNIT: Readonly<Record<string, readonly [string, number]>> = { s: ["m", 60], m: ["h", 60], h: ["d", 24] };
+
+/**
+ * A count of time in the largest unit it is whole in: 336 hours are 14 days, 120 minutes are 2 hours.
+ *
+ * @param unit The unit it is written in: `s`, `m`, `h` or `d`.
+ * @param count How many.
+ * @returns It, in words.
+ */
+function durationSaid(unit: string, count: number): string {
+  const larger = LARGER_UNIT[unit];
+  return larger !== undefined && count > 0 && count % larger[1] === 0
+    ? durationSaid(larger[0], count / larger[1])
+    : i18next.t(`settingValue.duration.${unit}`, { count });
+}
+
 // A key that counts in a unit, by its ending: « max_age_hours », « interval_minutes ».
 const COUNTED_IN: readonly (readonly [string, string])[] = [["_hours", "h"], ["_minutes", "m"], ["_days", "d"], ["_seconds", "s"]];
 
@@ -89,7 +106,7 @@ function structureValue(name: string, value: unknown): string {
     return settingInWords("list", value.map(word), undefined, true);
   if (value !== null && typeof value === "object") return JSON.stringify(value);
   const unit = COUNTED_IN.find(([ending]) => name.endsWith(ending))?.[1];
-  if (unit !== undefined && typeof value === "number") return i18next.t(`settingValue.duration.${unit}`, { count: value });
+  if (unit !== undefined && typeof value === "number") return durationSaid(unit, value);
   return settingInWords("text", word(value));
 }
 
