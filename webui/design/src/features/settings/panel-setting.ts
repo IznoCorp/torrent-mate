@@ -25,6 +25,7 @@ import { panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote, settingSaid } from "./labels";
 import { followHeldSave, saveWaitsWith } from "./held-save";
 import { addListItem, fileDraft, sameValue } from "./pending-edits";
+import { sayRefusal } from "./refusal-toast";
 import { SETTINGS_STATE, fileName } from "./state";
 import { fileTypedText } from "./typed-commit";
 
@@ -313,7 +314,7 @@ function commitEdit(identifier: string): void {
     const empty = row.value.trim() === "";
     // AN EMPTY ROW FILES NOTHING, and says so: a tap that changed nothing and said nothing read as a broken button.
     if (empty && SETTINGS_STATE.draft?.identifier !== identifier) {
-      return void toast?.show({ message: i18next.t("settings.field.emptyRow") });
+      return sayRefusal(identifier, i18next.t("settings.field.emptyRow"));
     }
     // A VALUE REFUSED is said by `addListItem`, and the row keeps it.
     if (!empty && !addListItem(identifier, row.value)) return;

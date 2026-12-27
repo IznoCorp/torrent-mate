@@ -24,7 +24,7 @@ export function fileTypedText(setting: Setting, identifier: string, text: string
   // (preprod reading, 2026-12-27).
   const refusal = unreadable ? unreadableNumber(setting) : refusalOf(setting, text);
   if (refusal !== null) {
-    sayRefusal(i18next.t(refusal.key, refusal.values ?? {}));
+    sayRefusal(identifier, i18next.t(refusal.key, refusal.values ?? {}));
     return false;
   }
   // A VALUE TAKEN ENDS THE REFUSAL OF THE ONE BEFORE IT (`refusal-toast.ts`).

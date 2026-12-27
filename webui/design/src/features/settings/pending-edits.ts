@@ -90,6 +90,7 @@ export function fileDraft(identifier: string): boolean {
 onPanelLeft(() => {
   SETTINGS_STATE.adding = null;
   SETTINGS_STATE.draft = null;
+  dropRefusal();
 });
 
 /**
@@ -136,14 +137,14 @@ export function addListItem(identifier: string, text: string): boolean {
   // « pasuntracker » read as a tracker forbidden. Taken as the configuration writes it, whatever the case typed.
   const choice = setting.choices?.find((one) => one.toLowerCase() === typed.toLowerCase());
   if (setting.choices !== undefined && choice === undefined) {
-    sayRefusal(setting.choices.length === 0
+    sayRefusal(identifier, setting.choices.length === 0
       ? i18next.t("settings.field.noChoice", { value: typed })
       : i18next.t("settings.field.notAChoice", { value: typed, choices: setting.choices.join(", ") }));
     return false;
   }
   const added = choice ?? (numeric ? Number(typed) : typed);
   if (items.some((item) => String(item) === String(added))) {
-    sayRefusal(i18next.t("settings.field.alreadyInList", { value: String(added) }));
+    sayRefusal(identifier, i18next.t("settings.field.alreadyInList", { value: String(added) }));
     return false;
   }
   dropRefusal();

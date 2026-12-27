@@ -88,6 +88,64 @@ describe("a refusal said in a setting's panel", () => {
   });
 });
 
+// The toast left after six seconds over a field still holding the refused text, and nothing said anything of it.
+describe("a refusal said at its field", () => {
+  const LIST_ID = "acquire:acquire.freeleech_only_trackers";
+  const TEXT = { file: "web", key: "web.host", type: "text", raw: "one", choices: ["one", "two"] };
+  const CRON = { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "61 25 * * *" };
+
+  /**
+   * One setting's field, as its panel draws it now.
+   *
+   * @param setting The setting.
+   * @returns Its markup.
+   */
+  async function drawn(setting: unknown): Promise<string> {
+    await import("./panel-field");
+    return renderToStaticMarkup(rendererFor("field")!({ type: "field", setting } as never) as never).replaceAll("&#x27;", "'");
+  }
+
+  it.each([
+    ["a number", PORT, "web:web.port", "0"],
+    ["a value among few", TEXT, "web:web.host", "three"],
+    ["a schedule", CRON, "schedules:schedules.jobs.search.cron", "61 25 * * *"],
+  ])("stands under %s once the toast has gone, until the entry changes", async (_kind, setting, identifier, typed) => {
+    const { fileTypedText } = await import("./typed-commit");
+    const { dropRefusal } = await import("./refusal-toast");
+    fileTypedText(setting as never, identifier, typed);
+    const said = shown.message!;
+    shown.message = null;
+
+    const refused = await drawn(setting);
+    expect(refused).toContain('data-part="field/refusal"');
+    expect(refused).toContain(said);
+    expect(refused).toContain('aria-invalid="true"');
+
+    dropRefusal();
+    expect(await drawn(setting)).not.toContain("field/refusal");
+  });
+
+  it("stands under a list's new row, and under no other setting's field", async () => {
+    const { addListItem } = await import("./pending-edits");
+    SETTINGS_STATE.adding = LIST_ID;
+    addListItem(LIST_ID, "pasuntracker");
+
+    expect(await drawn(TRACKERS)).toContain('data-part="field/refusal"');
+    expect(await drawn(PORT)).not.toContain("field/refusal");
+  });
+
+  it("leaves with the panel", async () => {
+    const { fileTypedText } = await import("./typed-commit");
+    const { panelLeft } = await import("../../lib/panel-opening");
+    fileTypedText(PORT as never, "web:web.port", "0");
+
+    panelLeft();
+
+    expect(await drawn(PORT)).not.toContain("field/refusal");
+    expect(shown.message).toBeNull();
+  });
+});
+
 describe("a list that names the values it can hold", () => {
   it("refuses a name that is none of them, naming them, and files nothing", async () => {
     const { addListItem } = await import("./pending-edits");

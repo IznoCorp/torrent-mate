@@ -27,6 +27,7 @@ import {
   fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listMove, listRemove, panelField, structureEntry, structureLine,
 } from "./variants";
 import { settingInWords } from "../../lib/setting-words";
+import { FieldRefusal, useFieldRefusal } from "./field-refusal";
 import { ScheduleField } from "./schedule-field";
 import { formControl, ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
@@ -138,6 +139,8 @@ function FieldBlock({
   // (a boolean's `.brut: false` reads `.v: "non"`, always truthy, which would
   // wedge the switch on).
   const v = drawnValue(setting);
+  // A REFUSED TEXT SAYS SO UNDER ITS FIELD, as long as it stands there.
+  const { refusal, control } = useFieldRefusal(id);
 
   if (setting.type === "structure")
     return (
@@ -240,8 +243,10 @@ function FieldBlock({
             aria-label={t("settings.field.newItemAria")}
             onInput={dropRefusal}
             onKeyDown={(event) => onEnter(event, "[data-addfield]")}
+            {...control}
           />
         ) : null}
+        <FieldRefusal refusal={refusal} />
         <button className={listAdd()} data-part="field/list-add" data-addfield={id} onMouseDown={(event) => event.preventDefault()}>
           <Icon paths={icons.plus} />
           {t("settings.field.add")}
@@ -262,13 +267,14 @@ function FieldBlock({
     const held = empty ? "" : String(v);
     const offered = setting.choices.includes(held) ? setting.choices : [held, ...setting.choices];
     return (
-      <div className={panelField()} data-part="field">
+      <div className={panelField({ wraps: refusal !== null })} data-part="field">
         <select key={id} className={formControl()} data-part="field/input" data-field={id} defaultValue={held}
-          aria-label={settingLabel(setting)} onChange={dropRefusal}>
+          aria-label={settingLabel(setting)} onChange={dropRefusal} {...control}>
           {offered.map((one) => (
             <option key={one} value={one}>{one === "" ? t("settings.field.undefinedPlaceholder") : String(valueWord(setting.key, one))}</option>
           ))}
         </select>
+        <FieldRefusal refusal={refusal} />
       </div>
     );
   }
@@ -278,7 +284,7 @@ function FieldBlock({
   const unit = unitOf(setting);
 
   return (
-    <div className={panelField({ wraps: !unit && setting.type === "duration" })} data-part="field">
+    <div className={panelField({ wraps: refusal !== null || (!unit && setting.type === "duration") })} data-part="field">
       <input
         // KEYED BY THE SETTING, and this is a correctness fix, not a hint.
         // `#sheetin` is a persistent node now, where the legacy layer replaced
@@ -306,12 +312,14 @@ function FieldBlock({
         // THE REFUSAL OF THE LAST TEXT LEAVES AS THE NEXT IS TYPED: it was about a text no longer in the field.
         onInput={dropRefusal}
         onKeyDown={(event) => onEnter(event, "[data-commitsetting]")}
+        {...control}
       />
       {unit ? (
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
         <span className={fieldUnit({ sentence: true })}>{t("settings.field.durationFormat")}</span>
       ) : null}
+      <FieldRefusal refusal={refusal} />
     </div>
   );
 }
