@@ -31,10 +31,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from personalscraper.acquire.desired import Resolution
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.dedup")
@@ -376,6 +377,29 @@ class CopyChoice:
             result.seeders,
         )
         return score is not None, result.seeders > 0, order
+
+
+def same_release(result: TrackerResult, name: str, size_bytes: int | None) -> bool:
+    """Whether a tracker's result is the release of a given name, whatever tracker holds it.
+
+    The dedup's own test of one release on two trackers: the same name, or the same title core, year and
+    resolution at a size within the tolerance.
+
+    Args:
+        result: The tracker's result.
+        name: The release's name.
+        size_bytes: Its size, ``None`` when unknown: the names then answer alone.
+
+    Returns:
+        ``True`` when both are one release.
+    """
+    if result.title.casefold() == name.casefold():
+        return True
+    known = replace(result, title=name, resolution=parse_title_quality(name)["resolution"])
+    if _fuzzy_key(known) != _fuzzy_key(result):
+        return False
+    size = result.size.bytes
+    return not size_bytes or not size or abs(size - size_bytes) <= min(size, size_bytes) * _SIZE_TOLERANCE
 
 
 def _cluster_by_size(group: list[TrackerResult]) -> list[list[TrackerResult]]:

@@ -1391,7 +1391,7 @@ def _build_acquisition_services(
             follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
         return follow is not None and follow.readable_by(reader, owner())
 
-    held_films = IndexedFilms(LibraryIndex(index_db))
+    held_films = IndexedFilms(LibraryIndex(index_db), open_store=open_store)
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
     titles = _one_title(index_db)
 

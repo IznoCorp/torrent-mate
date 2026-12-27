@@ -11,6 +11,10 @@ release by the criteria of ``ranking.json5`` that read its resolution, its sourc
 when the library knows it. The candidate is scored by the same criteria alone: its seeders, its tracker, a
 freeleech bonus say how well it downloads, not how good the film is, and the held copy has none of them.
 
+THE VERY RELEASE THE COPY WAS FILED FROM IS NO BETTER COPY (:attr:`HeldCopy.release`): under another hash on
+another tracker it brings the same files and a second seeding obligation, so it is refused whatever is known
+of the copy's quality.
+
 A COPY WHOSE RESOLUTION WAS NEVER READ SETS NO FLOOR (:attr:`HeldCopy.known`): its size alone says nothing
 of its quality. The confirmation says so and the person confirms knowing it; the profile alone chooses.
 """
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from personalscraper.acquire._dedup import same_release
 from personalscraper.acquire.desired import HeldCopy
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
@@ -69,7 +74,7 @@ def above_held(
     *,
     media_kind: str | None,
 ) -> tuple[list[tuple[TrackerResult, int]], int]:
-    """Keep the ranked releases the operator's ranking scores strictly above the held copy.
+    """Keep the ranked releases the operator's ranking scores strictly above the held copy, never its own release.
 
     Args:
         ranked: The ranked ``(release, score)`` pairs, best first.
@@ -79,10 +84,13 @@ def above_held(
 
     Returns:
         ``(kept, refused)``: the pairs kept, in their order and with their own scores, and how many were
-        refused. A copy whose facts are unknown refuses none.
+        refused. A copy whose facts are unknown refuses its own release alone.
     """
+    offered = len(ranked)
+    if held.release is not None:
+        ranked = [pair for pair in ranked if not same_release(pair[0], held.release, held.size_bytes)]
     if not held.known:
-        return ranked, 0
+        return ranked, offered - len(ranked)
     fields = compared_fields(held)
     quality = ranking.model_copy(
         update={
@@ -116,4 +124,4 @@ def above_held(
         )
     )
     kept = [pair for pair in ranked if score(pair[0]) > floor]
-    return kept, len(ranked) - len(kept)
+    return kept, offered - len(kept)

@@ -119,11 +119,14 @@ class HeldCopy:
             never read.
         source: The source its file's name tells (``"BluRay"``, ``"WEB-DL"``), ``None`` when it tells none.
         size_bytes: The size of its largest video file, ``None`` when the index holds none.
+        release: The name of the release it was filed from, ``None`` when no grab recorded one: that very
+            release is no better copy, whatever tracker offers it.
     """
 
     resolution: str | None = None
     source: str | None = None
     size_bytes: int | None = None
+    release: str | None = None
 
     @property
     def known(self) -> bool:
@@ -134,9 +137,14 @@ class HeldCopy:
         """Encode the facts for the want's criteria.
 
         Returns:
-            ``{"resolution": ..., "source": ..., "size_bytes": ...}``.
+            ``{"resolution": ..., "source": ..., "size_bytes": ..., "release": ...}``.
         """
-        return {"resolution": self.resolution, "source": self.source, "size_bytes": self.size_bytes}
+        return {
+            "resolution": self.resolution,
+            "source": self.source,
+            "size_bytes": self.size_bytes,
+            "release": self.release,
+        }
 
     @classmethod
     def from_dict(cls, data: object) -> HeldCopy | None:
@@ -151,10 +159,12 @@ class HeldCopy:
         if not isinstance(data, dict):
             return None
         resolution, source, size = data.get("resolution"), data.get("source"), data.get("size_bytes")
+        release = data.get("release")
         return cls(
             resolution=str(resolution) if resolution else None,
             source=str(source) if source else None,
             size_bytes=int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) else None,
+            release=str(release) if release else None,
         )
 
 

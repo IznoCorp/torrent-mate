@@ -3096,10 +3096,10 @@ export interface components {
             replacementWithheld?: components["schemas"]["ReplacementWithheld"];
         };
         /**
-         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
+         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
          * @enum {string}
          */
-        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech";
+        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech" | "not_better";
         /**
          * @description WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download, torrent or files, was gone before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end).
          * @enum {string}

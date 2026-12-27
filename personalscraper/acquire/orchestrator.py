@@ -84,6 +84,7 @@ from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
+    CHOSEN_RELEASE_NOT_BETTER,
     CHOSEN_RELEASE_NOT_FREELEECH,
     CHOSEN_RELEASE_OVER_SIZE,
     release_handle,
@@ -1809,6 +1810,8 @@ class GrabOrchestrator:
                 refused_by = self._cost_refusal_of_pick(item, profile, picked)
                 if refused_by is not None:
                     return self._retryable(media_ref, refused_by)
+                if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
+                    return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             return self._not_found(media_ref, "all_filtered")
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")
@@ -1844,7 +1847,9 @@ class GrabOrchestrator:
                 seed_time_of=self._seed_time_resolver,
             )
             # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
-            ranked, _not_better = self._above_held(item, ranked)
+            ranked, not_better = self._above_held(item, ranked)
+            if not_better and not ranked:
+                return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             if not ranked:
                 # Still offered and refused by a cost limit is not « no longer offered »: the reason names the limit.
                 return self._retryable(

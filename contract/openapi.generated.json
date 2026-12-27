@@ -2843,7 +2843,8 @@
                   "gone",
                   "failed",
                   "over_size",
-                  "not_freeleech"
+                  "not_freeleech",
+                  "not_better"
                 ],
                 "type": "string"
               },
@@ -6691,7 +6692,8 @@
                   "gone",
                   "failed",
                   "over_size",
-                  "not_freeleech"
+                  "not_freeleech",
+                  "not_better"
                 ],
                 "type": "string"
               },

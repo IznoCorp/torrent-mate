@@ -1412,6 +1412,10 @@ class ProvenanceSubStore(Protocol):
         """Resolve a staging folder → the info-hashes of the OPEN rows it holds."""
         ...
 
+    def release_filed_at(self, path: Path) -> str | None:
+        """The name of the release last filed at *path* or below it; ``None`` when no grab named it."""
+        ...
+
     def kinds_under(self, folder: str) -> frozenset[str]:
         """Return the grab kinds of the OPEN rows at or under *folder* (fail-soft: empty)."""
         ...

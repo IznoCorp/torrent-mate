@@ -2111,6 +2111,7 @@
       "pickHeld": {
         "over_size": "La release que vous avez choisie dépasse la taille maximale des réglages : elle n'a pas été prise. Choisissez-en une autre, ou relevez la limite.",
         "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
+        "not_better": "La release que vous avez choisie n'est pas meilleure que la version en place, ou c'est la même release : elle n'a pas été prise. Choisissez-en une autre.",
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
         "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
       },
