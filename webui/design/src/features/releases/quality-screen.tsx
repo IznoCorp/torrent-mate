@@ -42,6 +42,8 @@ import {
 } from "../../ui/variants";
 import { qualityGroup } from "../../features/releases/variants";
 import { bridge, toast } from "../../lib/shell-doors";
+import { dropOutdated } from "../../lib/act-taken";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { baseTitle } from "../../lib/titles";
 import { useRights } from "../../lib/account";
 import { isOwn, isRequester } from "../../lib/rights";
@@ -202,7 +204,7 @@ function FollowProfile({ subject }: { subject: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const rights = useRights();
-  const { follow, ambiguous, read: followsRead } = useFollowAt(subject);
+  const { follow, ambiguous, read: followsRead, failure: followsFailure } = useFollowAt(subject);
   const key = follow === undefined ? null : followKeyOf(follow);
   // A KEY NAMES NO MEDIUM TO A READER: the bar says the follow's title, and nothing until it is read.
   const title = follow?.title ?? (FOLLOW_KEY.test(subject) ? "" : subject);
@@ -236,6 +238,10 @@ function FollowProfile({ subject }: { subject: string }) {
 
   async function save(): Promise<void> {
     if (key === null) return;
+    // A NEW TRY CLEARS THE OLD ANSWER, on the screen and in the message: « le serveur a refusé » over a second
+    // attempt still out was read as its answer.
+    setOutcome(null);
+    dropOutdated(toast?.read?.());
     setSaving(true);
     // ONE PRESS, ONE WRITE PER SETTING CHANGED, each with its own answer: a floor saved beside an exception
     // refused says both.
@@ -366,7 +372,10 @@ function FollowProfile({ subject }: { subject: string }) {
             </button>
           </div>
         </div>
-      ) : !followsRead ? null : (
+      ) : followsFailure !== undefined ? (
+        // THE FOLLOWS COULD NOT BE READ: said, and asked again (every active read is, `data-retry`).
+        <SurfaceError subject={t("screens.acquisition.errorFollows")} failure={followsFailure} />
+      ) : !followsRead ? <Reading /> : (
         // NO CONTROL WHERE NOTHING CAN BE SENT: the reason is said instead.
         <p className={ruleNote()} data-part="profile/not-settable">
           {t(
@@ -447,6 +456,7 @@ function DefaultProfile() {
 
   async function save(): Promise<void> {
     if (!setting || door === undefined) return;
+    setOutcome(null);
     setSaving(true);
     try {
       // THE SAME WRITE RÉGLAGES MAKES: the file's edits over the digest it was read at. Each outcome has its
@@ -470,10 +480,10 @@ function DefaultProfile() {
       </p>
       <p className={qualityHint()}>{t("screens.profile.defaultNote")}</p>
 
-      {setting === undefined ? null : setting === null ? (
-        <p className={ruleNote()} data-part="profile/not-settable">
-          {t("screens.profile.unread")}
-        </p>
+      {setting === undefined ? <Reading /> : setting === null ? (
+        <div data-part="profile/not-settable">
+          <SurfaceError subject={t("screens.profile.audioSubject")} />
+        </div>
       ) : !writable || door === undefined ? (
         // READ-ONLY: what is accepted is said, and no control is drawn.
         <p className={ruleNote()} data-part="profile/not-settable">

@@ -268,7 +268,7 @@ export function FollowsTab(): ReactElement {
           ? t("screens.acquisition.emptyPill", { pill: t(followFilterWord(followFilterInForce(state))) })
           : t("screens.acquisition.emptyNoFollows"),
       term !== ""
-        ? `${t("screens.acquisition.emptyFilterBodyBefore")}<b>${follows.length}</b>${t("screens.acquisition.emptyFilterBodyAfter")}`
+        ? t("screens.acquisition.emptyFilterBody", { count: follows.length })
         : follows.length > 0
           ? t("screens.acquisition.emptyPillBody", { all: t(followFilterWord(FOLLOW_FILTERS[0])) })
           // `strong`, never `b`: the note draws every `b` as a block, and the « + » is a word of the sentence.

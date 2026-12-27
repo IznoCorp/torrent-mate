@@ -11,13 +11,15 @@ import { store } from "../../lib/store-access";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
 import { baseTitle } from "../../lib/titles";
-import { followVerbs } from "./follow-verbs";
-import { searchResults } from "./search-queries";
+import { followVerbs, sayFollowed } from "./follow-verbs";
+import { followActions } from "./queries";
+import { followedAlready } from "./followed-already";
 import { identifying, markAdded, forgetAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { carriedMedium, resolveMedium } from "./resolution-verbs";
 import { idQuery, type IdProvider } from "./id-examples";
 import { replacesHeld } from "./add-held";
+import { resultAt } from "./result-at";
 import { read } from "../../lib/query-client";
 import type { SearchResult, SearchResults } from "./types";
 
@@ -98,8 +100,11 @@ function identityOf(result: SearchResult): Identity | undefined {
  *
  * Args:
  *     result: The result to follow.
+ *
+ * Returns:
+ *     When the layer has answered.
  */
-function followResult(result: SearchResult): void {
+function followResult(result: SearchResult): Promise<void> {
   // The screen stays open and redraws itself from this same store bump,
   // with the result marked added and, once it is the first, the footer.
   //
@@ -110,7 +115,7 @@ function followResult(result: SearchResult): void {
   // make. The act answers whether it stood, and the visit learns from it.
   markAdded(result);
   store.touch();
-  void followVerbs.follow(result.title, result.kind, result.ids)
+  return followVerbs.follow(result.title, result.kind, result.ids)
     .then((stood) => {
       if (stood) return;
       forgetAdded(result);
@@ -118,41 +123,28 @@ function followResult(result: SearchResult): void {
     });
 }
 
-/** What an identifier typed came to: added, known to no source, or already owned. */
-export type IdOutcome = { kind: "added" } | { kind: "missing" } | { kind: "owned"; title: string };
-
 /**
- * Adds the medium a source knows under an identifier (B-691).
+ * Asks a source for the media an identifier names (B-691), and follows none of them.
  *
- * The provider search is asked for the identifier; the medium it answers is followed
- * as a tapped result is — or identifies the folder, when the screen was opened
- * for one. A film already owned is not added again: its replacement is asked from its own row or sheet.
+ * A NUMBER CAN NAME SEVERAL MEDIA: TMDB counts its films and its series apart, and 603 is a film to one and a series to
+ * the other. The first answer was followed at the tap, so a film's number followed a series nobody had seen named.
+ * What is found is shown, and the person chooses.
  *
  * Args:
  *     provider: The source chosen.
  *     id: The identifier typed, in that source's format.
  *
  * Returns:
- *     What the identifier came to.
+ *     The media it names, none when the source knows no such identifier.
  */
-export async function addById(provider: IdProvider, id: string): Promise<IdOutcome> {
-  const answer = await read<SearchResults>("/api/v1/acquisition/search/by-id", idQuery(provider, id));
-  const result = answer.results[0];
-  if (result === undefined) return { kind: "missing" };
-  if (identifying()) {
-    identify(result);
-    return { kind: "added" };
-  }
-  if (replacesHeld(result)) return { kind: "owned", title: result.title };
-  followResult(result);
-  return { kind: "added" };
+export async function askById(provider: IdProvider, id: string): Promise<SearchResult[]> {
+  return (await read<SearchResults>("/api/v1/acquisition/search/by-id", idQuery(provider, id))).results;
 }
 
 // THE DECLARATION RUNS AT MODULE EVALUATION, named once in
 // `app/panel-contributions.ts`.
 registerVerb("add", (value) => {
-  const index = Number(value);
-  const result = searchResults?.().results[index];
+  const result = resultAt(value);
   if (result === undefined) return;
   if (identifying()) {
     identify(result);
@@ -164,5 +156,8 @@ registerVerb("add", (value) => {
   // The act lives in the result's panel, which must not stay open behind
   // the list redrawn in place.
   panel.close();
-  followResult(result);
+  // ALREADY FOLLOWED IS SAID, and counted nowhere: marked as added, the screen announced « 1 média ajouté » over
+  // nothing that had happened.
+  if (followedAlready(followActions?.all() ?? [], result) !== undefined) return sayFollowed(result.title);
+  return followResult(result);
 });

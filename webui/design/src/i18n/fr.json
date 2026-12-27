@@ -917,7 +917,6 @@
       "rescount_one": "candidat retenu par le profil de qualité",
       "rescount_other": "candidats retenus par le profil de qualité",
       "searching": "Recherche des releases…",
-      "searchFailed": "La recherche des releases n'a pas répondu.",
       "sampleSearchAge": "· dernière recherche il y a 12 min",
       "allCovered_one": "candidat — couvert par la saison {{season}}",
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
@@ -935,7 +934,11 @@
       "emptyCostBody": "Seules les releases que les limites de coût laissent passer sont listées. Relever la limite peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
       "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir.",
-      "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir."
+      "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir.",
+      "subject": "les releases",
+      "notReleased": "Pas encore cherché : la sortie est prévue le {{date}}, et rien n'est cherché automatiquement avant.",
+      "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
+      "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -1136,7 +1139,7 @@
       "ambiguous": "Plusieurs suivis portent ce titre : ouvrez le profil depuis la carte du suivi voulu.",
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
-      "unread": "Le réglage des pistes audio n'a pas pu être lu."
+      "audioSubject": "le réglage des pistes audio"
     },
     "add": {
       "back": "Retour",
@@ -1161,7 +1164,7 @@
       "emptyTitle": "Cherchez un titre.",
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
       "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
-      "searchSubject": "La recherche",
+      "searchSubject": "la recherche",
       "degraded": {
         "key_refused": "{{provider}} refuse notre clé : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. La clé est à remplacer.",
         "unavailable": "{{provider}} ne répond pas : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. Réessayez dans un instant."
@@ -1174,13 +1177,12 @@
       "byIdIdentify": "Ou identifier par identifiant fournisseur",
       "byIdAdd": "Ou ajouter par identifiant",
       "idAria": "Identifiant {{prov}}",
-      "tvdbHint": "Un identifiant TVDB ne contient que des chiffres. Si TVDB ne le résout pas, le suivi sera créé mais la détection d'épisodes restera indisponible — et on vous le dira.",
+      "tvdbHint": "Un identifiant TVDB ne contient que des chiffres.",
       "idRefusedImdb": "« {{typed}} » n'est pas un identifiant IMDB : il commence par « tt », suivi de chiffres.",
       "idRefusedNumber": "« {{typed}} » n'est pas un identifiant {{prov}} : il ne contient que des chiffres.",
       "idExample": "Ex. : {{id}}",
-      "idWaiting": "« Ajouter » s'active dès qu'un identifiant {{prov}} est saisi.",
+      "idWaiting": "« Chercher » s'active dès qu'un identifiant {{prov}} est saisi.",
       "idMissing": "Aucun média trouvé pour l'identifiant {{prov}} « {{typed}} ».",
-      "idOwned": "« {{title}} » est déjà dans votre médiathèque.",
       "add": "Ajouter",
       "media": "média",
       "mediaPlural": "médias",
@@ -1197,7 +1199,12 @@
         "added": "✓ Ajouté",
         "followed": "✓ Suivi",
         "associated": "✓ Associé"
-      }
+      },
+      "alreadyFollowed": "Déjà suivi",
+      "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",
+      "idChoice_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez le bon.",
+      "idChoiceIdentify_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est celui du dossier.",
+      "idChoiceIdentify_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez celui du dossier."
     },
     "resolution": {
       "back": "Retour",
@@ -1262,7 +1269,8 @@
         "auto_match": "reconnu automatiquement",
         "pick": "choisi dans la liste",
         "search_override": "trouvé par une recherche manuelle"
-      }
+      },
+      "subject": "les décisions en attente"
     },
     "system": {
       "errorSubject": "l'état de la machine",
@@ -2070,8 +2078,6 @@
       "askNotSearched_other": "pas encore cherchées",
       "followedSince": "suivi depuis le ",
       "paused": "en pause",
-      "emptyFilterBodyBefore": "Sur vos ",
-      "emptyFilterBodyAfter": " suivis, aucun ne porte ce nom. Le filtre ignore la casse et les accents.",
       "emptyNoFollows": "Aucun suivi.",
       "emptyNoFollowsBodyBefore": "Le ",
       "emptyNoFollowsBodyPlus": "+",
@@ -2228,7 +2234,9 @@
         },
         "chip": "en attente",
         "door": "Voir dans Système"
-      }
+      },
+      "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse et les accents.",
+      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents."
     },
     "accountPage": {
       "install": {
@@ -3349,7 +3357,8 @@
       "system": "Système",
       "light": "Clair",
       "dark": "Sombre"
-    }
+    },
+    "accountSubject": "votre compte"
   },
   "message": {
     "underWay": "{{act}} : en cours…",
@@ -3360,7 +3369,8 @@
     "installRefused": "Installation refusée — le bandeau reviendra à la prochaine visite.",
     "installed": "TorrentMate est installé.",
     "oneMoreBack": "Encore un retour pour quitter TorrentMate.",
-    "refreshed": "Actualisé."
+    "refreshed": "Actualisé.",
+    "undoUnderWay": "Annulation : en cours…"
   },
   "panels": {
     "maintenance": {
@@ -3706,7 +3716,7 @@
       "deleteUnidentified": "« {{title}} » n'a aucune identité dans la médiathèque : il ne peut pas être supprimé d'ici."
     },
     "acquisition": {
-      "taken": "« {{title}} » récupéré — suivez-le dans « En vol ».",
+      "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
       "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
       "completionUnfollowed": "« {{title}} » : personne ne suit cette série, rien n'est cherché — « {{follow}} » sur son panneau lance la recherche de ses épisodes manquants.",
@@ -3787,7 +3797,9 @@
       "closureSeenRefused": "« {{title}} » n'a pas pu être marqué comme vu : sa carte reste dans « À traiter ».",
       "held": "Hors connexion : l'action est gardée et partira au retour du réseau.",
       "failed": "Le réseau n'a pas répondu : l'action n'a pas été faite.",
-      "refused": "Le serveur a refusé : l'action n'a pas été faite."
+      "refused": "Le serveur a refusé : l'action n'a pas été faite.",
+      "reclassifyUndone": "« {{title}} » est de retour dans les acquisitions.",
+      "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse."
     },
     "media": {
       "seasonResume": {
@@ -3839,7 +3851,10 @@
       "refused": "« {{title}} » n'a pas pu être enregistré : le serveur a refusé la demande.",
       "removed": "« {{title}} » retiré de vos suivis.",
       "forbidden": "« {{title}} » : votre rôle ne vous donne pas ce droit sur ce suivi.",
-      "actRefused": "« {{title}} » : le changement n'a pas abouti."
+      "actRefused": "« {{title}} » : le changement n'a pas abouti.",
+      "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
+      "restored": "« {{title}} » est de retour dans vos suivis.",
+      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé."
     },
     "deck": {
       "loaded": "{{count}} suggestions de plus — la réserve en compte {{total}}.",
@@ -3847,10 +3862,11 @@
       "spent": "Réserve épuisée — les {{total}} suggestions chargées ont toutes été vues.",
       "refused": "Le chargement n'a pas abouti.",
       "rejectRefused": "Le rejet n'a pas abouti.",
-      "restoreRefused": "L'annulation du rejet n'a pas abouti."
+      "restoreRefused": "L'annulation du rejet n'a pas abouti.",
+      "restored": "« {{title}} » est de nouveau proposé."
     },
     "releases": {
-      "taken": "« {{quality}} » retenue pour « {{title}} » — suivez-le dans « En vol »."
+      "taken": "« {{quality}} » retenue pour « {{title}} » — à suivre dans l'onglet « En cours »."
     },
     "secret": {
       "replaceDone": "Clé remplacée.",
@@ -4105,7 +4121,8 @@
         "countedNamed_one": "Recoupé par {{figure}} titre que vous suivez, dont {{titles}}.",
         "countedNamed_other": "Recoupé par {{figure}} titres que vous suivez, dont {{titles}}."
       }
-    }
+    },
+    "nextPageSubject": "la suite des suggestions"
   },
   "popover": {
     "airDateUnknown": "Date de diffusion inconnue.",

@@ -26,15 +26,19 @@ export const ACCEPTED_AUDIO_KEY = "acquire.accepted_audio";
 
 /** The follows of the world on show, as the acquisition feature caches them. */
 function useFollows(): Schemas["Follow"][] | undefined {
+  return useFollowsQuery().data;
+}
+
+/** Their read, whose failure a screen that needs them says. */
+function useFollowsQuery() {
   // PER WORLD, under the key the acquisition feature caches them at: the dense
   // world's follows are not the real one's.
   const world = useUiState().scen === "loaded" ? "loaded" : "";
-  const { data } = useQuery({
+  return useQuery({
     queryKey: [...FOLLOWS_KEY, world],
     queryFn: async () =>
       read<Schemas["Follow"][]>("/api/v1/acquisition/followed", new URLSearchParams(world ? { scenario: world } : {})),
   });
-  return data;
 }
 
 /**
@@ -66,6 +70,8 @@ export type FollowAt = {
   ambiguous: boolean;
   /** True once the follows were read. */
   read: boolean;
+  /** Why they were not, once their read was refused. */
+  failure?: unknown;
 };
 
 /**
@@ -79,8 +85,8 @@ export type FollowAt = {
  * @returns The follow, and whether the address was ambiguous.
  */
 export function useFollowAt(subject: string): FollowAt {
-  const follows = useFollows();
-  if (follows === undefined) return { follow: undefined, ambiguous: false, read: false };
+  const { data: follows, error, isError } = useFollowsQuery();
+  if (follows === undefined) return { follow: undefined, ambiguous: false, read: false, ...(isError ? { failure: error } : {}) };
   const keyed = follows.find((one) => followKeyOf(one) === subject);
   if (keyed !== undefined) return { follow: keyed, ambiguous: false, read: true };
   const titled = follows.filter((one) => one.title === subject);

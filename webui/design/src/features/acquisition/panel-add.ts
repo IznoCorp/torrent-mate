@@ -15,15 +15,11 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 
-
-
-// THE FEATURE'S OWN DECLARATION, not a narrower copy: `addVerb` takes the whole
-// result, so a slice declared here would be a second shape of one record and
-// the compiler would be right to refuse it.
-import type { SearchResult } from "./types";
 import { identifying, isAdded } from "./add-visit";
-import { searchResults } from "./search-queries";
+import { resultAt } from "./result-at";
 import { addVerb, resultLine } from "./add-label";
+import { followedAlready } from "./followed-already";
+import { followActions } from "./queries";
 import { replacesHeld } from "./add-held";
 import { replacementAsked, replacementOffered } from "./replace-film";
 
@@ -31,19 +27,19 @@ import { replacementAsked, replacementOffered } from "./replace-film";
  * Builds a search result's descriptor.
  *
  * Args:
- *     position: The result's index into the answered list.
+ *     position: Where the result stands (`resultAt`): in the title's list or in the identifier's.
  *     cache: What the query cache holds.
  *
  * Returns:
  *     The descriptor, or null while the search has not answered.
  */
 function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
-  const answered = searchResults?.();
-  const result = answered?.results?.[Number(position)] as SearchResult | undefined;
+  const result = resultAt(position);
   if (result === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const identifyingFolder = identifying();
   const done = isAdded(result);
+  const followed = !identifyingFolder && !done && followedAlready(followActions?.all() ?? [], result) !== undefined;
   const held = !identifyingFolder && replacesHeld(result);
   const replacing = held && replacementAsked(result);
   return {
@@ -69,14 +65,14 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
           ...(held ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
-            text: addVerb(result),
+            text: followed ? translate("screens.add.alreadyFollowed") : addVerb(result),
             // A SPENT ACT WEARS NO « + »: its label already says what was
             // done, and a plus beside the check offers the act again (B-339).
             // The variant draws it disabled; only this producer knows it is
             // spent.
-            icone: done ? undefined : icons.plus,
+            icone: done || followed ? undefined : icons.plus,
             ton: "primary",
-            desactive: done,
+            desactive: done || followed,
             target: { add: position },
           }]),
           {

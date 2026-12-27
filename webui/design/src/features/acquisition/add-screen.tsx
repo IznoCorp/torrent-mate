@@ -43,22 +43,15 @@ import { useEffect, useState } from "react";
 import { store, useStoreContent, useUiState, writeUiState } from "../../lib/store-access";
 import { gathered, kindAsked, SEARCH_PAGE, useProviderSearch } from "./search-queries";
 import { actionButton, backAction, emptyNote, resultCount, screen, screenBar, scrollport, searchField, searchInput, section, viewSwitch, viewSwitchButton } from "../../ui/variants";
-import { Disclosure } from "../../ui/disclosure";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { AddFooter } from "./add-footer";
 import { SearchDegraded } from "./search-degraded";
 import {
   addForm,
   addRow,
-  byIdentifier,
-  byIdentifierBody,
-  byIdentifierPlace,
   emptyNotePlace,
   identifyFolder,
   identifyNotice,
-  identifierHint,
-  providerSwitchPlace,
-  refusalReason,
   resultList,
   suggestionChip,
   suggestions,
@@ -69,12 +62,11 @@ import { bridge, panel, redraw, replaceAddress } from "../../lib/shell-doors";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
 import { baseTitle } from "../../lib/titles";
-import { mediumCardMarkup } from "./card-markup";
-import { addVerb, resultLine } from "./add-label";
-import { addedCount, beginVisit, isAdded, setVisitMode } from "./add-visit";
-import { addById, type IdOutcome } from "./add-verbs";
+import { ByIdentifier } from "./by-identifier";
+import { resultCard } from "./result-card";
+import { useFollows } from "./queries";
+import { addedCount, beginVisit, setVisitMode } from "./add-visit";
 import { hearQuery, openTypedQuery, pausedSearch, typeInto } from "./typed-query";
-import { ID_EXAMPLES, validId, type IdProvider } from "./id-examples";
 
 type Mode = "follow" | "identify";
 
@@ -115,28 +107,6 @@ export function AddScreen() {
   useStoreContent((c) => c.version);
   const state = useUiState();
   const addKind = (state.addKind as string) ?? "Tout";
-  const idProv = (state.idProv as IdProvider | undefined) ?? "TMDB";
-  // What the identifier field holds, and whether its provider refuses it: an
-  // IMDB identifier is « tt » and digits, a TMDB or TVDB one digits only.
-  const [typedId, setTypedId] = useState("");
-  const idRefused = typedId.trim() !== "" && !validId(idProv, typedId);
-  const idReady = typedId.trim() !== "" && !idRefused;
-  // What the last identifier asked came to, said under the field until the
-  // field or the source changes; and whether an answer is still awaited.
-  const [idOutcome, setIdOutcome] = useState<IdOutcome | null>(null);
-  const [idAsking, setIdAsking] = useState(false);
-
-  /** Asks the source for the identifier typed, and says what came of it (B-691). */
-  async function submitId(): Promise<void> {
-    setIdAsking(true);
-    try {
-      const outcome = await addById(idProv, typedId);
-      setIdOutcome(outcome);
-      if (outcome.kind === "added") setTypedId("");
-    } finally {
-      setIdAsking(false);
-    }
-  }
   // `recent`, the store's own key (`app/arrival.ts`): read as `recents` after
   // the English rename, it was always absent, and the empty screen lost the
   // searches its note says sit above it (B-314).
@@ -145,6 +115,8 @@ export function AddScreen() {
 
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
+  // A MEDIUM ALREADY FOLLOWED IS SAID ON ITS CARD, by the follows held.
+  const { data: follows } = useFollows();
 
   // Always invoked from INSIDE this screen — search() runs only while
   // AddScreen is mounted, which means the address already reads `/add`.
@@ -188,28 +160,7 @@ export function AddScreen() {
   const SEARCH = searchRead.data === undefined ? undefined : gathered(searchRead.data.pages);
   const filtered = (SEARCH?.results ?? []).map((r, i) => ({ r, i }));
   const total = SEARCH?.total ?? 0;
-  const rows = filtered
-    .map(({ r, i }) => {
-      const done = isAdded(r);
-      return mediumCardMarkup({
-        title: r.title,
-        k: r.kind,
-        secondaryLine: resultLine(r),
-        overview: r.overview,
-        chip: done
-          ? { tone: "success", text: addVerb(r) }
-          : r.owned
-            ? {
-                tone: identify ? "success" : "warning",
-                text: t("screens.add.alreadyInLibrary"),
-              }
-            : null,
-        panel: `add:${i}`,
-        poster: r.poster,
-        ids: r.ids,
-      });
-    })
-    .join("");
+  const rows = filtered.map(({ r, i }) => resultCard(r, String(i), follows)).join("");
 
   return (
     <section
@@ -327,11 +278,14 @@ export function AddScreen() {
         {hasQuery && !searchRead.isError ? <SearchDegraded degraded={SEARCH?.degraded} /> : null}
         {hasQuery && searchRead.isError ? (
           // A SEARCH THAT FAILED IS NOT A SEARCH THAT FOUND NOTHING: it says why and asks again.
-          <SurfaceError
-            subject={t("screens.add.searchSubject")}
-            failure={searchRead.error}
-            onRetry={() => void searchRead.refetch()}
-          />
+          // IN THE PLACE EVERY OTHER ANSWER OF THIS SCREEN STANDS IN: on its own it touched both edges and the buttons.
+          <div className={emptyNotePlace()}>
+            <SurfaceError
+              subject={t("screens.add.searchSubject")}
+              failure={searchRead.error}
+              onRetry={() => void searchRead.refetch()}
+            />
+          </div>
         ) : hasQuery && SEARCH === undefined ? (
           // STILL OUT: a count of zero here would be an answer nobody gave.
           <p className={resultCount()} data-part="result/count" aria-busy="true">
@@ -412,82 +366,7 @@ export function AddScreen() {
             </div>
           </>
         )}
-        <div className={byIdentifierPlace()}>
-        <div className={byIdentifier()} data-part="add/by-id">
-        <Disclosure summary={identify ? t("screens.add.byIdIdentify") : t("screens.add.byIdAdd")}>
-          <div className={byIdentifierBody()}>
-            <div className={`${viewSwitch()} ${providerSwitchPlace()}`} data-part="view/switch">
-              {["TMDB", "TVDB", "IMDB"].map((element) => (
-                <button
-                  key={element}
-                  className={viewSwitchButton({ size: "text" })}
-                  aria-pressed={idProv === element}
-                  data-active={idProv === element}
-                  onClick={() => {
-                    setIdOutcome(null);
-                    writeUiState({ idProv: element });
-                  }}
-                >
-                  {element}
-                </button>
-              ))}
-            </div>
-            <div className={searchField()}>
-              <input
-                className={searchInput()}
-                id="byidv"
-                // An identifier is typed as written (B-690).
-                autoCapitalize="off"
-                autoCorrect="off"
-                // AN EXAMPLE THAT WORKS, in the source's own format (B-691): « 1234 »
-                // served for TMDB and TVDB alike and named no medium at all.
-                placeholder={t("screens.add.idExample", { id: ID_EXAMPLES[idProv] })}
-                aria-label={t("screens.add.idAria", { prov: idProv })}
-                value={typedId}
-                onChange={(event) => {
-                  setIdOutcome(null);
-                  setTypedId(event.target.value);
-                }}
-              />
-            </div>
-            {/* NO REFUSAL BEFORE A CHARACTER IS TYPED, and none in a
-                developer's words: the screen opened on « Identifiant refusé :
-                « 12e34 » … Number() … » with the field empty. */}
-            {idRefused ? (
-              <p className={refusalReason()} data-part="add/id-refused">
-                {t(idProv === "IMDB" ? "screens.add.idRefusedImdb" : "screens.add.idRefusedNumber", {
-                  typed: typedId.trim(),
-                  prov: idProv,
-                })}
-              </p>
-            ) : idOutcome?.kind === "missing" ? (
-              <p className={refusalReason()} data-part="add/id-missing">
-                {t("screens.add.idMissing", { typed: typedId.trim(), prov: idProv })}
-              </p>
-            ) : idOutcome?.kind === "owned" ? (
-              <p className={refusalReason()} data-part="add/id-owned">
-                {t("screens.add.idOwned", { title: idOutcome.title })}
-              </p>
-            ) : !idReady ? (
-              // WHY « AJOUTER » WAITS, said rather than left to a greyed button.
-              <p className={identifierHint()} data-part="add/id-waiting">
-                {t("screens.add.idWaiting", { prov: idProv })}
-              </p>
-            ) : idProv === "TVDB" ? (
-              <p className={identifierHint()}>{t("screens.add.tvdbHint")}</p>
-            ) : null}
-            <button
-              className={actionButton({ kind: "submit" })}
-              data-part="add/id-submit"
-              disabled={!idReady || idAsking}
-              onClick={() => void submitId()}
-            >
-              {t("screens.add.add")}
-            </button>
-          </div>
-        </Disclosure>
-        </div>
-        </div>
+        <ByIdentifier identify={identify} follows={follows} />
         <AddFooter count={addedCount()} icons={icons} toFollows={toFollows} />
       </div>
     </section>

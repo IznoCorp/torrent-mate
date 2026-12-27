@@ -40,17 +40,19 @@ describe("a refused take", () => {
     installQueueActions(client);
   });
 
-  /** Takes the card and lets the refusal land. */
-  async function take(): Promise<void> {
+  /** Takes the card, lets the refusal land and answers what the act came to. */
+  async function take(): Promise<unknown> {
     const actions = (await import("./queue")).queueActions;
-    actions?.take({ followKey: "tvdb:1", acquisitionId: "wanted-lucky" }, "7:abcdef");
+    const outcome = await actions?.take({ followKey: "tvdb:1", acquisitionId: "wanted-lucky" }, "7:abcdef");
     await new Promise((settle) => setTimeout(settle, 20));
+    return outcome;
   }
 
   it("says why the picked release cannot be taken, and puts the card back", async () => {
     refusal = { status: 409, title: "no", detail: "no", code: "acquisition.release_unavailable" };
 
-    await take();
+    // ANSWERED « refused », so its caller never says it taken.
+    expect(await take()).toBe("refused");
 
     expect(said).toEqual([i18next.t("refusals.acquisition.release_unavailable")]);
     expect(client.getQueryData(queueKey(""))).toEqual(held);

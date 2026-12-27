@@ -12,6 +12,9 @@ WHAT IT READS, with real touches over CDP on the built interface, each from a fr
   2. A PERSON GOING FAST LOSES NOTHING: open, « Ajouter », open the next card, « Ajouter », 550 ms apart.
   3. NOR AT ONE PLACE AFTER A PAUSE: the card a burst's place opened is acted in once the finger has rested.
   4. A KEY IS NO FINGER: « Ajouter » from the keyboard, right after a burst, writes.
+  5. NO TAP ACTS ON WHAT CAME UNDER IT (replayed on dev, 2026-12-26): a list that closes up brings the next card's own
+     « Marquer comme vu » under the finger, and a message its « Annuler ». A burst marks
+     one card and undoes nothing; « Annuler » is taken once the finger has rested.
 
 By default the bursts slower than a panel's slide, where the defect lived, and one faster. `TM_TAPS=all` plays the
 whole grid, 2, 3 and 5 taps at seven gaps, and prints each count.
@@ -81,6 +84,12 @@ WATCH_WRITES = """()=>{
     }
     return asked.apply(this, arguments);
   };}"""
+
+
+# THE NEXT CARD'S OWN BUTTON, where the list closes up under the finger.
+SEEN_BUTTON = '#view [data-closure-seen]'
+# The named state whose list holds two closures, each with its button.
+TODO = "acq-closure-two-one-title"
 
 
 class Finger:
@@ -224,6 +233,48 @@ async def main():
         seen = await writes_of(page)
         journal.check("a key right after a burst is taken",
                       len({one["body"] for one in seen}) == 2 and len(seen) == 2, f"{[one['body'][:60] for one in seen]}")
+
+        # A LIST THAT CLOSES UP: the next card's button takes the place of the one tapped.
+        for count, gap in ((2, 250), (2, 500), (3, 500), (3, 800)):
+            await page.evaluate("(id)=>window.__go(id)", TODO)
+            await page.wait_for_timeout(900)
+            offered = await page.evaluate("(selector)=>document.querySelectorAll(selector).length", SEEN_BUTTON)
+            act = await page.evaluate(AIM, [SEEN_BUTTON, None])
+            if act is None or offered < 2:
+                journal.check("two cards offer « Marquer comme vu »", False,  # french-ok: the button's words
+                              f"{offered} offered")
+                break
+            await writes_of(page)
+            await finger.burst(act, count, gap)
+            seen = await writes_of(page)
+            journal.check(f"« Marquer comme vu » {count} taps {gap} ms apart: one card, never the next",
+                          len(seen) == 1, f"{[one['address'] for one in seen]}")
+
+        # A MESSAGE THAT ARRIVES UNDER THE FINGER: its « Annuler » is not what the burst was for.
+        act = await open_act(page, finger, DISCOVER, DISCOVER_CARD, "Pas intéressé")  # french-ok: the button's words
+        await writes_of(page)
+        await finger.tap(act)
+        await page.wait_for_timeout(500)
+        undo = await page.evaluate(AIM, ["#toast button", "Annuler"])  # french-ok: the button's words
+        journal.check("the rejection offers « Annuler »", undo is not None, str(undo))
+        if undo is not None:
+            await page.wait_for_timeout(RESTED_MS)
+            await writes_of(page)
+            await finger.tap(undo)
+            await page.wait_for_timeout(700)
+            rested = await writes_of(page)
+            journal.check("« Annuler » after a pause is taken", [one["method"] for one in rested] == ["DELETE"],
+                          f"{rested}")
+            # AND IN A CHAIN AT THAT PLACE, it is not: the taps begin before the message lands.
+            await page.evaluate(FRESH, DISCOVER)
+            await page.wait_for_timeout(900)
+            await writes_of(page)
+            chain = asyncio.create_task(finger.burst(undo, 3, 400))
+            await page.evaluate("""()=>setTimeout(()=>window.__toast.show(
+              {message: 'x', undo: () => { window.__undone = true; }}), 200)""")
+            await chain
+            undone = await page.evaluate("()=>window.__undone === true")
+            journal.check("« Annuler » that arrives under a chain is not taken", not undone, str(undone))
 
         await browser.close()
     journal.summary(errors)

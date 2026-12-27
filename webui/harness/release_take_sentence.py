@@ -1,4 +1,4 @@
-"""R137 — choosing a release says ONE sentence, and it says both halves.
+"""R137 — choosing a release says one OUTCOME, once the server has answered, and it says both halves.
 
 B-322. Taking a release wrote TWO messages into the single message element:
 `actionTake`'s « … récupéré — suivez-le dans « En vol ». » and, immediately
@@ -40,8 +40,10 @@ WHAT IT READS, and each fails differently:
 
   1. THE SCREEN REALLY OFFERS RELEASES, so the rest is not measuring an empty
      list.
-  2. EXACTLY ONE SENTENCE IS WRITTEN across the whole gesture. Two is the
-     defect; none would mean the act said nothing at all.
+  2. ONE OUTCOME IS WRITTEN across the whole gesture, after « … : en cours… »:
+     the act is said under way at the tap and « retenue » only once the server
+     has accepted (played on dev, 2026-12-26: a refused take had been announced).
+     Two outcomes are B-322; none would mean the act said nothing at all.
   3. AND THAT SENTENCE CARRIES BOTH HALVES — the release RETAINED and the
      medium it was retained for. Without this hold, « one sentence » is
      satisfied by deleting either message, which loses half of what the
@@ -196,9 +198,10 @@ async def main():
         shown = await page.evaluate(SHOWN)
 
         journal.check(
-            "the interface speaks EXACTLY ONCE across the whole gesture — two "
+            "the interface says the act under way, then ONE outcome — two "
             "is B-322, and which of them the operator read was a race",
-            len(said) == 1, f"{len(said)} sentence(s): {said}")
+            len(said) == 2 and said[0].endswith("en cours…")  # french-ok: the interface's words
+            and offer["resolution"] in said[1], f"{len(said)} sentence(s): {said}")
 
         journal.check(
             "and what it LEFT ON SCREEN carries both halves: the release "

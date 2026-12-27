@@ -10,6 +10,7 @@ import i18next from "i18next";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { toast } from "../../lib/shell-doors";
+import { undoable, type UndoEnd } from "../../lib/undo";
 import { store } from "../../lib/store-access";
 import { sendVerb, type VerbOutcome } from "./verb-outcome";
 import { suggestions, suggestionsQuery } from "./queries";
@@ -27,7 +28,7 @@ const positionOf = (id: string) => (suggestions?.() ?? []).findIndex((one) => on
  * @param spent Whether the deck leaves it out.
  * @returns Whether the reserve holds the card.
  */
-function spend(id: string, spent: boolean): boolean {
+export function spend(id: string, spent: boolean): boolean {
   const position = positionOf(id);
   if (position === -1) return false;
   const gone = store.read().state.sugGone as Set<number>;
@@ -38,15 +39,14 @@ function spend(id: string, spent: boolean): boolean {
 }
 
 /**
- * Says why a write did not stand.
+ * Why a write did not stand, in words.
  *
  * @param sent How it ended: refused by the server, or never sent nor kept.
  * @param fallback The act's own words for a refusal that carries no code.
+ * @returns The sentence.
  */
-function sayUnsent(sent: Extract<VerbOutcome<unknown>, { kind: "refused" | "failed" }>, fallback: string): void {
-  toast?.show({
-    message: sent.kind === "refused" ? refusalWords(sent.failure, fallback) : i18next.t("verbs.acquisition.failed"),
-  });
+function whyUnsent(sent: Extract<VerbOutcome<unknown>, { kind: "refused" | "failed" }>, fallback: string): string {
+  return sent.kind === "refused" ? refusalWords(sent.failure, fallback) : i18next.t("verbs.acquisition.failed");
 }
 
 /**
@@ -54,19 +54,19 @@ function sayUnsent(sent: Extract<VerbOutcome<unknown>, { kind: "refused" | "fail
  *
  * @param id The card.
  * @param redraw What draws the feed again.
+ * @returns What the undo came to.
  */
-async function undoRejection(id: string, redraw: () => void): Promise<void> {
+async function undoRejection(id: string, redraw: () => void): Promise<UndoEnd> {
   if (spend(id, false)) redraw();
   const sent = await sendVerb("DELETE", addressOf(id));
   if (sent.kind === "refused" || sent.kind === "failed") {
     if (spend(id, true)) redraw();
-    sayUnsent(sent, "verbs.deck.restoreRefused");
-    return;
+    return { refused: whyUnsent(sent, "verbs.deck.restoreRefused") };
   }
-  if (positionOf(id) !== -1) return;
+  if (sent.kind === "held") return "held";
   // THE RESERVE WAS READ AGAIN WITHOUT THE CARD, so only the server can hand it back.
-  if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
-  await sharedQueryClient?.invalidateQueries({ queryKey: suggestionsQuery.queryKey });
+  if (positionOf(id) === -1) await sharedQueryClient?.invalidateQueries({ queryKey: suggestionsQuery.queryKey });
+  return "done";
 }
 
 /**
@@ -83,11 +83,12 @@ export async function rejectSuggestion(position: number, redraw: () => void): Pr
   const sent = await sendVerb("POST", addressOf(card.id));
   if (sent.kind === "refused" || sent.kind === "failed") {
     if (spend(card.id, false)) redraw();
-    sayUnsent(sent, "verbs.deck.rejectRefused");
+    toast?.show({ message: whyUnsent(sent, "verbs.deck.rejectRefused") });
     return;
   }
-  toast?.show({
-    message: i18next.t("discover.dismissed", { title: card.title }),
-    undo: () => void undoRejection(card.id, redraw),
-  });
+  toast?.show(undoable({
+    said: i18next.t("discover.dismissed", { title: card.title }),
+    undo: () => undoRejection(card.id, redraw),
+    undone: i18next.t("verbs.deck.restored", { title: card.title }),
+  }));
 }

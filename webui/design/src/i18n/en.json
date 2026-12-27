@@ -917,7 +917,6 @@
       "rescount_one": "candidate kept by the quality profile",
       "rescount_other": "candidates kept by the quality profile",
       "searching": "Searching for releases…",
-      "searchFailed": "The release search did not answer.",
       "sampleSearchAge": "· last search 12 min ago",
       "allCovered_one": "candidate — covered by season {{season}}",
       "allCovered_other": "candidates — all covered by season {{season}}",
@@ -935,7 +934,11 @@
       "emptyCostBody": "Only the releases the cost limits let through are listed. Raising the limit may show others.",
       "openProfile": "Open the quality profile →",
       "nothingSought": "Nothing is being acquired for this title: there is no release to choose.",
-      "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick."
+      "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick.",
+      "subject": "the releases",
+      "notReleased": "Not searched yet: the release is due on {{date}}, and nothing is searched automatically before then.",
+      "notReleasedUndated": "Not searched yet: the film is announced with no release date, and nothing is searched automatically before it is out.",
+      "neverSearched": "Not searched yet: no search has run for this title."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -1136,7 +1139,7 @@
       "ambiguous": "Several follows carry this title: open the profile from the card of the follow you mean.",
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",
-      "unread": "The audio tracks setting could not be read."
+      "audioSubject": "the audio tracks setting"
     },
     "add": {
       "back": "Back",
@@ -1161,7 +1164,7 @@
       "emptyTitle": "Search for a title.",
       "emptyBody": "Your recent searches are above. The search starts when you stop typing, or when you submit.",
       "emptyBodyNoRecent": "The search starts when you stop typing, or when you submit.",
-      "searchSubject": "The search",
+      "searchSubject": "the search",
       "degraded": {
         "key_refused": "{{provider}} refuses our key: the shows come from the other provider alone, and some may be missing. The key is to be replaced.",
         "unavailable": "{{provider}} is not answering: the shows come from the other provider alone, and some may be missing. Try again in a moment."
@@ -1174,13 +1177,12 @@
       "byIdIdentify": "Or identify by provider ID",
       "byIdAdd": "Or add by ID",
       "idAria": "{{prov}} ID",
-      "tvdbHint": "A TVDB ID contains only digits. If TVDB cannot resolve it, the follow will be created but episode detection will stay unavailable — and you will be told.",
+      "tvdbHint": "A TVDB ID contains digits only.",
       "idRefusedImdb": "“{{typed}}” is not an IMDB ID: it starts with “tt”, followed by digits.",
       "idRefusedNumber": "“{{typed}}” is not a {{prov}} ID: it contains only digits.",
       "idExample": "E.g. {{id}}",
-      "idWaiting": "“Add” becomes active as soon as a {{prov}} ID is entered.",
+      "idWaiting": "“Search” becomes active as soon as a {{prov}} ID is entered.",
       "idMissing": "No title found for the {{prov}} ID “{{typed}}”.",
-      "idOwned": "“{{title}}” is already in your library.",
       "add": "Add",
       "media": "title",
       "mediaPlural": "titles",
@@ -1197,7 +1199,12 @@
         "added": "✓ Added",
         "followed": "✓ Followed",
         "associated": "✓ Linked"
-      }
+      },
+      "alreadyFollowed": "Already followed",
+      "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",
+      "idChoice_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the right one.",
+      "idChoiceIdentify_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the folder's.",
+      "idChoiceIdentify_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the folder's."
     },
     "resolution": {
       "back": "Back",
@@ -1262,7 +1269,8 @@
         "auto_match": "recognised automatically",
         "pick": "chosen from the list",
         "search_override": "found by a manual search"
-      }
+      },
+      "subject": "the pending decisions"
     },
     "system": {
       "errorSubject": "the machine's state",
@@ -2070,8 +2078,6 @@
       "askNotSearched_other": "not searched yet",
       "followedSince": "followed since ",
       "paused": "paused",
-      "emptyFilterBodyBefore": "Of your ",
-      "emptyFilterBodyAfter": " follows, none carries this name. The filter ignores case and accents.",
       "emptyNoFollows": "No follows.",
       "emptyNoFollowsBodyBefore": "The ",
       "emptyNoFollowsBodyPlus": "+",
@@ -2228,7 +2234,9 @@
         },
         "chip": "waiting",
         "door": "See in System"
-      }
+      },
+      "emptyFilterBody_one": " Your only follow does not have this name. The filter ignores case and accents.",
+      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents."
     },
     "accountPage": {
       "install": {
@@ -3349,7 +3357,8 @@
       "system": "System",
       "light": "Light",
       "dark": "Dark"
-    }
+    },
+    "accountSubject": "your account"
   },
   "message": {
     "underWay": "{{act}}: in progress…",
@@ -3360,7 +3369,8 @@
     "installRefused": "Installation declined — the banner will come back on your next visit.",
     "installed": "TorrentMate is installed.",
     "oneMoreBack": "One more back to leave TorrentMate.",
-    "refreshed": "Refreshed."
+    "refreshed": "Refreshed.",
+    "undoUnderWay": "Undo: in progress…"
   },
   "panels": {
     "maintenance": {
@@ -3706,7 +3716,7 @@
       "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here."
     },
     "acquisition": {
-      "taken": "“{{title}}” grabbed — follow it in “In flight”.",
+      "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",
       "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
       "completionUnfollowed": "“{{title}}”: nobody follows this series, nothing is searched — “{{follow}}” on its panel starts the search for its missing episodes.",
@@ -3787,7 +3797,9 @@
       "closureSeenRefused": "“{{title}}” could not be marked as seen: its card stays in “To handle”.",
       "held": "Offline: the action is kept and will go out when the network is back.",
       "failed": "The network did not answer: the action was not done.",
-      "refused": "The server refused: the action was not done."
+      "refused": "The server refused: the action was not done.",
+      "reclassifyUndone": "“{{title}}” is back in the acquisitions.",
+      "choiceUndone": "Choice undone: “{{title}}” still waits for your answer."
     },
     "media": {
       "seasonResume": {
@@ -3839,7 +3851,10 @@
       "refused": "“{{title}}” could not be saved: the server refused the request.",
       "removed": "“{{title}}” removed from your follows.",
       "forbidden": "“{{title}}”: your role does not give you this right on this follow.",
-      "actRefused": "“{{title}}”: the change did not go through."
+      "actRefused": "“{{title}}”: the change did not go through.",
+      "already": "“{{title}}” is already in your follows: nothing was added.",
+      "restored": "“{{title}}” is back in your follows.",
+      "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone."
     },
     "deck": {
       "loaded": "{{count}} more suggestions — the reserve holds {{total}}.",
@@ -3847,10 +3862,11 @@
       "spent": "Reserve exhausted — all {{total}} loaded suggestions have been seen.",
       "refused": "The loading did not go through.",
       "rejectRefused": "The rejection did not go through.",
-      "restoreRefused": "The rejection could not be undone."
+      "restoreRefused": "The rejection could not be undone.",
+      "restored": "“{{title}}” is suggested again."
     },
     "releases": {
-      "taken": "“{{quality}}” chosen for “{{title}}” — follow it in “In flight”."
+      "taken": "“{{quality}}” chosen for “{{title}}” — follow it in the “In progress” tab."
     },
     "secret": {
       "replaceDone": "Key replaced.",
@@ -4105,7 +4121,8 @@
         "countedNamed_one": "Matched by {{figure}} title you follow, including {{titles}}.",
         "countedNamed_other": "Matched by {{figure}} titles you follow, including {{titles}}."
       }
-    }
+    },
+    "nextPageSubject": "the rest of the suggestions"
   },
   "popover": {
     "airDateUnknown": "Air date unknown.",

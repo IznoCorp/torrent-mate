@@ -17,10 +17,27 @@ type Mode = "follow" | "identify";
 
 let mode: Mode = "follow";
 let added = new Set<string>();
+// What the last identifier asked named, in the order its cards are drawn.
+let named: readonly SearchResult[] = [];
 
-/** Starts a visit: nothing is added yet. Called once per opening of the screen. */
+/** Starts a visit: nothing is added yet, no identifier asked. Called once per opening of the screen. */
 export function beginVisit(): void {
   added = new Set();
+  named = [];
+}
+
+/**
+ * Records what the last identifier asked named: the acts of its cards address it by position.
+ *
+ * @param results The media it named; none before an answer.
+ */
+export function setFoundById(results: readonly SearchResult[]): void {
+  named = results;
+}
+
+/** What the last identifier asked named. */
+export function foundById(): readonly SearchResult[] {
+  return named;
 }
 
 /**

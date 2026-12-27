@@ -24,9 +24,9 @@
 // in both is a defect, not an arbitration — and it is one a rule can read,
 // because a verb answered twice acts twice.
 
-import { sayUnderWay } from "./act-taken";
+import { dropOutdated, sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
-import { panel } from "./shell-doors";
+import { panel, toast } from "./shell-doors";
 
 /** What answers a tap on one verb. */
 // AN ACT THAT IS STILL OUT WHEN IT RETURNS hands its promise back: the registry holds the control tapped until
@@ -59,8 +59,10 @@ function leavesWithTap(element: HTMLElement): () => boolean {
  */
 export function runVerb(act: VerbAction, value: string, element: HTMLElement): void {
   if (element.getAttribute(BUSY) === "true") return;
+  const before = toast?.read?.();
   const outcome = sayUnderWay(element.textContent ?? "", () => act(value, element), leavesWithTap(element));
   if (!(outcome instanceof Promise)) return;
+  dropOutdated(before);
   const release = holdControl(element);
   void outcome.then(release, release);
 }

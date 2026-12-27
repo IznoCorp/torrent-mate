@@ -27,8 +27,12 @@ import { store } from "../../lib/store-access";
 import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
 import { panel, toast } from "../../lib/shell-doors";
 import { sayWriteHeld } from "../../lib/say-write-failure";
+import { undoable, type Undoable } from "../../lib/undo";
 import { followActions, suggestions } from "./queries";
+import { spend } from "./rejection-verb";
+import { redrawReserve } from "./reserve-positions";
 import { baseTitle } from "../../lib/titles";
+import { followedAlready } from "./followed-already";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 
@@ -65,41 +69,28 @@ function identityOn(element: HTMLElement): Follow["ids"] | null {
 const COLLAPSE = 320;
 
 /**
- * Whether this medium is already followed, under any spelling of its title.
+ * Says that a medium is followed already: the tap asked for what is there.
  *
- * THROUGH `baseTitle` ON BOTH SIDES, which is the engine's own test and not a
- * refinement of it: a follow recorded as « Silo (2023) » and a sheet titled
- * « Silo » are one medium, and adding the second would leave the operator with
- * two rows for one thing and no way to tell them apart.
- *
- * Args:
- *     title: The medium's title, as the emitter carries it.
- *
- * Returns:
- *     True when the follows already hold it.
+ * @param title The medium's title.
  */
-function alreadyFollowed(title: string): boolean {
-  return (followActions?.all() ?? []).some(
-    (follow) => baseTitle(follow.title) === baseTitle(title));
+export function sayFollowed(title: string): void {
+  toast?.show({ message: i18next.t("verbs.follows.already", { title }) });
 }
 
 /**
  * Takes a suggestion out of the deck, with the collapse the row is drawn for.
  *
- * `sugGone` is a Set of POSITIONS mutated in place, so the store is touched
- * rather than written — and the row is collapsed by hand because the pile is
- * not rebuilt on this path: a replaced node cannot animate, which is why the
- * engine did it this way and why moving the reader does not change it.
+ * The row is collapsed by hand because the list is not rebuilt on this path: a replaced node cannot animate. A PILE
+ * HAS NO ROW to collapse and is drawn again: its top card stood there after « Ajouter », offered a second time.
  *
  * Args:
- *     position: The suggestion's index into the reserve.
+ *     id: The suggestion.
+ *     position: Its index into the reserve.
  */
-function takeSuggestionOutOfTheDeck(position: number): void {
-  (store.read().state.sugGone as Set<number>).add(position);
-  store.touch();
-  const row = document.querySelector<HTMLElement>(
-    `[data-dismissable="${position}"]`);
-  if (!row) return;
+function takeSuggestionOutOfTheDeck(id: string, position: number): void {
+  spend(id, true);
+  const row = document.querySelector<HTMLElement>(`[data-dismissable="${position}"]`);
+  if (!row) return redrawReserve();
   row.style.height = `${row.getBoundingClientRect().height}px`;
   requestAnimationFrame(() => row.classList.add("gone"));
   setTimeout(() => row.remove(), COLLAPSE);
@@ -108,9 +99,8 @@ function takeSuggestionOutOfTheDeck(position: number): void {
 /**
  * Follows a medium, and says which of the two things it did.
  *
- * IT RETURNS EARLY ON A MEDIUM ALREADY FOLLOWED, and says nothing: the act has
- * already happened, and a second message about it would report an event that
- * did not occur.
+ * IT RETURNS EARLY ON A MEDIUM ALREADY FOLLOWED, and says that: nothing was
+ * asked of the server, and a tap answered by silence reads as a broken button.
  *
  * Args:
  *     title: The medium's title.
@@ -122,14 +112,15 @@ function takeSuggestionOutOfTheDeck(position: number): void {
  */
 async function follow(title: string, kind: string,
                       ids?: Follow["ids"] | null): Promise<boolean> {
-  // ALREADY FOLLOWED IS NOT A REFUSAL: the act has already happened, so what
-  // the caller drew for it stands, and nothing is said about an event that did
-  // not occur.
-  if (alreadyFollowed(title)) return true;
   // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
   // emits — the same literal, compared where it arrives; a suggestion and a
   // search result carry the contract's own value (K3-G7, K3-G8)
   const film = kind === "Film" || kind === "movie";
+  // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands.
+  if (followedAlready(followActions?.all() ?? [], { title, ids, kind: kind === "" ? null : film ? "movie" : "show" })) {
+    sayFollowed(title);
+    return true;
+  }
   // THE MESSAGE FOLLOWS THE LAYER'S ANSWER, and this is the whole of the
   // repair. It was shown here, before the request left, so a create the layer
   // REFUSED was announced as a success — the exact sentence of the thing that
@@ -212,11 +203,7 @@ function pause(key: string): Promise<void> | undefined {
     message: i18next.t(
       resumed
         ? "verbs.follows.resumed"
-        // french-ok: an attribute VALUE frozen with the follows contract — the
-        // same literal the layer answers with, compared where it arrives
-        : found.kind === "movie"
-          ? "verbs.follows.searchStopped"
-          : "verbs.follows.paused",
+        : pausedKey(found),
       { title: found.title }),
     // THE UNDO MOVES WITH THE VERB IT UNDOES. It names the side the act left
     // rather than toggling again: a second toggle is the same act repeated, and
@@ -225,8 +212,41 @@ function pause(key: string): Promise<void> | undefined {
     // READ at (`acquiring`, `to_grab`…): the layer refuses those with a 400 and
     // the list is re-read against the server, which owns what the follow is
     // doing.
-    undo: () => { void put(after === "disabled" ? resumedTo : "disabled"); },
+    undo: undoOf(() => put(after === "disabled" ? resumedTo : "disabled"), found.title,
+                 resumed ? pausedKey(found) : "verbs.follows.resumed"),
   }));
+}
+
+/**
+ * The sentence of a follow no longer looked for.
+ *
+ * @param follow The follow.
+ * @returns The sentence's key: a film is no longer searched for, a series is paused.
+ */
+function pausedKey(follow: Follow): string {
+  return follow.kind === "movie" ? "verbs.follows.searchStopped" : "verbs.follows.paused";
+}
+
+/** An undo, as an act on a follow offers it. */
+type FollowUndo = Pick<Undoable, "undo" | "undone">;
+
+/**
+ * The undo of a pause or of a removal, which says how it ended.
+ *
+ * @param act What undoes it.
+ * @param title The medium.
+ * @param undone The key of what is said once it is undone.
+ * @returns The undo, for `undoable`.
+ */
+function undoOf(act: () => Promise<ActOutcome> | undefined, title: string, undone: string): FollowUndo {
+  return {
+    undone: i18next.t(undone, { title }),
+    undo: async () => {
+      const outcome = await act();
+      if (outcome === "done" || outcome === "held") return outcome;
+      return { refused: i18next.t(outcome === "forbidden" ? "verbs.follows.forbidden" : "verbs.follows.undoRefused", { title }) };
+    },
+  };
 }
 
 /**
@@ -245,7 +265,7 @@ function pause(key: string): Promise<void> | undefined {
 async function said(
   answered: Promise<ActOutcome> | undefined,
   title: string,
-  done: () => { message: string; undo?: () => void },
+  done: () => { message: string; undo: FollowUndo },
 ): Promise<void> {
   const outcome = await answered;
   if (outcome === "forbidden") {
@@ -256,7 +276,8 @@ async function said(
     toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
     return;
   }
-  toast?.show(outcome === "held" ? { ...done(), message: i18next.t("verbs.acquisition.held") } : done());
+  const { message, undo } = done();
+  toast?.show(undoable({ ...undo, said: outcome === "held" ? i18next.t("verbs.acquisition.held") : message }));
 }
 
 /**
@@ -284,10 +305,11 @@ function removeFollow(key: string): Promise<void> | undefined {
   store.touch();
   return said(answered, removed.title, () => ({
     message: i18next.t("verbs.follows.removed", { title: removed.title }),
-    undo: () => {
-      followActions?.restore(removed);
+    undo: undoOf(() => {
+      const answered = followActions?.restore(removed);
       store.touch();
-    },
+      return answered;
+    }, removed.title, "verbs.follows.restored"),
   }));
 }
 
@@ -361,12 +383,18 @@ registerVerb("follow", (title, element) => {
   // shape, and a panel that is still on screen while the follows move is a
   // reader watching two things happen in the wrong order.
   panel.close();
-  if (at !== -1) takeSuggestionOutOfTheDeck(at);
+  if (suggestion !== null) takeSuggestionOutOfTheDeck(suggestion.id, at);
   // AN ABSENT KIND IS SPELLED AS ONE, not as the series' own word: the test
   // below asks whether it is a film, so the empty string answers « series »
   // without this file holding a second interface word to keep in step.
   const followed = follow(title, suggestion?.kind ?? element.dataset.fkind ?? "",
-              suggestion?.ids ?? identityOn(element));
+              suggestion?.ids ?? identityOn(element))
+    // A REFUSED « AJOUTER » BRINGS ITS CARD BACK: the medium is not followed, and the card gone took it out of reach
+    // until the page was loaded again.
+    .then((stood) => {
+      if (!stood && suggestion !== null && spend(suggestion.id, false)) redrawReserve();
+      return stood;
+    });
   // AND THE STORE IS TOUCHED AGAIN, for the sheet's own button: `add` writes
   // the cache in place, so without this the button never learns the follow
   // happened and stays « Suivre » under the finger that pressed it.
