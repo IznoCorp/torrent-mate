@@ -537,12 +537,19 @@ class TestAcquisition:
 
         assert [facts.acquisition(wanted).dispatched for wanted in ids] == [True, False]  # type: ignore[union-attr]
 
-    def test_a_release_of_another_film_is_said_for_what_it_is(self, test_config: Config) -> None:
-        """« Avatar 5 », of 2031, holds the « Avatar » of 2009: the card names what was downloaded."""
+    @pytest.mark.parametrize("dated", [True, False])
+    def test_a_release_of_another_film_is_said_for_what_it_is(self, test_config: Config, dated: bool) -> None:
+        """« Avatar 5 » holds the « Avatar » of 2009: the card names what was downloaded, the year known or not.
+
+        The preprod's follow was removed a minute after the ask: it holds no year and no release date.
+        """
         ref = MediaRef(tmdb_id=393209)
         with _store(test_config) as store:
-            followed = store.follow.add(FollowedSeries(media_ref=ref, title="Avatar 5", added_at=10, kind="movie"))
-            store.follow.set_release(followed, release_date="2031-12-17", unreleased=True, read_at=11)
+            followed = store.follow.add(
+                FollowedSeries(media_ref=ref, title="Avatar 5", original_title="Avatar 5", added_at=10, kind="movie")
+            )
+            if dated:
+                store.follow.set_release(followed, release_date="2031-12-17", unreleased=True, read_at=11)
             wanted = store.wanted.add(
                 WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=20, followed_id=followed)
             )
