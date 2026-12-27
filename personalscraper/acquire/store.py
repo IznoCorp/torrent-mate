@@ -84,6 +84,7 @@ from personalscraper.acquire._store_rows import (
     decode_tried_hashes,
 )
 from personalscraper.acquire._suggestion_store import _SuggestionSubStore
+from personalscraper.acquire._synopsis_store import _SynopsisSubStore
 from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _TrackerObservationSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
@@ -2051,6 +2052,7 @@ class ConcreteAcquireStore:
         grab_costs: ``grab_cost`` sub-store (what each grab cost in ratio, lazy).
         torrent_uploads: ``torrent_upload`` sub-store (what each torrent sent, day by day, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
+        synopses: ``library_synopsis`` sub-store (the library's synopses in the metadata language, lazy).
         tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
         tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
     """
@@ -2085,6 +2087,7 @@ class ConcreteAcquireStore:
         self._grab_costs: _GrabCostSubStore | None = None
         self._torrent_uploads: _TorrentUploadSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
+        self._synopses: _SynopsisSubStore | None = None
         self._tracker_observations: _TrackerObservationSubStore | None = None
         self._tracker_health: _TrackerHealthSubStore | None = None
 
@@ -2264,6 +2267,13 @@ class ConcreteAcquireStore:
         if self._suggestions is None:
             self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
         return self._suggestions
+
+    @property
+    def synopses(self) -> _SynopsisSubStore:
+        """``library_synopsis`` sub-store: the library's synopses in the metadata language (ensures open)."""
+        if self._synopses is None:
+            self._synopses = _SynopsisSubStore(self._ensure_open(), _write_tx)
+        return self._synopses
 
     @property
     def tracker_observations(self) -> _TrackerObservationSubStore:
