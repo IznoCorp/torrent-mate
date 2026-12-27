@@ -3762,8 +3762,8 @@
             "medium": "medium priority",
             "low": "low priority"
           },
-          "failing": "failing: {{checks}}",
-          "toImprove": "to improve: {{checks}}",
+          "failing": "checks not passed: {{checks}}",
+          "toImprove": "checks to improve: {{checks}}",
           "passesLeft_one": "removed from the library if the next full index scan does not find it",
           "passesLeft_other": "removed from the library after {{count}} more full index scans without finding it",
           "others_one": "and {{count}} other",

@@ -7,7 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import i18next from "i18next";
 import { Disclosure } from "../../ui/disclosure";
 import { resultBlocks, type ResultBlock, type ResultEntry } from "./command-result";
-import { resultEntry, resultFact, resultNote, resultPlace, resultText } from "./variants";
+import { resultEntry, resultFact, resultList, resultNote, resultPlace, resultText } from "./variants";
 
 /** How many things of one list, or lines of the command's own, are drawn before the fold. */
 const SHOWN = 8;
@@ -41,7 +41,7 @@ function Bounded<Item>({ items, words, draw }: {
 
 /** Draws the things a fact counts. */
 const drawEntries = (entries: ResultEntry[]) => (
-  <ul>
+  <ul className={resultList()}>
     {entries.map((entry, at) => (
       <li key={at} className={resultEntry()} data-part="maintenance/result-entry">
         {entry.name}

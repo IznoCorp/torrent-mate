@@ -24,6 +24,9 @@ export const resultPlace = cva(
 /** One fact of a result. */
 export const resultFact = cva("result-fact mt-2 first:mt-0 font-medium");
 
+/** The things a fact counts: the bar beside each marks it, so no bullet. */
+export const resultList = cva("result-list list-none m-0 p-0");
+
 /** One thing a fact counts, and what is said of it on lines of its own. */
 export const resultEntry = cva("result-entry mt-2 pl-4 border-l border-border");
 

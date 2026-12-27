@@ -290,6 +290,9 @@ async def asleep(page, journal, width):
                   confirmed and sent == 0 and closed(read), f"{sent} sent, {read['state']}")
 
     asked = await tried()
+    # In view before the sleep: a scroll redraws the panel, and the button would have closed before the press.
+    await page.locator(REAL).first.scroll_into_view_if_needed()
+    await page.wait_for_timeout(SETTLED)
     await sleep_device(page)
     pressed = await tap(page, REAL)
     confirming = await page.evaluate(CONFIRMING)
