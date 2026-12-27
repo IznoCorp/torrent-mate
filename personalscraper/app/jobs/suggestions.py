@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from personalscraper.acquire.library_synopses import SynopsisClient, complete_synopses
+from personalscraper.acquire.library_synopses import SynopsisClient, complete_synopses, lacks_synopses
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.suggestions_refresh import (
     DEFAULT_MAX_DETAILS,
@@ -126,6 +126,32 @@ def run(
             row.record_counts(counts)
     # Every call refused or unreachable: the run settles "error" with its counts (row 916).
     return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
+
+
+def lacks_first_fill(config: Config) -> bool:
+    """Say whether the library's lists still wait for this job: a medium held has no synopsis asked for yet.
+
+    After a first deployment, or a change of the metadata language, the lists read English until the job's next
+    boundary. The scheduler asks this once after its start (``Scheduler``'s ``first_fills``).
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        ``True`` when a run would ask for one; ``False`` where a store's path is not configured.
+
+    Raises:
+        IndexUnavailable: The library index cannot be read.
+        sqlite3.Error: ``acquire.db`` cannot be read.
+    """
+    if config.acquire.db_path is None or config.indexer.db_path is None:
+        return False
+    return lacks_synopses(
+        Path(config.acquire.db_path),
+        held_titles(LibraryIndex(Path(config.indexer.db_path))),
+        language=config.scraper.language,
+        now=int(time.time()),
+    )
 
 
 def _card_reader(registry: ProviderRegistry) -> CardReader | None:

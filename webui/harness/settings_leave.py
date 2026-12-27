@@ -57,6 +57,10 @@ The reader's corrections (N-bis, 2026-09-30), red on `18fb39365`:
     bar drawn over it takes a finger;
 14. in « Ce qu'on va chercher », at phone width, a setting's key stays inside its
     own column: it wraps rather than run under its value.
+
+The rehearsal of 2026-12-27:
+15. « Rester » after Retour leaves Réglages where it was scrolled, and leaving at
+    last gives the page under it back where IT was left.
 """
 import asyncio
 import json
@@ -80,6 +84,11 @@ EDITED = "thresholds:thresholds.min_free_space_staging_gb"
 BOUND_EDIT = "pipeline:pipeline.tunnels.max_parallel"
 # A tracker of the seeded roster: a finger on its switch files a pending edit.
 SWITCHED = "v3x.club"
+# Where the library and Réglages are left scrolled: two offsets apart, so neither can be taken for the other.
+LIBRARY_OFFSET = 420
+SCREEN_PORT = '[data-part="screen"][data-open] [data-part="viewport"]'
+SETTINGS_OFFSET = 150
+SCREEN_OFFSET = 90
 
 WHERE = """() => ({
   page: window.state?.page ?? null,
@@ -508,6 +517,73 @@ async def hold_each_way_asks(browser, journal):
     await context.close()
 
 
+async def port_at(page, to=None, port="#port"):
+    """A viewport's scroll offset, moved first when `to` says where; the browser clamps it to its end."""
+    offset = await page.evaluate("""([to, port])=>{const viewport = document.querySelector(port);
+      if (viewport === null) return -1;
+      if (to !== null) viewport.scrollTop = to;
+      return Math.round(viewport.scrollTop);}""", [to, port])
+    await page.wait_for_timeout(ACTED)
+    return offset
+
+
+async def hold_the_place_is_kept(browser, journal):
+    """Hold 15: « Rester » gives the page back where it was scrolled, and leaving gives the page under it where it was."""
+    context, page, errors = await open_at(browser, "lib")
+    library = await port_at(page, LIBRARY_OFFSET)
+    await tap(page, '[data-part="shell/header"] [data-drawer]', PANEL_IN)
+    await tap(page, '#drawer [data-navgo="cfg"]', PANEL_IN)
+    await file_an_edit(page)
+    settings = await port_at(page, SETTINGS_OFFSET)
+    for turn in ("the first Retour", "the second"):
+        await page.go_back()
+        await page.wait_for_timeout(PANEL_IN)
+        seen = await where(page)
+        under = await port_at(page)
+        await choose(page, stay_words("cfg"))
+        await page.wait_for_timeout(PANEL_IN)
+        stayed = await port_at(page)
+        journal.check(f"R-C1-a 15: {turn}, then « Rester »: Réglages where it was scrolled, under the question and after",
+                      settings > 40 and asked(seen, "cfg") and under == settings and stayed == settings,
+                      f"left {settings} · under {under} · after {stayed} · {seen!r}")
+    await page.go_back()
+    await page.wait_for_timeout(PANEL_IN)
+    await choose(page, SETTINGS_WORDS["leaveAbandon"])
+    await page.wait_for_timeout(PANEL_IN)
+    landed = await where(page)
+    back = await port_at(page)
+    journal.check("R-C1-a 15: and « Abandonner les modifications » gives the library back where it was left",
+                  library > 100 and landed["page"] == "lib" and back == library, f"left {library} · back {back} · {landed!r}")
+    # A SCREEN WITH A CHANGE UNSAVED, over the page: the same question, the same two places.
+    await context.close()
+    context, page, more = await open_at(browser, "cfg")
+    errors += more
+    under = await port_at(page, SETTINGS_OFFSET)
+    await page.evaluate("()=>document.querySelector('#view [data-ranking-editor]').click()")
+    await page.wait_for_timeout(PANEL_IN)
+    await page.locator('[data-part="ranking/weight"]').first.fill("77")
+    ranking = await port_at(page, SCREEN_OFFSET, SCREEN_PORT)
+    await page.go_back()
+    await page.wait_for_timeout(PANEL_IN)
+    question = await where(page)
+    await page.locator('#dlg[data-open] [data-part="dialog/button"]').nth(2).tap()
+    await page.wait_for_timeout(PANEL_IN)
+    stayed = await port_at(page, None, SCREEN_PORT)
+    typed = await page.locator('[data-part="ranking/weight"]').first.input_value()
+    journal.check("R-C1-a 15: « Rester » on the ranking: the screen where it was scrolled, its change kept",
+                  ranking > 40 and question["dialog"] is not None and stayed == ranking and typed == "77",
+                  f"left {ranking} · after {stayed} · typed {typed!r}")
+    await page.go_back()
+    await page.wait_for_timeout(PANEL_IN)
+    await choose(page, SETTINGS_WORDS["leaveAbandon"])
+    await page.wait_for_timeout(PANEL_IN)
+    back = await port_at(page)
+    journal.check("R-C1-a 15: and leaving it at last gives Réglages back where it was left",
+                  under > 100 and back == under, f"left {under} · back {back}")
+    journal.check("R-C1-a: no JS error on the places' walk", not errors, str(errors))
+    await context.close()
+
+
 async def hold_save(browser, journal):
     """Hold 7: « Enregistrer » writes, then leaves — Réglages by the menu, Trackers by the bar."""
     context, page, errors = await open_at(browser, "cfg")
@@ -574,6 +650,7 @@ async def main():
         await hold_the_bar(browser, journal)
         await hold_system_holds_edits(browser, journal)
         await hold_each_way_asks(browser, journal)
+        await hold_the_place_is_kept(browser, journal)
         await hold_save(browser, journal)
         await hold_nothing_under_the_bar(browser, journal)
         await hold_search_as_one_types(browser, journal)

@@ -96,6 +96,30 @@ describe("the reserve followed in the cache", () => {
     expect(redrawn).toBe(0);
   });
 
+  it("puts a rejected card back where it stood once the reserve holds it again", () => {
+    read("a", "b", "c", "d", "e");
+    held.state.sugOrder = [0, 1, 2, 3, 4];
+    // The first card, then the third, are rejected; the deck is read again without them.
+    read("b", "c", "d", "e");
+    read("b", "d", "e");
+    expect(held.state.sugOrder).toEqual([0, 1, 2]);
+
+    // Both undone: the server serves them again.
+    read("a", "b", "c", "d", "e");
+
+    expect(held.state.sugOrder).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("puts it back on top of the pile « Passer » arranged, wherever the server serves it", () => {
+    read("a", "b", "c", "d");
+    held.state.sugOrder = [2, 3, 0, 1];
+    read("a", "b", "d");
+
+    read("a", "b", "c", "d");
+
+    expect(held.state.sugOrder).toEqual([2, 3, 0, 1]);
+  });
+
   it("carries the positions onto the page read after the query was evicted", () => {
     read("a", "b", "c");
     held.state.sugGone.add(0);

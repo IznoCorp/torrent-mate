@@ -17,6 +17,10 @@ type Mode = "follow" | "identify";
 
 let mode: Mode = "follow";
 let added = new Set<string>();
+// WHAT IS OUT IS NOT THE VISIT'S: an ask outlives the screen it was made on, until the server answers it or, for one
+// the outbox keeps, until it is sent.
+const asked = new Set<string>();
+const kept = new Set<string>();
 
 /** Starts a visit: nothing is added yet. Called once per opening of the screen. */
 export function beginVisit(): void {
@@ -89,18 +93,61 @@ export function markAdded(result: SearchResult): void {
 }
 
 /**
- * Takes back the record of an act the layer refused.
+ * Whether a result's act left and nothing has answered it yet.
  *
- * THE MARK IS OPTIMISTIC, like the list it stands beside: the row says « ✓ »
- * in the same task as the tap, before anything is known. A refusal makes that
- * mark a claim about an act that did not happen, so it is taken back by the
- * answer rather than left standing (§2, §13).
+ * Args:
+ *     result: The search result.
+ *
+ * Returns:
+ *     True from the tap to the server's answer; never where the screen identifies a folder, which follows nothing.
+ */
+export function isAsking(result: SearchResult): boolean {
+  return !identifying() && asked.has(resultIdentity(result));
+}
+
+/**
+ * Records that a result's act left: its row says so from the tap, and says « ✓ » only once the server answered.
  *
  * Args:
  *     result: The search result.
  */
-export function forgetAdded(result: SearchResult): void {
-  added.delete(resultIdentity(result));
+export function markAsking(result: SearchResult): void {
+  asked.add(resultIdentity(result));
+}
+
+/**
+ * Records that a result's act was answered, whatever the answer.
+ *
+ * Args:
+ *     result: The search result.
+ */
+export function forgetAsking(result: SearchResult): void {
+  asked.delete(resultIdentity(result));
+}
+
+/**
+ * Whether a result's act is kept by the outbox, to leave when the network is back.
+ *
+ * Args:
+ *     result: The search result.
+ *
+ * Returns:
+ *     True until it is sent.
+ */
+export function isKept(result: SearchResult): boolean {
+  return kept.has(resultIdentity(result));
+}
+
+/**
+ * Records whether a result's act is kept by the outbox.
+ *
+ * Args:
+ *     result: The search result.
+ *     waits: True once the outbox keeps it, false once it is sent.
+ */
+export function markKept(result: SearchResult, waits: boolean): void {
+  if (waits) kept.add(resultIdentity(result));
+  else kept.delete(resultIdentity(result));
 }
 
 /** How many results this visit has acted on. */

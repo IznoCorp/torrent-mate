@@ -29,19 +29,22 @@ function filterPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   if (leaves === undefined) return null;
   const categories = lensesOf(leaves);
   const { libLens, libCat, q, sortKey, sortReversed } = store.read().state;
-  const incomplete = cache.held<IncompleteShow[]>(libraryIncompleteQuery.queryKey) ?? [];
+  const incomplete = cache.held<IncompleteShow[]>(libraryIncompleteQuery.queryKey);
   // « Récents »' rows: the listing that lens draws, under the key it reads.
-  const recent = (cache.held<{ pages: LibraryPage[] }>(
+  const recent = cache.held<{ pages: LibraryPage[] }>(
     ["/api/v1/library/items", String(q ?? ""), "", String(sortKey ?? ""), Boolean(sortReversed)],
-  )?.pages ?? []).flatMap((page) => page.items);
+  )?.pages.flatMap((page) => page.items);
+  // NO COUNT OF A LENS THAT IS NOT READ, as on its pill.
+  const lens = String(libLens);
+  const isRead = lens === "inc" ? incomplete !== undefined : lens !== "rec" || recent !== undefined;
   return choicesDescriptor(
     i18next.t("screens.library.filterTitle"),
     i18next.t("screens.library.filterMeta"),
     categories.map((category) => ({
       text: category.label,
-      hint: i18next.t("screens.library.filterCount", {
-        count: categoryCount(category, String(libLens), incomplete, recent, String(q ?? "")),
-      }),
+      hint: isRead ? i18next.t("screens.library.filterCount", {
+        count: categoryCount(category, lens, incomplete ?? [], recent ?? [], String(q ?? "")),
+      }) : undefined,
       checked: libCat === category.id,
       target: { cat: category.id },
     })),

@@ -323,7 +323,8 @@ export function FollowsTab(): ReactElement {
 
   return (
     <>
-      <FollowsFilters shown={visible.length} />
+      {/* NO COUNT BEFORE THE LIST IS READ: « Tout 0 » over the loading face says that nothing is followed. */}
+      <FollowsFilters shown={followsRead === undefined || state.phase === "loading" ? undefined : visible.length} />
       <p className={cadence()} data-part="cadence">{cadenceLine}</p>
       <div className={body()} data-part="surface/body" data-region="acquisition/body">
         <div className="note" data-part="note">

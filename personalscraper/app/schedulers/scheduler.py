@@ -5,6 +5,9 @@ nothing is asked and nothing written. A job's last boundary is kept in ``app.db`
 (``schedule_state``) and written in the same transaction as its ask, so a crash neither repeats a pass
 nor loses it. :class:`LiveSchedules` reads the ``schedules`` file again when it changes, so a cadence
 saved in the settings needs no restart.
+
+A job whose data a first deployment lacks (``first_fills``) is asked once soon after the process starts, through the
+same queue, instead of leaving the screens without it until its next boundary.
 """
 
 from __future__ import annotations
@@ -12,9 +15,10 @@ from __future__ import annotations
 import hashlib
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -44,6 +48,9 @@ ON_TIME_S: Final = 900.0
 
 #: A missed boundary of a job that fires less than hourly is caught up while younger than this (O-1 A).
 CATCH_UP_S: Final = 86_400.0
+
+#: A job's first fill is looked at this long after the first tick, once the start is over.
+FIRST_FILL_AFTER_S: Final = 60.0
 
 #: The configuration key the scheduler reads.
 _KEY: Final = "schedules"
@@ -137,6 +144,7 @@ class Scheduler:
         system_actor: Callable[[], Actor],
         schedules: LiveSchedules,
         environment: Environment,
+        first_fills: Mapping[JobId, Callable[[], bool]] | None = None,
     ) -> None:
         """Build the scheduler; nothing is opened until the first tick that fires.
 
@@ -146,6 +154,8 @@ class Scheduler:
             system_actor: The actor the asks are made as.
             schedules: The ``schedules`` configuration.
             environment: The environment whose default cadences apply.
+            first_fills: By job, whether what it fills is still missing: asked once per process, and the job with it
+                when it answers so.
         """
         self._store = store
         self._runs = runs
@@ -154,6 +164,9 @@ class Scheduler:
         self._environment = environment
         #: The cron each job was fired on at the last tick, ``None`` for a job off; empty before it.
         self._crons: dict[JobId, str | None] = {}
+        #: The first fills not looked at yet in this process.
+        self._first_fills = dict(first_fills or {})
+        self._started_at: float | None = None
 
     def tick(self, now: float) -> None:
         """Ask every job whose boundary passed.
@@ -179,6 +192,43 @@ class Scheduler:
                 self._store.schedules.save(state)
             self._fire(job, cron, state, now)
         self._crons = crons
+        self._fill_first(crons, now)
+
+    def _fill_first(self, crons: Mapping[JobId, str | None], now: float) -> None:
+        """Ask, once per process, each job whose data is still missing; a job that is off is left alone.
+
+        A job asked at its own boundary since the start is filling it already. The ask joins an equal one waiting.
+
+        Args:
+            crons: The cron each job is fired on, ``None`` for a job off.
+            now: The tick's epoch.
+        """
+        if self._started_at is None:
+            self._started_at = now
+        if now - self._started_at < FIRST_FILL_AFTER_S:
+            return
+        for job in [one for one in self._first_fills if crons[one] is not None]:
+            lacks = self._first_fills.pop(job)
+            state = self._store.schedules.get(job) or ScheduleState(job.value, now)
+            if state.last_asked_at is not None and state.last_asked_at >= self._started_at:
+                continue
+            try:
+                if lacks():
+                    self._ask(job, partial(self._remember, state, now))
+            except AppForbidden as exc:
+                log.warning("scheduler.ask_refused", job=job, code=exc.code)
+            except Exception as exc:  # noqa: BLE001 — nothing is known of what is missing: the job's boundary stands
+                log.warning("scheduler.first_fill_unread", job=job, error=str(exc) or type(exc).__name__)
+
+    def _remember(self, state: ScheduleState, now: float, uid: RunUid) -> None:
+        """Write that a job was asked outside its boundaries, which stay as they were.
+
+        Args:
+            state: Where the job stands.
+            now: The tick's epoch.
+            uid: The request that answers the ask.
+        """
+        self._store.schedules.save(replace(state, last_asked_at=now, last_uid=uid))
 
     def _cron(self, job: JobId, schedules: SchedulesConfig) -> str | None:
         """The cron *job* is fired on.

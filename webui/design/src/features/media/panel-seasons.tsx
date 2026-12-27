@@ -35,6 +35,7 @@ import { SeasonRequested } from "./season-requested";
 import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
+import { NoInfo } from "./no-info";
 
 // The slice of a "follow" record the season blocks read: `ids` for the medium's
 // two served reads — the owned numbers and the episode catalogue — `title` for
@@ -243,9 +244,14 @@ function SeasonDetails({
         <SeasonUndated count={owns ? served.undated[String(num)] : 0} />
         <SeasonUncounted count={owns ? served.uncounted[String(num)] : 0} />
       </>}>
-      <div className={episodeSet()} data-part="episode/set">
-        {cells}
-      </div>
+      {/* A SEASON WITH NO EPISODE TO DRAW SAYS WHY, in the sheet's own words: « Saison 1 à venir » opened on nothing. */}
+      {total === 0 ? (
+        <NoInfo>{t(rawAired === null ? "screens.media.seasonAiredUnknown" : "screens.media.seasonAnnounced")}</NoInfo>
+      ) : (
+        <div className={episodeSet()} data-part="episode/set">
+          {cells}
+        </div>
+      )}
       <SeasonUnknown title={follow.title} season={num} />
       {/* THE VERB, DRAWN ONLY OVER A HOLE (B-301).
 
