@@ -36,7 +36,7 @@ from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.conf.environment import EnvironmentSettingError, current_environment, is_sandboxed
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
-from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_DELETE, UNKNOWN_PREFIX
+from personalscraper.indexer.destructive_journal import DOWNLOAD_DETAIL, INTENT_PREFIX, OP_DELETE, UNKNOWN_PREFIX
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -224,7 +224,7 @@ class DownloadRemoval:
         for item in ordered:
             item_hash = item.hash.lower()
             gone = item.content_path or Path(item.save_path)
-            detail = f"Removed from the download client with its files: {item.name}"
+            detail = f"{DOWNLOAD_DETAIL}{item.name}"
             if item is carrier:
                 # The intent BEFORE the call: a stop while the client deletes leaves the trace of an act begun.
                 self._journal.record(op=OP_DELETE, path=gone, actor=actor, detail=f"{INTENT_PREFIX}{detail}")

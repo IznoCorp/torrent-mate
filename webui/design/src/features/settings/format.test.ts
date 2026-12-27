@@ -68,7 +68,7 @@ describe("settingInWords", () => {
       said("tracker.providers.c411.economy.min_seed_time"),
       said("schedules.jobs.search.cron"),
     ]).toEqual([
-      "movies", "actif", "100", "c411, draupnirr.xyz", "aucun", "4 entrées", "non défini", "72 heures", // french-ok: rendered output
+      "movies", "actif", "100", "c411, draupnirr.xyz", "aucun", "4 entrées", "aucune valeur", "72 heures", // french-ok: rendered output
       "à 03 h 10 et 15 h 10", // french-ok: rendered output
     ]);
   });
@@ -78,7 +78,7 @@ describe("settingInWords", () => {
   });
 
   it("says an empty text as one not set, never as nothing", () => {
-    expect(settingInWords("text", "")).toBe("non défini"); // french-ok: rendered output
+    expect(settingInWords("text", "")).toBe("aucune valeur"); // french-ok: rendered output
   });
 
   it("names the first members of a long list and counts the rest", () => {

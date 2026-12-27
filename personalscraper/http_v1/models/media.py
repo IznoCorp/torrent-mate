@@ -426,12 +426,16 @@ class MediaFiles(ContractModel):
 
     Attributes:
         videos: Its videos by name and size, an episode each for a show.
+        trailer_files: How many trailers its media folders hold.
+        trailer_bytes: Their size together, in bytes.
         side_files: How many other files its media folders hold.
         side_bytes: Their size together, in bytes.
         unread: How many of its media folders could not be measured; the figures leave them out.
     """
 
     videos: list[VideoFileModel]
+    trailer_files: int
+    trailer_bytes: int
     side_files: int
     side_bytes: int
     unread: int
@@ -448,6 +452,8 @@ class MediaFiles(ContractModel):
         """
         return cls(
             videos=[VideoFileModel.from_video(video) for video in files.videos],
+            trailer_files=files.trailer_files,
+            trailer_bytes=files.trailer_bytes,
             side_files=files.side_files,
             side_bytes=files.side_bytes,
             unread=files.unread,

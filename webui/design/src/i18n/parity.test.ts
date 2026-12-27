@@ -102,7 +102,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "verbs.trackers.remove.bodyFiles", "verbs.library.delete.keptSeparator", "verbs.trackers.remove.filesSize",
   // Words both languages spell alike.
   "settings.units.minutes", "settings.units.m", "settings.units.ratio", "settings.genre",
-  "settings.field.structureWord", "screens.ranking.previewScore", "screens.trackers.ratio",
+  "settings.structure.values.applies_to.movie", "settings.field.structureWord", "screens.ranking.previewScore", "screens.trackers.ratio",
   "screens.trackers.trends.stable", "screens.trackers.panel.ratio", "screens.trackers.panel.volumes",
   "screens.torrents.sources_one", "screens.torrents.sources_other", "screens.torrents.panel.tracker",
   "screens.torrents.panel.obligation", "screens.torrents.panel.hours", "settingValue.duration.m_one", "settingValue.duration.m_other", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",

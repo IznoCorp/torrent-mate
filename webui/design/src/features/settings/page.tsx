@@ -35,9 +35,8 @@ import { Chip } from "../../ui/chip";
 import { type Secret, type Setting, type SettingsTopic } from "../../features/settings/types";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
-import { settingInWords } from "../../lib/setting-words";
 import { useConfigurationStatus, useSecrets, useSettings } from "./queries";
-import { saidWithUnit, settingLabel, settingNote } from "../../features/settings/labels";
+import { saidWithUnit, settingLabel, settingNote, settingSaid } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
@@ -62,7 +61,7 @@ import { bridge } from "../../lib/shell-doors";
  */
 function rowValue(setting: Setting): string {
   const shown = valueShown(setting, SETTINGS_STATE.modifs);
-  return saidWithUnit(setting, shown, settingInWords(setting.type, shown, setting.precision));
+  return saidWithUnit(setting, shown, settingSaid(setting, shown));
 }
 
 // The pending-edit marker and the row's own identity live on the same element:

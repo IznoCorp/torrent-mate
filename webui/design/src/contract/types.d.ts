@@ -2757,6 +2757,11 @@ export interface components {
             runUid: string | null;
             /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
             rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
+            /**
+             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, or something the pipeline works on outside the library; null for another operation
+             * @enum {string|null}
+             */
+            removed?: "download" | "library-folder" | "library-file" | "index" | "work" | null;
         };
         DeletionJournal: {
             total: number;
@@ -2837,8 +2842,10 @@ export interface components {
             required?: boolean;
             /** @description whether the setting is a path that must be typed absolute: `updateConfigurationFile` refuses a relative one (`path_relative`), and the interface refuses it where typed. Left out when it need not be. */
             absolute?: boolean;
-            /** @description the only values the items of this list may take, read from the files as they are now (the configured trackers' names for `acquire.freeleech_only_trackers`): the interface refuses another where it is typed, as the save would. Left out for a list that takes any value. */
+            /** @description the only values the setting, or each item of a list, may take: the words its field closes (a category, a codec, a resolution) and the names another key holds as the files are now (the configured trackers' for `acquire.freeleech_only_trackers`, the added categories'). The interface offers them for a text and refuses another where a list's item is typed. Left out for a setting that takes any value. */
             choices?: string[];
+            /** @description the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting. */
+            fallback?: string;
         };
         SettingsTopic: {
             /** @description the topic, by the address the page opens it at; the interface words it */
@@ -3033,7 +3040,11 @@ export interface components {
         MediaFiles: {
             /** @description its videos, sorted by name — an episode each for a show; a film's one is the name of its file */
             videos: components["schemas"]["VideoFile"][];
-            /** @description how many other files its media folders hold: metadata, artwork, subtitles, trailers, hidden files */
+            /** @description how many trailers its media folders hold */
+            trailerFiles: number;
+            /** @description their size together, in bytes */
+            trailerBytes: number;
+            /** @description how many other files its media folders hold: metadata, artwork, subtitles, hidden files */
             sideFiles: number;
             /** @description their size together, in bytes */
             sideBytes: number;

@@ -305,6 +305,7 @@ class JournalRow(ContractModel):
         run_uid: The run it belongs to.
         rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does
             not say, and for another operation.
+        removed: What a ``delete`` removed, as a code; ``None`` for another operation.
     """
 
     at: float
@@ -328,6 +329,7 @@ class JournalRow(ContractModel):
     ]
     run_uid: str | None
     rewritten: list[Literal["nfo", "artwork", "trailer", "subtitles", "other"]] | None = None
+    removed: Literal["download", "library-folder", "library-file", "index", "work", None] = None
 
 
 class DeletionJournal(ContractModel):
@@ -364,6 +366,7 @@ class DeletionJournal(ContractModel):
                         "actor": row.actor,
                         "run_uid": row.run_uid,
                         "rewritten": row.rewritten,
+                        "removed": row.removed,
                     }
                 )
                 for row in page.rows

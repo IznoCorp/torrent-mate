@@ -56,6 +56,8 @@ function mediaFiles(request: MockRequest) {
         );
   return {
     videos: names.sort().map((name) => ({ name, sizeBytes: facts.videoBytes })),
+    trailerFiles: facts.trailerFiles,
+    trailerBytes: facts.trailerBytes,
     sideFiles: facts.sideFiles,
     sideBytes: facts.sideBytes,
     unread: 0,

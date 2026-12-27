@@ -28,7 +28,13 @@ from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePerm
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, PARTIAL_PREFIX
+from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INDEX_ONLY_DETAIL,
+    INTENT_PREFIX,
+    OP_DELETE,
+    PARTIAL_PREFIX,
+)
 from personalscraper.indexer.drift import _soft_delete_file_row
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
@@ -407,7 +413,9 @@ def remove_items(
             raise
     for item_id in removed:
         if journal is not None:
-            journal.record(op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor)
+            journal.record(
+                op=OP_DELETE, path=f"index:media_item/{item_id}", actor=actor, detail=INDEX_ONLY_DETAIL
+            )
         log.info("app.library.delete_row_removed", item_id=item_id, actor=actor)
     return len(removed)
 

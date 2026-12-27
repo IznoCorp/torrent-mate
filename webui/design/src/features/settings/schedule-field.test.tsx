@@ -8,8 +8,8 @@ vi.mock("../../lib/shell-doors", () => ({ toast: undefined }));
 const { ScheduleField } = await import("./schedule-field");
 
 /** The field over one code. */
-const drawn = (held: string) => renderToStaticMarkup(
-  createElement(ScheduleField, { id: "schedules:one", label: "one", held, onKeyDown: () => undefined }));
+const drawn = (held: string, fallback?: string) => renderToStaticMarkup(
+  createElement(ScheduleField, { id: "schedules:one", label: "one", held, fallback, onKeyDown: () => undefined }));
 
 beforeEach(async () => void (await i18next.changeLanguage("fr")));
 
@@ -29,6 +29,11 @@ describe("a schedule's field", () => {
     expect(html).toMatch(/data-part="field\/input"[^>]*type="text"[^>]*value="0 3 1 \* \*"/);
     expect(html).not.toContain('type="time"');
     expect(html).toContain("à 03 h 00, le 1er du mois"); // french-ok: the app's rendered output
+  });
+
+  // Preprod reading, 2026-12-27: the row then read « non défini », as if the job ran no more.
+  it("says, once emptied, that the default schedule applies, and which", () => {
+    expect(drawn("", "20 * * * *")).toContain("horaire par défaut s&#x27;applique, toutes les heures, à la 20ᵉ minute"); // french-ok: rendered
   });
 
   it("says a code that gives no run", () => {

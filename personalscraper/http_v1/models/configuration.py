@@ -30,7 +30,8 @@ class SettingModel(ContractModel):
         integer: Whether it takes whole numbers only; left out when it does not.
         required: Whether it cannot be emptied; left out when it can.
         absolute: Whether its path must be absolute; left out when it need not.
-        choices: The only values its items may take; left out when any value is taken.
+        choices: The only values it, or each item of a list, may take; left out when any value is taken.
+        fallback: The schedule that applies when it is emptied; left out for every other setting.
         written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.
     """
 
@@ -47,6 +48,7 @@ class SettingModel(ContractModel):
     required: bool = False
     absolute: bool = False
     choices: list[str] = []
+    fallback: str = ""
     written: bool = True
 
     @classmethod
@@ -85,6 +87,8 @@ class SettingModel(ContractModel):
             fields["absolute"] = True
         if setting.choices is not None:
             fields["choices"] = list(setting.choices)
+        if setting.fallback is not None:
+            fields["fallback"] = setting.fallback
         return cls(**fields)
 
 

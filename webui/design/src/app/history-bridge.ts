@@ -370,7 +370,8 @@ fillScreensDoor({
     );
   },
   run: (runUid: string) => go({ to: "/run/$runUid", params: { runUid } }, leavePanel),
-  ranking: () => go({ to: "/settings/ranking" }),
+  // A PANEL OPENS IT TOO, the criteria's own: it leaves with the page under it.
+  ranking: () => go({ to: "/settings/ranking" }, leavePanel),
   newRole: () => go({ to: "/accounts/roles/new" }),
   newAccount: () => go({ to: "/accounts/new" }),
   devLots: () => go({ to: "/dev/lots" }),

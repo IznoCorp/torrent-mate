@@ -15,6 +15,7 @@ import { choicesDescriptor } from "../../ui/pill-select";
 import { categoryCount } from "./category-filter";
 import { libraryCategoriesQuery, libraryIncompleteQuery, type LibraryPage } from "./queries";
 import { lensesOf, type LeafCategory } from "./lenses";
+import { listingOrder } from "./sorting";
 import type { IncompleteShow } from "./types";
 
 /**
@@ -28,11 +29,12 @@ function filterPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   const leaves = cache.held<LeafCategory[]>(libraryCategoriesQuery.queryKey);
   if (leaves === undefined) return null;
   const categories = lensesOf(leaves);
-  const { libLens, libCat, q, sortKey, sortReversed } = store.read().state;
+  const { libLens, libCat, q } = store.read().state;
+  const order = listingOrder(store.read().state);
   const incomplete = cache.held<IncompleteShow[]>(libraryIncompleteQuery.queryKey) ?? [];
   // « Récents »' rows: the listing that lens draws, under the key it reads.
   const recent = (cache.held<{ pages: LibraryPage[] }>(
-    ["/api/v1/library/items", String(q ?? ""), "", String(sortKey ?? ""), Boolean(sortReversed)],
+    ["/api/v1/library/items", String(q ?? ""), "", order.sort, order.reversed],
   )?.pages ?? []).flatMap((page) => page.items);
   return choicesDescriptor(
     i18next.t("screens.library.filterTitle"),

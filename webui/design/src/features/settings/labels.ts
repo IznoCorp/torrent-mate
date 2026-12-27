@@ -30,6 +30,7 @@ import i18next from "i18next";
 import fr from "../../i18n/fr.json";
 import { type Setting } from "../../features/settings/types";
 import { savedFile } from "../../lib/setting-files";
+import { scheduleInWords, settingInWords } from "../../lib/setting-words";
 
 /**
  * One of the settings' tables, in the interface's language.
@@ -167,6 +168,49 @@ export function saidWithUnit(setting: Setting, value: unknown, said: string): st
   const unit = unitOf(setting);
   if (setting.type !== "number" || typeof value !== "number" || unit === null || unit === words("units").ratio) return said;
   return `${said} ${unit}`;
+}
+
+/**
+ * The table that words a setting's closed values, by its key.
+ *
+ * @param key The setting's key.
+ * @returns The table's name under `settings.structure.values`, or null for a value that has no word.
+ */
+function valueTable(key: string): string | null {
+  // A CATEGORY READ BY ITS IDENTIFIER (« movies_animation ») where the disks' panel says « Films d'animation »
+  // (preprod reading, 2026-12-27): one thing, one name.
+  if (key.startsWith("genre_mapping.") || key === "anime_rule.maps_to") return "categories";
+  return nameOf(key) === "applies_to" ? "applies_to" : null;
+}
+
+/**
+ * One value a setting takes, in the interface's word for it.
+ *
+ * @param key The setting's key.
+ * @param value The value as the file writes it.
+ * @returns Its word, or the value when nobody worded it.
+ */
+export function valueWord(key: string, value: unknown): unknown {
+  const table = typeof value === "string" ? valueTable(key) : null;
+  return table === null ? value : i18next.t(`settings.structure.values.${table}.${value as string}`, { defaultValue: value as string });
+}
+
+/**
+ * What a setting holds, in the interface's words: one writer for its row, the search and its panel.
+ *
+ * AN EMPTIED SCHEDULE IS NOT « NO SCHEDULE »: the job follows its default, which is said, « non défini » read as a
+ * job that would run no more (preprod reading, 2026-12-27).
+ *
+ * @param setting The setting.
+ * @param value The value to say: the pending edit, or the file's.
+ * @param whole Whether a list names every member.
+ * @returns The words.
+ */
+export function settingSaid(setting: Setting, value: unknown, whole = false): string {
+  if (setting.type === "schedule" && setting.fallback !== undefined && (value === null || value === undefined || value === "")) {
+    return i18next.t("settingValue.defaultSchedule", { words: scheduleInWords(setting.fallback) });
+  }
+  return settingInWords(setting.type, valueWord(setting.key, value), setting.precision, whole);
 }
 
 /**

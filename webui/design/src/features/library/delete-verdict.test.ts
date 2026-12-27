@@ -30,7 +30,7 @@ vi.mock("../../lib/query-client", () => ({
     ensureQueryData: async () => undefined,
     fetchQuery: async ({ queryKey }: { queryKey: string[] }) => {
       // THE FILES READ is not under test: it answers one video, measured whole.
-      if (queryKey[0] === "/api/v1/media") return { videos: [{ name: "film.mkv", sizeBytes: 4_000_000_000 }], sideFiles: 2, sideBytes: 10, unread: 0 };
+      if (queryKey[0] === "/api/v1/media") return { videos: [{ name: "film.mkv", sizeBytes: 4_000_000_000 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 2, sideBytes: 10, unread: 0 };
       if (queryKey[0] !== PREVIEW || preview === undefined) throw new Error("the read failed");
       return { media: preview };
     },

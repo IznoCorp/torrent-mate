@@ -101,6 +101,13 @@
     background: oklch(0.93 0.002 286);
   }
   /* login:socle:end */
+
+  /* A WORD WIDER THAN ITS LINE BREAKS INSIDE IT, wherever it is drawn: a release name holds no space, and one drawn
+     by a line nobody thought of ran off the phone's edge. Only a word that does not fit: an ordinary one never breaks,
+     and a control keeps the width its words ask. */
+  body {
+    overflow-wrap: break-word;
+  }
   /* THE DESKTOP'S THREE MEASURES (the desktop milestone, DECIDED 1–2). The menu's width when it is
      pinned beside the content, open or collapsed to its icons (`data-rail`, written by
      `app/rail.ts` and by the envelope's pre-paint script); the reading column's cap. Read only

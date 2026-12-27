@@ -69,6 +69,24 @@ export function rememberedSort(): { sortKey: string; sortReversed: boolean } {
 }
 
 /**
+ * The order the lens in force asks its listing in.
+ *
+ * « RÉCENTS » IS ALWAYS THE LAST ADDED FIRST, whatever « Médias » is sorted by: the lens draws no sort control, so
+ * the A to Z chosen beside it reordered it without a word and it no longer showed what is recent (preprod reading,
+ * 2026-12-27). The list, its pill's count and its panel read the order here, so they ask one same listing.
+ *
+ * @param state The store's lens and its two sort fields.
+ * @returns The sort key and whether it is reversed.
+ */
+export function listingOrder(state: Record<string, unknown>): {
+  sort: string;
+  reversed: boolean;
+} {
+  if (state.libLens === "rec") return { sort: SORT_KEYS[0], reversed: false };
+  return { sort: String(state.sortKey ?? ""), reversed: Boolean(state.sortReversed) };
+}
+
+/**
  * What each way of sorting is CALLED, both directions.
  *
  * Returns:

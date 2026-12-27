@@ -8,6 +8,7 @@ from pathlib import Path
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
+    INDEX_ONLY_DETAIL,
     INTENT_PREFIX,
     NOTHING_DESTROYED_PREFIX,
     OP_DELETE,
@@ -165,6 +166,31 @@ def test_a_later_failure_does_not_close_an_earlier_abandoned_intent(tmp_path: Pa
 
     assert total == 1
     assert [r.path for r in rows] == ["/disk/Show"]
+
+
+def test_one_deletion_is_one_line_when_its_index_record_was_journaled_too(tmp_path: Path) -> None:
+    """Metropolis, deleted once, read as two: its folder, then its index record in the same second."""
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_DELETE, path="/disk/Metropolis (1927)", actor="web:one", detail="x")
+    record_destruction(db_path, op=OP_DELETE, path="index:media_item/8", actor="web:one")
+
+    total, rows = read_page(db_path, limit=10, offset=0)
+
+    assert (total, [row.path for row in rows]) == (1, ["/disk/Metropolis (1927)"])
+
+
+def test_an_index_record_removed_alone_keeps_its_line(tmp_path: Path) -> None:
+    """A record whose folder was already gone is a deletion of its own, whatever was deleted just before it."""
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_DELETE, path="/disk/Metropolis (1927)", actor="web:one", detail="x")
+    record_destruction(db_path, op=OP_DELETE, path="index:media_item/9", actor="web:one", detail=INDEX_ONLY_DETAIL)
+    record_destruction(db_path, op=OP_DELETE, path="/disk/Other", actor="web:one", detail="x")
+    record_destruction(db_path, op=OP_DELETE, path="index:media_item/10", actor="maintenance")
+
+    total, rows = read_page(db_path, limit=10, offset=0)
+
+    assert total == 4
+    assert [row.removed for row in rows] == ["index", None, "index", None]
 
 
 def test_journal_unreachable_when_it_cannot_be_written(tmp_path: Path) -> None:

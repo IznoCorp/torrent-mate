@@ -39,6 +39,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.indexer.destructive_journal import DOWNLOAD_DETAIL, record_destruction
 from personalscraper.lock import dispatch_disk_lock
 
 _GIB = 1024**3
@@ -1129,6 +1130,33 @@ def test_an_index_row_of_the_journal_is_titled_by_the_tombstone_of_its_medium(
     rows = _reads(config, store, clock).deletion_journal().rows
 
     assert [(row.title, row.kind) for row in rows] == [("Metropolis", "movie"), (None, None)]
+
+
+def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A download gone with its torrent read as the film gone: each deletion says what it removed, and where."""
+    disk = config.disks[0].path
+    for path, actor, detail in (
+        ("/downloads/complete/Film.2020.1080p-GRP.mkv", "web:account-1", f"{DOWNLOAD_DETAIL}Film.2020.1080p-GRP.mkv"),
+        ("/downloads/complete/Purged", "preprod-purge", None),
+        (str(disk / "films" / "Dr. Some Film (2020)"), "web:account-1", "x"),
+        (str(disk / "films" / "Other (2021)" / "Other.nfo"), "maintenance", "x"),
+        ("index:media_item/9", "maintenance", None),
+        ("/staging/leftover", "clean", "x"),
+    ):
+        record_destruction(config.app_db_path, op="delete", path=path, actor=actor, detail=detail)
+    record_destruction(config.app_db_path, op="move", path=str(disk / "films" / "A"), actor="maintenance")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.removed for row in reversed(rows)] == [
+        "download",
+        "download",
+        "library-folder",
+        "library-file",
+        "index",
+        "work",
+        None,
+    ]
 
 
 def _file(config: Config, release: int, folder: int, name: str, *, deleted_at: int | None = None) -> None:

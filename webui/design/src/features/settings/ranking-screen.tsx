@@ -33,7 +33,7 @@ import {
   screen, screenBar, scrollport,
 } from "../../ui/variants";
 import { configurationStatusQuery, writeConfigurationFile } from "./queries";
-import { rankingCriterion, readAgainAction, weightInput } from "./variants";
+import { rankingCriterion, readAgainAction, weightField, weightInput } from "./variants";
 import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
 import { SETTINGS_STATE } from "./state";
 
@@ -222,16 +222,20 @@ export function RankingScreen(): ReactElement {
                   <span className={factName()}>{criterionName(criterion.field)}</span>
                   <span className={factDetail()} data-part="ranking/scoring">{scoring(criterion, t)}</span>
                 </span>
-                <input className={weightInput()} data-part="ranking/weight" type="number" inputMode="decimal"
-                  value={typed[criterion.field] ?? String(criterion.weight)}
-                  aria-label={t("screens.ranking.weightLabel", { field: criterionName(criterion.field) })}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    if (Object.keys(typed).length === 0 && file !== undefined) {
-                      SETTINGS_STATE.digests.set(file.name, file.digest);
-                    }
-                    setTyped({ ...typed, [criterion.field]: value });
-                  }} />
+                {/* THE BOX SAYS WHAT IT HOLDS: « 4 » alone beside a criterion named nothing. */}
+                <label className={weightField()}>
+                  <span data-part="ranking/weight-label">{t("settings.structure.keys.weight")}</span>
+                  <input className={weightInput()} data-part="ranking/weight" type="number" inputMode="decimal"
+                    value={typed[criterion.field] ?? String(criterion.weight)}
+                    aria-label={t("screens.ranking.weightLabel", { field: criterionName(criterion.field) })}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      if (Object.keys(typed).length === 0 && file !== undefined) {
+                        SETTINGS_STATE.digests.set(file.name, file.digest);
+                      }
+                      setTyped({ ...typed, [criterion.field]: value });
+                    }} />
+                </label>
               </li>
             ))}
           </ol>

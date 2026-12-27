@@ -146,6 +146,10 @@ export function refusalOf(setting: Setting, text: string): TextRefusal | null {
   if (setting.type === "duration") return validDuration(text) ? null : { key: "settings.field.durationRefused" };
   // THE SERVER READS « ~ » AS A FOLDER'S NAME, never as the home: it is a relative path too.
   if (setting.type === "path") return setting.absolute === true && !text.trim().startsWith("/") ? { key: "settings.field.pathRelative" } : null;
+  // A VALUE THE CATALOGUE CLOSES takes no other; the one the file holds already is no change.
+  if (setting.type === "text" && setting.choices !== undefined && text !== setting.raw && !setting.choices.includes(text)) {
+    return { key: "settings.field.notAnOption", values: { value: text, choices: setting.choices.join(", ") } };
+  }
   if (setting.type !== "number") return null;
   const number = Number(text);
   return Number.isNaN(number) ? null : numberRefusal(setting, number);

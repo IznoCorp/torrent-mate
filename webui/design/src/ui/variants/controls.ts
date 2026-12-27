@@ -248,8 +248,8 @@ export const optionLabel = cva(
     "[&_small]:text-2 [&_small]:font-normal [&_small]:text-muted-foreground [&_small]:mt-1",
 );
 
-/** What kind of choice a group is. */
-export const optionKind = cva("optkind text-2 text-muted-foreground mt-0 mx-0 mb-3");
+/** What kind of choice a group is; also a line that names a release, a token with no space, so it wraps inside it. */
+export const optionKind = cva("optkind text-2 text-muted-foreground mt-0 mx-0 mb-3 [overflow-wrap:anywhere]");
 
 /** A hint under a quality setting. */
 export const qualityHint = cva("qhint text-2 text-muted-foreground leading-[1.45]");

@@ -50,6 +50,20 @@ describe("a journal row's sentence", () => {
   });
 });
 
+// Preprod reading, 2026-12-27: « Mandibules (2020) … .mkv — supprimé » was the download gone with its torrent, the
+// film still in the library.
+describe("a deletion's line", () => {
+  it.each([
+    ["download", "téléchargement supprimé avec son torrent, la médiathèque n'a rien perdu"], // french-ok: rendered
+    ["library-folder", "dossier supprimé de la médiathèque"], // french-ok: rendered
+    ["library-file", "fichier supprimé de la médiathèque"], // french-ok: rendered
+    ["index", "fiche retirée de l'index, son dossier n'était déjà plus là"], // french-ok: rendered
+    ["work", "élément de travail supprimé, hors de la médiathèque"], // french-ok: rendered
+  ])("says what was deleted: %s", (removed, said) => {
+    expect(journalRow(row({ op: "delete", kind: "movie", removed })).secondaryLine).toBe(`${said} · depuis l'interface`); // french-ok: rendered
+  });
+});
+
 // Journeys of 2026-12-25: a line's title comes from the live index, so every past line of a medium deleted since
 // has none — and was named by its path's last segment, a sidecar's file name.
 describe("a journal row about a medium the index no longer holds", () => {

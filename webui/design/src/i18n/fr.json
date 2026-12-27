@@ -345,7 +345,7 @@
       "add": "Ajouter",
       "newItemAria": "Nouvelle valeur",
       "newItemPlaceholder": "Saisir la valeur à ajouter",
-      "undefinedPlaceholder": "non défini",
+      "undefinedPlaceholder": "aucune valeur",
       "durationFormat": "un nombre et son unité : s, m, h, d (jours) ou w (semaines) — « 72h »",
       "durationRefused": "Cette durée n'est pas lisible : elle s'écrit en un nombre entier suivi de son unité, sans espace — s, m, h, d (jours) ou w (semaines) —, « 72h » pour 72 heures. Rien n'a été retenu.",
       "numberBelow": "Cette valeur ne peut pas être inférieure à {{minimum}}. Rien n'a été retenu.",
@@ -387,10 +387,12 @@
         "code": "Code cron",
         "meaning": "Passage : {{words}}.",
         "unread": "Ce code ne donne pas encore un passage.",
-        "unset": "Aucun passage n'est réglé : choisissez une heure."
+        "unset": "Aucun passage n'est réglé : choisissez une heure.",
+        "unsetDefault": "Aucun horaire choisi : l'horaire par défaut s'applique, {{words}}."
       },
       "notAChoice": "« {{value}} » n'est pas un nom que cette liste accepte. Noms possibles : {{choices}}. Rien n'a été ajouté.",
-      "noChoice": "« {{value}} » n'a pas été ajouté : aucune valeur n'est possible pour cette liste tant que rien n'est configuré."
+      "noChoice": "« {{value}} » n'a pas été ajouté : aucune valeur n'est possible pour cette liste tant que rien n'est configuré.",
+      "notAnOption": "« {{value}} » n'est pas une valeur que ce réglage accepte. Valeurs possibles : {{choices}}. Rien n'a été retenu."
     },
     "topics": {
       "rangement": {
@@ -480,7 +482,7 @@
       "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
       "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
-      "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF (audio français, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH et FRENCH compris), VOSTFR (sous-titres français), VO (version originale).",
+      "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF, piste française (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH) ; VOSTFR, sous-titres français ; VO, version originale.",
       "acquire.max_release_size_gb": "Aucune release plus lourde n'est prise, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées. Vide : aucune limite.",
       "acquire.freeleech_only_trackers": "Sur ces trackers, seule une release que le tracker annonce en freeleech est prise, par le moteur comme à la main. Si le tracker ne dit rien, la release est refusée. Écrivez le nom du tracker tel qu'il figure dans la configuration, par exemple c411. Vide : aucun tracker n'est limité.",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
@@ -578,6 +580,11 @@
           "audio": "audio",
           "app": "application",
           "other": "autre"
+        },
+        "applies_to": {
+          "movie": "Films",
+          "tv": "Séries",
+          "both": "Films et séries"
         }
       }
     }
@@ -649,7 +656,7 @@
       "floorGuidance": "Sur ce tracker, un torrent est libéré dès que sa durée de partage minimale est atteinte, ou dès que son ratio dépasse le plancher d'une marge : le premier des deux. Le ratio exact qui le libère est dit sur le panneau de chaque torrent.",
       "floorGuidanceFigure": "Sur ce tracker, un torrent est libéré dès que sa durée de partage minimale est atteinte, ou dès que son ratio atteint {{ratio}} (le plancher plus la marge) : le premier des deux.",
       "timeOnlyGuidance": "Sur ce tracker, seule la durée de partage libère un torrent : aucun ratio ne le libère avant.",
-      "policyUnset": "Aucune politique réglée pour ce tracker.",
+      "policyUnset": "Aucune durée de partage n'est renseignée pour ce tracker : TorrentMate ne peut pas dire quand un torrent y est libéré.",
       "policyErrorSubject": "la politique de ce tracker",
       "seeTorrents": "Voir les torrents",
       "disabledByOperator": "Désactivé",
@@ -1130,7 +1137,7 @@
       "save": "Enregistrer",
       "saving": "Enregistrement…",
       "audioOptions": {
-        "VF": "Piste française (VF, VFF, VFQ, TRUEFRENCH)",
+        "VF": "Piste française (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH)",
         "VOSTFR": "Sous-titres français",
         "VO": "Version originale"
       },
@@ -1825,11 +1832,11 @@
       "incompleteSubNoYearOne": "Il manque {{count}} épisode",
       "incompleteSubNoYearMany": "Il manque {{count}} épisodes",
       "incompleteChip": "Incomplet",
-      "recentTitle": "Vu par l'index pour la première fois",
-      "recentNoteLead": "Libellé honnête.",
+      "recentTitle": "Ajoutés récemment",
+      "recentNoteLead": "Date d'ajout.",
       "recentNoteMiddle": " La base ne connaît pas la date d'arrivée sur le disque, seulement celle où ",
       "recentNoteEmphasis": "l'index a vu le média pour la première fois",
-      "recentNoteEnd": ". C'est donc ce que la page dit — §13 : aucun état affiché n'est une approximation muette.",
+      "recentNoteEnd": " : les titres sont rangés d'après elle, le dernier ajouté en premier.",
       "select": "Sélectionner",
       "mediaNoteLead": "Page entièrement neuve.",
       "mediaNoteMiddle": " Aucune route ne listait ce que vous possédez : la fiche ",
@@ -2649,6 +2656,13 @@
         "instance": {
           "forbidden_write": "Cette instance interdit de la lancer, pour tous les comptes."
         }
+      },
+      "removed": {
+        "download": "téléchargement supprimé avec son torrent, la médiathèque n'a rien perdu",
+        "library-folder": "dossier supprimé de la médiathèque",
+        "library-file": "fichier supprimé de la médiathèque",
+        "index": "fiche retirée de l'index, son dossier n'était déjà plus là",
+        "work": "élément de travail supprimé, hors de la médiathèque"
       }
     },
     "settings": {
@@ -3325,7 +3339,7 @@
     "inactive_feminine": "inactive"
   },
   "settingValue": {
-    "undefined": "non défini",
+    "undefined": "aucune valeur",
     "none": "aucun",
     "entries_one": "{{count}} entrée",
     "entries_other": "{{count}} entrées",
@@ -3368,7 +3382,8 @@
       "w_one": "{{count}} semaine",
       "w_other": "{{count}} semaines"
     },
-    "firstOfMonth": "1er"
+    "firstOfMonth": "1er",
+    "defaultSchedule": "horaire par défaut ({{words}})"
   },
   "connection": {
     "since": "Les informations affichées datent de {{time}}.",
@@ -3701,11 +3716,12 @@
       "conflictToast": "Non enregistré — {{files}} a changé sur le disque pendant que vous l'éditiez.",
       "restartToast": "Redémarrage nécessaire pour en tenir compte.",
       "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente.",
-      "namedIn": "{{settings}}, dans {{file}}"
+      "namedIn": "{{settings}}, dans {{file}}",
+      "rankingElsewhere": "Les critères et leurs poids se règlent sur l'écran « Classement des releases »."
     },
     "sort": {
       "title": "Trier la médiathèque",
-      "note": "Le tri est une préférence, pas un emplacement : il reste sur cet appareil et n'entre pas dans l'adresse.",
+      "note": "Votre choix est gardé sur cet appareil. L'onglet « Récents » reste toujours rangé par date d'ajout.",
       "ways": {
         "recent": {
           "normal": "Ajout récent",
@@ -3879,9 +3895,9 @@
         "videoFiles": "Fichiers vidéo",
         "videoFilesValue": "{{files}} · {{size}}",
         "unread": "non mesuré",
-        "metadata": "Métadonnées (NFO, affiches, fanart)",
-        "metadataValueOne": "{{count}} fichier",
-        "metadataValue": "{{count}} fichiers",
+        "metadata": "Autres fichiers (NFO, affiches, sous-titres)",
+        "metadataValueOne": "{{count}} fichier · {{size}}",
+        "metadataValue": "{{count}} fichiers · {{size}}",
         "libraryRows": "Lignes de la médiathèque",
         "itemOne": "{{count}} entrée",
         "itemMany": "{{count}} entrées",
@@ -3922,7 +3938,10 @@
         "foldersGoing": "Ce qui serait supprimé de « {{title}} » :",
         "leftHeading": "Supprimé, sauf ce qui est un autre média",
         "keptSeparator": " — ",
-        "keptText": "Ce qui est gardé reste entier : ses fichiers, sa ligne de la médiathèque et son entrée Plex."
+        "keptText": "Ce qui est gardé reste entier : ses fichiers, sa ligne de la médiathèque et son entrée Plex.",
+        "trailer": "Bande-annonce",
+        "trailers": "Bandes-annonces",
+        "diskTotal": "Total supprimé des disques"
       },
       "deletedOne": "{{count}} média supprimé.",
       "deletedMany": "{{count}} médias supprimés.",
@@ -4117,8 +4136,8 @@
         "deleteFiles": "Supprimer aussi les fichiers téléchargés",
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
         "obligation": "Obligation en cours sur {{tracker}}.",
-        "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
-        "obligationReachedBody": " Échéance atteinte, vérification au prochain relevé : la retirer maintenant la clôt sans cette vérification.",
+        "obligationBody": " Retirer le torrent maintenant la clôt avant qu'elle soit remplie.",
+        "obligationReachedBody": " Échéance atteinte, vérification au prochain relevé : retirer le torrent maintenant la clôt sans cette vérification.",
         "obligationUnwritten": "Règles de partage de {{tracker}} non renseignées.",
         "obligationUnwrittenBody": " TorrentMate ne sait donc pas si ce torrent doit encore être partagé. Le retirer arrête son partage, sans pouvoir dire si l'obligation était remplie.",
         "confirm": "Retirer",
