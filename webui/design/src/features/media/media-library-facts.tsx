@@ -1,7 +1,7 @@
 // What the library holds of a medium: not owned, a film owned, or a series
 // with its seasons, aired and owned counts and completeness — and the season
 // list beneath.
-import type { AcquisitionStanding } from "./film-acquisition";
+import type { AcquisitionStanding } from "../../lib/film-request";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { MediaSeasons } from "./queries";
 import type { ReactNode } from "react";
@@ -47,7 +47,6 @@ export function MediaLibraryFacts({
   ownershipKnown,
   inFlight,
   acquiring = false,
-  acquisitionLeft = false,
   requestStanding = null,
   releaseFreeleech = null,
   followed,
@@ -101,11 +100,6 @@ export function MediaLibraryFacts({
    * block then says so under « non », which alone read as « nothing is happening ».
    */
   acquiring?: boolean;
-  /**
-   * Whether that acquisition's download is complete and will never be filed as it stands (its torrent kept
-   * for seeding only, or not this instance's): « en cours » would promise an arrival nothing will bring.
-   */
-  acquisitionLeft?: boolean;
   /** Where the film's request stands (`acquisitionStanding`): « en cours » is said only of one that moves. */
   requestStanding?: AcquisitionStanding | null;
   /**
@@ -210,9 +204,7 @@ export function MediaLibraryFacts({
               <div className={keyValueRow()} data-part="key-value" data-line="acquisition">
                 <span>{t("screens.media.acquisition")}</span>
                 <span>
-                  {acquisitionLeft
-                    ? <Chip tone="warning" label={t("screens.media.acquisitionNotFiled")} />
-                    : <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />}
+                  <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />
                 </span>
               </div>
             ) : null}

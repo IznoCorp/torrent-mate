@@ -985,6 +985,7 @@
       "acquisitionToHandle": "à traiter",
       "seeRequest": "Voir la demande",
       "acquisitionInFlight": "en cours",
+      "acquisitionTakenInstead": "téléchargé : {{taken}}, un autre film",
       "releaseFreeleech": "Freeleech à la prise",
       "releaseFreeleechYes": "oui, annoncé par le tracker",
       "releaseFreeleechNo": "non",
@@ -1234,6 +1235,7 @@
         "addKept": "Ajout en attente d'envoi",
         "followKept": "Suivi en attente d'envoi"
       },
+      "alreadyRequested": "Déjà demandé",
       "alreadyFollowed": "Déjà suivi",
       "idChoice_one": "L'identifiant {{prov}} « {{typed}} » désigne un seul média : vérifiez que c'est le bon.",
       "idChoice_other": "L'identifiant {{prov}} « {{typed}} » désigne {{count}} médias : choisissez le bon.",
@@ -1273,6 +1275,9 @@
       "notMedia": "Ce n'est pas un média",
       "note2Title": "Laisser tel quel n'est pas ignorer.",
       "note2Body": "C'est « plus tard » : le dossier reste sur la machine, mis de côté, replié en fin d'« À traiter » — hors de son compte, jamais oublié. Vous le reprenez de là quand vous voulez.",
+      "settledHere": "Ce dossier est déjà réglé : il n'attend plus de réponse.",
+      "settledCorrect": "Le média se retrouve par sa fiche : c'est de là que l'identité se corrige.",
+      "settledSheet": "Voir la fiche",
       "settledHeading": "Réglées récemment",
       "settledHint": "Ce qui a déjà été tranché, pour ne pas répondre deux fois — et pour retrouver ce qu'on avait choisi.",
       "reason": {
@@ -3109,6 +3114,7 @@
     },
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
+      "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -3455,6 +3461,10 @@
     "railExpand": "Déployer le menu",
     "appearanceGroup": "Apparence",
     "appearanceLabel": "Thème",
+    "followRemoved": "Ce média n’est plus suivi : son suivi a été retiré. Pour le suivre de nouveau, ajoutez-le depuis Acquisition.",
+    "followEndedHeld": "Ce média n’est plus suivi : votre médiathèque le contient.",
+    "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
+    "followEnded": "Ce média n’est plus suivi.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",
@@ -3785,6 +3795,9 @@
     "add": {
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
+      "ownedShow": "Cette série est déjà dans votre médiathèque. La suivre cherche les épisodes qui manquent et ceux à venir.",
+      "ownedShowFollowed": "Cette série est déjà dans votre médiathèque.",
+      "requested": "Ce film est déjà demandé. Acquisition : {{standing}}.",
       "ownedFilm": "Ce film est déjà dans votre médiathèque.",
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
@@ -4334,6 +4347,11 @@
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
+    "about": {
+      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
+      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
+      "leaves": "Un titre quitte la liste quand vous le suivez, quand il arrive dans la médiathèque, ou quand vous touchez « Pas intéressé »."
+    },
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
     "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
@@ -4588,7 +4606,8 @@
     "follow": {
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier.",
-      "paused": "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher."
+      "paused": "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher.",
+      "not_released": "Ce film n'est pas encore sorti : aucune release ne peut exister, aucune recherche n'a été lancée. Il sera cherché dès sa sortie."
     },
     "replacement": {
       "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",

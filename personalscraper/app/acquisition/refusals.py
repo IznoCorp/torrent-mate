@@ -189,6 +189,22 @@ def refuse_paused(key: AcquisitionKey) -> AppConflict:
     )
 
 
+def refuse_not_released(key: AcquisitionKey) -> AppConflict:
+    """A search asked of a film that is not out: what a tracker names after it is another film.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 follow.not_released`` refusal.
+    """
+    return AppConflict(
+        "The film is not out: no release of it can exist yet.",
+        code=RefusalCode.FOLLOW_NOT_RELEASED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
 def refuse_nothing_sought(key: AcquisitionKey) -> AppConflict:
     """A search asked of a follow none of whose asks waits on a search.
 

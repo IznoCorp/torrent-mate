@@ -395,6 +395,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
       ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // THE RELEASE NAMED ABOVE IS ANOTHER FILM'S: said before any rung reads as this one's.
+      ...(own?.takenInstead === undefined ? [] : [{
+        type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
+      }]),
       // WHAT THE RELEASE NAMED ABOVE COST IN RATIO, fixed when it was taken.
       ...(own?.releaseCost === undefined ? [] : [{
         type: "note" as const, text: translate("panels.journey.releaseCost", { cost: costInWords(own.releaseCost) }),

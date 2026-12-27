@@ -5,7 +5,7 @@
 // counting the page read « 0 série et 20 films » over hundreds of each), less
 // what this reading rejected; no totals, no number.
 // The header draws it beside the view switch, wrapping where the room is short;
-// a tap opens this panel with the sentence.
+// a tap opens this panel, which says what the sentence cannot: where these titles come from and how one leaves.
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { store } from "../../lib/store-access";
@@ -42,14 +42,20 @@ export function headerSentence(read: Schemas["SuggestionPage"] | undefined, reje
  * @returns The descriptor, or null while nothing is read.
  */
 function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
-  const sentence = headerSentence(
-    cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey),
-    store.read().state.sugGone as Set<number>,
-  );
+  const read = cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey);
+  const sentence = headerSentence(read, store.read().state.sugGone as Set<number>);
   if (sentence === undefined) return null;
+  const source = read?.source;
+  const from = source == null
+    ? i18next.t("discover.about.from")
+    : i18next.t("discover.about.fromSource", { provider: i18next.t(`settings.labels.${source}`, { defaultValue: source }) });
   return {
     title: i18next.t("screens.acquisition.headerTitle"),
-    blocs: [{ type: "note", text: sentence }],
+    blocs: [
+      { type: "note", text: sentence },
+      { type: "note", text: from },
+      { type: "note", text: i18next.t("discover.about.leaves") },
+    ],
   };
 }
 

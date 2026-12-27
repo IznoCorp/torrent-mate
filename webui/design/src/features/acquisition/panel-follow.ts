@@ -298,6 +298,10 @@ function followPanel(
       // « Voir pourquoi elle n'est pas rangée » opens this panel, which owes the reason it promises.
       ...(facts.triageWait == null ? []
         : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${facts.triageWait}`) }]),
+      // ANOTHER FILM THAN THE ONE ASKED FOR WAS TAKEN: its card's own sentence, before any act.
+      ...(facts.acquisitionCard?.takenInstead === undefined ? [] : [{
+        type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: facts.acquisitionCard.takenInstead }),
+      }]),
       ...facts.failures.map((text) => ({ type: "note" as const, text })),
       primary.length ? { type: "actions", actions: primary } : null,
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,

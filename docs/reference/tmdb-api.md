@@ -1721,7 +1721,9 @@ for each card of a Trakt-fed deck (TMDB's own recommendations already carry
 both), within `--max-details` calls a run (default 1000); the deck's read makes
 no call. It raises on every failure, a 404 included: the refresh takes a 404 as
 an answer (the provider's title stays, the card is not asked again) and any other
-failure as « ask again next run » (`suggestion.details_at` left NULL, migration 045).
+failure as « ask again next run » (`suggestion.details_at` left NULL, migration 045). A show TVDB
+knows then takes the title `TVDBClient.get_series()` answers, the one its sheet carries
+(migration 056 asked the shows already stored again).
 
 ### TransportPolicy
 

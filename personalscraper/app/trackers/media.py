@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.acquire.film_release import other_film_taken
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["composed_title", "follow_title", "ids_of", "say_library_titles", "wanted_by_hash"]
+__all__ = ["composed_title", "follow_title", "ids_of", "say_library_titles", "taken_instead", "wanted_by_hash"]
 
 #: The titles the library says, given by the composition; ``None`` until then (a follow reads its own title).
 _library_titles: OneTitle | None = None
@@ -86,6 +87,28 @@ def follow_title(store: AcquireStore, followed_id: int | None) -> str | None:
     return _library_titles.book().of(follow.media_ref, follow.kind, follow.title)
 
 
+def taken_instead(store: AcquireStore, wanted: WantedItem | None) -> str | None:
+    """Name the film a grabbed torrent carries when it is not the one it was grabbed for.
+
+    A torrent is named by what it holds: « Avatar » of 2009, taken for « Avatar 5 », is not said to be « Avatar 5 ».
+
+    Args:
+        store: The open store.
+        wanted: The acquisition that grabbed the torrent, if any.
+
+    Returns:
+        What its release names, or ``None`` when it contradicts nothing.
+    """
+    if wanted is None or wanted.kind != "movie" or wanted.grabbed_hash is None:
+        return None
+    provenance = store.provenance.by_hash(wanted.grabbed_hash)
+    if provenance is None:
+        return None
+    return other_film_taken(
+        provenance.release_name, store.follow.get(wanted.followed_id), store.follow.card(wanted.followed_id)
+    )
+
+
 def composed_title(store: AcquireStore, wanted: WantedItem | None, dispatched_path: str | None) -> str | None:
     """Compose an obligation's title.
 
@@ -100,6 +123,8 @@ def composed_title(store: AcquireStore, wanted: WantedItem | None, dispatched_pa
     Returns:
         The title, or ``None`` when neither names one.
     """
+    if (other := taken_instead(store, wanted)) is not None:
+        return other
     title = follow_title(store, wanted.followed_id) if wanted is not None else None
     if wanted is not None and title is not None:
         if wanted.season is not None and wanted.episode is not None:

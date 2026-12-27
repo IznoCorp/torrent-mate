@@ -2557,7 +2557,7 @@
             }
           },
           "409": {
-            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.ambiguous` when two rows hold the key",
+            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `follow.ambiguous` when two rows hold the key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9891,6 +9891,10 @@
             ],
             "description": "the release this acquisition follows — the name its torrent carries, a season's pack for a whole season's recovery, an episode's own for an episode; null until one is taken, and then no release is named. The engine holds it on the wanted row's grab and does not serve it on the card yet: demand SR4 (a journey per acquisition, with the release it followed)."
           },
+          "takenInstead": {
+            "type": "string",
+            "description": "what that release names, with its year, when it is another film than the one asked for (« Avatar (2009) » taken for « Avatar 5 »): the card says what was downloaded; left out when the release contradicts nothing"
+          },
           "releaseCost": {
             "$ref": "#/components/schemas/RatioCost",
             "description": "what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it"
@@ -11582,7 +11586,7 @@
             "type": "integer"
           },
           "via": {
-            "$ref": "#/components/schemas/DecisionRoute"
+            "$ref": "#/components/schemas/DecisionOrigin"
           },
           "poster": {
             "type": [
@@ -12389,6 +12393,15 @@
           "superseded"
         ],
         "description": "Where a decision has got to. The engine keys its French labels by these same tokens (`DECISION_STATE`, classified `interface` — the labels belong to the interface, the tokens to this contract)."
+      },
+      "DecisionOrigin": {
+        "type": "string",
+        "enum": [
+          "pick",
+          "search_override",
+          "auto_match"
+        ],
+        "description": "how a decision's choice was reached: one of a person's two routes (`DecisionRoute`), or the engine's own clean match, which nobody picked"
       },
       "DecisionRoute": {
         "type": "string",
@@ -16312,6 +16325,7 @@
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",
+          "follow.not_released",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

@@ -262,7 +262,7 @@ class TestFullAcquisitionChain:
         wrong-year film, independent of the grab path.
         """
         bus = EventBus()
-        fid = _follow_movie(store, title="Wicker", year=2026, tmdb_id=1195803)
+        fid = _follow_movie(store, title="Wicker", year=2023, tmdb_id=1195803)
         _detect(store, bus)
 
         adder = MagicMock(spec=TorrentAdder)

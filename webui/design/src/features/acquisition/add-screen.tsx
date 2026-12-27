@@ -66,6 +66,7 @@ import { askedIdRead, BY_PARAMETER } from "./by-id-search";
 import { ByIdentifier } from "./by-identifier";
 import { resultCard } from "./result-card";
 import { useFollows } from "./queries";
+import { currentWorld, useAcquisitionQueue } from "../../lib/queue";
 import { addedCount, beginVisit, setVisitMode } from "./add-visit";
 import { hearQuery, openTypedQuery, pausedSearch, typeInto } from "./typed-query";
 
@@ -118,6 +119,8 @@ export function AddScreen() {
   const { t } = useTranslation();
   // A MEDIUM ALREADY FOLLOWED IS SAID ON ITS CARD, by the follows held.
   const { data: follows } = useFollows();
+  // AND ONE ALREADY ASKED FOR, by the queue (`requested-already.ts` reads it): held here, and drawn again when it moves.
+  useAcquisitionQueue(currentWorld());
 
   // Always invoked from INSIDE this screen — search() runs only while
   // AddScreen is mounted, which means the address already reads `/add`.

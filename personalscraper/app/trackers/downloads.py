@@ -25,7 +25,7 @@ from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
-from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
+from personalscraper.app.trackers.media import follow_title, ids_of, taken_instead, wanted_by_hash
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -597,6 +597,17 @@ class DownloadsRead:
             What is known of it.
         """
         tunnel = self._tunnels.by_hash(item.hash.lower())
+        if (other := taken_instead(store, wanted)) is not None:
+            # NAMED BY WHAT IT HOLDS, with neither the ids nor the poster of the film it was asked for.
+            return _Medium(
+                title=other,
+                kind="movie",
+                season=None,
+                episode=None,
+                ids=None,
+                poster=None,
+                folder=_folder_of(store, item.hash.lower(), tunnel),
+            )
         followed_id = wanted.followed_id if wanted is not None else tunnel.followed_id if tunnel else None
         title = follow_title(store, followed_id) or item.name
         card = store.follow.card(followed_id) if followed_id is not None else None

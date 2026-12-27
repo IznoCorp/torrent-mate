@@ -985,6 +985,7 @@
       "acquisitionToHandle": "to handle",
       "seeRequest": "See the request",
       "acquisitionInFlight": "in progress",
+      "acquisitionTakenInstead": "downloaded: {{taken}}, another film",
       "releaseFreeleech": "Freeleech at grab",
       "releaseFreeleechYes": "yes, stated by the tracker",
       "releaseFreeleechNo": "no",
@@ -1234,6 +1235,7 @@
         "addKept": "Add waiting to be sent",
         "followKept": "Follow waiting to be sent"
       },
+      "alreadyRequested": "Already requested",
       "alreadyFollowed": "Already followed",
       "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",
       "idChoice_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the right one.",
@@ -1273,6 +1275,9 @@
       "notMedia": "This is not a title",
       "note2Title": "Leaving as is does not mean ignoring.",
       "note2Body": "It means “later”: the folder stays on the machine, set aside, folded at the end of “To handle” — out of its count, never forgotten. You pick it up from there whenever you want.",
+      "settledHere": "This folder is already settled: it is no longer waiting for an answer.",
+      "settledCorrect": "The medium is reached through its sheet: that is where its identity is corrected.",
+      "settledSheet": "See the sheet",
       "settledHeading": "Recently settled",
       "settledHint": "What has already been decided, so you do not answer twice — and so you can find what you chose.",
       "reason": {
@@ -3109,6 +3114,7 @@
     },
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
+      "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -3455,6 +3461,10 @@
     "railExpand": "Expand the menu",
     "appearanceGroup": "Appearance",
     "appearanceLabel": "Theme",
+    "followRemoved": "This medium is no longer followed: its follow was removed. To follow it again, add it from Acquisition.",
+    "followEndedHeld": "This medium is no longer followed: your library holds it.",
+    "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
+    "followEnded": "This medium is no longer followed.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",
@@ -3785,6 +3795,9 @@
     "add": {
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
+      "ownedShow": "This series is already in your library. Following it searches for the missing episodes and the ones to come.",
+      "ownedShowFollowed": "This series is already in your library.",
+      "requested": "This film is already requested. Acquisition: {{standing}}.",
       "ownedFilm": "This film is already in your library.",
       "seeSheet": "See the sheet",
       "replace": "Replace…",
@@ -4334,6 +4347,11 @@
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
     "deckSource": "Suggestions from {{provider}}.",
+    "about": {
+      "from": "These titles resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
+    },
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
     "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
@@ -4588,7 +4606,8 @@
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
       "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
-      "paused": "This follow is paused: no search was started. Resume it to search for it."
+      "paused": "This follow is paused: no search was started. Resume it to search for it.",
+      "not_released": "This film is not out yet: no release can exist, no search was started. It will be searched once it is out."
     },
     "replacement": {
       "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",

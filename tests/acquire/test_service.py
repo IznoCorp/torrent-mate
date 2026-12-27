@@ -477,7 +477,7 @@ def test_run_skips_when_claim_lost(store: ConcreteAcquireStore) -> None:
     competing = MagicMock(wraps=store.wanted)
 
     orch = _success_orch()
-    service = _service(MagicMock(wanted=competing), orch)
+    service = _service(MagicMock(wanted=competing, follow=store.follow), orch)
 
     # Make the service's own claim_for_grab lose (return False).
     competing.list_available.return_value = store.wanted.list_available()

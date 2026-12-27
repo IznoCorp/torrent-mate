@@ -71,10 +71,14 @@ export function decisionState(state: string): [string, string] | null {
 /**
  * The sentence explaining a settled decision's state.
  *
+ * WHAT THE ENGINE SETTLED ALONE NOBODY CHOSE: its sentence is the clean match's own.
+ *
  * @param state The state token.
+ * @param settledBy Who settled it, where the caller holds it.
  * @returns The sentence, or an empty string when the interface has none.
  */
-export function decisionStateDetail(state: string): string {
+export function decisionStateDetail(state: string, settledBy?: string): string {
+  if (state === "resolved" && settledBy === "engine") return reasonDetail("clean_match");
   return wordFor("decisionStateDetail", state) ?? "";
 }
 

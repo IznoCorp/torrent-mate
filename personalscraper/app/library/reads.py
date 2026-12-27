@@ -547,8 +547,9 @@ class LibraryReads:
                 kind names the show even where a held film carries the same number.
 
         Returns:
-            The catalogued and held seasons, the held episodes, the aired counts. A show
-            never catalogued lists its held seasons with nothing known of them.
+            The catalogued and held seasons, the held episodes, the aired counts. A held show
+            never catalogued lists its held seasons with nothing known of them; one the library does not
+            hold lists what its provider answers.
 
         Raises:
             AppNotFound: ``media.not_found`` for a ``movie`` kind, for an id a held movie carries when no kind is
@@ -571,9 +572,15 @@ class LibraryReads:
             # A held film under this number is ANOTHER medium than the show a ``show`` kind names.
             if provider is Provider.IMDB:
                 raise refuse_not_found(provider.value)
-            self._media_sheets.provider_sheet(provider.value, provider_id, "show")
+            answer = self._media_sheets.provider_sheet(provider.value, provider_id, "show")
         held_row = next((row for row in shows if row.item_id in folders), shows[0] if shows else None)
-        episodes = self._view.catalogue_of(held_row) if held_row is not None else None
+        if held_row is not None:
+            episodes = self._view.catalogue_of(held_row)
+        else:
+            # A SHOW THE LIBRARY DOES NOT HOLD: its catalogue where one is kept, else what its provider lists.
+            episodes = self._view.episodes_at((provider.value, provider_id))
+            if episodes is None:
+                episodes = self._media_sheets.provider_episodes(provider.value, provider_id, answer.details)
         owned_pairs: set[tuple[int, int]] = set()
         for row in shows:
             owned_pairs |= self._view.owned_pairs(row)

@@ -237,8 +237,8 @@ def test_a_season_is_asked_with_no_episode(store: ConcreteAcquireStore) -> None:
 def test_a_film_is_asked_with_neither(store: ConcreteAcquireStore) -> None:
     """No season and no episode reads the film's wanted row."""
     follow = _follow(store, MediaRef(tmdb_id=603))
-    store.candidates.replace(_wanted(store, follow, kind="movie"), [_candidate(1, "The.Matrix.1999.1080p")])
-    assert _titles(store, _actor(ALICE), FILM, None, None) == ["The.Matrix.1999.1080p"]
+    store.candidates.replace(_wanted(store, follow, kind="movie"), [_candidate(1, "Title.1999.1080p")])
+    assert _titles(store, _actor(ALICE), FILM, None, None) == ["Title.1999.1080p"]
 
 
 def test_a_show_asked_with_neither_answers_every_coordinate_of_it(store: ConcreteAcquireStore) -> None:

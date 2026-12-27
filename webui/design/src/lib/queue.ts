@@ -147,7 +147,7 @@ export function everyCard(
 }
 
 /** The world the harness's dial names — the key the queue and the staging are cached under carry it. */
-function currentWorld(): string {
+export function currentWorld(): string {
   return String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
 }
 

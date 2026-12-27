@@ -35,6 +35,9 @@ _DecisionState = Literal["resolved", "dismissed", "superseded"]
 #: The contract's ``DecisionRoute``.
 _DecisionRoute = Literal["pick", "search_override"]
 
+#: The contract's ``DecisionOrigin``: a person's two routes, and the engine's own match.
+_DecisionOrigin = Literal["pick", "search_override", "auto_match"]
+
 
 class DecisionCandidateModel(ContractModel):
     """The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.
@@ -84,6 +87,20 @@ class DecisionCandidateModel(ContractModel):
         return cls(**values)
 
 
+def _origin(via: str) -> _DecisionOrigin:
+    """Name how a choice was reached, as the contract names it.
+
+    Args:
+        via: The route the decision holds.
+
+    Returns:
+        The route; ``pick`` for one the contract does not name.
+    """
+    if via == "auto_match":
+        return "auto_match"
+    return "search_override" if via == "search_override" else "pick"
+
+
 class DecisionChoiceModel(ContractModel):
     """The contract's ``DecisionChoice``: the identity a decision was settled with, or kept.
 
@@ -91,14 +108,14 @@ class DecisionChoiceModel(ContractModel):
         title: The chosen medium's title.
         provider: ``tmdb`` or ``tvdb``.
         id: The provider's id.
-        via: ``pick`` or ``search_override``.
+        via: ``pick`` or ``search_override`` for a person's choice, ``auto_match`` for the engine's own.
         poster: The chosen medium's poster, or ``None``.
     """
 
     title: str
     provider: str
     id: int
-    via: _DecisionRoute
+    via: _DecisionOrigin
     poster: str | None
 
     @classmethod
@@ -115,7 +132,7 @@ class DecisionChoiceModel(ContractModel):
             title=choice.title,
             provider=choice.provider,
             id=choice.provider_id,
-            via="search_override" if choice.via == "search_override" else "pick",
+            via=_origin(choice.via),
             poster=choice.poster,
         )
 

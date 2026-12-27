@@ -17,7 +17,7 @@ import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
 import { identityAttributes, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
-import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
+import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards, type MediaSeasons } from "./queries";
 import { completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
 import { servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -79,6 +79,11 @@ type Served = {
    * every surface reads (`states.py`, § 13); undefined for a medium nobody follows or while the read is out.
    */
   states?: ServedEpisodeStates;
+  /**
+   * Nobody holds nor follows the show: its seasons are what its provider lists, and no episode is claimed « à
+   * récupérer » nor « en cours » — one season asked once says nothing of the others.
+   */
+  onlyListed?: boolean;
   /** How many episodes of each season a person stopped waiting for, by season number: what « Reprendre » takes back. */
   setAside?: Record<number, number>;
 };
@@ -99,6 +104,7 @@ function epState(
 ): string {
   const named = served.states?.[seasonNum]?.[number];
   if (named !== undefined) return named;
+  if (served.onlyListed === true) return "unverified";
   const held = ownedSeason(served.owned, seasonNum);
   if (held)
     return held.has(number)
@@ -264,7 +270,7 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {complete || askedOnce || settling || !takeOffered || followKey === null ? null : (
+      {complete || askedOnce || settling || !takeOffered || followKey === null || served.onlyListed === true ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
@@ -340,6 +346,7 @@ function SeasonsAt({
   // 404 `media.not_found` on every render of the panel.
   const seasonsRead = useMediaSeasons(provider, id, kind, kind !== "movie");
   const sheetRead = useMediaSheet(provider, id, kind);
+  useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   // WHETHER WE HOLD IT, read where the sheet reads it — the sheet's own
   // `owned` — so the panel and the sheet state one fact about one season.
   const owns = (sheetRead.data as { owned?: boolean } | null | undefined)?.owned === true;
@@ -348,6 +355,7 @@ function SeasonsAt({
   const completeness = useQueryClient().getQueryData<FollowCompleteness>(completenessQuery(block.follow.title, followKeyOf(block.follow)).queryKey);
   const served: Served = {
     states: servedEpisodeStates(completeness),
+    onlyListed: sheetRead.isSuccess && !owns && block.follow.requesters === undefined,
     setAside: Object.fromEntries((completeness?.seasons ?? []).map((one) => [one.season, one.setAside ?? 0])),
     owned: seasonsRead.data?.owned,
     episodes: (sheetRead.data as { episodes?: Record<string, EpisodeCatalog> } | null | undefined)?.episodes,

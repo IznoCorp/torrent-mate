@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet } from "./queries";
+import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet, useSheetEpisodesAfterwards } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -40,7 +40,8 @@ import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 import { cardPanelAddress } from "../acquisition/card-markup";
-import { acquisitionStanding, useLiveCard } from "./film-acquisition";
+import { useLiveCard } from "./film-acquisition";
+import { acquisitionStanding } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 
@@ -129,6 +130,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // read is asked as it always was, so a series' rows can be drawn before its sheet lands.
   const seasonsWanted = kind !== "movie" && isFilm !== true;
   const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
+  useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   const catalogue = seasonsRead.data;
   // The seasons have no placeholder — nothing the tap knew says what is
   // aired — so their flight is the plain one. A read never asked is not in
@@ -225,8 +227,9 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   const releaseFreeleech = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
   // DOWNLOADED AND NEVER TAKEN (its torrent kept for seeding only, or not this instance's): the sheet says it
-  // is not filed, never « en cours », and leads to the card that says why.
-  const acquisitionLeft = acquisition !== null && leftByTheTriage(acquisition);
+  // is not filed, never « en cours », and leads to the card that says why. NOT WHERE ANOTHER FILM CAME: what is
+  // not filed is not this one.
+  const acquisitionLeft = acquisition !== null && acquisition.takenInstead === undefined && leftByTheTriage(acquisition);
   // WHAT THE REQUEST IS REALLY AT: awaited, refused, waiting for a search — « en cours » only where it moves.
   const requestStanding = isFilm === true && ownershipKnown && !owns ? acquisitionStanding(acquisition, follow) : null;
   // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
@@ -331,7 +334,6 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             owns={owns}
             acquiring={acquisition !== null}
             releaseFreeleech={releaseFreeleech}
-            acquisitionLeft={acquisitionLeft}
             requestStanding={requestStanding}
             followed={followed}
             standing={standing}

@@ -582,15 +582,15 @@ class TestGetSeriesEpisodes:
             "status": "success",
             "data": {
                 "episodes": [{"number": 1, "name": "E1", "seasonNumber": 1}],
-                "links": {"next": "https://api/.../page=1"},
             },
+            "links": {"next": "https://api/.../page=1"},
         }
         page1 = {
             "status": "success",
             "data": {
                 "episodes": [{"number": 2, "name": "E2", "seasonNumber": 1}],
-                "links": {"next": None},
             },
+            "links": {"next": None},
         }
         # Two pages of the translated list, then two of the default list.
         transport.get.side_effect = [page0, page1, page0, page1]
@@ -608,7 +608,8 @@ class TestGetSeriesEpisodes:
         """Missing/empty links.next ends pagination after first page."""
         transport.get.return_value = {
             "status": "success",
-            "data": {"episodes": [], "links": {}},
+            "data": {"episodes": []},
+            "links": {},
         }
         sd = client.get_series_episodes(1, 1)
         assert sd.episodes == []

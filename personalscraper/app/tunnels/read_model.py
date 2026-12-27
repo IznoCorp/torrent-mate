@@ -230,6 +230,7 @@ class Acquisition:
         grabbed_hash: The hash of the release it is committed to, if any.
         grabbed_at: When that release was grabbed.
         release_name: That release's name, when known.
+        taken_instead: What that release names when it is another film than the one asked for; ``None`` else.
         release_cost: What taking it added to the account's counted download; ``None`` when no grab recorded it.
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
@@ -268,6 +269,7 @@ class Acquisition:
     grabbed_hash: str | None = None
     grabbed_at: int | None = None
     release_name: str | None = None
+    taken_instead: str | None = None
     release_cost: RatioCost | None = None
     trigger: str | None = None
     absorbed_by: int | None = None
@@ -557,6 +559,8 @@ class Card:
         episode: Its episode, if any.
         absorbed_by: The season's journey that carries it, if any.
         release: The release it follows, once one is taken.
+        taken_instead: What that release names when it is another film than the one asked for: the card says what
+            was downloaded, never that it is the film. ``None`` else.
         release_cost: What taking that release added to the account's counted download; ``None`` when no grab
             recorded it.
         plex_match: Plex's match, while it waits for the operator.
@@ -605,6 +609,7 @@ class Card:
     episode: int | None
     absorbed_by: TunnelId | None = None
     release: str | None = None
+    taken_instead: str | None = None
     release_cost: RatioCost | None = None
     plex_match: PlexMatch | None = None
     failed_step: Rung | None = None
@@ -1879,6 +1884,14 @@ class CardReads:
             season=grabbed.season if grabbed is not None else tunnel.season,
             episode=grabbed.episode if grabbed is not None else tunnel.episode,
             release=tunnel.release_name,
+            taken_instead=next(
+                (
+                    one.taken_instead
+                    for one in (acquisition, *carried)
+                    if one is not None and one.grabbed_hash is not None and one.grabbed_hash == tunnel.info_hash
+                ),
+                None,
+            ),
             # A row since committed to another release says nothing of this one.
             release_cost=next(
                 (
@@ -2041,6 +2054,7 @@ class CardReads:
             season=acquisition.season if acquisition is not None else None,
             episode=acquisition.episode if acquisition is not None else None,
             release=acquisition.release_name if acquisition is not None else None,
+            taken_instead=acquisition.taken_instead if acquisition is not None else None,
             release_cost=acquisition.release_cost if acquisition is not None else None,
             dropped_by_hand=folder.info_hash is None and acquisition is None,
             media_id=self._media_id(folder.path),
@@ -2244,6 +2258,7 @@ class CardReads:
             episode=acquisition.episode,
             absorbed_by=absorbed_by,
             release=acquisition.release_name,
+            taken_instead=acquisition.taken_instead,
             release_cost=acquisition.release_cost,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,

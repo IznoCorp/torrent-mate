@@ -59,7 +59,7 @@ def _client(transport: MagicMock) -> TVDBClient:
 
 def _answer(data: Any) -> dict[str, Any]:
     """A TVDB envelope around *data*."""
-    return {"status": "success", "data": data}
+    return {"status": "success", "data": data, "links": {"next": None}}
 
 
 def _fixture_page() -> dict[str, Any]:
@@ -73,7 +73,7 @@ def _default_page(fixture: dict[str, Any]) -> dict[str, Any]:
         {"id": e["id"], "number": e["number"], "seasonNumber": 4, "name": f"Default {e['number']}"}
         for e in fixture["data"]["episodes"]
     ]
-    return _answer({"episodes": episodes, "links": {"next": None}})
+    return _answer({"episodes": episodes})
 
 
 def _events(events: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
@@ -118,7 +118,7 @@ class TestOneRepairWhereTheTextsLeave:
     def test_a_clean_answer_logs_nothing(self, logged_events: LoggedEvents) -> None:
         """No repair, no line. # mutant: the line logged on every answer."""
         transport = MagicMock()
-        transport.get.return_value = _answer({"episodes": [], "links": {"next": None}})
+        transport.get.return_value = _answer({"episodes": []})
         with logged_events() as events:
             _client(transport)._get("/series/1/episodes/default", params={"season": 1})
         assert not _events(events, "tvdb_text_repaired") and not _events(events, "tvdb_text_marks_left")
@@ -273,7 +273,7 @@ def _episode(episode_id: int, number: int, name: str | None, overview: str | Non
 
 def _page(*episodes: dict[str, Any]) -> dict[str, Any]:
     """One page of a season's episodes."""
-    return _answer({"episodes": list(episodes), "links": {"next": None}})
+    return _answer({"episodes": list(episodes)})
 
 
 class TestAnEpisodeTitleIsNeverFiledCorrupted:

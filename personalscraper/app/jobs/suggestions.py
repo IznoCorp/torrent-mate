@@ -18,6 +18,7 @@ from personalscraper.acquire.suggestions_refresh import (
     DEFAULT_MAX_SEEDS,
     CardReader,
     Recommender,
+    SheetTitleReader,
     refresh_suggestions,
 )
 from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
@@ -94,6 +95,7 @@ def run(
                 max_seeds=max_seeds,
                 force=force,
                 cards=_card_reader(app_context.provider_registry),
+                show_titles=_show_titles(app_context.provider_registry),
                 max_details=max_details,
             )
             synopses_stored, synopses_remaining = complete_synopses(
@@ -166,6 +168,22 @@ def _card_reader(registry: ProviderRegistry) -> CardReader | None:
     except UnknownProviderError:
         return None
     return cast("CardReader", tmdb) if callable(getattr(tmdb, "get_title_card", None)) else None
+
+
+def _show_titles(registry: ProviderRegistry) -> SheetTitleReader | None:
+    """Return the client a suggested show's title is read from, as its sheet reads it: the registry's TVDB.
+
+    Args:
+        registry: The provider registry.
+
+    Returns:
+        The TVDB client; ``None`` when TVDB is not built (no key), and the cards keep TMDB's title.
+    """
+    try:
+        tvdb = registry.get("tvdb")
+    except UnknownProviderError:
+        return None
+    return cast("SheetTitleReader", tvdb) if callable(getattr(tvdb, "get_series", None)) else None
 
 
 def _synopsis_clients(registry: ProviderRegistry) -> dict[str, SynopsisClient]:

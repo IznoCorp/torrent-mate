@@ -23,15 +23,17 @@ import time
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
+    refuse_not_released,
     refuse_not_requester,
     refuse_nothing_sought,
     refuse_paused,
@@ -165,11 +167,11 @@ class AcquisitionRuns:
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.paused`` when the
                 follow is paused in force; ``acquisition.nothing_sought`` when none of its asks waits
-                on a search.
+                on a search; ``follow.not_released`` for a film no release can exist of yet.
         """
         with closing(self._open_store()) as store:
             follow = self._own(store, actor, key)
-            _refuse_idle_search(store, int(follow.id), key)
+            _refuse_idle_search(store, int(follow.id), key, date.fromtimestamp(self._clock()))
         job = AcquisitionJob(JobKind.SEARCH, followed_id=int(follow.id))
         return str(self._runs.ask_acquisition(actor, job).uid)
 
@@ -271,8 +273,8 @@ class AcquisitionRuns:
         return follow
 
 
-def _refuse_idle_search(store: AcquireStore, followed_id: int, key: AcquisitionKey) -> None:
-    """Refuse a search no pass would act on: a paused follow, or one none of whose asks waits on a search.
+def _refuse_idle_search(store: AcquireStore, followed_id: int, key: AcquisitionKey, today: date) -> None:
+    """Refuse a search no pass would act on: a paused follow, a film not out, or no ask waiting on a search.
 
     The search pass drops every row of a follow that is not active and takes only the rows waiting on a
     search: queued for such a follow it ran idle and told nobody.
@@ -281,10 +283,12 @@ def _refuse_idle_search(store: AcquireStore, followed_id: int, key: AcquisitionK
         store: The open acquire store.
         followed_id: The follow's row.
         key: Its wire key, which a refusal names it by.
+        today: The reference day.
 
     Raises:
         AppConflict: ``follow.paused`` when the follow's row is not active (its pause in force is
-            projected there); ``acquisition.nothing_sought`` when no row of it is ``pending`` or
+            projected there); ``follow.not_released`` for a film no release can exist of yet;
+            ``acquisition.nothing_sought`` when no row of it is ``pending`` or
             ``searching``.
     """
     row = store.follow.get(followed_id)
@@ -299,6 +303,13 @@ def _refuse_idle_search(store: AcquireStore, followed_id: int, key: AcquisitionK
     if not waiting:
         log.info("app.acquisition.search_refused_nothing_sought", followed_id=followed_id)
         raise refuse_nothing_sought(key)
+    if (
+        row is not None
+        and row.kind == "movie"
+        and not followed_film_can_exist(store, followed_id, today, lead_days=SEARCH_LEAD_DAYS)
+    ):
+        log.info("app.acquisition.search_refused_not_released", followed_id=followed_id)
+        raise refuse_not_released(key)
 
 
 def _picked(store: AcquireStore, followed_id: int, key: AcquisitionKey, release_id: str) -> tuple[int, str]:
