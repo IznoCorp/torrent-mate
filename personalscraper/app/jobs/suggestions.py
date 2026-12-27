@@ -19,6 +19,7 @@ from personalscraper.acquire.suggestions_refresh import (
     CardReader,
     Recommender,
     SheetTitleReader,
+    awaits_card_titles,
     refresh_suggestions,
 )
 from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
@@ -129,10 +130,11 @@ def run(
 
 
 def lacks_first_fill(config: Config) -> bool:
-    """Say whether the library's lists still wait for this job: a medium held has no synopsis asked for yet.
+    """Say whether a screen still waits for this job: a suggested title to read, or a synopsis never asked for.
 
-    After a first deployment, or a change of the metadata language, the lists read English until the job's next
-    boundary. The scheduler asks this once after its start (``Scheduler``'s ``first_fills``).
+    After a migration that has the deck's titles read again, a card names its medium otherwise than its sheet;
+    after a first deployment, or a change of the metadata language, the lists read English; both until the job's
+    next boundary. The scheduler asks this once after its start (``Scheduler``'s ``first_fills``).
 
     Args:
         config: Loaded configuration.
@@ -146,7 +148,7 @@ def lacks_first_fill(config: Config) -> bool:
     """
     if config.acquire.db_path is None or config.indexer.db_path is None:
         return False
-    return lacks_synopses(
+    return awaits_card_titles(Path(config.acquire.db_path)) or lacks_synopses(
         Path(config.acquire.db_path),
         held_titles(LibraryIndex(Path(config.indexer.db_path))),
         language=config.scraper.language,

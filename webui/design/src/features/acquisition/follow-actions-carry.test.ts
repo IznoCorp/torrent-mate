@@ -167,10 +167,17 @@ describe("« Compléter → Acquisitions » (row 836, L1)", () => {
     expect(target[COMPLETE_SEARCH]).toBe(SEARCH_NOT_OFFERED);
   });
 
-  it("carries no key, and no such mark, on an incomplete series nobody follows", () => {
-    const target = actOf({ incomplete: true, isFollowed: false, followKey: null }, "complete");
-    expect(target?.["follow-key"]).toBeUndefined();
-    expect(target?.[COMPLETE_SEARCH]).toBeUndefined();
+  it("is not offered on an incomplete series nobody follows: « Suivre » leads instead, by its identity, once", () => {
+    const over = { incomplete: true, isFollowed: false, followKey: null, inLibrary: true, hasSheet: true, followOffer: { tvdb: 1 } };
+    expect(actOf(over, "complete")).toBeUndefined();
+    expect(targets(over)[0]).toEqual({ follow: TITLE, "follow-ids": JSON.stringify({ tvdb: 1 }) });
+    expect(targets(over).filter((target) => "follow" in target)).toHaveLength(1);
+  });
+
+  it("offers nothing to press to a series no identity names", () => {
+    const over = { incomplete: true, isFollowed: false, followKey: null, journey: null, follow: { title: TITLE, kind: "show", status: "to_grab" } } as never;
+    expect(actOf(over, "complete")).toBeUndefined();
+    expect(actOf(over, "follow")).toBeUndefined();
   });
 });
 

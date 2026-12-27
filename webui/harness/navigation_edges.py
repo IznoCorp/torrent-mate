@@ -71,6 +71,11 @@ SPACE_DEFERRAL = ("js:(()=>{window.__mocks.poseBlock('This City Is Ours','insuff
 LOADED_WORLD = ("js:(()=>{window.__queries.removeQueries({queryKey:['/api/v1/acquisition/to-handle']});"
                 "window.__store.write({scen:'loaded'});return true})()")
 
+# EVERY INCOMPLETE SHOW FOLLOWED, which no seed carries at rest: « Compléter » is offered on a followed one alone.
+FOLLOW_THE_INCOMPLETE = ("js:(()=>{for(const show of window.__queries.getQueryData(['/api/v1/library/incomplete'])??[])"
+                         "window.__followActions.add({title:show.title,kind:'show',status:'unverified',ids:show.ids});"
+                         "return true})()")
+
 HOME_STOP = (HOME, HOME_PAGE, False)
 GUARD = (HOME, HOME_PAGE, True)
 
@@ -135,7 +140,8 @@ EDGES = [
      "stops": [HOME_STOP], "emits": ["features/acquisition/card-markup.ts:go=SYSTEM_PAGE"]},
     {"edge": "L2", "start": "nimportequoi", "walk": ['tap:[data-go="acq"]'],
      "stops": [("/nimportequoi", "404", False)], "emits": ["app/not-found.tsx:go=entry.id"]},
-    {"edge": "L3", "walk": ["bar:lib", "tap:[data-lens=inc]", "press:#view [data-panel]",
+    # ON A FOLLOWED SERIES: nobody follows the seeds' incomplete shows, and those lead with « Suivre ».
+    {"edge": "L3", "walk": ["bar:lib", "tap:[data-lens=inc]", FOLLOW_THE_INCOMPLETE, "press:#view [data-panel]",
                             "tap:#sheet [data-complete]"],
      "stops": [(LIBRARY, "lib", False, True)], "emits": ["features/acquisition/verbs.ts:followLink=acq"]},
     # « Voir la carte de la saison » (maquette-season-recovery, DECIDED 2): a link to ANOTHER DIAL of

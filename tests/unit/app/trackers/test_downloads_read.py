@@ -1182,13 +1182,24 @@ def test_a_known_freeleech_grab_older_than_the_record_cost_nothing(
         assert row.ratio_cost == RatioCost(1_000, factor)
 
 
+@pytest.mark.parametrize("dated", [True, False])
 def test_a_torrent_of_another_film_is_named_by_what_it_holds(
-    config: Config, stores: Stores, tunnels: TunnelRepository
+    config: Config, stores: Stores, tunnels: TunnelRepository, dated: bool
 ) -> None:
-    """« Avatar » of 2009, taken for « Avatar 5 »: neither its title, nor its ids, nor its poster are « Avatar 5 »'s."""
+    """« Avatar » of 2009, taken for « Avatar 5 »: neither its title, nor its ids, nor its poster are « Avatar 5 »'s.
+
+    A follow removed before its film's date was read holds none, as on the preprod.
+    """
     ref = MediaRef(tmdb_id=393209)
-    followed = stores.follow("Avatar 5", ref=ref, kind="movie", poster="https://image.tmdb.org/t/p/w342/five.jpg")
-    stores.seeding.follow.set_release(followed, release_date="2031-12-17", unreleased=True, read_at=NOW)
+    followed = stores.follow(
+        "Avatar 5",
+        ref=ref,
+        kind="movie",
+        poster="https://image.tmdb.org/t/p/w342/five.jpg",
+        original_title="Avatar 5",
+    )
+    if dated:
+        stores.seeding.follow.set_release(followed, release_date="2031-12-17", unreleased=True, read_at=NOW)
     stores.grabbed(HASH_A, followed, kind="movie", season=None, episode=None, ref=ref)
     stores.seeding.provenance.upsert_grab(
         HASH_A,

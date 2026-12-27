@@ -491,6 +491,18 @@ def test_the_pick_list_offers_no_other_film(store: ConcreteAcquireStore) -> None
     ("release", "titles", "year", "said"),
     [
         (TAKEN, ("Avatar 5", None), 2031, "Avatar (2009)"),
+        # THE PREPROD'S OWN ROW: its follow was removed before the film's date was read, so no year is known.
+        (TAKEN, ("Avatar 5", "Avatar 5"), None, "Avatar (2009)"),
+        ("Rocky.1976.MULTi.1080p.BluRay.x264-GRP", ("Rocky 4", "Rocky IV"), None, "Rocky (1976)"),
+        ("Rocky.IV.1985.MULTi.1080p.BluRay.x264-GRP", ("Rocky 4", "Rocky IV"), None, None),
+        ("Fast.And.Furious.2009.MULTi.1080p.BluRay", ("Fast and Furious 4", "Fast & Furious"), None, None),
+        ("Fast.And.Furious.2009.MULTi.1080p.BluRay", ("Fast and Furious 4", None), None, None),
+        ("Mission.Impossible.Ghost.Protocol.2011.1080p", ("Mission Impossible 4",) * 2, None, None),
+        ("Mandibules.2021.VOF.1080p.BluRay.HDLight.x265", ("Mandibules", "Mandibules"), None, None),
+        ("Dune.2024.MULTi.1080p.BluRay", ("Dune : Deuxi\u00e8me partie", "Dune: Part Two"), None, None),
+        ("Dune.2024.MULTi.1080p.BluRay", ("Dune partie 2", "Dune: Part Two"), None, None),
+        ("Sisu.2023.MULTi.1080p.BluRay", ("Sisu 1", "Sisu 1"), None, None),
+        ("Blade.Runner.1982.MULTi.1080p", ("Blade Runner 2049",) * 2, None, None),
         ("Kill.Bill.Vol.1.MULTi.1080p.BluRay.x264-GRP", ("Kill Bill: Vol. 2", None), 2004, "Kill Bill vol 1"),
         # What only fails to confirm the film contradicts nothing: a title in a language the follow does not know.
         (

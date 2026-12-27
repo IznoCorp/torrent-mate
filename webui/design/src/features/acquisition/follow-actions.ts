@@ -66,6 +66,21 @@ export const COMPLETE_SEARCH = "complete-search";
 export const SEARCH_NOT_OFFERED = "not-offered";
 
 /**
+ * « Suivre », as every panel offers it: the act a search result's « + » takes, by the medium's identity.
+ *
+ * @param title The series.
+ * @param ids Its identity.
+ * @returns The act, or null where no identity names the medium — the server follows an identity, never a title.
+ */
+function followAct(title: string, ids: Record<string, unknown> | null | undefined): Action | null {
+  if (ids == null || Object.keys(ids).length === 0) return null;
+  return {
+    text: say("offerFollow"), icone: icons.plus, ton: "primary",
+    target: { follow: title, "follow-ids": JSON.stringify(ids) },
+  };
+}
+
+/**
  * The ONE act the panel leads with.
  *
  * IT ANSWERS THE MEDIUM'S STATE, not the screen it was reached from — which is
@@ -130,17 +145,23 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: say("takeNow"), icone: icons.play, ton: "primary",
       target: { take: follow.title, ...onFollow(facts), [ACQUISITION_ID]: facts.takeAcquisitionId },
     };
+  // AN INCOMPLETE SERIES NOBODY FOLLOWS HAS NO SEARCH TO ASK: « Compléter » opened an empty Acquisition and advised a
+  // « Suivre » nothing offered (preprod reading, 2026-12-27). Following it IS what searches for what is missing.
+  if (facts.incomplete && !facts.isFollowed) {
+    const offer = followAct(follow.title, follow.ids);
+    if (offer !== null) return offer;
+  }
   // A FOLLOWED INCOMPLETE SERIES CARRIES ITS FOLLOW'S KEY: the act searches it (row 836, L1) — where the account is
   // offered that search, as « Chercher maintenant » is (pilot, on its own follow). Elsewhere it carries no key and
   // says the search is not this account's, never a search the server refuses.
-  if (facts.incomplete) {
-    const searched = facts.isFollowed && idOffered(facts.followKey)
+  if (facts.incomplete && facts.isFollowed) {
+    const searched = idOffered(facts.followKey)
       && rights !== undefined && actOffered("search-again", follow, rights);
     return {
       text: say("complete"), icone: icons.play, ton: "primary",
       target: {
         complete: follow.title,
-        ...(searched ? onFollow(facts) : facts.isFollowed ? { [COMPLETE_SEARCH]: SEARCH_NOT_OFFERED } : {}),
+        ...(searched ? onFollow(facts) : { [COMPLETE_SEARCH]: SEARCH_NOT_OFFERED }),
       },
     };
   }
@@ -213,12 +234,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   const limitDoor = facts.costDoor ?? facts.costDoorBeside;
   return [
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
-    facts.followOffer
-      ? {
-          text: say("offerFollow"), icone: icons.plus, ton: "primary",
-          target: { follow: follow.title, "follow-ids": JSON.stringify(facts.followOffer) },
-        }
-      : null,
+    // NOT TWICE: an incomplete series nobody follows already leads with it.
+    facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer) : null,
     // The second answer « À traiter » offers at the card's foot.
     facts.plexNotFound && idOffered(facts.journeyId)
       ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }

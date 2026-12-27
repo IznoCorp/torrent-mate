@@ -128,6 +128,30 @@ function trackerNamed(key: string, language: string): string {
   return names?.[key] ?? key;
 }
 
+// A name that starts with a vowel, accents apart; « y » and « h » are left alone, their elision being the word's own.
+const VOWEL_FIRST = /^[aeiouœæ]/i;
+
+/**
+ * A sentence whose « de » before a variable is elided where the value starts with a vowel: « la demande d'Avatar ».
+ *
+ * THE CATALOGUE WRITES ONE SENTENCE FOR EVERY TITLE, so it cannot elide by itself: « La demande de Avatar 5 » was read
+ * in the abandon's question (preprod reading, 2026-12-27). A title in quotes is not elided: the quote stands between.
+ *
+ * @param text The sentence, before its variables are put in.
+ * @param data The variables.
+ * @param language The language being spoken; one that elides nothing writes its two words alike.
+ * @returns The sentence, its variables still to put in.
+ */
+function elided(text: string, data: unknown, language: string): string {
+  const words = i18next.getResource(language, "translation", "elision") as { whole: string; short: string } | undefined;
+  if (words === undefined || words.whole === words.short || !text.includes(`${words.whole}{{`)) return text;
+  const beforeVariable = new RegExp(`(^|\\s)${words.whole}(?=\\{\\{(\\w+)\\}\\})`, "g");
+  return text.replace(beforeVariable, (found, lead: string, variable: string) => {
+    const value = (data as Record<string, unknown> | undefined)?.[variable];
+    return typeof value === "string" && VOWEL_FIRST.test(value.normalize("NFD")) ? `${lead}${words.short}` : found;
+  });
+}
+
 // A TRACKER IS WRITTEN ONE WAY, THE ROSTER'S (preprod reading, 2026-12-26): the roster and a tracker's panel
 // said « C411 » and « DigitalCore », while every sentence that names a tracker — the torrent's panel, the
 // removal and the deletion dialogs, the cross-seed's — interpolated the configuration key, « c411 ». The
@@ -143,7 +167,7 @@ interpolator.interpolate = (text, data, language, options) => {
     const said = value.split(", ").map((one) => trackerNamed(one, language)).join(", ");
     if (said !== value) named = { ...named, [variable]: said };
   }
-  return interpolate(text, named, language, options);
+  return interpolate(elided(text, named, language), named, language, options);
 };
 
 export default i18next;

@@ -347,7 +347,7 @@ function FollowProfile({ subject }: { subject: string }) {
                   onClick={() => setDraft({ ...draft, floor: null })}
                 >
                   <span className={optionMark({ kind: "radio" })} />
-                  <span className={optionLabel()}>
+                  <span className={optionLabel({ wraps: true })}>
                     {t("screens.profile.noFloor")}
                     <small>{t("screens.profile.noFloorHint")}</small>
                   </span>
@@ -363,7 +363,7 @@ function FollowProfile({ subject }: { subject: string }) {
                     onClick={() => setDraft({ ...draft, floor: reso })}
                   >
                     <span className={optionMark({ kind: "radio" })} />
-                    <span className={optionLabel()}>
+                    <span className={optionLabel({ wraps: true })}>
                       {reso} {t("screens.profile.orBetter")}
                       <small>
                         {reso === "720p"
@@ -394,7 +394,7 @@ function FollowProfile({ subject }: { subject: string }) {
               onClick={() => setDraft({ ...draft, exception: !exception })}
             >
               <span className={optionMark({ kind: "check" })} />
-              <span className={optionLabel()}>
+              <span className={optionLabel({ wraps: true })}>
                 {t("screens.profile.acceptSubtitles")}
                 <small>{t("screens.profile.acceptSubtitlesHint")}</small>
               </span>
@@ -542,7 +542,7 @@ function DefaultProfile() {
                   onClick={() => toggle(tier)}
                 >
                   <span className={optionMark({ kind: "check" })} />
-                  <span className={optionLabel()}>
+                  <span className={optionLabel({ wraps: true })}>
                     {tier}
                     <small>{t(`screens.profile.audioOptions.${tier}`)}</small>
                   </span>

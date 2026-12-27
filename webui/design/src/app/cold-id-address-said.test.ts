@@ -115,13 +115,15 @@ describe("an id address typed or reloaded cold", () => {
   // A FILM THAT ARRIVED ENDS ITS OWN FOLLOW: its address advised adding again a film the library holds.
   it.each([
     ["the library holds it", { inLibrary: true, rows: 1, incomplete: false, ids: { tmdb: 27205 }, kind: "movie" }, [], "navigation.followEndedHeld"],
+    ["the library holds a part of it", { inLibrary: true, rows: 1, incomplete: true, ids: { tvdb: 27205 }, kind: "show" }, [],
+      "navigation.followEndedIncomplete", "tvdb"],
     ["its request still stands", { inLibrary: false, rows: 0, incomplete: false, ids: null, kind: null },
       [{ title: "Inception", kind: "movie", ids: { tmdb: 27205 }, ladder: [] }], "navigation.followEndedAsked"],
     ["the library holds a series of the same number", { inLibrary: true, rows: 1, incomplete: false, ids: { tmdb: 27205 }, kind: "show" }, [], "navigation.followEnded"],
-  ])("says a follow that ended for what stands of its medium: %s", async (_case, membership, cards, said) => {
+  ])("says a follow that ended for what stands of its medium: %s", async (_case, membership, cards, said, provider = "tmdb") => {
     answers.membership = membership;
     answers.cards = cards;
-    reopenAddressedPanel("?panel=follow:tmdb:27205", false);
+    reopenAddressedPanel(`?panel=follow:${provider}:27205`, false);
     await settle();
     expect(shown.messages).toEqual([i18next.t(said)]);
     expect(shown.messages[0]).not.toBe(said);

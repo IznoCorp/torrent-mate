@@ -40,7 +40,9 @@
 import { setMessagePresent } from "./message-presence";
 import { readLayerOpen, subscribeToLayerOpen } from "./layer-presence";
 import type { Message, Edge } from "../ui/toast";
+import { addressSeam } from "../lib/addresses";
 import { fillToastDoor } from "../lib/shell-doors";
+import { store } from "../lib/store-access";
 
 const MESSAGE_MS = 5000;
 const MESSAGE_WITH_UNDO_MS = 6000;
@@ -151,6 +153,8 @@ export function showMessage(descriptor: Message): void {
   window.clearTimeout(exitTimer);
   window.clearTimeout(moveTimer);
   moving = false;
+  watchTheReader();
+  saidAt = whereabouts();
   startTheClock(descriptor.standing ? Number.POSITIVE_INFINITY : descriptor.undo ? MESSAGE_WITH_UNDO_MS : MESSAGE_MS);
   place({ message: descriptor, shown: true, edge: edgeNow() });
 }
@@ -176,6 +180,42 @@ export function hideMessage(): void {
 function returnToRest(): void {
   if (layer.shown || layer.edge === "bottom") return;
   announce({ ...layer, edge: "bottom" });
+}
+
+// WHERE THE READER WAS when the message on screen was said: the address its state composes, panel apart.
+let saidAt = "";
+// WHETHER THE STORE IS HEARD: once, for the document's life.
+let watching = false;
+
+/**
+ * Where the reader is: the page and how it is looked at (its tab, its lens, its filter), as the address writes it.
+ *
+ * @returns The address, or the page's own name where the state has none: a message is never lost to that refusal.
+ */
+function whereabouts(): string {
+  if (store === undefined) return "";
+  const { state } = store.read();
+  try {
+    return addressSeam.compose(state);
+  } catch {
+    return String(state.page);
+  }
+}
+
+/**
+ * Takes a passing message off when the reader goes elsewhere: « Trié par A → Z. » stood over the tab opened after it,
+ * whose list is sorted otherwise, or not at all (preprod reading, 2026-12-27).
+ */
+function followTheReader(): void {
+  if (layer.message?.passing !== true || !(layer.shown || moving)) return;
+  if (whereabouts() !== saidAt) hideMessage();
+}
+
+/** Follows the reader once the boot has made the store: the host is installed before it. */
+function watchTheReader(): void {
+  if (watching || store === undefined) return;
+  watching = true;
+  store.store.subscribe(followTheReader);
 }
 
 /** Moves a shown message when a layer opens where none was, or the last closes. */

@@ -240,12 +240,22 @@ export const optionMark = cva(
  * The option's label.
  *
  * A HINT THAT WRAPS makes its row taller than its neighbours and the group
- * loses its single size. One line only.
+ * loses its single size: one line, unless the caller's hint is a sentence.
  */
 export const optionLabel = cva(
   "lb flex-1 min-w-0 text-4 font-medium " +
-    "[&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap " +
-    "[&_small]:text-2 [&_small]:font-normal [&_small]:text-muted-foreground [&_small]:mt-1",
+    "[&_small]:block [&_small]:text-2 [&_small]:font-normal [&_small]:text-muted-foreground [&_small]:mt-1",
+  {
+    variants: {
+      // WHAT THE CHOICE MEANS IS READ WHOLE where it is a sentence: cut, « Piste française (VF, MULTI, VF… » left
+      // out half of what the choice accepts. A name on one line keeps its ellipsis.
+      wraps: {
+        true: "[&_small]:whitespace-normal [&_small]:[overflow-wrap:anywhere]",
+        false: "[&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap",
+      },
+    },
+    defaultVariants: { wraps: false },
+  },
 );
 
 /** What kind of choice a group is; also a line that names a release, a token with no space, so it wraps inside it. */

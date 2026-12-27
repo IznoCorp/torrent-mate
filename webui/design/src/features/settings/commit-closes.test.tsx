@@ -20,16 +20,20 @@ const shown = vi.hoisted(() => ({
   produced: [] as string[],
   blurred: [] as string[],
   verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
-  fields: new Map<string, { value: string; blur: () => void }>(),
+  fields: new Map<string, { value: string; blur: () => void; validity: { badInput: boolean } }>(),
 }));
 const SIZE = { file: "acquire", key: "acquire.max_release_size_gb", type: "number", raw: null, minimum: 1 };
+const CEILING = { ...SIZE, key: "acquire.held_size_gb", raw: 80 };
+// The two shapes the preprod serves (reading of 2026-12-27): a default no file writes, and a number that takes no null.
+const ALERT = { file: "tracker", key: "tracker.providers.c411.economy.alert_threshold", type: "number", raw: 1.2, written: false };
+const RATIO = { file: "tracker", key: "tracker.providers.c411.economy.min_ratio", type: "number", raw: 1, required: true };
 const NAME = { file: "web", key: "web.title", type: "text", raw: "TorrentMate" };
 const ROOT = { file: "paths", key: "paths.staging", type: "path", raw: "/Volumes/Staging", absolute: true };
 const WAIT = { file: "acquire", key: "acquire.grace", type: "duration", raw: "2h" };
 const CRON = { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "40 3 * * *" };
 const CODECS = { file: "encoding", key: "library.video.rejected_codecs", type: "list", raw: ["mpeg2"] as unknown[] };
 const ENABLED = { file: "schedules", key: "schedules.enabled", type: "boolean", raw: true };
-const EVERY = [SIZE, NAME, ROOT, WAIT, CRON, CODECS, ENABLED];
+const EVERY = [SIZE, CEILING, ALERT, RATIO, NAME, ROOT, WAIT, CRON, CODECS, ENABLED];
 const TOPICS = [{ id: "t", fileNames: [], files: [], settings: EVERY }];
 
 vi.mock("./queries", async (importOriginal) => ({
@@ -83,9 +87,10 @@ function commitOf(identifier: string): Action | undefined {
  * @param part The field's `data-part`.
  * @param identifier The setting's `<file>:<key>`.
  * @param value What the field holds.
+ * @param badInput Whether the browser could not read what is typed: the value is then empty.
  */
-function typed(part: string, identifier: string, value: string): void {
-  shown.fields.set(`${part}|${identifier}`, { value, blur: () => { shown.blurred.push(identifier); } });
+function typed(part: string, identifier: string, value: string, badInput = false): void {
+  shown.fields.set(`${part}|${identifier}`, { value, blur: () => { shown.blurred.push(identifier); }, validity: { badInput } });
 }
 
 /**
@@ -198,6 +203,31 @@ describe("« Valider » on a value the setting refuses", () => {
     expect(await saveBar()).toBe("");
   });
 
+  it("keeps the ceiling when the number typed cannot be read, and says so — it is no emptied field", () => {
+    // « 15- » and « 1e » in a number field: the browser answers an empty value, and flags it.
+    typed("field/input", "acquire:acquire.held_size_gb", "", true);
+
+    validate("acquire:acquire.held_size_gb");
+
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    expect(shown.closed).toBe(0);
+    expect(shown.toasts).toEqual([i18next.t("settings.field.numberUnreadable")]);
+  });
+
+  it.each([["read by the browser as nothing", "", true], ["handed as it was typed", "1,2,3", false]])(
+    "never advises emptying a number that cannot be empty, on an entry %s", (_kind, text, badInput) => {
+      const identifier = "tracker:tracker.providers.c411.economy.min_ratio";
+      typed("field/input", identifier, text, badInput);
+
+      validate(identifier);
+
+      expect([...SETTINGS_STATE.modifs]).toEqual([]);
+      expect(shown.closed).toBe(0);
+      expect(shown.toasts).toEqual([i18next.t("settings.field.numberUnreadableRequired")]);
+      expect(shown.toasts[0]).not.toContain("videz"); // french-ok: the advice the refusal gave
+    },
+  );
+
   it.each([["a value the list already holds", "mpeg2"], ["an empty row", "  "]])(
     "keeps the panel of a list open on %s", (_kind, text) => {
       const identifier = "encoding:library.video.rejected_codecs";
@@ -211,6 +241,45 @@ describe("« Valider » on a value the setting refuses", () => {
       expect([...SETTINGS_STATE.modifs]).toEqual([]);
     },
   );
+});
+
+describe("a number that may be left empty", () => {
+  /**
+   * The notes of one setting's panel.
+   *
+   * @param identifier The setting's `<file>:<key>`.
+   * @returns Their texts.
+   */
+  function notesOf(identifier: string): string[] {
+    const descriptor = producerFor("setting")!(identifier, cache as never) as PanelDescriptor;
+    return (descriptor.blocs as ({ type: string; text?: string } | null)[])
+      .flatMap((block) => (block?.type === "note" && typeof block.text === "string" ? [block.text] : []));
+  }
+
+  it("is emptied on purpose, the panel having said what goes", () => {
+    typed("field/input", "acquire:acquire.held_size_gb", "");
+
+    expect(notesOf("acquire:acquire.held_size_gb").some((note) => note.includes("80"))).toBe(true);
+    validate("acquire:acquire.held_size_gb");
+
+    expect(SETTINGS_STATE.modifs.get("acquire:acquire.held_size_gb")).toBeNull();
+    expect(shown.closed).toBe(1);
+  });
+
+  it("calls a default by its name, never a saved value, where no file writes the key", () => {
+    const identifier = "tracker:tracker.providers.c411.economy.alert_threshold";
+    const said = i18next.t("panels.setting.emptyDropsDefault", { value: "1,2" });
+
+    expect(notesOf(identifier)).toContain(said);
+    expect(notesOf(identifier)).not.toContain(i18next.t("panels.setting.emptyRemoves", { value: "1,2" }));
+    expect(notesOf("acquire:acquire.held_size_gb")).toContain(i18next.t("panels.setting.emptyRemoves", { value: "80" }));
+  });
+
+  it("says nothing of a removal where no value is held, or none may be missing", () => {
+    const removal = i18next.t("panels.setting.emptyRemoves", { value: "" }).split("(")[0];
+    expect(notesOf("acquire:acquire.held_size_gb").some((note) => note.startsWith(removal))).toBe(true);
+    expect(notesOf("acquire:acquire.max_release_size_gb").some((note) => note.startsWith(removal))).toBe(false);
+  });
 });
 
 describe("the note under a setting's panel", () => {

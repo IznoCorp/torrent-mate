@@ -19,6 +19,7 @@ import { refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
+import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
 import type { MediumCardFoot } from "./card-markup";
 import type { Action } from "../../ui/panel/contract";
@@ -180,7 +181,7 @@ export function openRequestDropConfirm(title: string, key: string | null, left =
     heading: say("heading"),
     body: [{
       type: "paragraph",
-      runs: [{ text: say("bodyBefore") }, { text: title, strong: true }, { text: say(left ? "bodyAfterLeft" : "bodyAfter") }],
+      runs: [...titledRuns(say("bodyBefore"), title), { text: say(left ? "bodyAfterLeft" : "bodyAfter") }],
     }],
     actions: [
       { text: say("confirm"), tone: "danger", run: () => dropRequest(title, key, left) },

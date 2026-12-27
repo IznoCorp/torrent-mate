@@ -80,7 +80,8 @@ CARD_STATES = [
 TILE_STATES = ["lib-grid", "lib-incomplete", "lib-recent", "acq-follows-grid"]
 
 # The medium the operator reported: incomplete, and reachable both ways.
-COMPARISON = ("lib-incomplete", "Compléter → Acquisitions")
+# Nobody follows it, so what searches its missing episodes is the follow itself.
+COMPARISON = ("lib-incomplete", "Suivre")
 
 
 async def mode(pg, which):

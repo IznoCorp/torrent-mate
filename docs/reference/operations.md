@@ -116,7 +116,8 @@ The scheduled jobs are the supervisor's. The scheduler fires a job at its cron (
 while `schedules.enabled` is true in the environment's `schedules.json5`; it is **false by default**, and a job the
 scheduler meets for the first time is only remembered, so switching it on fires nothing at once. One job is asked
 outside its cron: `suggestions-refresh`, once per start of the supervisor and a minute after it, when a medium of the
-library was never asked for its synopsis in the metadata language (the lists read English until then). A heavy job never overlaps
+library was never asked for its synopsis in the metadata language (the lists read English until then), or when a card of
+« Découvrir » waits for its title to be read (migration 056 leaves the shows stored before it so). A heavy job never overlaps
 another heavy one. A cadence is changed per job under `schedules.jobs`, either key alone: `{ enabled, cron }`.
 
 | Job | prod | other environments | Heavy |

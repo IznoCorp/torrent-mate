@@ -76,6 +76,8 @@ function followEndedWords(queryClient: QueryClient | undefined, ref: MediaRef): 
   // ONE TMDB NUMBER NAMES A FILM AND A SERIES: a series held under it says nothing of the film followed.
   if (membership === undefined || (membership.inLibrary && ref.provider === "tmdb" && membership.kind === "show"))
     return i18next.t("navigation.followEnded");
+  // A SHOW HELD IN PART IS NOT « contained »: the sentence would have it whole while episodes are missing.
+  if (membership.inLibrary && membership.incomplete) return i18next.t("navigation.followEndedIncomplete");
   return i18next.t(membership.inLibrary ? "navigation.followEndedHeld" : "navigation.followRemoved");
 }
 
