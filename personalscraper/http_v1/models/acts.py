@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
-from pydantic import Field
+from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.acts.service import ActView, QueuedAct
 from personalscraper.app.errors import RefusalCode
@@ -14,6 +14,17 @@ from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
 
 _Epoch = Annotated[float, Field(description="epoch seconds")]
+_Outcome = Literal["done", "kept", "refused", "interrupted"]
+
+#: The contract lists ``null`` among these two enums' members; a generated ``anyOf`` would not.
+_OutcomeOrNone = Annotated[
+    _Outcome | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*get_args(_Outcome), None]}),
+]
+_WaitReasonOrNone = Annotated[
+    WaitReason | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*(reason.value for reason in WaitReason), None]}),
+]
 
 
 class ActQueued(ContractModel):
@@ -70,8 +81,8 @@ class QueuedActModel(ContractModel):
     state: RequestState
     asked_at: _Epoch
     settled_at: _Epoch | None
-    wait_reason: WaitReason | None
-    outcome: Literal["done", "kept", "refused", "interrupted"] | None
+    wait_reason: _WaitReasonOrNone
+    outcome: _OutcomeOrNone
     reason: str | None
     owed_until: _Epoch | None
     tracker: str | None
@@ -126,7 +137,7 @@ class QueuedActModel(ContractModel):
         )
 
 
-def _outcome(end: ActEnd | None) -> Literal["done", "kept", "refused", "interrupted"]:
+def _outcome(end: ActEnd | None) -> _Outcome:
     """What became of a settled act.
 
     Args:

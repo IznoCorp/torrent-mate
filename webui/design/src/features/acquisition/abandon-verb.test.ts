@@ -101,6 +101,12 @@ describe("abandoning a tunnel error", () => {
     expect(invalidated).toHaveLength(3);
   });
 
+  it("says that the act waits its turn when something holds the folder, never where it went", async () => {
+    answer = { act: "act-1" };
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t("acts.taken", { what: i18next.t("acts.what.discard_staged"), title: "Lucky" })]);
+  });
+
   it("says the refusal and lets nothing escape the act", async () => {
     refusal = { status: 403, title: "a right this account does not hold", code: "auth.forbidden" };
     await confirm("Lucky");

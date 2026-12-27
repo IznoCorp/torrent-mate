@@ -7010,21 +7010,18 @@
             "type": "boolean"
           },
           "outcome": {
-            "anyOf": [
-              {
-                "enum": [
-                  "done",
-                  "kept",
-                  "refused",
-                  "interrupted"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "done",
+              "kept",
+              "refused",
+              "interrupted",
+              null
             ],
-            "title": "Outcome"
+            "title": "Outcome",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "owedUntil": {
             "anyOf": [
@@ -7097,13 +7094,18 @@
             "$ref": "#/components/schemas/ActVerb"
           },
           "waitReason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WaitReason"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "behind_run",
+              "items_held",
+              "paused",
+              "worker_start_failed",
+              "quota_spent",
+              "supervisor_absent",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
