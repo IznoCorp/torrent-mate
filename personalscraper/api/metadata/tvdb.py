@@ -17,10 +17,7 @@ API method incur the bootstrap.
 from __future__ import annotations
 
 import re
-import threading
-import time
 import unicodedata
-from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import replace
 from functools import cached_property
@@ -56,6 +53,7 @@ from personalscraper.api.metadata._tvdb_parsers import (
     parse_videos,
     unwrap,
 )
+from personalscraper.api.metadata._tvdb_translated import TranslatedLists
 from personalscraper.api.metadata.title_mode import TitleMode, current_title_mode
 from personalscraper.api.transport._auth import BearerAuth, NoAuth
 from personalscraper.api.transport._http import HttpTransport
@@ -81,11 +79,6 @@ _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
 #: How many pages (500 episodes each) are read of a whole show's list: a longer one is refused at its first page.
 #: The longest dailies run to about 16,000 episodes: no show meets it, only a list that would never end.
 _WHOLE_SHOW_PAGES = 60
-
-#: How long a show's list in the client's language is kept, seconds: the time of one pass over its seasons.
-_TRANSLATED_TTL_S = 600.0
-#: How many shows' lists are kept: a pass reads one show after another.
-_TRANSLATED_MAX = 4
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TVDB holds for the series
 # for ``TVDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
@@ -124,45 +117,6 @@ class ProviderTitleUnreadableError(ApiError):
     (:attr:`~personalscraper.api.metadata.title_mode.TitleMode.STRICT`); a reader whose answer names
     nothing opts out with :attr:`~personalscraper.api.metadata.title_mode.TitleMode.AS_SERVED`.
     """
-
-
-class _TranslatedLists:
-    """The episode lists in the client's language read lately, one per show.
-
-    TVDB's translated list ignores the season asked and answers the whole show: a pass that reads a show season by
-    season would read every page of it again for each.
-    """
-
-    def __init__(self) -> None:
-        """Start empty."""
-        self._kept: OrderedDict[int, tuple[list[dict[str, Any]], float]] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def get(self, series_id: int) -> list[dict[str, Any]] | None:
-        """Return a show's list, when it was read lately.
-
-        Args:
-            series_id: TVDB series ID.
-
-        Returns:
-            Its episodes, not to be changed; ``None`` when they are to be read.
-        """
-        with self._lock:
-            entry = self._kept.get(series_id)
-            return entry[0] if entry is not None and entry[1] > time.monotonic() else None
-
-    def put(self, series_id: int, episodes: list[dict[str, Any]]) -> None:
-        """Keep a show's list, dropping the oldest one past :data:`_TRANSLATED_MAX`.
-
-        Args:
-            series_id: TVDB series ID.
-            episodes: Every episode of the show.
-        """
-        with self._lock:
-            self._kept[series_id] = (episodes, time.monotonic() + _TRANSLATED_TTL_S)
-            self._kept.move_to_end(series_id)
-            while len(self._kept) > _TRANSLATED_MAX:
-                self._kept.popitem(last=False)
 
 
 class TVDBClient(
@@ -872,9 +826,9 @@ class TVDBClient(
         ]
 
     @cached_property
-    def _translated_lists(self) -> _TranslatedLists:
+    def _translated_lists(self) -> TranslatedLists:
         """The shows' lists in the client's language read lately."""
-        return _TranslatedLists()
+        return TranslatedLists()
 
     def _translated_episodes(self, series_id: int) -> list[dict[str, Any]]:
         """Read every episode of a show in the client's language, once per pass whatever its number of seasons.

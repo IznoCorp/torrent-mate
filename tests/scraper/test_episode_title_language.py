@@ -429,7 +429,7 @@ class TestTvdbDefaultListIsTheReference:
     def test_a_translated_list_is_read_again_once_its_pass_is_over(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A title corrected at the provider reaches the next pass."""
         now = [1000.0]
-        monkeypatch.setattr("personalscraper.api.metadata.tvdb.time.monotonic", lambda: now[0])
+        monkeypatch.setattr("personalscraper.api.metadata._tvdb_translated.time.monotonic", lambda: now[0])
         transport = MagicMock()
         transport.get.side_effect = [
             _page(_episode(11, 1, _FRENCH)),
