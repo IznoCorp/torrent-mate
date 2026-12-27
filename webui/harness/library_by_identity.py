@@ -9,12 +9,13 @@ entry carries one, and the interface keeps no branch for an entry without.
    (« Doctor Who », two rows under one TVDB id) answers two rows; a film answers its kind; an
    unknown id is not held; a question by title alone is refused.
 2. DELETION BY ID: an unknown id is refused 404 `media.not_found`, the duplicate 409
-   `media.ambiguous`, any id while the pipeline holds its lock 409 `library.locked`, a body by
+   `media.ambiguous`, an id whose folder a run holds is QUEUED (200, `outcome: queued`), a body by
    title 400 — and a refusal deletes nothing.
 3. THE AMBIGUOUS STATE (`lib-delete-ambiguous`): the dialog names the duplicate in its own words
    and offers nothing but to close.
-4. THE LOCKED STATE (`lib-delete-locked`): the confirmed removal comes back, and the toast says
-   the code's words from `fr.json`.
+4. THE QUEUED STATE (`lib-delete-queued`; product-intent § 6, « jamais occupé »): the confirmed removal
+   waits, the toast and the list above the rows say it, the medium is still held, and « Annuler »
+   takes it back: the run over, the medium is still there.
 5. LEAVES GROUPED BY THE INTERFACE: the wire carries engine leaves with their counts and no
    label; the filter panel names each lens in `fr.json`'s words, counts « Animation » as the sum
    of its two leaves, and the listing under that lens asks for the two leaves.
@@ -139,10 +140,14 @@ async def main():
         titled = await ask("DELETE", path, {"titles": [FILM["title"]]})
         journal.check("a body naming titles is refused 400", titled["status"] == 400, str(titled))
         await page.evaluate("()=>window.__mocks.setPipelineState('running')")
-        locked = await ask("DELETE", path, {"media": [FILM_REF]})
-        journal.check("while the pipeline holds its lock, 409 library.locked",
-                      locked["status"] == 409 and (locked["body"] or {}).get("code") == "library.locked",
-                      str(locked))
+        waits = await ask("DELETE", path, {"media": [FILM_REF]})
+        twice = await ask("DELETE", path, {"media": [FILM_REF]})
+        answers = [((one["body"] or {}).get("media") or [{}])[0] for one in (waits, twice)]
+        journal.check("while a run holds the library the deletion is queued, and asked twice it is one act",
+                      [one["status"] for one in (waits, twice)] == [200, 200]
+                      and [one.get("outcome") for one in answers] == ["queued", "queued"]
+                      and answers[0].get("act") and answers[0]["act"] == answers[1]["act"],
+                      str((waits, twice)))
         await page.evaluate("()=>window.__mocks.reset()")
         await ask("DELETE", path, {"media": [FILM_REF]})
 
@@ -162,16 +167,26 @@ async def main():
         journal.check("and offers nothing but to close",
                       drawn is not None and drawn["buttons"] == [close], str(drawn))
 
-        # ── 4. the locked state ─────────────────────────────────────────────
-        await page.evaluate("(id)=>window.__go(id)", "lib-delete-locked")
+        # ── 4. the queued state ─────────────────────────────────────────────
+        await page.evaluate("(id)=>window.__go(id)", "lib-delete-queued")
         await page.wait_for_timeout(ACTED + SETTLED)
         toast = await page.evaluate("()=>document.querySelector('#toastmsg')?.textContent || ''")
-        words = f"{await say('refusals.library.locked')} {await say('verbs.library.deleteNothingWent')}"
-        journal.check("the lock's refusal is said in fr.json's words", toast == words, f"{toast!r} vs {words!r}")
-        held = await page.evaluate("""async () => {
+        words = await say("acts.taken", what=await say("acts.what.delete_library"), title="Les Animaniacs")
+        journal.check("the wait is said in fr.json's words", toast == words, f"{toast!r} vs {words!r}")
+        listed = "()=>[...document.querySelectorAll('[data-part=\"queued-acts/act\"]')].map((one) => one.dataset.actState)"
+        is_held = """async () => {
           const answer = await fetch('/api/v1/library/membership?provider=tvdb&providerId=72879');
-          return (await answer.json()).inLibrary; }""")
-        journal.check("and « Les Animaniacs » is still held", held is True, str(held))
+          return (await answer.json()).inLibrary; }"""
+        journal.check("the act is listed where it was asked, waiting", await page.evaluate(listed) == ["queued"],
+                      str(await page.evaluate(listed)))
+        journal.check("and « Les Animaniacs » is still held", await page.evaluate(is_held) is True)
+        await page.evaluate("()=>document.querySelector('[data-queued-act-cancel]')?.click()")
+        await page.wait_for_timeout(ACTED + SETTLED)
+        left = await page.evaluate(listed)
+        await page.evaluate("()=>window.__mocks.setPipelineState('idle')")
+        await ask("GET", "/api/v1/acts")
+        journal.check("« Annuler » takes it back: listed no more, and the run over the medium is still held",
+                      left == [] and await page.evaluate(is_held) is True, str(left))
 
         # ── 5. leaves grouped by the interface ──────────────────────────────
         await page.evaluate("()=>window.__mocks.reset()")

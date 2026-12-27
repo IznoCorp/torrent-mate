@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.supervisor.ids import RunUid
@@ -55,6 +55,8 @@ class RunKind(StrEnum):
     JOB = "job"
     #: One origin torrent offered to the other trackers.
     CROSS_SEED = "cross_seed"
+    #: One act a person asked by hand while something held what it touches: a deletion, an abandon.
+    ACT = "act"
 
     @property
     def lane(self) -> Lane:
@@ -63,7 +65,7 @@ class RunKind(StrEnum):
         Returns:
             :attr:`Lane.ACQUISITION` for an acquisition pass, :attr:`Lane.TUNNEL` for a tunnel,
             :attr:`Lane.JOBS` for a job, :attr:`Lane.CROSS_SEED` for a cross-seed,
-            :attr:`Lane.PIPELINE` for the rest.
+            :attr:`Lane.ACTS` for an act asked by hand, :attr:`Lane.PIPELINE` for the rest.
         """
         if self is RunKind.ACQUISITION:
             return Lane.ACQUISITION
@@ -73,6 +75,8 @@ class RunKind(StrEnum):
             return Lane.JOBS
         if self is RunKind.CROSS_SEED:
             return Lane.CROSS_SEED
+        if self is RunKind.ACT:
+            return Lane.ACTS
         return Lane.PIPELINE
 
 
@@ -89,6 +93,9 @@ class Lane(StrEnum):
     lock: two at once, at most one heavy job, never two identical ones.
     The cross-seed lane holds the cross-seed checks, which take no lock: one at a time, beside every
     other lane (K6 DESIGN § 2.5).
+    The acts lane holds the acts asked by hand while something held what they touch (product-intent § 6): one
+    at a time, before the pipeline lane's head, never beside a writer. The pipeline's pause does not hold it, as
+    it holds no act that runs at once, and ``killPipeline`` never signals one.
     """
 
     PIPELINE = "pipeline"
@@ -96,6 +103,7 @@ class Lane(StrEnum):
     TUNNEL = "tunnel"
     JOBS = "jobs"
     CROSS_SEED = "cross_seed"
+    ACTS = "acts"
 
     @property
     def kinds(self) -> tuple[RunKind, ...]:
@@ -218,6 +226,44 @@ class CrossSeedJob:
             raise ValueError(f"a {self.act} needs a tracker, the sheet's digest and the account")
         if self.act is CrossSeedAct.FOLLOW and self.tracker is None:
             raise ValueError("a follow-up needs a tracker")
+
+
+class ActVerb(StrEnum):
+    """What an act asked by hand does once nothing holds what it touches."""
+
+    #: Delete one library medium, as it was confirmed.
+    DELETE_LIBRARY = "delete_library"
+    #: Keep one folder of a medium several hold: the others are deleted.
+    KEEP_FOLDER = "keep_folder"
+    #: Move a staged medium into the quarantine.
+    DISCARD_STAGED = "discard_staged"
+    #: Remove a staged medium from the disk.
+    DELETE_STAGED = "delete_staged"
+    #: File a decision for a staged medium no match identified.
+    ENQUEUE_STAGED = "enqueue_staged"
+    #: End a journey whose medium is filed.
+    ABANDON_JOURNEY = "abandon_journey"
+
+
+@dataclass(frozen=True)
+class HandAct:
+    """What an act request is asked to do: one act, on one thing, with what its confirmation showed.
+
+    Attributes:
+        verb: The act.
+        target: What it acts on, one text per thing: two asks of one verb on one target are one act.
+        title: The medium, for the screens.
+        confirmed: What was confirmed, which the act's turn is judged against; plain JSON values.
+        paths: The folders whose locks keep it from running, as the lock files are keyed.
+        tunnel_id: The tunnel that carries what it acts on, whose worker keeps it from running.
+    """
+
+    verb: ActVerb
+    target: str
+    title: str
+    confirmed: Mapping[str, Any]
+    paths: tuple[str, ...] = ()
+    tunnel_id: str | None = None
 
 
 class RunTrigger(StrEnum):
@@ -361,7 +407,7 @@ class AcquisitionJob:
 
 
 #: What a request may be asked to do, by one kind or another.
-type Asked = RunOptions | AcquisitionJob | TunnelJob | MaintenanceJob | ScheduledJob | CrossSeedJob
+type Asked = RunOptions | AcquisitionJob | TunnelJob | MaintenanceJob | ScheduledJob | CrossSeedJob | HandAct
 
 #: What each kind may carry.
 _CARRIES: Final[dict[RunKind, tuple[type[Asked], ...]]] = {
@@ -372,6 +418,7 @@ _CARRIES: Final[dict[RunKind, tuple[type[Asked], ...]]] = {
     RunKind.MAINTENANCE: (MaintenanceJob,),
     RunKind.JOB: (ScheduledJob, MaintenanceJob),
     RunKind.CROSS_SEED: (CrossSeedJob,),
+    RunKind.ACT: (HandAct,),
 }
 
 
@@ -379,7 +426,7 @@ def _canonical(options: Asked) -> str:
     """The canonical text of what a request asks: sorted keys, so two equal asks have equal text.
 
     Args:
-        options: The run's flags, or the acquisition, tunnel, maintenance, scheduled or cross-seed job.
+        options: The run's flags, or the acquisition, tunnel, maintenance, scheduled or cross-seed job, or the act.
 
     Returns:
         Its JSON.
@@ -422,6 +469,8 @@ class RunRequest:
         child_pid: The process its worker spawned to run its command (a maintenance write), recorded by the
             worker at spawn through the repository's ``record_child``, never through ``save``; ``None``
             for every other request and until the worker spawned. It outlives a worker killed outright.
+        outcome_json: What became of an act, written by its worker through the repository's
+            ``record_outcome``, never through ``save``; ``None`` for every other request.
         read_state: The state the request was last read or saved in (not part of its identity): the
             repository's compare-and-set writes only over a row still in that state.
     """
@@ -440,6 +489,7 @@ class RunRequest:
     settlement: Settlement | None = None
     wait_reason: WaitReason | None = None
     child_pid: int | None = None
+    outcome_json: str | None = None
     read_state: RequestState = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -560,6 +610,18 @@ class RunRequest:
         return CrossSeedJob(act=act, **data)
 
     @property
+    def hand_act(self) -> HandAct:
+        """What an act request was asked, parsed back from its canonical text.
+
+        Raises:
+            RunRequestStateError: If this is not an act request.
+        """
+        if self.kind is not RunKind.ACT:
+            raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries no act")
+        data = json.loads(self.options_json)
+        return HandAct(verb=ActVerb(data.pop("verb")), paths=tuple(data.pop("paths")), **data)
+
+    @property
     def cross_seed_rank(self) -> int:
         """Where a cross-seed request stands in its lane, the lowest first (K6 DESIGN § 2.5).
 
@@ -590,6 +652,8 @@ class RunRequest:
         cross-seed search or follow-up joins a queued request of the same act, hash and tracker,
         whoever asked either (:meth:`promote` keeps the higher rank); an ask for every tracker is not
         an ask for one. An upload or a draft joins nothing: its asker's service refuses a second one.
+        An act joins a queued or a running one of the same verb on the same target: several deletions of one
+        medium are one (:meth:`confirm_again` gives the queued one what its asker confirmed last).
         Never a refusal: an ask that does not join is queued.
 
         Args:
@@ -621,6 +685,10 @@ class RunRequest:
                 and other.state is RequestState.QUEUED
                 and (queued.act, queued.info_hash, queued.tracker) == (asked.act, asked.info_hash, asked.tracker)
             )
+        if self.kind is RunKind.ACT:
+            mine_act, their_act = self.hand_act, other.hand_act
+            same = (their_act.verb, their_act.target) == (mine_act.verb, mine_act.target)
+            return same and other.state in (RequestState.QUEUED, RequestState.RUNNING)
         joinable = (RequestState.QUEUED, RequestState.RUNNING) if self.is_check else (RequestState.QUEUED,)
         return other.state in joinable and other.options_json == self.options_json
 
@@ -643,6 +711,26 @@ class RunRequest:
         if asked.cross_seed_rank >= self.cross_seed_rank:
             return False
         self.trigger = asked.trigger
+        self.options_json = asked.options_json
+        return True
+
+    def confirm_again(self, asked: RunRequest) -> bool:
+        """Give a queued act what its own asker confirmed again: the last confirmation is the one it is judged by.
+
+        Another account's confirmation changes nothing: the act stays its first asker's, on what that one saw.
+
+        Args:
+            asked: The ask that joins this act.
+
+        Returns:
+            ``True`` when this act took the ask's confirmation.
+
+        Raises:
+            RunRequestStateError: If this act is not queued.
+        """
+        self._require(RequestState.QUEUED, "confirm again")
+        if asked.asked_by != self.asked_by or asked.options_json == self.options_json:
+            return False
         self.options_json = asked.options_json
         return True
 

@@ -12,6 +12,8 @@ import CONTRACT from "../../../../contract/openapi.json";
 const SESSION = new Set([
   "signIn", "signOut", "startPlexSignIn", "signInWithPlex", "changeOwnPassword", "setOwnLanguage", "revokeOwnSession", "markNoticesRead",
   "updateNotificationPreference", "registerPushDevice", "unregisterPushDevice", "dismissClosure",
+  // An act the account asked itself, taken back while it waits.
+  "cancelQueuedAct",
 ]);
 
 describe("every operation names the right it asks for", () => {

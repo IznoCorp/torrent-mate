@@ -1,0 +1,567 @@
+"""The acts that wait their turn, end to end: asked over the wire while something holds them, then run by the worker.
+
+The services are the process's own over the synthetic config, its fixture index and its staging tree on ``tmp_path``.
+What an act does at its turn is what the worker's body does (``act_body``), handed the same services: no process is
+started. What the lane admits is proved in ``tests/unit/app/supervisor/test_acts_lane.py``.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acts import service as acts_module
+from personalscraper.app.acts.service import HandActs
+from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.act_end import ActEnd, ActResult
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import HELD_EXIT, kill_mark, mark_killed
+from personalscraper.app.supervisor.model import (
+    RequestState,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+    WaitReason,
+)
+from personalscraper.app.supervisor.worker import FAILED_EXIT, act_body
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.staging import folder_name
+from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.lock import library_folder_lock
+from tests.unit.app.library.world import FixtureIndex
+
+_CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
+_DELETE = frozenset({Right.LIBRARY_DELETE})
+_FILM = {"provider": "tmdb", "providerId": "949"}
+
+
+@pytest.fixture(autouse=True)
+def _now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A production instance, and an act tried at once waits for no folder.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    monkeypatch.delenv("PERSONALSCRAPER_WEB_ROLE", raising=False)
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    monkeypatch.setattr(acts_module, "DIRECT_WAIT_S", 0.0)
+
+
+def _services(client: TestClient) -> AppServices:
+    """The services behind a client.
+
+    Args:
+        client: The client.
+
+    Returns:
+        Its application's services.
+    """
+    return client.app.state.services  # type: ignore[attr-defined,no-any-return]
+
+
+def _delete(client: TestClient, *media: dict[str, str]) -> Any:
+    """Ask a deletion.
+
+    Args:
+        client: The client.
+        media: The media.
+
+    Returns:
+        The answered ``media``.
+    """
+    response = client.request("DELETE", "/library/items", json={"media": list(media)})
+    assert response.status_code == 200, response.text
+    return response.json()["media"]
+
+
+def _acts(client: TestClient) -> list[dict[str, Any]]:
+    """The acts as the interface reads them.
+
+    Args:
+        client: The client.
+
+    Returns:
+        Them.
+    """
+    acts: list[dict[str, Any]] = client.get("/acts").json()["acts"]
+    return acts
+
+
+def _run(client: TestClient, config: Config, uid: str) -> int:
+    """Admit an act and run it as its worker does.
+
+    Args:
+        client: The client whose services do it.
+        config: The configuration.
+        uid: The act.
+
+    Returns:
+        The worker's exit code; an act that exits held is back in the queue.
+    """
+    services = _services(client)
+    runs = services.app_store.runs
+    request = runs.get(RunUid(uid))
+    assert request is not None
+    request.admit(os.getpid(), time.time())
+    runs.save(request)
+
+    @contextmanager
+    def opener(_config: Config, _settings: Any) -> Iterator[HandActs]:
+        """The services the web runs them with."""
+        yield services.acts
+
+    code = act_body(opener)(config, None, request, services.app_store)  # type: ignore[arg-type]
+    request = runs.get(RunUid(uid))
+    assert request is not None
+    if code == HELD_EXIT:
+        request.back_to_queue(WaitReason.ITEMS_HELD)
+    else:
+        end = ActEnd.of(request)
+        assert end is not None
+        request.settle(end.settlement, time.time())
+    runs.save(request)
+    return code
+
+
+class _Shelf:
+    """One film held in the fixture index, its folder on a faked mounted disk.
+
+    Attributes:
+        config: The configuration.
+        root: The disk's media root.
+        index: The fixture index.
+        item: The film's index entry.
+        folder: The film's folder.
+    """
+
+    def __init__(self, config: Config, root: Path) -> None:
+        """Lay it.
+
+        Args:
+            config: The configuration; its ``library.db`` becomes the fixture index.
+            root: The disk's media root.
+        """
+        self.config = config
+        self.root = root
+        library_db = Path(config.indexer.db_path)
+        library_db.parent.mkdir(parents=True, exist_ok=True)
+        self.index = FixtureIndex(library_db)
+        self.index.mount(1, root)
+        self.item = self.index.item("Heat", tmdb="949")
+        self.index.movie_file(self.item, "films/Heat (1995)")
+        self.folder = root / "films" / "Heat (1995)"
+        self.folder.mkdir(parents=True)
+        (self.folder / "movie.mkv").write_bytes(b"x")
+
+    def held(self) -> AbstractContextManager[None]:
+        """Hold the film's folder, as a dispatch filing into it does.
+
+        Returns:
+            The hold.
+        """
+        return library_folder_lock(self.folder, self.config.paths.data_dir, timeout=0)
+
+
+@pytest.fixture
+def shelf(test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Shelf]:
+    """The film, ``acquire.db`` holding no seed obligation.
+
+    Args:
+        test_config: The synthetic config.
+        tmp_path: Pytest's temporary directory.
+        monkeypatch: Pytest's patcher, faking the mount points.
+
+    Yields:
+        It.
+    """
+    root = tmp_path / "Disk1" / "medias"
+    mounts = {root.parent.resolve(), Path("/")}
+    monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) in mounts)
+    store = build_acquire_store(test_config.acquire)
+    try:
+        store.seed.list_open()
+    finally:
+        store.close()
+    laid = _Shelf(test_config, root)
+    yield laid
+    laid.index.conn.close()
+
+
+class TestAQueuedDeletion:
+    """``deleteLibraryItems`` while something holds the medium."""
+
+    def test_it_waits_then_deletes_what_was_confirmed(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """Never « busy »: queued, shown with why, then the folder goes at its turn and the end is said."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+
+        assert (answer["outcome"], answer["reason"], answer["foldersDeleted"]) == ("queued", None, 0)
+        assert shelf.folder.is_dir()
+        [act] = _acts(client)
+        assert (act["uid"], act["verb"], act["title"], act["ref"]) == (answer["act"], "delete_library", "Heat", _FILM)
+        assert (act["state"], act["outcome"], act["cancellable"], act["mine"]) == ("queued", None, True, True)
+
+        assert _run(client, test_config, act["uid"]) == 0
+
+        assert not shelf.folder.exists()
+        [ended] = _acts(client)
+        assert (ended["state"], ended["outcome"], ended["reason"], ended["cancellable"]) == (
+            "settled",
+            "done",
+            None,
+            False,
+        )
+
+    def test_several_asks_are_one_act(self, v1_client: Callable[..., TestClient], shelf: _Shelf) -> None:
+        """A second ask of the same deletion joins the first."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [first] = _delete(client, _FILM)
+            [second] = _delete(client, _FILM)
+
+        assert first["act"] == second["act"]
+        assert len(_acts(client)) == 1
+
+    @pytest.mark.parametrize("change", ["another_file", "another_video", "another_folder"])
+    def test_what_changed_since_is_refused_and_nothing_goes(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, change: str
+    ) -> None:
+        """A file, a video or a folder filed while it waited: refused at its turn, nothing deleted, and it is said."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        if change == "another_file":
+            (shelf.folder / "director notes.pdf").write_bytes(b"kept by hand")
+        elif change == "another_video":
+            (shelf.folder / "other cut.mkv").write_bytes(b"yy")
+        else:
+            other = shelf.root / "films" / "Heat (1995) 4K"
+            other.mkdir()
+            (other / "movie.mkv").write_bytes(b"zz")
+            shelf.index.movie_file(shelf.item, "films/Heat (1995) 4K")
+
+        assert _run(client, test_config, answer["act"]) == FAILED_EXIT
+
+        assert (shelf.folder / "movie.mkv").is_file()
+        [act] = _acts(client)
+        assert (act["outcome"], act["reason"]) == ("refused", "library.folders_changed")
+
+    def test_a_seeding_owed_since_keeps_it(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        shelf: _Shelf,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The seeding verdict is read again at its turn: owed by then, the medium is kept with its date."""
+        economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=86_400)
+        monkeypatch.setitem(
+            test_config.tracker.providers, "tracker-one", TrackerProviderConfig(enabled=True, economy=economy)
+        )
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        added_at = int(time.time())
+        store = build_acquire_store(test_config.acquire)
+        try:
+            store.seed.add(
+                SeedObligation(
+                    info_hash="obligation-one",
+                    source_tracker="tracker-one",
+                    min_seed_time_s=86_400,
+                    min_ratio=1.0,
+                    added_at=added_at,
+                    dispatched_path=str(shelf.folder / "movie.mkv"),
+                )
+            )
+        finally:
+            store.close()
+
+        assert _run(client, test_config, answer["act"]) == FAILED_EXIT
+
+        assert (shelf.folder / "movie.mkv").is_file()
+        [act] = _acts(client)
+        assert (act["outcome"], act["reason"], act["owedUntil"]) == ("kept", "seed_owed", added_at + 86_400)
+
+    def test_held_again_at_its_turn_it_goes_back_to_the_queue(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """A dispatch took the folder first: nothing is deleted, nothing says it began, and it waits again."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+            assert _run(client, test_config, answer["act"]) == HELD_EXIT
+
+        request = _services(client).app_store.runs.get(RunUid(answer["act"]))
+        assert request is not None
+        assert (request.state, request.outcome_json) == (RequestState.QUEUED, None)
+        assert shelf.folder.is_dir()
+
+    def test_gone_already_there_is_nothing_left_to_do(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """Deleted meanwhile by another hand: the act ends done, saying so."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        _delete(client, _FILM)
+
+        assert _run(client, test_config, answer["act"]) == 0
+        [act] = _acts(client)
+        assert (act["outcome"], act["reason"]) == ("done", "media.not_found")
+
+    def test_an_account_that_lost_the_right_deletes_nothing(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """The asker is judged as the account stands at its turn: its right taken, refused, nothing deleted."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        services = _services(client)
+        request = services.app_store.runs.get(RunUid(answer["act"]))
+        assert request is not None
+        services.app_store.accounts.set_role(request.asked_by, "plex-guest", now=2.0)
+
+        assert _run(client, test_config, answer["act"]) == FAILED_EXIT
+        assert shelf.folder.is_dir()
+        [act] = _acts(client)
+        assert (act["outcome"], act["reason"]) == ("refused", "right.missing")
+
+
+class TestTakingAnActBack:
+    """``cancelQueuedAct``."""
+
+    def test_an_act_that_waits_never_runs(self, v1_client: Callable[..., TestClient], shelf: _Shelf) -> None:
+        """Taken back: listed no more, the folder stays, and a second cancel is told it no longer waits."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+
+        assert client.delete(f"/acts/{answer['act']}").json() == {"ok": True}
+
+        assert _acts(client) == []
+        request = _services(client).app_store.runs.get(RunUid(answer["act"]))
+        assert request is not None and request.state is RequestState.SETTLED
+        again = client.delete(f"/acts/{answer['act']}")
+        assert (again.status_code, again.json()["code"]) == (409, "act.started")
+        assert shelf.folder.is_dir()
+
+    def test_an_act_that_started_is_not_taken_back(self, v1_client: Callable[..., TestClient], shelf: _Shelf) -> None:
+        """409 ``act.started``."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        runs = _services(client).app_store.runs
+        request = runs.get(RunUid(answer["act"]))
+        assert request is not None
+        request.admit(os.getpid(), time.time())
+        runs.save(request)
+
+        refused = client.delete(f"/acts/{answer['act']}")
+        assert (refused.status_code, refused.json()["code"]) == (409, "act.started")
+
+    def test_another_accounts_act_is_unknown_to_it(self, v1_client: Callable[..., TestClient], shelf: _Shelf) -> None:
+        """An account without ``system.view`` nor ``pipeline.control`` neither reads nor cancels another's."""
+        client = v1_client(rights=_DELETE)
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        other = v1_client(role="requester")
+
+        assert _acts(other) == []
+        refused = other.delete(f"/acts/{answer['act']}")
+        assert (refused.status_code, refused.json()["code"]) == (404, "act.unknown")
+        assert len(_acts(client)) == 1
+
+    def test_a_read_only_instance_cancels_nothing(self, v1_client: Callable[..., TestClient]) -> None:
+        """Its server refuses the write."""
+        client = v1_client(role="admin", ceiling=InstanceCeiling(forbidden=frozenset(), read_only=True))
+        refused = client.delete("/acts/anything")
+        assert (refused.status_code, refused.json()["code"]) == (403, "instance.read_only")
+
+
+class _Carried:
+    """A staged medium a running tunnel carries.
+
+    Attributes:
+        folder: The medium's folder.
+        media_id: Its id.
+        uid: The tunnel's admitted request.
+    """
+
+    def __init__(self, client: TestClient, config: Config) -> None:
+        """Lay it.
+
+        Args:
+            client: The client whose ``app.db`` holds the tunnel.
+            config: The configuration.
+        """
+        entry = next(one for one in config.staging_dirs if one.file_type == "movie" and one.role is None)
+        self.folder = config.paths.staging_dir / folder_name(entry) / "Dune (2021)"
+        self.folder.mkdir(parents=True)
+        (self.folder / "video.mkv").write_bytes(b"x")
+        self.media_id = media_id_for(f"{folder_name(entry)}/Dune (2021)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash="c" * 40, staging_path=str(self.folder)
+        )
+        tunnel.advance(Rung.SCRAPE, 1100)
+        store = _services(client).app_store
+        store.tunnels.save(tunnel)
+        request = RunRequest.ask(
+            RunKind.TUNNEL, RunTrigger.SYSTEM, TunnelJob(TunnelAction.START, "tunnel-1"), AccountId("account-1"), 1000.0
+        )
+        request.admit(os.getpid(), time.time())
+        store.runs.insert(request)
+        self.uid = request.uid
+
+    def stops(self, client: TestClient, config: Config) -> None:
+        """What the tunnel's worker does of its mark at its next step.
+
+        Args:
+            client: The client.
+            config: The configuration.
+        """
+        store = _services(client).app_store
+        assert kill_mark(config.paths.data_dir, self.uid).exists()
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        request = store.runs.get(self.uid)
+        assert tunnel is not None and request is not None
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "killed"}, 1200)
+        store.tunnels.save(tunnel)
+        request.settle(acts_module.Settlement.KILLED, time.time())
+        store.runs.save(request)
+
+
+@pytest.fixture
+def staging(test_config: Config) -> Config:
+    """The staging tree and ``app.db``, laid.
+
+    Args:
+        test_config: The synthetic config.
+
+    Returns:
+        It.
+    """
+    for entry in test_config.staging_dirs:
+        (test_config.paths.staging_dir / folder_name(entry)).mkdir(parents=True, exist_ok=True)
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
+    return test_config
+
+
+class TestAStagedMediumItsTunnelCarries:
+    """« Abandonner » and « Supprimer » while the medium's tunnel runs."""
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_the_tunnel_stops_then_the_act_runs(
+        self, v1_client: Callable[..., TestClient], staging: Config, method: str, suffix: str
+    ) -> None:
+        """202; the tunnel is asked to stop at its next step, and the act takes the medium then."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+
+        response = client.request(method, f"/staging/media/{carried.media_id}{suffix}")
+
+        assert response.status_code == 202
+        assert carried.folder.is_dir()
+        carried.stops(client, staging)
+        assert _run(client, staging, response.json()["act"]) == 0
+        assert not carried.folder.exists()
+
+    def test_taken_back_before_the_stop_was_read_the_tunnel_never_knows(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The mark is withdrawn: the tunnel goes on as it was."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        act = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        assert not kill_mark(staging.paths.data_dir, carried.uid).exists()
+
+    def test_taken_back_after_the_stop_the_tunnel_is_set_going(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The act had stopped it: cancelling resumes it."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        act = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        carried.stops(client, staging)
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+    def test_a_stop_asked_by_hand_before_is_not_undone(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The operator had stopped the tunnel himself: taking the act back leaves his stop in place."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        mark_killed(staging.paths.data_dir, carried.uid)
+        act = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        assert kill_mark(staging.paths.data_dir, carried.uid).exists()
+
+    def test_a_video_arrived_since_refuses_the_deletion_and_resumes_the_tunnel(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """What destroys is compared with what was shown: nothing is deleted, and the tunnel goes on."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        act = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        carried.stops(client, staging)
+        (carried.folder / "second.mkv").write_bytes(b"yy")
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        assert (carried.folder / "video.mkv").is_file()
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("refused", "library.folders_changed")
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+
+def test_an_act_whose_worker_died_midway_is_said_interrupted(
+    v1_client: Callable[..., TestClient], shelf: _Shelf
+) -> None:
+    """It recorded that it began and never how it ended: nobody is told it was done."""
+    client = v1_client(rights=_DELETE)
+    with shelf.held():
+        [answer] = _delete(client, _FILM)
+    runs = _services(client).app_store.runs
+    request = runs.get(RunUid(answer["act"]))
+    assert request is not None
+    request.admit(os.getpid(), time.time())
+    runs.save(request)
+    assert runs.record_outcome(request.uid, ActEnd(ActResult.STARTED).to_json())
+    request = runs.get(request.uid)
+    assert request is not None
+    request.settle(acts_module.Settlement.INTERRUPTED, time.time())
+    runs.save(request)
+
+    [act] = _acts(client)
+    assert (act["state"], act["outcome"]) == ("settled", "interrupted")

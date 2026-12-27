@@ -397,10 +397,11 @@ def waiting_request(store: AppStore, run_uid: str) -> RunRow | None:
 
     Returns:
         A ``queued`` line for a request still waiting, a ``running`` one for a request admitted whose worker has
-        not written its row; ``None`` for no request, and for one that settled without ever running.
+        not written its row; ``None`` for no request, for one that settled without ever running, and for an act asked
+        by hand, which is no run and is read among the acts.
     """
     request = store.runs.get(RunUid(run_uid))
-    if request is None or request.state is RequestState.SETTLED:
+    if request is None or request.kind is RunKind.ACT or request.state is RequestState.SETTLED:
         return None
     queued = request.state is RequestState.QUEUED
     command: str | None = None

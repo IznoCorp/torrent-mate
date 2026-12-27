@@ -21,6 +21,7 @@ import { ownSessionRoutes } from "./own-sessions";
 import { mediaRoutes } from "./media";
 import { mediaFilesRoutes } from "./media-files";
 import { pipelineRoutes } from "./pipeline";
+import { queuedActRoutes } from "./queued-acts";
 import { requesterRoutes } from "./requesters";
 import { stagingRoutes } from "./staging";
 import { systemRoutes } from "./system";
@@ -35,6 +36,7 @@ export function routes(): MockRoute[] {
     ...notificationRoutes(),
     ...ownSessionRoutes(),
     ...libraryRoutes(),
+    ...queuedActRoutes(),
     ...membershipRoutes(),
     ...mediaRoutes(),
     ...mediaFilesRoutes(),

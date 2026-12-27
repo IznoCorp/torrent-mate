@@ -15,6 +15,17 @@ export type VerbOutcome<Answer> =
   | { kind: "failed" };
 
 /**
+ * The act the layer queued rather than ran, when that is what it answered: something holds what the act touches (§ 6).
+ *
+ * @param answer The layer's answer.
+ * @returns The act, or null when the write was carried out.
+ */
+export function queuedAct(answer: unknown): string | null {
+  const act = (answer as { act?: unknown } | null | undefined)?.act;
+  return typeof act === "string" ? act : null;
+}
+
+/**
  * Sends one write and answers how it ended; it never throws.
  *
  * @param method The method.

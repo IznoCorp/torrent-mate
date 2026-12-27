@@ -279,9 +279,49 @@ export interface paths {
         post?: never;
         /**
          * Delete media from the library, by provider identity
-         * @description Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), or by one row in several media folders whose count the request does not name (`media[].folders`, as `previewLibraryDeletion` listed them), `params.provider` and `params.providerId` naming it; 409 `library.locked` while the pipeline holds its lock. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
+         * @description Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), or by one row in several media folders whose count the request does not name (`media[].folders`, as `previewLibraryDeletion` listed them), `params.provider` and `params.providerId` naming it. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). A medium a run, a dispatch or another deletion holds is never refused for it: it is answered `queued`, and its deletion runs once nothing holds it, on what was confirmed (`readQueuedActs`); a medium that would be kept is answered so at once. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
          */
         delete: operations["deleteLibraryItems"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the acts asked by hand that wait their turn, run, or ended in the last day
+         * @description The ones that wait or run first, the oldest ask first, then the ended ones, the latest first; an act taken back is listed no more. An account reads its own; with `system.view` it reads them all.
+         */
+        get: operations["readQueuedActs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acts/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take back an act that still waits: it never runs
+         * @description Asked by the account that asked the act, or by a holder of `pipeline.control`. 409 `act.started` once it runs or has ended; 404 `act.unknown` for an act the account may not take back. The tunnel a staged medium's act had stopped goes on.
+         */
+        delete: operations["cancelQueuedAct"];
         options?: never;
         head?: never;
         patch?: never;
@@ -916,7 +956,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a staged folder from the disk
-         * @description « Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one.
+         * @description « Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one. While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. A medium that holds a video it did not hold when the deletion was confirmed is refused `library.folders_changed` at its turn.
          */
         delete: operations["deleteStagedMedia"];
         options?: never;
@@ -972,7 +1012,7 @@ export interface paths {
         put?: never;
         /**
          * Quarantine a staged folder
-         * @description « Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6).
+         * @description « Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6). While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on.
          */
         post: operations["discardStagedMedia"];
         delete?: never;
@@ -1590,7 +1630,7 @@ export interface paths {
         put?: never;
         /**
          * Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves
-         * @description « Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that runs, has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. The interface asks it after a confirmation that names the medium.
+         * @description « Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. While its Plex check runs, 202: the act waits its turn. The interface asks it after a confirmation that names the medium.
          */
         post: operations["abandonJourney"];
         delete?: never;
@@ -1816,7 +1856,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a staged medium to arbitration: a pending decision, with the candidates a provider search found */
+        /**
+         * Send a staged medium to arbitration: a pending decision, with the candidates a provider search found
+         * @description While its tunnel runs, or while a run writes the staging and an unsorted item would be moved, 202: the act waits its turn.
+         */
         post: operations["enqueueForResolution"];
         delete?: never;
         options?: never;
@@ -2251,7 +2294,7 @@ export interface paths {
         put?: never;
         /**
          * Same medium: keep one folder, delete the others
-         * @description After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 409 `library.locked` while a run writes there, 404 `media.not_found` when the id is not held twice any more: nothing is deleted.
+         * @description After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 404 `media.not_found` when the id is not held twice any more: nothing is deleted. While a run or a dispatch holds one of them, `outcome: queued`: the act waits its turn, and the state `seen` names is compared again then.
          */
         post: operations["keepLibraryFolder"];
         delete?: never;
@@ -2796,10 +2839,10 @@ export interface components {
         /** @description one run under way, and what a restart does to it */
         WorkUnderWay: {
             /**
-             * @description what it runs: `maintenance` a command that writes, `job` a scheduled job or a command that writes nothing, `tunnel` the filing of one medium
+             * @description what it runs: `maintenance` a command that writes, `job` a scheduled job or a command that writes nothing, `tunnel` the filing of one medium, `act` an act asked by hand that waited its turn
              * @enum {string}
              */
-            kind: "pipeline" | "rescrape" | "acquisition" | "tunnel" | "maintenance" | "job" | "cross_seed";
+            kind: "pipeline" | "rescrape" | "acquisition" | "tunnel" | "maintenance" | "job" | "cross_seed" | "act";
             /** @description the maintenance action's id, or the scheduled job's; null for any other kind */
             command: string | null;
             /** @description whether it is a trial, which writes nothing */
@@ -4346,7 +4389,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -4380,15 +4423,15 @@ export interface components {
          * @enum {string}
          */
         MediaStatus: "continuing" | "ended" | "canceled" | "released" | "in_production" | "planned";
-        /** @description What the deletion did to ONE medium the request named (operator ruling R2, « Raison par médias », 2026-10-05): it went, or it was kept and why. A kept medium keeps its folders, its library row and its Plex entry; the reason is a closed code the interface words itself (X4). */
+        /** @description What the deletion did to ONE medium the request named (operator ruling R2, « Raison par médias », 2026-10-05): it went, it was kept and why, or it waits its turn. A kept medium keeps its folders, its library row and its Plex entry; the reason is a closed code the interface words itself (X4). */
         LibraryDeletion: {
             /** @description the medium, as the request named it */
             ref: components["schemas"]["MediaRef"];
             /**
-             * @description `deleted`: its folders, its library row and its Plex entry went; `kept`: it is still in the library
+             * @description `deleted`: its folders, its library row and its Plex entry went; `kept`: it is still in the library; `queued`: a run, a dispatch or another deletion holds it, so its deletion waits its turn (`act`), carries what was confirmed and is judged again then (product-intent § 6)
              * @enum {string}
              */
-            outcome: "deleted" | "kept";
+            outcome: "deleted" | "kept" | "queued";
             /**
              * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718); `another_medium`: none of its folders went, because the NFO in them, read on the disk as they were about to go, names another medium than the one the index files them under (corrected outside the application): the library must be indexed first. When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
              * @enum {string|null}
@@ -4404,6 +4447,64 @@ export interface components {
             foldersPartlyDeleted: number;
             /** @description its media folders left on the disks, whole, because the NFO in them, read as they were about to go, names another medium (another canonical id, TVDB for a show and TMDB for a film, or without one in common another id of a provider both name), each `<category>/<media folder>`. On `deleted`, the medium's own folders went and these stay, in no library row until the library is indexed, which reads a film's NFO only under the film's name or its folder's; on `kept` with `another_medium`, nothing went */
             foldersOfAnotherMedium: string[];
+            /** @description on `queued`: the act that waits, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back; null for any other outcome */
+            act: string | null;
+        };
+        /** @description The 202 of an act asked by hand while something holds what it touches: it waits its turn in the queue, and is judged again when it comes. Never answered « busy » (product-intent § 6). */
+        ActQueued: {
+            /** @description the act, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back */
+            act: string;
+        };
+        /** @description One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium are one. */
+        QueuedAct: {
+            /** @description what names it */
+            uid: string;
+            /**
+             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`
+             * @enum {string}
+             */
+            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey";
+            /** @description the medium */
+            title: string;
+            /**
+             * @description where it stands
+             * @enum {string}
+             */
+            state: "queued" | "running" | "settled";
+            /** @description when it was asked, Unix-epoch seconds */
+            askedAt: number;
+            /** @description when it ended, Unix-epoch seconds; null before */
+            settledAt: number | null;
+            /**
+             * @description why it still waits: `behind_run`, a run or a write of the library; `items_held`, its folder or its journey is held; `supervisor_absent`, nobody is there to start it; null once started, and until the supervisor said it
+             * @enum {string|null}
+             */
+            waitReason: "behind_run" | "items_held" | "paused" | "worker_start_failed" | "quota_spent" | "supervisor_absent" | null;
+            /**
+             * @description what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, and it is never run again; null before it ended
+             * @enum {string|null}
+             */
+            outcome: "done" | "kept" | "refused" | "interrupted" | null;
+            /** @description on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
+            reason: string | null;
+            /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
+            owedUntil: number | null;
+            /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written */
+            tracker: string | null;
+            /** @description on `kept`: how many of its folders went all the same */
+            foldersDeleted: number;
+            /** @description the library medium it acts on; null for any other act */
+            ref: components["schemas"]["MediaRef"] | null;
+            /** @description the staged medium it acts on, as it was when asked; null for any other act */
+            mediaId: string | null;
+            /** @description the journey it ends, or the one that carried its staged medium; null when none does */
+            journeyId: string | null;
+            /** @description the decision an `enqueue_staged` filed */
+            decisionId: string | null;
+            /** @description whether the reader may take it back now */
+            cancellable: boolean;
+            /** @description whether the reader asked it */
+            mine: boolean;
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -5171,8 +5272,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description one entry per medium deleted or kept, in request order; a medium named twice (by one id twice, or by two of its ids) is answered once */
+                        /** @description one entry per medium deleted, kept or queued, in request order; a medium named twice (by one id twice, or by two of its ids) is answered once */
                         media: components["schemas"]["LibraryDeletion"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readQueuedActs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the acts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        acts: components["schemas"]["QueuedAct"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    cancelQueuedAct: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the act */
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description it is taken back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
                     };
                 };
             };
@@ -6622,6 +6786,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description something holds what it touches: the act waits its turn, in the queue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActQueued"];
+                };
+            };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
@@ -6762,6 +6935,15 @@ export interface operations {
                         /** @description where the folder was put */
                         quarantine_path: string;
                     };
+                };
+            };
+            /** @description something holds what it touches: the act waits its turn, in the queue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActQueued"];
                 };
             };
             400: components["responses"]["Problem"];
@@ -8006,6 +8188,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description something holds what it touches: the act waits its turn, in the queue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActQueued"];
+                };
+            };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
@@ -8394,6 +8585,15 @@ export interface operations {
                         /** @description false when no provider answered: the decision is filed with no candidate, and the screen opens on the pre-filled manual search */
                         candidatesSeeded: boolean;
                     };
+                };
+            };
+            /** @description something holds what it touches: the act waits its turn, in the queue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActQueued"];
                 };
             };
             400: components["responses"]["Problem"];

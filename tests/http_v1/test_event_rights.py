@@ -71,6 +71,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/trackers/ledger": ("readTrackerLedger",),
     "/api/v1/trackers/ratio-costs": ("readRatioCosts",),
     "/api/v1/auth/me": ("readAccount",),
+    "/api/v1/acts": ("readQueuedActs",),
 }
 
 #: The reads the interface refreshes on a type delivered to the accounts it lists. No right is

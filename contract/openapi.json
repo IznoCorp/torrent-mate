@@ -1063,7 +1063,7 @@
                       "items": {
                         "$ref": "#/components/schemas/LibraryDeletion"
                       },
-                      "description": "one entry per medium deleted or kept, in request order; a medium named twice (by one id twice, or by two of its ids) is answered once"
+                      "description": "one entry per medium deleted, kept or queued, in request order; a medium named twice (by one id twice, or by two of its ids) is answered once"
                     }
                   },
                   "required": [
@@ -1144,12 +1144,132 @@
           }
         },
         "x-unseeded": "what the deletion did per medium. It is derived from the request and from the seeded library, never from a fixture of its own; a kept medium is a dial a named state turns.",
-        "description": "Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), or by one row in several media folders whose count the request does not name (`media[].folders`, as `previewLibraryDeletion` listed them), `params.provider` and `params.providerId` naming it; 409 `library.locked` while the pipeline holds its lock. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).",
+        "description": "Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), or by one row in several media folders whose count the request does not name (`media[].folders`, as `previewLibraryDeletion` listed them), `params.provider` and `params.providerId` naming it. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). A medium a run, a dispatch or another deletion holds is never refused for it: it is answered `queued`, and its deletion runs once nothing holds it, on what was confirmed (`readQueuedActs`); a medium that would be kept is answered so at once. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ]
+      }
+    },
+    "/acts": {
+      "get": {
+        "operationId": "readQueuedActs",
+        "x-rights": null,
+        "summary": "Read the acts asked by hand that wait their turn, run, or ended in the last day",
+        "description": "The ones that wait or run first, the oldest ask first, then the ended ones, the latest first; an act taken back is listed no more. An account reads its own; with `system.view` it reads them all.",
+        "tags": [
+          "pipeline"
+        ],
+        "responses": {
+          "200": {
+            "description": "the acts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "acts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/QueuedAct"
+                      }
+                    }
+                  },
+                  "required": [
+                    "acts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "nothing waits in the seeded world: an act is queued by the layer when a named state holds the library or a journey runs."
+      }
+    },
+    "/acts/{uid}": {
+      "delete": {
+        "operationId": "cancelQueuedAct",
+        "x-rights": null,
+        "summary": "Take back an act that still waits: it never runs",
+        "description": "Asked by the account that asked the act, or by a holder of `pipeline.control`. 409 `act.started` once it runs or has ended; 404 `act.unknown` for an act the account may not take back. The tunnel a staged medium's act had stopped goes on.",
+        "tags": [
+          "pipeline"
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the act"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "it is taken back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an acknowledgement."
       }
     },
     "/library/deletion-preview": {
@@ -4028,7 +4148,7 @@
         "operationId": "deleteStagedMedia",
         "x-rights": "pipeline.control",
         "summary": "Delete a staged folder from the disk",
-        "description": "« Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one.",
+        "description": "« Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one. While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. A medium that holds a video it did not hold when the deletion was confirmed is refused `library.folders_changed` at its turn.",
         "tags": [
           "staging"
         ],
@@ -4066,6 +4186,16 @@
                     "journaled",
                     "ok"
                   ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
                 }
               }
             }
@@ -4312,6 +4442,16 @@
               }
             }
           },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/Problem"
           },
@@ -4356,7 +4496,7 @@
           }
         ],
         "x-unseeded": "an acknowledgement, and the quarantine place composed from the request's folder the way the backend composes it.",
-        "description": "« Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6)."
+        "description": "« Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6). While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on."
       }
     },
     "/pipeline/status": {
@@ -6649,7 +6789,7 @@
         "operationId": "abandonJourney",
         "x-rights": "pipeline.control",
         "summary": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves",
-        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that runs, has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. The interface asks it after a confirmation that names the medium.",
+        "description": "« Abandonner » on a card Plex shows no item for (the operator, 2026-11-30; DOIT-7): « Corriger » is refused while Plex shows nothing and `requeueJourney` blocks again when nothing changed. The journey's tunnel ends, an ask still queued for it given up, and its card leaves « À traiter ». NOTHING ON DISK MOVES: the medium stays filed where it is, nothing is quarantined nor deleted, no other release is asked for and the follow is left as it is. Asked only of a journey whose medium is filed: one that has ended or has not filed its medium is refused 409 — a medium still in the staging is abandoned by `discardStagedMedia`, which quarantines its folder. While its Plex check runs, 202: the act waits its turn. The interface asks it after a confirmation that names the medium.",
         "tags": [
           "acquisition"
         ],
@@ -6682,6 +6822,16 @@
                   "required": [
                     "ok"
                   ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
                 }
               }
             }
@@ -7412,6 +7562,16 @@
               }
             }
           },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/Problem"
           },
@@ -7471,7 +7631,8 @@
             }
           }
         },
-        "x-unseeded": "the pending decision filed in the seeded decisions, with the candidates the seeds offer for that title."
+        "x-unseeded": "the pending decision filed in the seeded decisions, with the candidates the seeds offer for that title.",
+        "description": " While its tunnel runs, or while a run writes the staging and an unsorted item would be moved, 202: the act waits its turn."
       }
     },
     "/decisions/{decisionId}/reopen": {
@@ -9554,7 +9715,7 @@
         "operationId": "keepLibraryFolder",
         "x-rights": "library.delete",
         "summary": "Same medium: keep one folder, delete the others",
-        "description": "After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 409 `library.locked` while a run writes there, 404 `media.not_found` when the id is not held twice any more: nothing is deleted.",
+        "description": "After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 404 `media.not_found` when the id is not held twice any more: nothing is deleted. While a run or a dispatch holds one of them, `outcome: queued`: the act waits its turn, and the state `seen` names is compared again then.",
         "tags": [
           "library"
         ],
@@ -11286,9 +11447,10 @@
               "tunnel",
               "maintenance",
               "job",
-              "cross_seed"
+              "cross_seed",
+              "act"
             ],
-            "description": "what it runs: `maintenance` a command that writes, `job` a scheduled job or a command that writes nothing, `tunnel` the filing of one medium"
+            "description": "what it runs: `maintenance` a command that writes, `job` a scheduled job or a command that writes nothing, `tunnel` the filing of one medium, `act` an act asked by hand that waited its turn"
           },
           "command": {
             "type": [
@@ -16373,6 +16535,8 @@
           "cross_seed.draft_missing",
           "cross_seed.tracker_unavailable",
           "maintenance.action_unknown",
+          "act.unknown",
+          "act.started",
           "maintenance.duplicate",
           "maintenance.dry_run_first",
           "maintenance.journal_unavailable",
@@ -16486,7 +16650,7 @@
       },
       "LibraryDeletion": {
         "type": "object",
-        "description": "What the deletion did to ONE medium the request named (operator ruling R2, « Raison par médias », 2026-10-05): it went, or it was kept and why. A kept medium keeps its folders, its library row and its Plex entry; the reason is a closed code the interface words itself (X4).",
+        "description": "What the deletion did to ONE medium the request named (operator ruling R2, « Raison par médias », 2026-10-05): it went, it was kept and why, or it waits its turn. A kept medium keeps its folders, its library row and its Plex entry; the reason is a closed code the interface words itself (X4).",
         "properties": {
           "ref": {
             "$ref": "#/components/schemas/MediaRef",
@@ -16496,9 +16660,10 @@
             "type": "string",
             "enum": [
               "deleted",
-              "kept"
+              "kept",
+              "queued"
             ],
-            "description": "`deleted`: its folders, its library row and its Plex entry went; `kept`: it is still in the library"
+            "description": "`deleted`: its folders, its library row and its Plex entry went; `kept`: it is still in the library; `queued`: a run, a dispatch or another deletion holds it, so its deletion waits its turn (`act`), carries what was confirmed and is judged again then (product-intent § 6)"
           },
           "reason": {
             "type": [
@@ -16547,6 +16712,13 @@
               "type": "string"
             },
             "description": "its media folders left on the disks, whole, because the NFO in them, read as they were about to go, names another medium (another canonical id, TVDB for a show and TMDB for a film, or without one in common another id of a provider both name), each `<category>/<media folder>`. On `deleted`, the medium's own folders went and these stay, in no library row until the library is indexed, which reads a film's NFO only under the film's name or its folder's; on `kept` with `another_medium`, nothing went"
+          },
+          "act": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `queued`: the act that waits, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back; null for any other outcome"
           }
         },
         "required": [
@@ -16557,7 +16729,183 @@
           "tracker",
           "foldersDeleted",
           "foldersPartlyDeleted",
-          "foldersOfAnotherMedium"
+          "foldersOfAnotherMedium",
+          "act"
+        ]
+      },
+      "ActQueued": {
+        "type": "object",
+        "description": "The 202 of an act asked by hand while something holds what it touches: it waits its turn in the queue, and is judged again when it comes. Never answered « busy » (product-intent § 6).",
+        "properties": {
+          "act": {
+            "type": "string",
+            "description": "the act, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back"
+          }
+        },
+        "required": [
+          "act"
+        ]
+      },
+      "QueuedAct": {
+        "type": "object",
+        "description": "One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium are one.",
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "what names it"
+          },
+          "verb": {
+            "type": "string",
+            "enum": [
+              "delete_library",
+              "keep_folder",
+              "discard_staged",
+              "delete_staged",
+              "enqueue_staged",
+              "abandon_journey"
+            ],
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`"
+          },
+          "title": {
+            "type": "string",
+            "description": "the medium"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "settled"
+            ],
+            "description": "where it stands"
+          },
+          "askedAt": {
+            "type": "number",
+            "description": "when it was asked, Unix-epoch seconds"
+          },
+          "settledAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when it ended, Unix-epoch seconds; null before"
+          },
+          "waitReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "behind_run",
+              "items_held",
+              "paused",
+              "worker_start_failed",
+              "quota_spent",
+              "supervisor_absent",
+              null
+            ],
+            "description": "why it still waits: `behind_run`, a run or a write of the library; `items_held`, its folder or its journey is held; `supervisor_absent`, nobody is there to start it; null once started, and until the supervisor said it"
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "done",
+              "kept",
+              "refused",
+              "interrupted",
+              null
+            ],
+            "description": "what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, and it is never run again; null before it ended"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
+          },
+          "owedUntil": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "on `seed_owed`: when the seeding owed is met, Unix-epoch seconds"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `seed_rules_unwritten`: the tracker whose seeding rules are not written"
+          },
+          "foldersDeleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "on `kept`: how many of its folders went all the same"
+          },
+          "ref": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the library medium it acts on; null for any other act"
+          },
+          "mediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the staged medium it acts on, as it was when asked; null for any other act"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the journey it ends, or the one that carried its staged medium; null when none does"
+          },
+          "decisionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the decision an `enqueue_staged` filed"
+          },
+          "cancellable": {
+            "type": "boolean",
+            "description": "whether the reader may take it back now"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "whether the reader asked it"
+          }
+        },
+        "required": [
+          "uid",
+          "verb",
+          "title",
+          "state",
+          "askedAt",
+          "settledAt",
+          "waitReason",
+          "outcome",
+          "reason",
+          "owedUntil",
+          "tracker",
+          "foldersDeleted",
+          "ref",
+          "mediaId",
+          "journeyId",
+          "decisionId",
+          "cancellable",
+          "mine"
         ]
       },
       "LibraryDeletionPreview": {

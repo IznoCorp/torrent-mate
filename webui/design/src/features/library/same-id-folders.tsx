@@ -9,9 +9,9 @@ import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { useFlights } from "../../lib/acts-in-flight";
 import { sizeOf } from "../../lib/byte-size";
+import { keptReason } from "../../lib/kept-reason";
 import { Disclosure } from "../../ui/disclosure";
 import { actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading } from "../../ui/variants";
-import { keptReason } from "./delete-dialog";
 import {
   episodesMissingFrom, episodesNamed, keepable, mayReidentify, sameIdKey, SETTLING, useSameId, type SameIdFolder, type SameIdMedium,
 } from "./same-id-acts";

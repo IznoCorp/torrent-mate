@@ -42,6 +42,7 @@ import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseInventedFlight, poseSeedOnlyTorrent } from "./handlers/posed-seed-only";
 import { poseNoStage } from "./handlers/posed-no-stage";
+import { poseQueuedActs } from "./handlers/queued-acts";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
@@ -134,6 +135,8 @@ export type MockSeeds = {
   poseClosedNeverLived: typeof poseClosedNeverLived;
   /** The vanished medium back: a new tunnel under the same key, the closed one still unseen (BK3). */
   poseMediumBack: typeof poseMediumBack;
+  /** Lays acts asked by hand in the queue, waiting or ended. */
+  poseQueuedActs: typeof poseQueuedActs;
   /** An invented film in « En cours », for the states that show no real medium (row 866). */
   poseInventedFlight: typeof poseInventedFlight;
   /** An invented film's torrent kept for seeding only, never filed (row 866). */
@@ -261,6 +264,7 @@ export const mockSeeds: MockSeeds = {
   poseClosure,
   poseClosedNeverLived,
   poseMediumBack,
+  poseQueuedActs,
   poseInventedFlight,
   poseSeedOnlyTorrent,
   poseFiledByHand,

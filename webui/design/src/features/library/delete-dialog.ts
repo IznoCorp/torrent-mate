@@ -22,6 +22,8 @@ import { mediaFilesQuery, wholly, type MediaFiles } from "../../lib/media-files"
 import { sizeOf } from "../../lib/byte-size";
 import { HELD, quietWhenCancelled, read, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
+import { keptReason } from "../../lib/kept-reason";
+import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
 import { dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
@@ -109,6 +111,11 @@ async function removeMedia(
     return one !== undefined && medium.reason !== "another_medium" && medium.foldersOfAnotherMedium.length > 0
       ? [anotherStays(one.title, medium.foldersOfAnotherMedium)] : [];
   });
+  // WHAT WAITS ITS TURN IS SAID (§ 6): a run or a dispatch holds it, its deletion is in the queue and runs by itself.
+  const waiting = answer.filter((medium) => medium.outcome === "queued");
+  const first = waiting.length === 1 ? doomed.find((one) => named(one, waiting[0].ref)) : undefined;
+  if (first !== undefined) sayQueued("delete_library", first.title, waiting[0].act);
+  else if (waiting.length > 0) sayQueuedMany(waiting.map((medium) => medium.act));
   if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length, left);
   else if (left.length > 0) openLeftDialog(left);
 }
@@ -156,42 +163,6 @@ function leaveTheSheetOf(gone: Doomed[]): void {
     identities.some((held) => held[one.ref.provider] === one.ref.providerId)
     && (openKind === undefined || one.kind === undefined || one.kind === openKind));
   if (deleted) go({ to: "/media", replace: true });
-}
-
-/**
- * Why one medium was kept, in the interface's words.
- *
- * Args:
- *     medium: The layer's answer for it.
- *
- * Returns:
- *     The reason, with the date the seeding is owed until when the store knows it.
- */
-export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" | "tracker">): string {
-  if (medium.reason === "disk_unreachable") return say("keptDiskUnreachable");
-  // Its tracker's seeding rules are not written (rows 832, 862): kept for its seeding, with no date to
-  // name, so its own sentence — naming the tracker the server serves, « its tracker » when it serves none —
-  // and never the undated « seed owed » of a tracker whose rules are known.
-  if (medium.reason === "seed_rules_unwritten") {
-    return say("keptRulesUnwritten", { tracker: medium.tracker ?? say("keptRulesTrackerUnnamed") });
-  }
-  // A torrent filed in it has no recorded seeding state (row 873): what it owes is unknown, and the
-  // seed-obligation pass reads it again; never « owed » nor « deleted ».
-  if (medium.reason === "seed_state_unrecorded") return say("keptSeedStateUnrecorded");
-  // A SANDBOX'S GUARD REFUSED IT (row 718): its own words, never « a folder failed » — nothing was tried.
-  if (medium.reason === "outside_sandbox") return say("keptOutsideSandbox");
-  // ITS NFO NAMES ANOTHER MEDIUM: the index files it here until the library is indexed, and that is what to do.
-  if (medium.reason === "another_medium") return say("keptAnotherMedium");
-  if (medium.reason === "seed_owed") {
-    if (medium.owedUntil === null) return say("keptSeedOwedUndated");
-    // THE DATE HAS PASSED AND THE DEBT STILL STANDS: the server closes it at its next reading, and a date already
-    // behind is no date to wait for.
-    if (medium.owedUntil * 1000 <= pageNow().getTime()) return say("keptSeedReached");
-    const until = new Date(medium.owedUntil * 1000);
-    const day = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" }).format(until);
-    return say("keptSeedOwed", { day, time: timeOfDay(medium.owedUntil) });
-  }
-  return say("keptFailed");
 }
 
 /**

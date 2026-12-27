@@ -582,18 +582,21 @@ class TestDiscardAndDelete:
         assert (body["ok"], body["journaled"]) == (True, True)
         assert not folder.exists() and (Path(body["quarantine_path"]) / "video.mkv").is_file()
 
-    def test_discard_while_its_tunnel_runs_is_refused(
+    def test_discard_while_its_tunnel_runs_waits_its_turn(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
-        """409 ``library.locked``: a worker carries the folder, nothing moves."""
+        """202: a worker carries the folder, nothing moves yet, and the act is in the queue (§ 6)."""
         client = v1_client(rights=_CONTROL)
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
         _tunnel_on(client, folder, TunnelState.RUNNING)
 
         response = client.post(f"/staging/media/{media_id}/discard")
 
-        assert _problem(response) == (409, "library.locked")
+        assert response.status_code == 202
         assert folder.is_dir()
+        [act] = client.get("/acts").json()["acts"]
+        assert (act["uid"], act["verb"], act["state"]) == (response.json()["act"], "discard_staged", "queued")
+        assert (act["mediaId"], act["journeyId"], act["cancellable"]) == (media_id, "tunnel-1", True)
 
     def test_delete_journals_and_removes(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
         """200 ``journaled``; the folder is gone, the deletion in the journal."""
@@ -697,10 +700,10 @@ class TestReclassify:
         assert _problem(response) == (409, "staging.in_tunnel")
         assert (folder / "video.mkv").is_file()
 
-    def test_reclassify_under_a_running_tunnel_is_locked(
+    def test_reclassify_under_a_running_tunnel_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
-        """A worker carries the folder: 409 ``library.locked``; nothing moves."""
+        """A worker carries the folder: 409 ``staging.in_tunnel``, waiting would change nothing; nothing moves."""
         client = v1_client(rights=_CONTROL)
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Book")
         _tunnel_on(client, folder, TunnelState.RUNNING)
@@ -708,16 +711,12 @@ class TestReclassify:
 
         response = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": ebooks.name})
 
-        assert _problem(response) == (409, "library.locked")
+        assert _problem(response) == (409, "staging.in_tunnel")
         assert (folder / "video.mkv").is_file()
 
-    @pytest.mark.parametrize(
-        ("state", "code"),
-        [(TunnelState.BLOCKED, "staging.in_tunnel"), (TunnelState.RUNNING, "library.locked")],
-        ids=["blocked", "running"],
-    )
+    @pytest.mark.parametrize("state", [TunnelState.BLOCKED, TunnelState.RUNNING], ids=["blocked", "running"])
     def test_restore_under_a_tunnel_on_the_new_place_is_refused(
-        self, v1_client: Callable[..., TestClient], test_config: Config, state: TunnelState, code: str
+        self, v1_client: Callable[..., TestClient], test_config: Config, state: TunnelState
     ) -> None:
         """A tunnel carries the folder where it was filed: refused under reclassify's codes; nothing moves."""
         client = v1_client(rights=_CONTROL)
@@ -729,7 +728,7 @@ class TestReclassify:
 
         response = client.delete(f"/staging/media/{media_id_for(f'{folder_name(ebooks)}/Book')}/reclassify")
 
-        assert _problem(response) == (409, code)
+        assert _problem(response) == (409, "staging.in_tunnel")
         assert (target / "video.mkv").is_file() and not origin.exists()
 
     def test_restore_of_a_medium_never_reclassified_is_refused(
@@ -884,7 +883,7 @@ class TestRefusalsOfTheDisk:
             response = client.post(f"/staging/media/{media_id}/discard")
 
         assert _problem(response) == (500, "internal")
-        assert "http_v1.staging.move_failed" in [one["event"] for one in logs]
+        assert "app.tunnels.staging.move_failed" in [one["event"] for one in logs]
         assert (folder / "video.mkv").is_file()
 
 
@@ -952,10 +951,10 @@ class TestEnqueue:
         assert _problem(response) == (400, "request.invalid")
         assert response.json()["params"] == {"fields": ["mediaKind"]}
 
-    def test_an_unsorted_item_is_not_reclassed_while_a_writer_is_admitted(
+    def test_an_unsorted_item_waits_while_a_writer_is_admitted(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
-        """Row 691: a run admitted holds the staging: 409 ``library.locked``, the item stays."""
+        """Row 691: a run admitted holds the staging: 202, the act waits, the item stays."""
         folder, media_id = _folder(test_config, _dir(test_config, "other"), "The.Wild.Robot.2024.1080p-GRP")
         client = v1_client(rights=_CONTROL)
         request = RunRequest.ask(
@@ -966,7 +965,8 @@ class TestEnqueue:
 
         response = client.post(f"/staging/media/{media_id}/enqueue", json={"mediaKind": "movie"})
 
-        assert _problem(response) == (409, "library.locked")
+        assert response.status_code == 202
+        assert [one["verb"] for one in client.get("/acts").json()["acts"]] == ["enqueue_staged"]
         assert (folder / "video.mkv").is_file()
 
     def test_enqueue_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:

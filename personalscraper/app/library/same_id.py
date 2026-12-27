@@ -46,6 +46,7 @@ from personalscraper.app.errors import (
 )
 from personalscraper.app.library.copies import FileFacts, FolderContent, indexed_videos, read_folder, translate
 from personalscraper.app.library.deleting import (
+    LIBRARY_FOLDER_WAIT_S,
     LibraryDeletion,
     _copy_folder,
     _CopyPlan,
@@ -123,6 +124,19 @@ class SameIdFolder:
     kept: KeptReason | None = None
     owed_until: int | None = None
     tracker: str | None = None
+
+
+@dataclass(frozen=True)
+class GoingFolders:
+    """What keeping one folder of a medium deletes.
+
+    Attributes:
+        title: The medium.
+        paths: The folders that go, in every spelling a dispatch may lock them by.
+    """
+
+    title: str
+    paths: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -259,6 +273,18 @@ def _fingerprint(group: DuplicateGroup, held: Sequence[_Held]) -> str:
     return hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32]
 
 
+def _title_of(group: DuplicateGroup) -> str:
+    """The title a group is shown under.
+
+    Args:
+        group: The group.
+
+    Returns:
+        The title of its first entry that holds files.
+    """
+    return next((row.title for row in group.rows if row.live_files), group.rows[0].title)
+
+
 def _most_first(values: Sequence[str | None]) -> tuple[str, ...]:
     """The distinct values, the most frequent first, then by name.
 
@@ -343,7 +369,17 @@ class SameIdFolders:
         return tuple(self._medium(group, held) for group, held in groups if held)
 
     @requires("keepLibraryFolder")
-    def keep(self, actor: Actor, provider: str, provider_id: str, kind: str, *, keep: str, seen: str) -> MediaDeletion:
+    def keep(
+        self,
+        actor: Actor,
+        provider: str,
+        provider_id: str,
+        kind: str,
+        *,
+        keep: str,
+        seen: str,
+        wait_s: float = LIBRARY_FOLDER_WAIT_S,
+    ) -> MediaDeletion:
         """« Same medium, keep this one »: delete every other folder of a medium, and its other entries.
 
         ALL OR NOTHING: a folder that still owes its seeding, or that the sandbox's guard refuses, keeps them all.
@@ -355,6 +391,7 @@ class SameIdFolders:
             kind: ``"movie"`` or ``"show"``.
             keep: The folder that stays (:attr:`SameIdFolder.id`).
             seen: The fingerprint the operator decided on.
+            wait_s: How long it waits for a folder a dispatch holds, before ``library.locked``.
 
         Returns:
             What was done over the folders deleted; ``kept_reason`` says why when they were kept.
@@ -378,7 +415,7 @@ class SameIdFolders:
             raise self._unreadable(group)
         plans = self._plans(group, held, kept)
         with ExitStack() as locks:
-            self._deletion._hold(locks, plans)
+            self._deletion._hold(locks, plans, wait_s=wait_s)
             # THE FOLDERS ARE HELD NOW: what was filed into them, or a NFO that no longer says the same, while the
             # locks were awaited refuses the act.
             self._as_seen(provider, provider_id, kind, seen)
@@ -407,6 +444,32 @@ class SameIdFolders:
             account_id=actor.account_id,
         )
         return done
+
+    def going(self, provider: str, provider_id: str, kind: str, *, keep: str, seen: str) -> GoingFolders:
+        """What keeping one folder deletes, for an act that waits its turn.
+
+        Args:
+            provider: The medium's provider.
+            provider_id: Its id there.
+            kind: ``"movie"`` or ``"show"``.
+            keep: The folder that stays.
+            seen: The fingerprint the operator decided on.
+
+        Returns:
+            The title and the folders that would go.
+
+        Raises:
+            AppNotFound: ``media.not_found``.
+            AppBadRequest: ``request.invalid`` naming ``keep``.
+            AppConflict: ``library.folders_changed``.
+            AppUnavailable: ``library.unavailable``.
+        """
+        group, held = self._as_seen(provider, provider_id, kind, seen)
+        plans = self._plans(group, held, self._named(held, keep, "keep"))
+        paths = dict.fromkeys(
+            str(folder) for plan in plans for folder in (*(one for _root, one in plan.targets), *plan.spelled)
+        )
+        return GoingFolders(title=_title_of(group), paths=tuple(paths))
 
     @requires("reidentifyLibraryFolder")
     def reidentify(
@@ -647,7 +710,7 @@ class SameIdFolders:
             provider=group.provider,
             provider_id=group.provider_id,
             kind=group.kind,
-            title=next((row.title for row in group.rows if row.live_files), group.rows[0].title),
+            title=_title_of(group),
             empty_entries=sum(1 for row in group.rows if not row.live_files),
             folders=tuple(folders),
             seen=_fingerprint(group, held),

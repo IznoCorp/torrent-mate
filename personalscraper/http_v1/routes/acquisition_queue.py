@@ -24,25 +24,18 @@ same ``runUid``).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import JSONResponse
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppBadRequest, AppConflict, AppRefusal, RefusalCode
+from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.services import AppServices
 from personalscraper.app.tunnels.model import TunnelId
+from personalscraper.app.tunnels.refusals import journey_answers, unknown_journey
 from personalscraper.app.tunnels.service import (
-    ClosureNotDue,
-    JourneyEnded,
-    JourneyFiled,
-    JourneyNotFiled,
-    JourneyRunning,
-    NotAtPlexMatch,
-    NothingToConfirm,
     PlexCorrectionRefused,
     TunnelNotFound,
 )
@@ -54,6 +47,7 @@ from personalscraper.http_v1.models.acquisition_queue import (
     PlexMatchAnswered,
     PlexMatchAsk,
 )
+from personalscraper.http_v1.models.acts import ActQueued
 from personalscraper.http_v1.models.cards import JourneyStageModel
 from personalscraper.http_v1.models.staging import Acknowledged
 
@@ -65,52 +59,13 @@ _RELAUNCH_RESPONSES: Final = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 #: The providers a correction's identity is tried by, in order: the held key is one of them.
 _CORRECTION_PROVIDERS: Final = ("tvdb", "tmdb", "imdb")
 
+#: ``abandonJourney``'s answers: 202 when its check runs and the act waits its turn.
+_ABANDON_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
+    202: {"model": ActQueued, "description": "The journey is running: the act waits its turn."},
+    **_RELAUNCH_RESPONSES,
+}
+
 JourneyIdParam = Annotated[str, Path(alias="journeyId", description="the journey: the tunnel's opaque id")]
-
-
-def _unknown_journey() -> AppRefusal:
-    """The refusal of a journey no tunnel has, or one the reader may not see.
-
-    Returns:
-        400 ``request.invalid`` naming ``journeyId``.
-    """
-    return AppBadRequest("No journey has this id.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["journeyId"]})
-
-
-#: Each domain refusal of the journey verbs, and the refusal answering it.
-_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] = (
-    (TunnelNotFound, _unknown_journey),
-    (JourneyEnded, lambda: AppConflict("This journey has ended.", code=RefusalCode.JOURNEY_ENDED)),
-    (JourneyFiled, lambda: AppConflict("This journey's medium is filed.", code=RefusalCode.JOURNEY_FILED)),
-    (NotAtPlexMatch, lambda: AppConflict("This journey waits on no Plex match.", code=RefusalCode.JOURNEY_NOT_AT_PLEX)),
-    (
-        NothingToConfirm,
-        lambda: AppConflict("Plex showed no item to confirm.", code=RefusalCode.JOURNEY_NOTHING_TO_CONFIRM),
-    ),
-    (ClosureNotDue, lambda: AppConflict("This journey is not closed.", code=RefusalCode.JOURNEY_NOT_CLOSED)),
-    (JourneyRunning, lambda: AppConflict("This journey is running.", code=RefusalCode.JOURNEY_RUNNING)),
-    (JourneyNotFiled, lambda: AppConflict("This journey's medium is not filed.", code=RefusalCode.JOURNEY_NOT_FILED)),
-)
-
-
-@contextmanager
-def _answered() -> Iterator[None]:
-    """Answer a journey verb's domain refusal under the code that says it (:data:`_REFUSALS`).
-
-    Yields:
-        Nothing; the verb runs inside.
-
-    Raises:
-        AppBadRequest: ``request.invalid`` naming ``journeyId``, no tunnel has it.
-        AppConflict: ``journey.ended``, ``journey.filed``, ``journey.not_at_plex``,
-            ``journey.nothing_to_confirm``, ``journey.not_closed``, ``journey.running`` or
-            ``journey.not_filed``.
-    """
-    try:
-        yield
-    except tuple(kind for kind, _ in _REFUSALS) as exc:
-        refusal = next(answer for kind, answer in _REFUSALS if isinstance(exc, kind))
-        raise refusal() from exc
 
 
 @router.get(
@@ -176,7 +131,7 @@ def read_journey(
     """
     ladder = app_services.tunnels.cards().journey(signed_in, TunnelId(journey_id))
     if ladder is None:
-        raise _unknown_journey()
+        raise unknown_journey()
     return [JourneyStageModel.from_stage(stage) for stage in ladder]
 
 
@@ -208,7 +163,7 @@ def requeue_journey(
         AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,
             an unknown one included.
     """
-    with _answered():
+    with journey_answers():
         asked = app_services.tunnels.tunnels.requeue(signed_in, TunnelId(journey_id))
     return JourneyAsked.from_asked(asked)
 
@@ -241,7 +196,7 @@ def rescrape_journey(
         AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,
             an unknown one included.
     """
-    with _answered():
+    with journey_answers():
         asked = app_services.tunnels.tunnels.rescrape(signed_in, TunnelId(journey_id))
     return JourneyAsked.from_asked(asked)
 
@@ -279,7 +234,7 @@ def resolve_plex_match(
         AppConflict: ``journey.ended``, ``journey.not_at_plex``, or a ``plex_correction.*`` cause.
     """
     tunnel_id = TunnelId(journey_id)
-    with _answered():
+    with journey_answers():
         if ask.outcome == "confirm":
             app_services.tunnels.tunnels.resolve_plex(signed_in, tunnel_id)
         else:
@@ -371,7 +326,7 @@ def dismiss_closure(
             read too: the answer tells nothing of it.
         AppConflict: ``journey.not_closed``.
     """
-    with _answered():
+    with journey_answers():
         if app_services.tunnels.cards().journey(signed_in, TunnelId(journey_id)) is None:
             raise TunnelNotFound(f"no tunnel {journey_id} the account reads")
         app_services.tunnels.tunnels.dismiss_closure(signed_in, TunnelId(journey_id))
@@ -383,13 +338,13 @@ def dismiss_closure(
     operation_id="abandonJourney",
     response_model=Acknowledged,
     status_code=200,
-    responses=_RELAUNCH_RESPONSES,
+    responses=_ABANDON_RESPONSES,
 )
 def abandon_journey(
     journey_id: JourneyIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> Acknowledged:
+) -> Acknowledged | JSONResponse:
     """Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).
 
     Args:
@@ -398,13 +353,14 @@ def abandon_journey(
         app_services: The application services.
 
     Returns:
-        The acknowledgement.
+        The acknowledgement; 202 while its Plex check runs: the act waits its turn.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``.
-        AppConflict: ``journey.ended``, ``journey.running`` or ``journey.not_filed``.
+        AppConflict: ``journey.ended`` or ``journey.not_filed``.
         AppForbidden: ``right.missing`` without ``pipeline.control``.
     """
-    with _answered():
-        app_services.tunnels.tunnels.abandon_filed(signed_in, TunnelId(journey_id))
+    queued = app_services.acts.abandon_journey(signed_in, journey_id)
+    if queued is not None:
+        return JSONResponse(ActQueued.of(queued).model_dump(by_alias=True), status_code=202)
     return Acknowledged(ok=True)

@@ -64,7 +64,7 @@ export function refused(
 const CHOSEN = Symbol("chosen");
 
 /** A handler's own success status, and its payload. */
-type Chosen = { [CHOSEN]: true; status: number; payload: unknown };
+export type Chosen = { [CHOSEN]: true; status: number; payload: unknown };
 
 /**
  * A success answered with a status the handler chose, one the operation declares.

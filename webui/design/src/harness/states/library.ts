@@ -249,12 +249,12 @@ export function libraryStates(): NamedState[] {
       "Médiathèque — deux médias sous un même titre",
       () => applyState({ page: "lib", libLens: "cat", libMode: "list", q: "RoboCop", phase: "ready", selMode: false }),
     ],
-    /* THE PIPELINE HOLDS ITS LOCK, and the server refuses the deletion
-       `library.locked`: the confirmed row comes back and the toast says why in
-       the interface's words. The dial is set AFTER the state's reset. */
+    /* A RUN HOLDS THE LIBRARY: the confirmed deletion is not refused, it waits (product-intent § 6).
+       The row stays, the act is listed above it with « Annuler », and the toast says so. The dial is
+       set AFTER the state's reset. */
     [
-      "lib-delete-locked",
-      "Médiathèque — suppression refusée : le pipeline tourne",
+      "lib-delete-queued",
+      "Médiathèque — suppression en file : le pipeline tourne",
       () => {
         applyState({ page: "lib", libLens: "cat", libMode: "list", phase: "ready" });
         window.__mocks?.setPipelineState("running");

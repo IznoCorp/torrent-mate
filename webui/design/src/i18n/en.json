@@ -2764,7 +2764,8 @@
           "tunnel": "The filing of a medium",
           "maintenance": "A maintenance command",
           "job": "A scheduled job",
-          "cross_seed": "A cross-seed"
+          "cross_seed": "A cross-seed",
+          "act": "A queued act"
         },
         "fates": {
           "stopped": "is under way: the restart stops it, and it does not resume by itself. It will have to be run again.",
@@ -4339,6 +4340,57 @@
       "unread": "The version in place could not be read: nothing was asked."
     }
   },
+  "acts": {
+    "heading": "Queued requests",
+    "guidance": "A request that cannot run right now waits here, then runs by itself. It is checked again when its turn comes: if anything changed, nothing is touched.",
+    "state": {
+      "queued": "Queued",
+      "running": "Running",
+      "done": "Done",
+      "kept": "Kept",
+      "refused": "Refused",
+      "interrupted": "Interrupted"
+    },
+    "what": {
+      "delete_library": "deletion from the library",
+      "keep_folder": "deletion of the other folders",
+      "discard_staged": "quarantine",
+      "delete_staged": "deletion from the disk",
+      "enqueue_staged": "sending to identification",
+      "abandon_journey": "abandonment"
+    },
+    "wait": {
+      "behind_run": "waits for the current run to end",
+      "items_held": "waits for the work under way on this medium to end",
+      "paused": "waits for the pipeline to resume",
+      "worker_start_failed": "could not start, another try follows",
+      "quota_spent": "waits for a spent quota",
+      "supervisor_absent": "the engine is stopped, it will run when it is back",
+      "none": "waits its turn"
+    },
+    "working": "under way, it can no longer be cancelled",
+    "taken": "Queued: {{what}} of “{{title}}”. It will run by itself as soon as this medium is free.",
+    "takenMany": "Queued: deletion of {{count}} media. It will run by itself as soon as they are free.",
+    "end": {
+      "delete_library": "“{{title}}” deleted from the library.",
+      "keep_folder": "“{{title}}”: the other folders are deleted.",
+      "discard_staged": "“{{title}}” quarantined.",
+      "delete_staged": "“{{title}}” deleted from the disk.",
+      "enqueue_staged": "“{{title}}” sent to identification: it waits in “To handle”.",
+      "abandon_journey": "“{{title}}” abandoned: the medium stays filed.",
+      "nothingLeft": "“{{title}}”: there was nothing left to do.",
+      "kept": "“{{title}}” is kept. {{reason}}",
+      "refused": "“{{title}}”: request refused, nothing was done. {{reason}}",
+      "refusedSaid": "“{{title}}”: request refused. {{reason}}",
+      "refusedPlain": "The server refused it when its turn came.",
+      "changed": "Its content is no longer what you confirmed: read it again, then decide.",
+      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again."
+    },
+    "cancel": "Cancel",
+    "cancelLabel": "Cancel the request on “{{title}}”",
+    "cancelled": "“{{title}}”: request cancelled, nothing was done.",
+    "cancelRefused": "The cancellation was refused."
+  },
   "discover": {
     "notInterested": "Not interested",
     "skip": "Skip",
@@ -4624,7 +4676,7 @@
       "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
       "place_taken": "A folder of the same name already holds that place: nothing was moved.",
       "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
-      "in_tunnel": "A run waiting or blocked carries this folder: resume or abandon it before reclassifying it."
+      "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it."
     },
     "device": {
       "unknown": "This device is no longer registered to your account.",
@@ -4702,6 +4754,10 @@
       "duplicate": "The same command is already waiting or running: nothing was started.",
       "dry_run_first": "Run this command blank first: no trial has succeeded in the last 30 minutes.",
       "journal_unavailable": "The library change log does not answer: nothing was started."
+    },
+    "act": {
+      "unknown": "This request is no longer queued: it was cancelled, or it is no longer kept.",
+      "started": "Too late to cancel: this request already started."
     }
   },
   "push": {

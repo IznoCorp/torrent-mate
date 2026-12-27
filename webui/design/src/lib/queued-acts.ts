@@ -1,0 +1,225 @@
+// AN ACT THAT WAITS ITS TURN — said at the tap, shown while it waits, taken back while it can be, its end said.
+//
+// A legitimate act is never answered « busy » (product-intent § 6): what a run, a dispatch or a tunnel holds is
+// deleted, abandoned or sent back once it is free. The server keeps the queue; this module reads it, words it and
+// takes an act back. `ui/queued-acts` draws it where it was asked and in Système; `app/queued-acts-watch` keeps it
+// read on every page and says each end.
+import i18next from "i18next";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { takeAct } from "./act-taken";
+import type { Schemas } from "./contract-schemas";
+import { keptReason } from "./kept-reason";
+import { HELD, read, send, sharedQueryClient } from "./query-client";
+import { refusalKey, type RefusalCode } from "./refusal";
+import { toast } from "./shell-doors";
+import { neverHeldWords } from "./unsent-words";
+import { registerVerb } from "./verbs";
+
+/** One act that waited its turn. */
+export type QueuedAct = Schemas["QueuedAct"];
+/** What was asked. */
+export type ActVerb = QueuedAct["verb"];
+
+/** Where the acts are read. */
+const ADDRESS = "/api/v1/acts";
+
+/** The acts the reader may see: those that wait or run, then those ended in the last day. */
+export const queuedActsQuery = {
+  queryKey: [ADDRESS],
+  queryFn: async () => read<{ acts: QueuedAct[] }>(ADDRESS),
+};
+
+/** The acts, for a surface. */
+export function useQueuedActs() {
+  return useQuery(queuedActsQuery);
+}
+
+/** The acts this page load asked and was told are queued: an end met without having been seen waiting is said too. */
+const asked = new Set<string>();
+
+/** One sentence of this subject. */
+function say(key: string, options?: Record<string, string | number>): string {
+  return i18next.t(`acts.${key}`, options);
+}
+
+/**
+ * Remembers the acts just queued, and reads the queue again.
+ *
+ * @param acts The acts the layer answered.
+ */
+function remember(acts: readonly (string | null)[]): void {
+  for (const act of acts) if (act !== null) asked.add(act);
+  void sharedQueryClient?.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
+}
+
+/**
+ * Says that an act waits its turn.
+ *
+ * @param verb What was asked.
+ * @param title The medium.
+ * @param act The act the layer queued.
+ */
+export function sayQueued(verb: ActVerb, title: string, act: string | null): void {
+  remember([act]);
+  toast?.show({ message: say("taken", { what: say(`what.${verb}`), title }) });
+}
+
+/**
+ * Says that several deletions wait their turn.
+ *
+ * @param acts The acts the layer queued.
+ */
+export function sayQueuedMany(acts: readonly (string | null)[]): void {
+  remember(acts);
+  toast?.show({ message: say("takenMany", { count: acts.length }) });
+}
+
+/** The state an act is drawn in: where it stands, or what became of it. */
+export type ActState = "queued" | "running" | NonNullable<QueuedAct["outcome"]>;
+
+/**
+ * Where an act stands.
+ *
+ * @param act The act.
+ * @returns Its state while it is open, else its outcome.
+ */
+export function actState(act: QueuedAct): ActState {
+  return act.state === "settled" ? act.outcome ?? "interrupted" : act.state;
+}
+
+/**
+ * Whether an act has not ended.
+ *
+ * @param act The act.
+ * @returns True while it waits or runs.
+ */
+export function isOpenAct(act: QueuedAct): boolean {
+  return act.state !== "settled";
+}
+
+/** The refusals that mean the medium is no longer what was confirmed. */
+const CHANGED: readonly string[] = ["library.folders_changed", "media.ambiguous", "library.folder_unreadable"];
+
+/**
+ * Why an act was refused at its turn.
+ *
+ * @param code The refusal's code.
+ * @returns The interface's words for it.
+ */
+function refusedBecause(code: string | null): string {
+  if (code === "library.folders_changed") return say("end.changed");
+  const key = code === null ? null : refusalKey(code as RefusalCode);
+  return key !== null && i18next.exists(key) ? i18next.t(key) : say("end.refusedPlain");
+}
+
+/**
+ * What became of an act, in one sentence.
+ *
+ * @param act An act that ended.
+ * @returns The sentence.
+ */
+export function endWords(act: QueuedAct): string {
+  const { title, verb, reason } = act;
+  const state = actState(act);
+  if (state === "done") return say(reason === null ? `end.${verb}` : "end.nothingLeft", { title });
+  if (state === "kept") {
+    const kept = keptReason({
+      reason: reason as Schemas["LibraryDeletion"]["reason"], owedUntil: act.owedUntil, tracker: act.tracker,
+    });
+    const gone = act.foldersDeleted;
+    const some = gone > 0
+      ? i18next.t(`verbs.library.delete.${gone > 1 ? "keptAfterSomeMany" : "keptAfterSomeOne"}`, { count: gone }) : "";
+    return say("end.kept", { title, reason: `${kept}${some}` });
+  }
+  if (state === "refused") {
+    // THESE SAY THEMSELVES THAT NOTHING WAS DONE; the changed one has its own words, which do not.
+    const saysIt = CHANGED.includes(String(reason)) && reason !== "library.folders_changed";
+    return say(saysIt ? "end.refusedSaid" : "end.refused", { title, reason: refusedBecause(reason) });
+  }
+  return say("end.interrupted", { title });
+}
+
+/**
+ * What a line says under an act's title.
+ *
+ * @param act The act.
+ * @returns What was asked and why it waits, or what became of it.
+ */
+export function lineWords(act: QueuedAct): string {
+  if (!isOpenAct(act)) return endWords(act);
+  const said = act.state === "running" ? say("working") : say(`wait.${act.waitReason ?? "none"}`);
+  const what = say(`what.${act.verb}`);
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} · ${said}`;
+}
+
+/**
+ * The acts whose end is to be said: seen open before, or just asked here, by this reader, and ended now.
+ *
+ * @param before The acts as last read; undefined before the first read.
+ * @param now The acts as read now.
+ * @returns The acts that ended since.
+ */
+export function endedSince(before: readonly QueuedAct[] | undefined, now: readonly QueuedAct[]): QueuedAct[] {
+  const open = new Set((before ?? []).filter(isOpenAct).map((act) => act.uid));
+  const ended = now.filter((act) => !isOpenAct(act) && (open.has(act.uid) || asked.has(act.uid)));
+  for (const act of ended) asked.delete(act.uid);
+  return ended;
+}
+
+/** The reads an act's end moves: what left the library or the staging, and what was filed. */
+const MOVED: readonly string[] = [
+  "/api/v1/library/items", "/api/v1/library/categories", "/api/v1/library/incomplete", "/api/v1/library/membership",
+  "/api/v1/library/duplicates", "/api/v1/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
+  "/api/v1/staging/media", "/api/v1/decisions/",
+];
+
+/**
+ * Says the end of the reader's own acts, and reads again what they moved.
+ *
+ * @param client The cache.
+ * @param ended The acts that ended.
+ */
+export function sayEnds(client: QueryClient, ended: readonly QueuedAct[]): void {
+  if (ended.length === 0) return;
+  void client.invalidateQueries({ predicate: ({ queryKey }) => MOVED.includes(String(queryKey[0])) });
+  const mine = ended.filter((act) => act.mine);
+  // ONE MESSAGE HOLDS ALL OF THEM: a second one would cover the first before it was read.
+  if (mine.length > 0) toast?.show({ message: mine.map(endWords).join(" ") });
+}
+
+/**
+ * Takes back an act that still waits.
+ *
+ * @param client The cache.
+ * @param uid The act.
+ * @param control The control tapped.
+ */
+async function cancel(client: QueryClient, uid: string, control: Element): Promise<void> {
+  const act = client.getQueryData<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts.find((one) => one.uid === uid);
+  const end = takeAct(`queued-act-cancel:${uid}`, null, control);
+  if (act === undefined || end === null) return end?.();
+  try {
+    const answer = await send("DELETE", `${ADDRESS}/${encodeURIComponent(uid)}`);
+    if (answer !== HELD) {
+      asked.delete(uid);
+      // IT LEAVES THE LIST AT ONCE: taken back, it is listed no more.
+      client.setQueryData<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey, (held) =>
+        held === undefined ? held : { acts: held.acts.filter((one) => one.uid !== uid) });
+      toast?.show({ message: say("cancelled", { title: act.title }) });
+    }
+  } catch (failure) {
+    toast?.show({ message: neverHeldWords(failure, "acts.cancelRefused") });
+  } finally {
+    await client.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
+    end();
+  }
+}
+
+/**
+ * Declares « Annuler » on an act that waits to the tap registry.
+ *
+ * @param client The cache the acts are read from.
+ */
+export function installQueuedActVerbs(client: QueryClient): void {
+  registerVerb("queued-act-cancel", (uid, control) => cancel(client, uid, control));
+}

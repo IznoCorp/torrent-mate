@@ -285,8 +285,9 @@ are still open.
 ### After the switchover — A: never « busy », the dispatch readable
 
 - **A legitimate act never answers « busy »**: it runs, or it is visibly queued (« En file »).
-  Runs and pipeline requests queue; missing: the queue for a library deletion, the staging acts and
-  the abandon of a running journey, which are refused with a conflict while a writer runs.
+  Runs, pipeline requests, the library deletion, the staged media's acts and the abandon of a filed
+  journey queue (torrent-mate, `feat/never-busy`). Still refused while a tunnel carries the medium:
+  the reclassify and the restore of a staged folder, and the Plex match of a running journey.
 - **The dispatch readable while it copies** — « Le pipeline en cours ne finit jamais. » (his symptom,
   undated). Missing: bytes copied against the total, the position in the queue, the destination
   before the end, an honest estimate; a progress read from the copy, its event, its contract field

@@ -885,6 +885,37 @@ def library_folders_lock(
         yield
 
 
+def is_library_folder_held(folder: Path, data_dir: Path) -> bool:
+    """Return ``True`` when a process holds the lock of one library folder (non-blocking probe).
+
+    The per-folder counterpart of :func:`any_library_folder_held`, fail-closed as it is: a lock file that is
+    there and cannot be probed reads held.
+
+    Args:
+        folder: The library folder, in the spelling its holder takes it by.
+        data_dir: The configured pipeline data directory (``paths.data_dir``).
+
+    Returns:
+        ``True`` while a deletion or a dispatch holds that folder, or when that cannot be told.
+    """
+    name = f"{_library_folder_key(folder)}.lock"
+    try:
+        fd = os.open(_library_locks_dir(data_dir) / name, os.O_RDONLY)
+    except (FileNotFoundError, NotADirectoryError):
+        # Nobody ever locked this folder.
+        return False
+    except OSError as exc:
+        log.warning("lock.library_folder_probe_unreadable", lock_file=name, error=str(exc))
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)  # closing the descriptor gives back the shared flock it took
+    return False
+
+
 def any_library_folder_held(data_dir: Path) -> bool:
     """Return ``True`` when a process holds the lock of any library folder (non-blocking probe).
 

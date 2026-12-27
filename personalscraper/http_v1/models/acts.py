@@ -1,0 +1,152 @@
+"""The ``acts`` bodies: an act asked by hand that waits its turn, and what became of it."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from personalscraper.app.acts.service import ActView, QueuedAct
+from personalscraper.app.errors import RefusalCode
+from personalscraper.app.supervisor.act_end import ActEnd, ActResult
+from personalscraper.app.supervisor.model import ActVerb, RequestState, WaitReason
+from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.library import MediaRefModel
+
+_Epoch = Annotated[float, Field(description="epoch seconds")]
+
+
+class ActQueued(ContractModel):
+    """The 202 of an act something holds: it waits its turn.
+
+    Attributes:
+        act: The act, as ``readQueuedActs`` lists it and ``cancelQueuedAct`` takes it back.
+    """
+
+    act: str
+
+    @classmethod
+    def of(cls, queued: QueuedAct) -> ActQueued:
+        """Map a queued act.
+
+        Args:
+            queued: The service's answer.
+
+        Returns:
+            The body.
+        """
+        return cls(act=queued.uid)
+
+
+class QueuedActModel(ContractModel):
+    """One act asked by hand that waited its turn.
+
+    Attributes:
+        uid: What names it.
+        verb: What was asked.
+        title: The medium.
+        state: ``queued`` while it waits, ``running``, then ``settled``.
+        asked_at: When it was asked.
+        settled_at: When it ended; ``None`` before.
+        wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.
+        outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what
+            was confirmed, nothing was touched; ``interrupted``, it began and its end is not known. ``None`` before.
+        reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``done``, a code when
+            there was nothing left to do. ``None`` otherwise.
+        owed_until: On ``seed_owed``, when the seeding is met.
+        tracker: On ``seed_rules_unwritten``, the tracker.
+        folders_deleted: On ``kept``, how many of its folders went all the same.
+        ref: The library medium it acts on; ``None`` for any other act.
+        media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.
+        journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.
+        decision_id: The decision an ``enqueue_staged`` filed.
+        cancellable: Whether the reader may take it back now.
+        mine: Whether the reader asked it.
+    """
+
+    uid: str
+    verb: ActVerb
+    title: str
+    state: RequestState
+    asked_at: _Epoch
+    settled_at: _Epoch | None
+    wait_reason: WaitReason | None
+    outcome: Literal["done", "kept", "refused", "interrupted"] | None
+    reason: str | None
+    owed_until: _Epoch | None
+    tracker: str | None
+    folders_deleted: int
+    ref: MediaRefModel | None
+    media_id: str | None
+    journey_id: str | None
+    decision_id: str | None
+    cancellable: bool
+    mine: bool
+
+    @classmethod
+    def from_view(cls, view: ActView) -> QueuedActModel:
+        """Map one act.
+
+        Args:
+            view: The service's view.
+
+        Returns:
+            The body.
+        """
+        request, act = view.request, view.act
+        said = act.confirmed
+        settled = request.state is RequestState.SETTLED
+        end = view.end if settled else None
+        params = {} if end is None else end.params
+        provider = said.get("provider")
+        ref = None if provider is None else MediaRefModel(provider=provider, provider_id=said["provider_id"])
+        reason = None if end is None else end.code
+        if settled and end is None:
+            # A worker that ended before it could say anything did nothing: its failure is the server's.
+            reason = RefusalCode.INTERNAL.value
+        return cls(
+            uid=request.uid,
+            verb=act.verb,
+            title=act.title,
+            state=request.state,
+            asked_at=request.asked_at,
+            settled_at=request.settled_at,
+            wait_reason=view.wait_reason,
+            outcome=_outcome(end) if settled else None,
+            reason=reason,
+            owed_until=params.get("owedUntil"),
+            tracker=params.get("tracker"),
+            folders_deleted=params.get("foldersDeleted", 0),
+            ref=ref,
+            media_id=said.get("media_id"),
+            journey_id=act.tunnel_id,
+            decision_id=params.get("decisionId"),
+            cancellable=view.cancellable,
+            mine=view.mine,
+        )
+
+
+def _outcome(end: ActEnd | None) -> Literal["done", "kept", "refused", "interrupted"]:
+    """What became of a settled act.
+
+    Args:
+        end: What its worker said last; ``None`` when it said nothing.
+
+    Returns:
+        The outcome: an act that began and never said how it ended is interrupted.
+    """
+    if end is None or end.result is ActResult.REFUSED:
+        return "refused"
+    if end.result is ActResult.STARTED:
+        return "interrupted"
+    return "done" if end.result is ActResult.DONE else "kept"
+
+
+class QueuedActs(ContractModel):
+    """``readQueuedActs``'s answer.
+
+    Attributes:
+        acts: The acts that wait or run, the oldest ask first, then those ended in the last day, the latest first.
+    """
+
+    acts: list[QueuedActModel]

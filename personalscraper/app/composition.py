@@ -644,6 +644,8 @@ def build_app_services(
         The application services, on the process's :class:`EventBus`, with the build
         read at boot and the account services over the environment's ``app.db``.
     """
+    from personalscraper.app.acts.service import HandActs  # noqa: PLC0415 — the library and tunnel trees load here
+
     owned: LazyProviders | None = None
     if providers is None:
         owned = LazyProviders(lambda: _build_library_registry(config, settings, event_bus=event_bus))
@@ -681,6 +683,7 @@ def build_app_services(
     tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
+    same_id = _build_same_id(config, deletion, tunnels)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -688,7 +691,7 @@ def build_app_services(
         sheets=sheets,
         rescrape=rescrape,
         deletion=deletion,
-        same_id=_build_same_id(config, deletion, tunnels),
+        same_id=same_id,
         catalogue_view=view,
         app_store=app_store,
         sessions=sessions,
@@ -708,6 +711,17 @@ def build_app_services(
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
+        acts=HandActs(
+            store=app_store,
+            runs=runs,
+            deletion=deletion,
+            same_id=same_id,
+            tunnels=tunnels.tunnels,
+            staged=tunnels.staged,
+            sessions=sessions,
+            data_dir=config.paths.data_dir,
+            bus=event_bus,
+        ),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,

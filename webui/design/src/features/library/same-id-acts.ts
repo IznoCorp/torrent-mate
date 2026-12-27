@@ -12,13 +12,15 @@ import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { takeAct } from "../../lib/act-taken";
 import { fly } from "../../lib/acts-in-flight";
+import { keptReason } from "../../lib/kept-reason";
+import { sayQueued } from "../../lib/queued-acts";
 import { HELD, read, send } from "../../lib/query-client";
 import type { Rights } from "../../lib/rights";
 import { dialog, screens, toast } from "../../lib/shell-doors";
 import { deletionFailureWords, neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { anotherStays, keptReason, sayAnotherStays } from "./delete-dialog";
+import { anotherStays, sayAnotherStays } from "./delete-dialog";
 
 export type SameIdMedium = Schemas["SameIdMedium"];
 export type SameIdFolder = Schemas["SameIdFolder"];
@@ -167,7 +169,8 @@ async function keepOne(client: QueryClient, medium: SameIdMedium, kept: SameIdFo
     const answer = await send<Schemas["LibraryDeletion"]>(
       "POST", "/api/v1/library/duplicates/keep", { ...asked(medium), keep: kept.id });
     if (answer === HELD || answer === undefined) return;
-    if (answer.outcome === "deleted" && answer.foldersOfAnotherMedium.length > 0) sayAnotherStays(medium.title, answer.foldersOfAnotherMedium);
+    if (answer.outcome === "queued") sayQueued("keep_folder", medium.title, answer.act);
+    else if (answer.outcome === "deleted" && answer.foldersOfAnotherMedium.length > 0) sayAnotherStays(medium.title, answer.foldersOfAnotherMedium);
     else if (answer.outcome === "deleted") toast?.show({ message: say("deleted", { title: medium.title }) });
     else
       dialog?.open({

@@ -34,12 +34,13 @@ from personalscraper.core.sqlite import serialised
 
 _COLUMNS: Final = (
     "uid, kind, trigger, options_json, asked_by, asked_at, state, admitted_at, worker_pid,"
-    " heartbeat_at, settled_at, settlement, wait_reason, child_pid"
+    " heartbeat_at, settled_at, settlement, wait_reason, child_pid, outcome_json"
 )
 
-#: The columns :meth:`QueueRepository.save` writes: every one but the child's pid, which only
-#: :meth:`QueueRepository.record_child` writes, so a copy read before the worker spawned never erases it.
-_SAVED: Final = _COLUMNS.rsplit(",", 1)[0]
+#: The columns :meth:`QueueRepository.save` writes: every one but the child's pid and the outcome, which only
+#: :meth:`QueueRepository.record_child` and :meth:`QueueRepository.record_outcome` write, so a copy read before
+#: the worker wrote them never erases them.
+_SAVED: Final = _COLUMNS.rsplit(",", 2)[0]
 
 #: Oldest ask first; the row id breaks a tie in insertion order.
 _FIFO: Final = "ORDER BY asked_at, rowid"
@@ -55,7 +56,7 @@ def _request(row: tuple[Any, ...]) -> RunRequest:
         The request.
     """
     (uid, kind, trigger, options_json, asked_by, asked_at, state, admitted_at, worker_pid, heartbeat_at) = row[:10]
-    settled_at, settlement, wait_reason, child_pid = row[10:]
+    settled_at, settlement, wait_reason, child_pid, outcome_json = row[10:]
     return RunRequest(
         uid=RunUid(str(uid)),
         kind=RunKind(kind),
@@ -71,6 +72,7 @@ def _request(row: tuple[Any, ...]) -> RunRequest:
         settlement=None if settlement is None else Settlement(settlement),
         wait_reason=None if wait_reason is None else WaitReason(wait_reason),
         child_pid=None if child_pid is None else int(child_pid),
+        outcome_json=None if outcome_json is None else str(outcome_json),
     )
 
 
@@ -98,6 +100,7 @@ def _values(request: RunRequest) -> tuple[object, ...]:
         None if request.settlement is None else request.settlement.value,
         None if request.wait_reason is None else request.wait_reason.value,
         request.child_pid,
+        request.outcome_json,
     )
 
 
@@ -141,7 +144,7 @@ class QueueRepository:
             sqlite3.IntegrityError: If its uid is already taken.
         """
         self._conn.execute(
-            f"INSERT INTO run_request ({_COLUMNS}) VALUES ({', '.join('?' * 14)})",  # noqa: S608 — fixed columns
+            f"INSERT INTO run_request ({_COLUMNS}) VALUES ({', '.join('?' * 15)})",  # noqa: S608 — fixed columns
             _values(request),
         )
         request.read_state = request.state
@@ -329,6 +332,58 @@ class QueueRepository:
         return cursor.rowcount == 1
 
     @serialised
+    def record_outcome(self, uid: RunUid, outcome_json: str | None) -> bool:
+        """Record what became of a running act: a targeted write, as :meth:`record_child`.
+
+        Args:
+            uid: The request's key.
+            outcome_json: What its worker says of it; ``None`` when it found it could not begin after all.
+
+        Returns:
+            ``True`` when a running request's outcome was recorded.
+        """
+        cursor = self._conn.execute(
+            "UPDATE run_request SET outcome_json = ? WHERE uid = ? AND state = ?",
+            (outcome_json, uid, RequestState.RUNNING.value),
+        )
+        return cursor.rowcount == 1
+
+    @serialised
+    def open_act(self, verb: str, target: str) -> RunRequest | None:
+        """The act of this verb on this target still queued or running, the oldest first.
+
+        Args:
+            verb: The act.
+            target: What it acts on.
+
+        Returns:
+            The request, or ``None``.
+        """
+        row = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND state IN (?, ?)"  # noqa: S608 — fixed columns
+            f" AND json_extract(options_json, '$.verb') = ? AND json_extract(options_json, '$.target') = ?"
+            f" {_FIFO} LIMIT 1",
+            (RunKind.ACT.value, RequestState.QUEUED.value, RequestState.RUNNING.value, verb, target),
+        ).fetchone()
+        return None if row is None else _request(row)
+
+    @serialised
+    def acts(self, settled_since: float) -> tuple[RunRequest, ...]:
+        """The acts asked by hand: every open one, and those settled since a moment, oldest ask first.
+
+        Args:
+            settled_since: The epoch a settled act is listed from.
+
+        Returns:
+            The requests.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND (state != ? OR settled_at >= ?) {_FIFO}",  # noqa: S608 — fixed columns
+            (RunKind.ACT.value, RequestState.SETTLED.value, settled_since),
+        ).fetchall()
+        return tuple(_request(row) for row in rows)
+
+    @serialised
     def save(self, request: RunRequest) -> bool:
         """Write a request's every field back, if its row is still in the state it was read in.
 
@@ -347,11 +402,11 @@ class QueueRepository:
             LookupError: If no row has its uid.
         """
         assignments = ", ".join(f"{column.strip()} = ?" for column in _SAVED.split(",")[1:])
-        # A request queued again has no child: the one its last worker spawned is not its next worker's.
-        forget = ", child_pid = NULL" if request.state is RequestState.QUEUED else ""
+        # A request queued again has no child nor outcome: its last worker's are not its next worker's.
+        forget = ", child_pid = NULL, outcome_json = NULL" if request.state is RequestState.QUEUED else ""
         cursor = self._conn.execute(
             f"UPDATE run_request SET {assignments}{forget} WHERE uid = ? AND state = ?",  # noqa: S608 — fixed columns
-            (*_values(request)[1:-1], request.uid, request.read_state.value),
+            (*_values(request)[1:-2], request.uid, request.read_state.value),
         )
         if cursor.rowcount == 1:
             request.read_state = request.state
