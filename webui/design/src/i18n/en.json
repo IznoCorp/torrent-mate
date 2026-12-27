@@ -4352,10 +4352,10 @@
       "interrupted": "Interrupted"
     },
     "what": {
-      "delete_library": "deletion from the library",
+      "delete_library": "deletion",
       "keep_folder": "deletion of the other folders",
       "discard_staged": "quarantine",
-      "delete_staged": "deletion from the disk",
+      "delete_staged": "deletion",
       "enqueue_staged": "sending to identification",
       "abandon_journey": "abandonment"
     },

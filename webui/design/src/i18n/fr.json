@@ -4352,10 +4352,10 @@
       "interrupted": "Interrompu"
     },
     "what": {
-      "delete_library": "suppression de la médiathèque",
+      "delete_library": "suppression",
       "keep_folder": "suppression des autres dossiers",
       "discard_staged": "mise en quarantaine",
-      "delete_staged": "suppression du disque",
+      "delete_staged": "suppression",
       "enqueue_staged": "envoi à l'identification",
       "abandon_journey": "abandon"
     },
