@@ -2,11 +2,13 @@
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
 from personalscraper.api.metadata.registry import ProviderRegistry
+from personalscraper.api.metadata.tmdb import TMDBClient
+from personalscraper.api.metadata.tvdb import TVDBClient
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
@@ -249,7 +251,7 @@ class TestRescrapeItem:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">123</uniqueid></movie>')
         # Has NFO (valid) but no poster — needs artwork
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = {"id": 123, "title": "Movie", "release_date": "2024-01-01"}
 
         mock_artwork = MagicMock()
@@ -300,12 +302,12 @@ class TestRescrapeItem:
         (show / "Saison 01" / "S01E01 - Ep.mkv").write_bytes(b"\x00" * 1000)
         # No tvshow.nfo → needs_nfo.
 
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb_series = MagicMock()
         tvdb_series.external_ids = {}  # TVDB-only: no tmdb cross-ref.
         tvdb.get_series.return_value = tvdb_series
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         # The bug surface: feeding the TVDB id to tmdb.get_tv 404s.
         tmdb.get_tv.side_effect = ApiError("tvdb", 404, 34)
 
@@ -744,7 +746,7 @@ class TestRescrapeItemErrors:
         from personalscraper.naming_patterns import NamingPatterns
 
         movie = self._movie_dir(tmp_path)
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.side_effect = RuntimeError("boom")
 
         result = _rescrape_item(
@@ -777,7 +779,7 @@ class TestRescrapeItemErrors:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         nfo_gen = MagicMock()
         nfo_gen.generate_movie_nfo.side_effect = ValueError("bad nfo")
@@ -818,7 +820,7 @@ class TestRescrapeItemErrors:
 
         movie = self._movie_dir(tmp_path)  # has valid NFO, no poster
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         artwork_dl = MagicMock()
         artwork_dl.download_movie_artwork.side_effect = OSError("disk full")
@@ -848,7 +850,7 @@ class TestRescrapeItemErrors:
         from personalscraper.naming_patterns import NamingPatterns
 
         movie = self._movie_dir(tmp_path)
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         artwork_dl = MagicMock()
 
@@ -888,7 +890,7 @@ class TestRescrapeItemErrors:
         season.mkdir()
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_tv.return_value = {"id": 42, "name": "Show", "first_air_date": "2024-01-01"}
         artwork_dl = MagicMock()
 
@@ -946,7 +948,7 @@ class TestRescrapeEpisodes:
         (show / "Saison 02").mkdir()
         (show / "Extras").mkdir()  # Non-season dir, must be ignored.
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         empty_season = MagicMock()
         empty_season.episodes = []
         tmdb.get_tv_season.return_value = empty_season
@@ -967,7 +969,7 @@ class TestRescrapeEpisodes:
 
         show = tmp_path / "Show (2024)"
         show.mkdir()
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
 
         with patch("personalscraper.naming_patterns.SEASON_DIR_RE", self._CAPTURING_RE):
             _rescrape_episodes(
@@ -986,7 +988,7 @@ class TestRescrapeEpisodes:
         season.mkdir()
         (season / "ep.mkv").write_bytes(b"\x00" * 50)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_tv_season.side_effect = RuntimeError("api fail")
 
         with patch("personalscraper.naming_patterns.SEASON_DIR_RE", self._CAPTURING_RE):
@@ -1006,7 +1008,7 @@ class TestRescrapeEpisodes:
         season.mkdir()
         (season / "Show.S01E01.mkv").write_bytes(b"\x00" * 100)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         ep = MagicMock()
         ep.episode_number = 1
         ep.title = "Pilot"
@@ -1043,7 +1045,7 @@ class TestRescrapeEpisodes:
         (show / "Trailers" / "Show.S01E02.Trailer.mp4").write_bytes(b"\x00" * 100)
         (show / "Show.S01E02-trailer.mp4").write_bytes(b"\x00" * 100)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         episodes = []
         for number in (1, 2):
             ep = MagicMock()
@@ -1075,7 +1077,7 @@ class TestRescrapeEpisodes:
         season.mkdir()
         (season / "weird-name.mkv").write_bytes(b"\x00" * 100)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         ep = MagicMock()
         ep.episode_number = 1
         ep.title = None  # exercises default-name branch
@@ -1110,7 +1112,7 @@ class TestRescrapeEpisodes:
         season.mkdir()
         (season / "ep.mkv").write_bytes(b"\x00" * 50)
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         season_data = MagicMock()
         season_data.episodes = []
         tmdb.get_tv_season.return_value = season_data
@@ -1144,7 +1146,7 @@ def _season_catalogue(episodes_by_season: dict[int, dict[int, str]]) -> MagicMoc
             ]
         )
 
-    tmdb = MagicMock()
+    tmdb = create_autospec(TMDBClient, instance=True)
     tmdb.get_tv_season.side_effect = season
     return tmdb
 
@@ -2221,7 +2223,7 @@ class TestRescrapeLibraryItemIdThreading:
         """
         from personalscraper.maintenance.rescraper import rescrape_library
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         with (
             patch(
@@ -2682,7 +2684,7 @@ def _tvdb_seasons(empty: frozenset[int] = frozenset()) -> MagicMock:
     """
     from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 
-    tvdb = MagicMock()
+    tvdb = create_autospec(TVDBClient, instance=True)
 
     def _season(_series_id: int, season: int) -> SeasonDetails:
         """Answer one season request of the stub."""
@@ -2846,7 +2848,7 @@ class TestStoredIdMustNameTheFolder:
         (movie / f"{title}.mkv").write_bytes(b"\x00" * 1000)
         if nfo_id:
             (movie / f"{title}.nfo").write_text('<movie><uniqueid type="tmdb">910001</uniqueid></movie>')
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = fetched
         nfo_gen = MagicMock()
         nfo_gen.generate_movie_nfo.return_value = "<movie/>"

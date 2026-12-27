@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
@@ -26,6 +26,7 @@ from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.metadata._tmdb_parsers import parse_media_details
+from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -220,7 +221,7 @@ def test_a_film_announced_with_no_date_reads_announced_undated(store: ConcreteAc
 def test_a_provider_that_fails_leaves_the_film_to_the_next_pass(store: ConcreteAcquireStore) -> None:
     """A failed read is no answer: nothing is written and the next pass asks again."""
     fid = _follow(store)
-    tmdb = MagicMock()
+    tmdb = create_autospec(TMDBClient, instance=True)
     tmdb.get_movie.side_effect = RuntimeError("provider has no answer")
 
     _detect(store, tmdb)

@@ -6,11 +6,13 @@ accented French titles) and match_movie() with mocked TMDB responses.
 
 import logging
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SearchResult, SeasonDetails, SeasonInfo
+from personalscraper.api.metadata.tmdb import TMDBClient
+from personalscraper.api.metadata.tvdb import TVDBClient
 from personalscraper.scraper.confidence import (
     HIGH_CONFIDENCE,
     LOW_CONFIDENCE,
@@ -224,7 +226,7 @@ class TestMatchMovie:
             language: Primary search language (default "fr-FR").
             fallback_language: Fallback search language (default "en-US").
         """
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = language
         client._fallback_language = fallback_language
         client.search_movie.return_value = [_sr_tmdb_movie(r) for r in search_results]
@@ -337,7 +339,7 @@ class TestMatchMovie:
         within the ±5y window. 'City of Angels' (exact FR title, year off by
         one) then scores 1.0 and beats the Crow (partial title, 0.9).
         """
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -381,7 +383,7 @@ class TestMatchMovie:
         query (0.57). Scoring against original_title lifts the real film to
         1.0 so it wins, and its localized title is kept for the NFO/folder.
         """
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -417,7 +419,7 @@ class TestMatchMovie:
 
     def test_year_fallback_triggers_when_no_results_with_year(self) -> None:
         """Initial search returns 0, fallback without year finds match in window."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -440,7 +442,7 @@ class TestMatchMovie:
 
     def test_year_fallback_filters_outside_window(self) -> None:
         """Fallback results outside ±5 year window are filtered out."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -465,7 +467,7 @@ class TestMatchMovie:
         reached while fr results exist, and a lone fr candidate is unchanged
         by the merge.
         """
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -489,7 +491,7 @@ class TestMatchMovie:
 
     def test_language_fallback_triggers_after_year_fallback_fails(self) -> None:
         """Year fallback finds nothing, language fallback succeeds."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -507,7 +509,7 @@ class TestMatchMovie:
 
     def test_year_language_fallback_triggers_when_all_previous_fail(self) -> None:
         """All prior searches fail, year+language fallback succeeds."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -528,7 +530,7 @@ class TestMatchMovie:
 
     def test_language_fallback_not_triggered_when_year_fallback_succeeds(self) -> None:
         """Year fallback succeeds — language fallback is never reached."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -552,7 +554,7 @@ class TestMatchMovie:
         """Year fallback emits movie_match_year_fallback."""
         import logging
 
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -574,7 +576,7 @@ class TestMatchMovie:
         """Language fallback emits movie_match_language_fallback."""
         import logging
 
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -596,7 +598,7 @@ class TestMatchMovie:
         """year+language fallback emits movie_match_year_language_fallback."""
         import logging
 
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
 
@@ -627,7 +629,7 @@ class TestMatchTvshow:
 
     def test_tvdb_match_found(self) -> None:
         """Should return TVDB match when found with high confidence."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "81189", "name": "Breaking Bad", "year": "2008"}),
         ]
@@ -641,7 +643,7 @@ class TestMatchTvshow:
 
     def test_tvdb_no_results(self) -> None:
         """Should return None when TVDB has no results."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
 
         result = match_tvshow_tvdb(tvdb, "nonexistent", 2024)
@@ -649,7 +651,7 @@ class TestMatchTvshow:
 
     def test_tvdb_uses_tvdb_id_not_id(self) -> None:
         """Should use tvdb_id field (not id) from search results."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "12345", "name": "Test Show", "year": "2020"}),
         ]
@@ -660,10 +662,10 @@ class TestMatchTvshow:
 
     def test_fallback_to_tmdb(self) -> None:
         """Should use TMDB when TVDB has no results."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = [
             _sr_tmdb_tv({"id": 67195, "name": "Lupin", "first_air_date": "2021-01-08"}),
         ]
@@ -676,10 +678,10 @@ class TestMatchTvshow:
 
     def test_french_documentary_subject_tmdb_fallback(self) -> None:
         """French documentary release titles should try a subject TMDB query."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
 
         def fake_search_tv(query: str, year: int | None) -> list[SearchResult]:
             if query == "Prince Andrew":
@@ -707,12 +709,12 @@ class TestMatchTvshow:
 
     def test_tvdb_preferred_at_equal_confidence(self) -> None:
         """TVDB should win when both providers have equal confidence."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "100", "name": "Test Show", "year": "2020"}),
         ]
 
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = [
             _sr_tmdb_tv({"id": 200, "name": "Test Show", "first_air_date": "2020-01-01"}),
         ]
@@ -724,9 +726,9 @@ class TestMatchTvshow:
 
     def test_both_no_results(self) -> None:
         """Should return None when neither provider has results."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = []
 
         result = match_tvshow(tvdb, tmdb, "nonexistent", 2024)
@@ -740,7 +742,7 @@ class TestMatchTvshow:
         local folder holds a S17 file, only candidates whose catalog
         contains S17 should survive.
         """
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             # Spin-off: matches keyword but only has S01-S02
             _sr_tvdb({"tvdb_id": "346368", "name": "Top Chef France - Dans l'assiette", "year": "2016"}),
@@ -773,7 +775,7 @@ class TestMatchTvshow:
         l'assiette" spin-off. The veto path is still NOT taken (get_series is
         never called) — selection remains purely score-based.
         """
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "346368", "name": "Top Chef France - Dans l'assiette", "year": "2016"}),
             _sr_tvdb({"tvdb_id": "77081", "name": "Top Chef", "year": "2010"}),
@@ -793,7 +795,7 @@ class TestMatchTvshow:
         Content-aware is a preference, not a veto — we must not return None
         on a fetch/coverage gap.
         """
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "1", "name": "Test Show", "year": "2020"}),
             _sr_tvdb({"tvdb_id": "2", "name": "Test Show B", "year": "2021"}),
@@ -812,7 +814,7 @@ class TestMatchTvshow:
         but whose releases mirror the main show's season label (S17). A 0.95+
         title match is assumed unambiguous.
         """
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             # Very high title match, but catalog only has S01..S04
             _sr_tvdb({"tvdb_id": "475278", "name": "Top Chef: Le Concours Parallèle", "year": "2023"}),
@@ -828,7 +830,7 @@ class TestMatchTvshow:
 
     def test_tvdb_candidate_fetch_failure_does_not_veto(self) -> None:
         """Transient get_series failure must not drop a candidate silently."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "1", "name": "Test Show", "year": "2020"}),
             _sr_tvdb({"tvdb_id": "2", "name": "Test Show B", "year": "2020"}),
@@ -852,7 +854,7 @@ class TestGetEpisodeTitles:
 
     def test_tvdb_episodes_with_translation(self) -> None:
         """TVDB episodes use typed SeasonDetails — titles come from EpisodeInfo.title."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.get_series_episodes.return_value = SeasonDetails(
             provider="tvdb",
             tv_id="81189",
@@ -870,7 +872,7 @@ class TestGetEpisodeTitles:
 
     def test_tvdb_fallback_to_english(self) -> None:
         """Episode titles fall back to placeholder when title is empty."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.get_series_episodes.return_value = SeasonDetails(
             provider="tvdb",
             tv_id="1",
@@ -887,7 +889,7 @@ class TestGetEpisodeTitles:
 
     def test_tvdb_fallback_to_original(self) -> None:
         """Episode title is used directly from the typed API response."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.get_series_episodes.return_value = SeasonDetails(
             provider="tvdb",
             tv_id="1",
@@ -904,7 +906,7 @@ class TestGetEpisodeTitles:
 
     def test_tmdb_episodes(self) -> None:
         """TMDB episodes use typed SeasonDetails from get_tv_season."""
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_tv_season.return_value = SeasonDetails(
             provider="tmdb",
             tv_id="67195",
@@ -922,7 +924,7 @@ class TestGetEpisodeTitles:
 
     def test_empty_season(self) -> None:
         """Should return empty dict for non-existent season."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.get_series_episodes.return_value = SeasonDetails(provider="tvdb", tv_id="1", season_number=99, episodes=[])
 
         match_r = MatchResult(api_id=1, api_title="Test", api_year=2020, confidence=0.9, source="tvdb")
@@ -975,7 +977,7 @@ class TestMalformedResponses:
 
     def test_malformed_tmdb_missing_title(self) -> None:
         """TMDB result without 'title' key should not crash."""
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_movie.return_value = [
             _sr_tmdb_movie({"id": 999, "release_date": "2024-01-01"}),
         ]
@@ -988,7 +990,7 @@ class TestMalformedResponses:
 
     def test_malformed_tmdb_missing_release_date(self) -> None:
         """TMDB result without 'release_date' should not crash."""
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_movie.return_value = [
             _sr_tmdb_movie({"id": 999, "title": "Test"}),
         ]
@@ -1000,7 +1002,7 @@ class TestMalformedResponses:
 
     def test_malformed_tvdb_missing_name(self) -> None:
         """TVDB result without 'name' key should not crash."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "123", "year": "2024"}),
         ]
@@ -1012,7 +1014,7 @@ class TestMalformedResponses:
 
     def test_malformed_tvdb_missing_year(self) -> None:
         """TVDB result without 'year' should not crash."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "123", "name": "Test Show"}),
         ]
@@ -1024,7 +1026,7 @@ class TestMalformedResponses:
 
     def test_malformed_tvdb_invalid_tvdb_id(self) -> None:
         """TVDB result with non-numeric tvdb_id should not crash."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "", "name": "Test", "year": "2024"}),
         ]
@@ -1049,8 +1051,8 @@ class TestConfidenceConflict:
         the "South Park indexed as 1992 instead of 1997" class of bug
         where TMDB's TV branch overrides TVDB's authoritative entry.
         """
-        tvdb = MagicMock()
-        tmdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
+        tmdb = create_autospec(TMDBClient, instance=True)
 
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "111", "name": "Wrong Show", "year": "2024"}),
@@ -1069,8 +1071,8 @@ class TestConfidenceConflict:
 
     def test_tvdb_high_confidence_no_tmdb_fallback(self) -> None:
         """TVDB with HIGH_CONFIDENCE should not trigger TMDB fallback."""
-        tvdb = MagicMock()
-        tmdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
+        tmdb = create_autospec(TMDBClient, instance=True)
 
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "111", "name": "Exact Match", "year": "2024"}),
@@ -1085,8 +1087,8 @@ class TestConfidenceConflict:
 
     def test_both_providers_no_results(self) -> None:
         """Both providers returning empty should return None."""
-        tvdb = MagicMock()
-        tmdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
+        tmdb = create_autospec(TMDBClient, instance=True)
 
         tvdb.search_series.return_value = []
         tmdb.search_tv.return_value = []
@@ -1114,7 +1116,7 @@ class TestBelowThresholdWarning:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Zero TMDB results → None returned, no below_threshold warning (nothing to warn about)."""
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_movie.return_value = []
 
         with caplog.at_level(logging.WARNING, logger="confidence"):
@@ -1129,7 +1131,7 @@ class TestBelowThresholdWarning:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """TMDB returns candidates but all score < LOW_CONFIDENCE → warning logged."""
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         # A result that will score low against "The Butterfly Effect 2004"
         tmdb.search_movie.return_value = [
             _sr_tmdb_movie({"id": 1, "title": "Totally Unrelated Movie", "release_date": "1985-01-01"}),
@@ -1159,7 +1161,7 @@ class TestBelowThresholdWarning:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """TVDB returns candidates that all score < LOW_CONFIDENCE → warning logged."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "1", "name": "Completely Unrelated Show", "year": "1980"}),
         ]
@@ -1312,7 +1314,7 @@ class TestTvYearWindowParity:
         The year filter returns only a wrong same-year show; the no-year window
         merge surfaces the correct show, which then wins on score.
         """
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         wrong = _sr_tvdb({"tvdb_id": "111", "name": "Galaxy Quest Show", "year": "2014"})
         right = _sr_tvdb({"tvdb_id": "222", "name": "My Detective", "year": "2016"})
 
@@ -1334,7 +1336,7 @@ class TestTvYearWindowParity:
 
         It must not be beaten by a content-expansion candidate.
         """
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         loc = SearchResult(
             provider="tvdb",
             provider_id="500",
@@ -1452,7 +1454,7 @@ class TestMatchMovieDetailed:
         candidates is a DecisionCandidate list sorted by score descending,
         capped at 5 entries.
         """
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = [
@@ -1466,7 +1468,7 @@ class TestMatchMovieDetailed:
 
     def test_high_confidence_returns_candidates(self) -> None:
         """High-confidence match → match + candidates with correct fields."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = [
@@ -1482,7 +1484,7 @@ class TestMatchMovieDetailed:
 
     def test_no_results_returns_empty(self) -> None:
         """No TMDB results → None + empty candidates list."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = []
@@ -1492,7 +1494,7 @@ class TestMatchMovieDetailed:
 
     def test_candidates_sorted_by_score_desc(self) -> None:
         """Candidates are ordered by score descending."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = [
@@ -1512,7 +1514,7 @@ class TestCandidateFields:
 
     def test_fields_populated_from_search_result(self) -> None:
         """All DecisionCandidate fields correctly mapped from SearchResult."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = [
@@ -1538,7 +1540,7 @@ class TestCandidateFields:
 
     def test_empty_poster_and_overview_become_none(self) -> None:
         """Empty poster_url/overview in SearchResult → None in DecisionCandidate."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = [
@@ -1556,7 +1558,7 @@ class TestCandidateCapping:
 
     def test_candidates_capped_at_5(self) -> None:
         """More than 5 results → candidates list capped at 5."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         results = []
@@ -1573,7 +1575,7 @@ class TestMatchTvshowTvdbDetailed:
 
     def test_returns_match_and_candidates(self) -> None:
         """TVDB match → match + candidates returned with correct provider."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "81189", "name": "Breaking Bad", "year": "2008"}),
         ]
@@ -1586,7 +1588,7 @@ class TestMatchTvshowTvdbDetailed:
 
     def test_no_results_returns_empty(self) -> None:
         """No TVDB results → None + empty candidates."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
         match, candidates = match_tvshow_tvdb_detailed(tvdb, "nonexistent", 2024)
         assert match is None
@@ -1594,7 +1596,7 @@ class TestMatchTvshowTvdbDetailed:
 
     def test_content_aware_filter_respected_in_candidates(self) -> None:
         """Candidates reflect post-filter survivors after content-aware season filter."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "346368", "name": "Top Chef France - Dans l'assiette", "year": "2016"}),
             _sr_tvdb({"tvdb_id": "77081", "name": "Top Chef", "year": "2010"}),
@@ -1615,11 +1617,11 @@ class TestMatchTvshowDetailed:
 
     def test_tvdb_path_returns_candidates(self) -> None:
         """TVDB found → returns TVDB match + candidates."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "81189", "name": "Breaking Bad", "year": "2008"}),
         ]
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         match, candidates = match_tvshow_detailed(tvdb, tmdb, "Breaking Bad", 2008)
         assert match is not None
         assert match.source == "tvdb"
@@ -1630,9 +1632,9 @@ class TestMatchTvshowDetailed:
 
     def test_tmdb_fallback_returns_candidates(self) -> None:
         """TVDB silent → TMDB fallback returns match + candidates."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = [
             _sr_tmdb_tv({"id": 67195, "name": "Lupin", "first_air_date": "2021-01-08"}),
         ]
@@ -1644,9 +1646,9 @@ class TestMatchTvshowDetailed:
 
     def test_both_silent_returns_empty(self) -> None:
         """Neither provider has results → None + empty candidates."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = []
         match, candidates = match_tvshow_detailed(tvdb, tmdb, "nonexistent", 2024)
         assert match is None
@@ -1660,7 +1662,7 @@ class TestTvAmbiguityDelta:
         """Two TVDB candidates within AMBIGUITY_DELTA → tvshow_match_ambiguous warning."""
         import logging
 
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         # Identical-name candidates from different providers produce the same
         # score (WRatio + year-bonus + superstring-penalty are all equal),
         # guaranteeing a gap of 0.0 < AMBIGUITY_DELTA without interference
@@ -1688,7 +1690,7 @@ class TestTvAmbiguityDelta:
         """Single high-confidence candidate → no tvshow_match_ambiguous."""
         import logging
 
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "81189", "name": "Breaking Bad", "year": "2008"}),
         ]
@@ -1706,7 +1708,7 @@ class TestTvAmbiguityDelta:
         """Ambiguity skipped when runner-up < LOW_CONFIDENCE."""
         import logging
 
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "100", "name": "Exact Match Show", "year": "2020"}),
             _sr_tvdb({"tvdb_id": "200", "name": "Completely Different", "year": "1980"}),
@@ -1725,7 +1727,7 @@ class TestWrappersReturnDetailedFirst:
 
     def test_match_movie_wrapper(self) -> None:
         """match_movie returns match_movie_detailed()[0]."""
-        client = MagicMock()
+        client = create_autospec(TMDBClient, instance=True)
         client._language = "fr-FR"
         client._fallback_language = "en-US"
         client.search_movie.return_value = [
@@ -1741,7 +1743,7 @@ class TestWrappersReturnDetailedFirst:
 
     def test_match_tvshow_tvdb_wrapper(self) -> None:
         """match_tvshow_tvdb returns match_tvshow_tvdb_detailed()[0]."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "81189", "name": "Breaking Bad", "year": "2008"}),
         ]
@@ -1754,11 +1756,11 @@ class TestWrappersReturnDetailedFirst:
 
     def test_match_tvshow_wrapper(self) -> None:
         """match_tvshow returns match_tvshow_detailed()[0]."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = [
             _sr_tvdb({"tvdb_id": "81189", "name": "Breaking Bad", "year": "2008"}),
         ]
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         result = match_tvshow(tvdb, tmdb, "Breaking Bad", 2008)
         detailed_match, detailed_candidates = match_tvshow_detailed(tvdb, tmdb, "Breaking Bad", 2008)
         assert result is not None
@@ -1767,9 +1769,9 @@ class TestWrappersReturnDetailedFirst:
 
     def test_match_tvshow_wrapper_tmdb_fallback(self) -> None:
         """Wrapper returns detailed()[0] for TMDB fallback path too."""
-        tvdb = MagicMock()
+        tvdb = create_autospec(TVDBClient, instance=True)
         tvdb.search_series.return_value = []
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = [
             _sr_tmdb_tv({"id": 67195, "name": "Lupin", "first_air_date": "2021-01-08"}),
         ]

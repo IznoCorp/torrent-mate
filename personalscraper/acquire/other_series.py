@@ -17,7 +17,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire._filters import title_words
 from personalscraper.logger import get_logger
@@ -25,6 +25,8 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.core.identity import MediaRef
 
 log = get_logger(__name__)
@@ -174,9 +176,9 @@ class ProviderOtherSeries:
         try:
             client = self._providers.get(provider)
             if provider == "tvdb":
-                results = client.search_series(title)  # type: ignore[attr-defined]
+                results = cast("TVDBClient", client).search_series(title)
             else:
-                results = client.search_tv(title, max_pages=1)  # type: ignore[attr-defined]
+                results = cast("TMDBClient", client).search_tv(title, max_pages=1)
         except Exception as exc:  # noqa: BLE001 — any failure is « not read », never « no other series »
             log.warning("acquire.other_series.unread", provider=provider, title=title, error=str(exc))
             return None

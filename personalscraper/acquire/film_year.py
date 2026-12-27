@@ -10,7 +10,7 @@ that answers with no year lets the search run under the word-for-word title rule
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.core._contracts import ApiError
 from personalscraper.logger import get_logger
@@ -18,6 +18,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.core.identity import MediaRef
 
 log = get_logger(__name__)
@@ -76,7 +77,7 @@ def tmdb_film_year(providers: _ProviderLookup) -> Callable[[MediaRef], int | Non
         if media_ref.tmdb_id is None:
             return None
         try:
-            details = providers.get("tmdb").get_movie(media_ref.tmdb_id)  # type: ignore[attr-defined]
+            details = cast("TMDBClient", providers.get("tmdb")).get_movie(media_ref.tmdb_id)
         except ApiError as exc:
             if exc.http_status != _NOT_FOUND:
                 log.warning("acquire.film_year.unresolved", tmdb_id=media_ref.tmdb_id, error=str(exc))

@@ -21,10 +21,9 @@ preserved end-to-end and exercised by the all-providers-fail branch.
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -35,9 +34,8 @@ from personalscraper.api.metadata.registry._events import (
     ProviderExhaustedEvent,
     ProviderFallbackTriggered,
 )
-from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._match import run_chain
 from personalscraper.scraper.confidence import MatchResult
-from personalscraper.scraper.movie_service import MovieServiceMixin
 
 
 class _RecordingBus:
@@ -99,13 +97,6 @@ def _make_provider(name: str) -> SimpleNamespace:
     return SimpleNamespace(provider_name=name)
 
 
-def _make_movie_mixin(registry: MagicMock) -> MovieServiceMixin:
-    """Instantiate a bare MovieServiceMixin wired to the test registry."""
-    mixin = MovieServiceMixin.__new__(MovieServiceMixin)
-    mixin._registry = registry  # type: ignore[assignment]
-    return mixin
-
-
 # ---------------------------------------------------------------------------
 # Movie chain — DESIGN §6.2 fallback semantics
 # ---------------------------------------------------------------------------
@@ -123,7 +114,6 @@ def test_movie_chain_continues_on_unclassified_exception() -> None:
     tmdb = _make_provider("tmdb")
     bus = _RecordingBus()
     registry = _make_registry({MovieDetailsProvider: [tvdb, tmdb]}, bus)
-    mixin = _make_movie_mixin(registry)
 
     winning_match = MatchResult(
         api_id=42,
@@ -133,17 +123,12 @@ def test_movie_chain_continues_on_unclassified_exception() -> None:
         source="tmdb",
     )
 
-    def _match_movie(provider: Any, title: str, year: int | None) -> tuple[MatchResult | None, list[Any]]:
+    def _details(provider: Any) -> MatchResult:
         if provider.provider_name == "tvdb":
             raise ValueError("malformed TVDB payload")
-        return winning_match, []
+        return winning_match
 
-    result = ScrapeResult(media_path=Path("/tmp/movie"), media_type="movie")
-    with patch("personalscraper.scraper.confidence.match_movie_detailed", side_effect=_match_movie):
-        returned, _ = mixin._match_movie_candidates("The Matrix", 1999, result)
-
-    assert returned is winning_match
-    assert result.error is None  # fail-soft NOT triggered — chain succeeded
+    assert run_chain(registry, MovieDetailsProvider, _details, item_context={}) is winning_match
 
     fallback_events = [e for e in bus.emitted if isinstance(e, ProviderFallbackTriggered)]
     assert len(fallback_events) == 1
@@ -169,17 +154,12 @@ def test_movie_chain_exhausted_on_all_unclassified_raises() -> None:
     tmdb = _make_provider("tmdb")
     bus = _RecordingBus()
     registry = _make_registry({MovieDetailsProvider: [tvdb, tmdb]}, bus)
-    mixin = _make_movie_mixin(registry)
 
-    def _always_raise(provider: Any, title: str, year: int | None) -> MatchResult | None:
+    def _always_raise(provider: Any) -> MatchResult | None:
         raise KeyError(f"missing key from {provider.provider_name}")
 
-    result = ScrapeResult(media_path=Path("/tmp/movie"), media_type="movie")
-    with (
-        patch("personalscraper.scraper.confidence.match_movie_detailed", side_effect=_always_raise),
-        pytest.raises(ProviderExhausted) as exc_info,
-    ):
-        mixin._match_movie_candidates("The Matrix", 1999, result)
+    with pytest.raises(ProviderExhausted) as exc_info:
+        run_chain(registry, MovieDetailsProvider, _always_raise, item_context={})
 
     fallback_events = [e for e in bus.emitted if isinstance(e, ProviderFallbackTriggered)]
     assert len(fallback_events) == 2

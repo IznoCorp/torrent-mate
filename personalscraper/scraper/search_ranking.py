@@ -27,12 +27,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING
 
 from personalscraper.api.metadata._base import SearchResult
 from personalscraper.logger import get_logger
 from personalscraper.scraper._match_tv import _exact_title_hits, _restore_french_elisions
 from personalscraper.text_utils import media_processor
+
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
 
 log = get_logger("search_ranking")
 
@@ -395,8 +399,8 @@ class TvProvidersFailed(Exception):
 
 
 def gather_tv_candidates(
-    tvdb_client: Any,
-    tmdb_client: Any,
+    tvdb_client: TVDBClient,
+    tmdb_client: TMDBClient,
     query: str,
     *,
     year: int | None = None,
