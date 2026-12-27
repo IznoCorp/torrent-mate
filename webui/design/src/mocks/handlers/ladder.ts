@@ -272,7 +272,12 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
   // A COPY UNDER WAY rides « rangé » while that rung runs, as the server serves it.
   const filing = filingOf(subject);
   const shelved = ladder[rungIndex("shelved")];
-  if (filing !== undefined && shelved.state === RUNNING_NOW) shelved.filing = filing;
+  if (filing !== undefined && shelved.state === RUNNING_NOW) {
+    shelved.filing = filing;
+    // THE MOVE IS THE LAST OF ITS STEPS: the others are passed when a copy runs.
+    shelved.steps = shelved.steps?.map((step, index, all) =>
+      ({ ...step, state: index === all.length - 1 ? RUNNING_NOW : DONE }));
+  }
   return ladder;
 }
 

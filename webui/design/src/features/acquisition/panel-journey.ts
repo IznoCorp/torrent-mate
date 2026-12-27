@@ -429,10 +429,6 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
           })) : []),
-          // THE COPY UNDER WAY, under « rangé »: how much, how long still, and the folder it goes to.
-          ...(stage.filing ? [filingLine(stage.filing), ...filingDetails(stage.filing)].map((sentence) => ({
-            c: sentence, v: "", pip: STAGE_PIP.now, terne: false,
-          })) : []),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
@@ -455,6 +451,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             }), true, closed);
             return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
           }),
+          // THE COPY UNDER WAY, under the last of them, the move onto a disk: how much, how long still, and the folder it goes to.
+          ...(stage.filing ? [filingLine(stage.filing), ...filingDetails(stage.filing)].map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.now, terne: false,
+          })) : []),
         ]),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):

@@ -7,7 +7,7 @@ What this holds, at 390 px and as a desktop window:
 
 1. `acq-filing-now`: five invented films, one per thing a copy can be doing, each card says its own sentence whole; the
    three whose bytes are counted wear a bar, the one that waits its turn wears none, and the finished one's is full;
-2. `sheet-journey-filing`: the copy and its folder stand right under « rangé », whole;
+2. `sheet-journey-filing`: the copy and its folder stand right under « déplacé sur un disque », whole;
 3. `system-runs-filing`: the run's line in Système's list names the medium and says its copy;
 4. `run-detail-filing`: under « rangement », the run's page draws the bar, the sentence, the turn and the folder;
 5. no page is wider than the screen in any of them.
@@ -27,7 +27,7 @@ from playwright.async_api import async_playwright
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["surfaces"]
 FILING = WORDS["filing"]
-SHELVED = WORDS["ladder"]["rungs"]["shelved"]
+MOVED = WORDS["ladder"]["step"].replace("{{name}}", WORDS["ladder"]["steps"]["shelved"])
 SHOTS = os.environ.get("TM_SHOTS")
 FOLDER = "movies/The Salt Orchard (2024)"
 
@@ -125,12 +125,12 @@ async def read_cards(page, journal, width):
 
 
 async def read_journey(page, journal, width):
-    """Holds the copy and its folder right under « rangé »."""
+    """Holds the copy and its folder right under the move onto a disk."""
     rows = await page.evaluate(ROWS)
     captions = [row["caption"] for row in rows]
-    at = captions.index(SHELVED) if SHELVED in captions else -1
+    at = captions.index(MOVED) if MOVED in captions else -1
     under = rows[at + 1:at + 3] if at >= 0 else []
-    journal.check(f"{width}: the copy and its folder stand right under « {SHELVED} »",
+    journal.check(f"{width}: the copy and its folder stand right under « {MOVED} »",
                   len(under) == 2 and leads(under[0]["caption"], "copying") and FOLDER in under[1]["caption"],
                   repr(captions))
     journal.check(f"{width}: both are whole", len(under) == 2 and all(row["whole"] for row in under), repr(under))

@@ -31,6 +31,7 @@ import {
   runFact,
   runFacts,
   runFiling,
+  runFilingBlock,
   runReason,
   runStep,
   runStepCounts,
@@ -205,7 +206,7 @@ const STEP_TONE: Record<string, ChipTone> = {
 export function FilingLines({ filing }: { filing: NonNullable<RunDetail["filing"]> }): ReactElement {
   const share = filingShare(filing);
   return (
-    <span className={runStepCounts()} data-part="run/filing" data-state={filing.state}>
+    <span className={runFilingBlock()} data-part="run/filing" data-state={filing.state}>
       <span className={runFiling()} data-part="run/filing-line">{filingLine(filing)}</span>
       {share === undefined ? null : (
         <progress className={cardProgress()} data-part="run/filing-progress" value={share.value} max={1}
@@ -300,9 +301,9 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
   const known = new Set(run.steps.map((step) => step.name));
   const ahead =
     going && run.kind === "pipeline"
-      ? PIPELINE_STEPS.filter((name) => !known.has(name)).map((name) => ({
-          name,
-        }))
+      // A RUN RECORDS A STEP ONCE IT ENDED: a copy under way says its « rangement » is running before the run does.
+      ? PIPELINE_STEPS.filter((name) => !known.has(name)).map((name) =>
+          name === DISPATCH && run.filing ? { name, status: RUNNING } as StepTiming : { name })
       : [];
   const duration = durationInWords(run.durationS, t);
   const failure = runErrorInWords(run);

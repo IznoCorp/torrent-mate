@@ -24,8 +24,8 @@ operator's word, under the conditions of § 4.
 
 Everything is built except what § 5 lists: accounts and rights, the library and its index, the
 acquisition model (follows, requests, search, grab), the supervisor and its pipeline (ingest, sort,
-scrape, verify, dispatch readable while it copies, Plex check), trackers with ratio readings and seeding obligations,
-cross-seed, Système and Maintenance, notifications, the reprise tool for the switchover. The contract
+scrape, verify, dispatch readable while it copies, Plex check), trackers with ratio readings and
+seeding obligations, cross-seed, Système and Maintenance, notifications, the reprise tool for the switchover. The contract
 (`contract/openapi.json`) describes 122 operations and the server serves the 122.
 
 Merged on 2026-12-25 after the takeover: torrent-mate#1516 (double-encoded provider texts),

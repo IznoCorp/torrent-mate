@@ -37,6 +37,9 @@ export const runStepHead = cva("flex items-baseline justify-between gap-3 text-3
 /** A step's counts, composed in words. */
 export const runStepCounts = cva("text-2 text-foreground");
 
+/** The copy a passage makes, under the step that makes it: its lines and its bar, one under the other. */
+export const runFilingBlock = cva("flex flex-col gap-2 text-2 text-foreground");
+
 /** One line of the copy a passage makes; a folder's name has no space to break at, so it breaks anywhere. */
 export const runFiling = cva("block tabular-nums [overflow-wrap:anywhere]");
 

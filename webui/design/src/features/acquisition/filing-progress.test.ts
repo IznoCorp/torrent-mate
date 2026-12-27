@@ -29,11 +29,13 @@ const FILING: Schemas["FilingProgress"] = {
 };
 const RUNGS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
 
+const STEPS = [{ rung: "sorted", state: "done", at: 1790000000 }, { rung: "shelved", state: "now", at: 1790000001 }];
+
 /** A ladder standing on its running « rangé », the copy carried there when given. */
 function ladder(filing: Schemas["FilingProgress"] | null) {
   return RUNGS.map((rung, index) => ({
     rung, state: index < 6 ? "done" : index === 6 ? "now" : "pending", at: index < 7 ? 1790000000 + index : null,
-    ...(rung === "shelved" && filing !== null ? { filing } : {}),
+    ...(rung === "shelved" ? { steps: STEPS, ...(filing === null ? {} : { filing }) } : {}),
   }));
 }
 
@@ -62,9 +64,11 @@ beforeEach(async () => {
 });
 
 describe("the journey sheet over a medium being copied", () => {
-  it("says the copy and its folder right under « rangé »", () => {
+  it("says the copy and its folder under the steps of « rangé », right after its move onto a disk", () => {
     const lines = linesOver(ladder(FILING));
-    const at = lines.indexOf(i18next.t("surfaces.ladder.rungs.shelved"));
+    const move = i18next.t("surfaces.ladder.step", { name: i18next.t("surfaces.ladder.steps.shelved") });
+    const at = lines.indexOf(move);
+    expect(at).toBeGreaterThan(0);
     expect(lines.slice(at + 1, at + 3)).toEqual([filingLine(FILING), ...filingDetails(FILING)]);
   });
 

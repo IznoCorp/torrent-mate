@@ -23,7 +23,7 @@ const FILING: Schemas["FilingProgress"] = {
 const RUN = {
   runUid: "a", trigger: "web", dryRun: false, startedAt: "2026-12-27T10:00:00Z", endedAt: null, outcome: "running" as const,
   durationS: null, kind: "pipeline" as const, command: null, subject: null, failedStep: null, blockedCount: 0,
-  steps: [{ name: "dispatch", status: "running" }],
+  steps: [{ name: "verify", status: "success" }],
 };
 
 /** The run's page, as markup. */
@@ -56,11 +56,18 @@ describe("the page of a run that copies", () => {
     expect(html).toMatch(/<progress[^>]*data-part="run\/filing-progress"[^>]*value="0.5"/);
     expect(html).toContain("3 sur 12"); // french-ok: the rendered words
     expect(html).toContain(FILING.folder);
+    // A run records a step once it ended: the copy alone says this one runs.
+    const dispatch = html.slice(html.indexOf('data-step="dispatch"'));
+    expect(dispatch).toContain(i18next.t("screens.run.stepStatus.running"));
+    expect(html.indexOf('data-part="run/filing"')).toBeGreaterThan(html.indexOf('data-step="dispatch"'));
   });
 
-  it("draws none of it on a run that copies nothing, nor on another step", () => {
+  it("draws none of it on a run that copies nothing", () => {
     expect(page({ ...RUN, filing: null })).not.toContain('data-part="run/filing"');
-    expect(page({ ...RUN, steps: [{ name: "scrape", status: "running" }], filing: FILING }))
-      .not.toContain('data-part="run/filing"');
+  });
+
+  it("draws it on a passage too, whose steps name the one it is on", () => {
+    const html = page({ ...RUN, command: "tunnel", steps: [{ name: "dispatch", status: "running" }], filing: FILING });
+    expect(html.match(/data-part="run\/filing"/g)).toHaveLength(1);
   });
 });
