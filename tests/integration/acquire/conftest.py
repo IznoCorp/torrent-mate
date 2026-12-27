@@ -9,12 +9,13 @@ from datetime import UTC, datetime
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _far_from_midnight() -> Iterator[None]:
+@pytest.fixture
+def far_from_midnight() -> Iterator[None]:
     """Run the test at local noon: the cross-seed quota is counted by LOCAL calendar day.
 
     A test that counts searches while the day changes finds the counter back at zero, which is the right
-    behaviour and a red run. Only the zone moves, by whole hours: every clock stays the real one.
+    behaviour and a red run. Only the zone moves, by whole hours: every clock stays the real one. Asked by the
+    modules that count on the real day; a module with a day of its own keeps its zone.
 
     Yields:
         Nothing.
