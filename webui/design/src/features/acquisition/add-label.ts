@@ -6,11 +6,11 @@
 // synonym of « Ajouter »: identifying a stuck folder tells the pipeline WHICH
 // medium the folder is, and creates no follow. The words are `screens.add.verb`.
 import i18next from "i18next";
-import { identifying, isAdded } from "./add-visit";
+import { identifying, isAdded, isAsking } from "./add-visit";
 import type { SearchResult } from "./types";
 
 /**
- * The label of a search result's act, before and after it is done.
+ * The label of a search result's act: before it, while its ask is out, and once it is done.
  *
  * A film is added and a series followed; in the identify mode both are
  * associated. Once done the label says so with a check. No ellipsis: the act
@@ -27,6 +27,7 @@ export function addVerb(result: SearchResult): string {
   if (isAdded(result)) {
     return say(identify ? "associated" : film ? "added" : "followed");
   }
+  if (isAsking(result)) return say(film ? "adding" : "following");
   return say(identify ? "associate" : film ? "add" : "follow");
 }
 

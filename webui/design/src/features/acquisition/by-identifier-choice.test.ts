@@ -12,6 +12,7 @@ import type { Follow, SearchResult } from "./types";
 
 const followed: [string, string, unknown][] = [];
 const said: string[] = [];
+let answered: Promise<string> = Promise.resolve("added");
 const verbs = new Map<string, (value: string) => unknown>();
 let follows: Follow[] = [];
 
@@ -39,7 +40,7 @@ vi.mock("./follow-verbs", () => ({
   followVerbs: {
     follow: async (title: string, kind: string, ids: unknown) => {
       followed.push([title, kind, ids]);
-      return true;
+      return answered;
     },
   },
   sayFollowed: (title: string) => void said.push(`already:${title}`),
@@ -50,7 +51,7 @@ await import("./add-verbs");
 await import("./panel-add");
 const { askById, askedIdRead, askedIdWritten, byIdKey, installByIdLookup } = await import("./by-id-search");
 const { ByIdentifier } = await import("./by-identifier");
-const { forgetAdded } = await import("./add-visit");
+const { addedCount, beginVisit } = await import("./add-visit");
 const { producerFor } = await import("../../ui/panel/contract");
 const { positionById } = await import("./result-at");
 const { resultCard } = await import("./result-card");
@@ -64,7 +65,8 @@ describe("« ou ajouter par identifiant »", () => {
     followed.length = 0;
     said.length = 0;
     follows = [];
-    forgetAdded(FILM as unknown as SearchResult);
+    beginVisit();
+    answered = Promise.resolve("added");
     await i18next.changeLanguage("fr");
     // THE IDENTIFIER ASKED IS THE ADDRESS'S, its answer the cache's: the acts read both.
     vi.stubGlobal("window", { location: { search: `?by=${encodeURIComponent(askedIdWritten(ASKED))}` } });
@@ -86,6 +88,33 @@ describe("« ou ajouter par identifiant »", () => {
   it("follows the one chosen, and that one alone", async () => {
     await verbs.get("add")!(positionById(1));
     expect(followed).toEqual([["Matrix", "movie", { tmdb: 603 }]]);
+  });
+
+  it("says the ask is out until the server answers, and counts it only then", async () => {
+    let answer: (outcome: string) => void = () => undefined;
+    answered = new Promise((settle) => { answer = settle; });
+    const card = () => resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    const act = verbs.get("add")!(positionById(1));
+    // THE FOLLOWS HELD LIST IT ALREADY, as the act writes them before the answer.
+    follows = [{ title: "Matrix", kind: "movie", status: "unverified", ids: { tmdb: 603 } } as unknown as Follow];
+    expect(card()).toContain(i18next.t("screens.add.verb.adding"));
+    expect(card()).not.toContain(i18next.t("screens.add.verb.added"));
+    expect(card()).not.toContain("data-add=");
+    expect(addedCount()).toBe(0);
+    await verbs.get("add")!(positionById(1));
+    expect(followed).toHaveLength(1);
+
+    answer("added");
+    await act;
+    expect(card()).toContain(i18next.t("screens.add.verb.added"));
+    expect(addedCount()).toBe(1);
+  });
+
+  it.each(["refused", "held"])("counts nothing the server did not take (%s)", async (outcome) => {
+    answered = Promise.resolve(outcome);
+    await verbs.get("add")!(positionById(1));
+    expect(addedCount()).toBe(0);
+    expect(resultCard(FILM as unknown as SearchResult, positionById(1), [], true)).toContain("data-add=");
   });
 
   it("says a medium already followed, offers no act on it and asks nothing", async () => {

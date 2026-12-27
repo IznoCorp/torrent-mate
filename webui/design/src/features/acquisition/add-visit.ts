@@ -17,10 +17,12 @@ type Mode = "follow" | "identify";
 
 let mode: Mode = "follow";
 let added = new Set<string>();
+let asked = new Set<string>();
 
 /** Starts a visit: nothing is added yet. Called once per opening of the screen. */
 export function beginVisit(): void {
   added = new Set();
+  asked = new Set();
 }
 
 /**
@@ -89,18 +91,36 @@ export function markAdded(result: SearchResult): void {
 }
 
 /**
- * Takes back the record of an act the layer refused.
+ * Whether a result's act left and nothing has answered it yet.
  *
- * THE MARK IS OPTIMISTIC, like the list it stands beside: the row says « ✓ »
- * in the same task as the tap, before anything is known. A refusal makes that
- * mark a claim about an act that did not happen, so it is taken back by the
- * answer rather than left standing (§2, §13).
+ * Args:
+ *     result: The search result.
+ *
+ * Returns:
+ *     True from the tap to the server's answer.
+ */
+export function isAsking(result: SearchResult): boolean {
+  return asked.has(resultIdentity(result));
+}
+
+/**
+ * Records that a result's act left: its row says so from the tap, and says « ✓ » only once the server answered.
  *
  * Args:
  *     result: The search result.
  */
-export function forgetAdded(result: SearchResult): void {
-  added.delete(resultIdentity(result));
+export function markAsking(result: SearchResult): void {
+  asked.add(resultIdentity(result));
+}
+
+/**
+ * Records that a result's act was answered, whatever the answer.
+ *
+ * Args:
+ *     result: The search result.
+ */
+export function forgetAsking(result: SearchResult): void {
+  asked.delete(resultIdentity(result));
 }
 
 /** How many results this visit has acted on. */

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import i18next from "../../lib/unit-words";
 import type { QueueCard } from "../../lib/engine-queue";
-import { needsFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { followsEvents, needsFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { accountQuery } from "../../lib/account";
 import { queueKey, stagingKey } from "../../lib/queue";
 import { completenessQuery } from "../../lib/season-rows";
@@ -192,6 +192,15 @@ describe("a follow the library titles otherwise", () => {
       const { panel } = await tap(libraryCard(row.title, row.ids));
       expect(targets(panel).map((target) => target.journey)).toContain("tunnel-3");
     });
+});
+
+// THE HOST DRAWS THEM AGAIN when an event moves a read they need (`app/panel-stale-read.test.ts` plays it): a verdict
+// that landed under the open panel left it on « Vérification en cours ».
+describe("a medium's panel left open", () => {
+  // french-ok: panel ADDRESS kinds, contract values
+  it.each(["follow", "media", "journey", "acquisition", "dossier"])("follows the server's events (%s)", (kind) => {
+    expect(followsEvents(kind)).toBe(true);
+  });
 });
 
 describe("a library row with neither a TVDB nor a TMDB id", () => {

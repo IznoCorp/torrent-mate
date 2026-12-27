@@ -16,7 +16,7 @@ import i18next from "i18next";
 import { identityTarget } from "../../lib/held-identity";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 
-import { identifying, isAdded } from "./add-visit";
+import { identifying, isAdded, isAsking } from "./add-visit";
 import { resultAt } from "./result-at";
 import { addVerb, resultLine } from "./add-label";
 import { followedAlready } from "./followed-already";
@@ -39,7 +39,8 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   if (result === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const identifyingFolder = identifying();
-  const done = isAdded(result);
+  // SPENT FROM THE TAP: an ask still out is no more offered again than one the server took.
+  const done = isAdded(result) || isAsking(result);
   const followed = !identifyingFolder && !done && followedAlready(followActions?.all() ?? [], result) !== undefined;
   const held = !identifyingFolder && replacesHeld(result);
   const replacing = held && replacementAsked(result);

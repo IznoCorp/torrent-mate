@@ -15,7 +15,7 @@ import { fly } from "../../lib/acts-in-flight";
 import { HELD, read, send } from "../../lib/query-client";
 import type { Rights } from "../../lib/rights";
 import { dialog, screens, toast } from "../../lib/shell-doors";
-import { neverHeldWords } from "../../lib/unsent-words";
+import { deletionFailureWords, neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { anotherStays, keptReason, sayAnotherStays } from "./delete-dialog";
@@ -179,7 +179,7 @@ async function keepOne(client: QueryClient, medium: SameIdMedium, kept: SameIdFo
         actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
       });
   } catch (failure) {
-    toast?.show({ message: neverHeldWords(failure, "screens.library.sameId.refused") });
+    toast?.show({ message: deletionFailureWords(failure, "screens.library.sameId.refused") });
   } finally {
     // READ AGAIN WHATEVER CAME: a refusal says the folders changed, a lost answer may have deleted them.
     const reads = ["duplicates", "items", "categories", "incomplete", "membership"].map((one) => `/api/v1/library/${one}`);
