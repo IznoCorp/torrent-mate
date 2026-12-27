@@ -18,7 +18,7 @@ vi.mock("./history-bridge", async () => {
   return { history: createMemoryHistory({ initialEntries: ["/media"] }) };
 });
 
-const { history } = await import("./history-bridge");
+const { history: entries } = await import("./history-bridge");
 const { installScrollRestoration } = await import("./scroll-restoration");
 installScrollRestoration();
 
@@ -30,7 +30,7 @@ function draw(): void {
 const layer = { layer: "panel" } as never;
 
 beforeEach(() => {
-  history.push("/add");
+  entries.push("/add");
   draw();
   world.port.scrollTop = 0;
 });
@@ -38,31 +38,31 @@ beforeEach(() => {
 describe("a list left from its panel", () => {
   it("comes back where it was, the sheet stacked on the panel's entry", () => {
     world.port.scrollTop = 361;
-    history.push("/add?panel=result", layer);
-    history.push("/media/tmdb/2002");
+    entries.push("/add?panel=result", layer);
+    entries.push("/media/tmdb/2002");
     world.port.scrollTop = 0;
-    history.back();
+    entries.back();
     draw();
     expect(world.port.scrollTop).toBe(361);
   });
 
   it("comes back where it was, the sheet in the place of the panel's entry", () => {
     world.port.scrollTop = 361;
-    history.push("/add?panel=result", layer);
-    history.replace("/media/tmdb/2002");
+    entries.push("/add?panel=result", layer);
+    entries.replace("/media/tmdb/2002");
     world.port.scrollTop = 0;
-    history.back();
+    entries.back();
     draw();
     expect(world.port.scrollTop).toBe(361);
   });
 
   it("and stays there when the panel put back is closed at once", () => {
     world.port.scrollTop = 361;
-    history.push("/add?panel=result", layer);
-    history.push("/media/tmdb/2002");
+    entries.push("/add?panel=result", layer);
+    entries.push("/media/tmdb/2002");
     world.port.scrollTop = 0;
-    history.back();
-    history.back();
+    entries.back();
+    entries.back();
     draw();
     expect(world.port.scrollTop).toBe(361);
   });
@@ -71,9 +71,9 @@ describe("a list left from its panel", () => {
 describe("a panel opened and closed over the list", () => {
   it("leaves the list where the reader scrolled it to meanwhile", () => {
     world.port.scrollTop = 100;
-    history.push("/add?panel=result", layer);
+    entries.push("/add?panel=result", layer);
     world.port.scrollTop = 250;
-    history.back();
+    entries.back();
     draw();
     expect(world.port.scrollTop).toBe(250);
   });
@@ -82,9 +82,9 @@ describe("a panel opened and closed over the list", () => {
 describe("an address seen before, reached forward", () => {
   it("starts at its top: only a return restores", () => {
     world.port.scrollTop = 361;
-    history.push("/media/tmdb/2002");
+    entries.push("/media/tmdb/2002");
     world.port.scrollTop = 0;
-    history.push("/add");
+    entries.push("/add");
     draw();
     expect(world.port.scrollTop).toBe(0);
   });

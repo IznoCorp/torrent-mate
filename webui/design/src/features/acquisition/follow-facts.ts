@@ -346,6 +346,19 @@ export function identityOf(target: MediumTarget): { ids?: Record<string, string 
 }
 
 /**
+ * Whether a target is a bare title: nothing served stands behind it to say an identity, or to say there is none.
+ *
+ * Args:
+ *     target: What the panel is about.
+ *
+ * Returns:
+ *     True for a title alone.
+ */
+function namedByTitleAlone(target: MediumTarget): boolean {
+  return target.card === undefined && target.identity === undefined && target.follow == null && target.libraryFolder === undefined;
+}
+
+/**
  * The membership read of a panel's medium: by its provider identity wherever the target serves one.
  *
  * A bare title alone is asked of the library's own search (`membershipQuery`): it answers a title, never an act.
@@ -413,7 +426,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // membership and the seasons are read from the cache the layer fills, never
   // from a copy the layer does not write.
   // THE SHOW'S ROW BY ITS IDENTITY where the target and the row serve one: two shows may share a title.
-  const own = identityOf(subject);
+  // A BARE TITLE no list held identifies is what the library itself answered of it: that read refuses two media of
+  // one title.
+  const own = identityOf(subject) ?? (namedByTitleAlone(subject) && membership.ids != null
+    ? { ids: membership.ids as Record<string, string | number>, kind: membership.kind ?? null } : null);
   const incompleteShow = incompleteAnswer.find((show) => {
     const key = own?.ids == null ? null : followKeyOf(show);
     return key === null || own === null ? show.title === title : isOfMedium(own, key, "show");
