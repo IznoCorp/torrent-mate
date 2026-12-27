@@ -31,7 +31,7 @@ import {
   runFact,
   runFacts,
   runFiling,
-  runFilingBlock,
+  runCopy,
   runReason,
   runStep,
   runStepCounts,
@@ -206,7 +206,7 @@ const STEP_TONE: Record<string, ChipTone> = {
 export function FilingLines({ filing }: { filing: NonNullable<RunDetail["filing"]> }): ReactElement {
   const share = filingShare(filing);
   return (
-    <span className={runFilingBlock()} data-part="run/filing" data-state={filing.state}>
+    <span className={runCopy()} data-part="run/filing" data-state={filing.state}>
       <span className={runFiling()} data-part="run/filing-line">{filingLine(filing)}</span>
       {share === undefined ? null : (
         <progress className={cardProgress()} data-part="run/filing-progress" value={share.value} max={1}
