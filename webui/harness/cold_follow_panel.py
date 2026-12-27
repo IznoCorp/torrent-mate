@@ -61,6 +61,8 @@ FOLLOWED = "American Dad!"
 GONE_KEY = "tvdb:999999999"
 # The words the interface says of a medium's address it cannot reopen.
 NOT_REOPENED = "Ce panneau ne se rouvre pas depuis l’adresse"  # french-ok: the interface text this hold asserts
+# The words it says of a follow's address nobody serves any more.
+FOLLOW_REMOVED = "son suivi a été retiré"  # french-ok: the interface text this hold asserts
 POLL_INTERVAL = 100
 MISSING_STATES = {"to_grab", "pending", "acquiring"}
 
@@ -235,8 +237,8 @@ async def main():
         gone = await page.evaluate(
             "()=>({open: window.__panel.isOpen(), toast: document.querySelector('#toastmsg')?.textContent ?? ''})")
         journal.check(
-            f"a typed `?panel=follow:{GONE_KEY}`, a key no served follow carries, opens nothing and says so on the screen",
-            not gone["open"] and NOT_REOPENED in gone["toast"],
+            f"a typed `?panel=follow:{GONE_KEY}`, a key no served follow carries, opens nothing and says the follow was removed",
+            not gone["open"] and FOLLOW_REMOVED in gone["toast"],
             f"open={gone['open']} toast={gone['toast']!r}")
         await context.close()
 

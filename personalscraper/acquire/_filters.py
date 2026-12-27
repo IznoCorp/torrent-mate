@@ -33,8 +33,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution
@@ -866,11 +868,24 @@ _TITLE_SIMILARITY_THRESHOLD = 60
 _EXTRA_WORDS_SIMILARITY_THRESHOLD = 50
 
 
-def filter_to_movie(
-    results: list[TrackerResult],
+class _Named(Protocol):
+    """What the movie identity guard reads of a release: its name."""
+
+    @property
+    def title(self) -> str:
+        """The release's name.
+
+        Returns:
+            The name.
+        """
+        ...
+
+
+def filter_to_movie[Named: _Named](
+    results: list[Named],
     titles: Sequence[str | None],
     year: int | None,
-) -> list[TrackerResult]:
+) -> list[Named]:
     """Keep only releases matching the wanted MOVIE's identity (titles + year, #28).
 
     A title query (``"{title} {year}"``) returns fuzzy matches — a bare title
@@ -891,13 +906,22 @@ def filter_to_movie(
       than one year off the wanted year is a DIFFERENT film and is dropped
       (``Wicker 2026`` vs ``The Wicker Man 2006``). A ±1 tolerance absorbs the
       release-vs-production-year drift; a release with no parseable year is kept
-      (year can't refute it) and left to the title guard + ranking.
+      (year can't refute it) and left to the title guard + ranking;
+    - **part of a saga**: a neighbouring part is often one year away, inside the
+      tolerance, and a yearless name says nothing of its year. So a release that
+      names another number (``Kill.Bill.Vol.1`` for « Kill Bill: Vol. 2 »), or
+      that leaves out or adds a number or a subtitle without stating the film's
+      exact year, is another film (:func:`_names_wanted_movie`). So is one whose
+      title holds a year-like number the film's does not (``Blade.Runner.2049``
+      for « Blade Runner »).
+
+    A name can carry several titles (:func:`_film_names`): one of them naming the film is enough.
 
     Fail-soft per release: an unparseable name falls back to (raw title, no year)
     so a parser hiccup never silently drops a candidate on the year axis.
 
     Args:
-        results: Raw tracker results for the movie query.
+        results: Raw tracker results for the movie query, or the candidates a search kept.
         titles: Every known title of the wanted movie (display title, original
             title). ``None``/empty entries and duplicates are ignored; an
             all-empty sequence drops every parseable release — FAIL-CLOSED,
@@ -920,24 +944,49 @@ def filter_to_movie(
         raise TypeError("filter_to_movie takes a sequence of titles, not a bare str")
     known_titles = list(dict.fromkeys(t for t in titles if t))
 
-    kept: list[TrackerResult] = []
+    kept: list[Named] = []
     for r in results:
-        parsed_title, parsed_year = _parse_release_identity(r.title)
-        # NB: with no known title the ``all(...)`` is vacuously True and every
-        # parseable release drops — the documented fail-closed contract.
-        if parsed_title and not _names_wanted_title(
-            parsed_title, parsed_year, known_titles, year is not None and _original_title_known(titles)
-        ):
-            continue
-        # With no wanted year nothing tells a sequel from its first film but the
-        # title itself, so the subset rule is off: ``Invented.Saga.2009`` must not
-        # pass for « Invented Saga 5 », nor the reverse (row 851).
-        if year is None and parsed_title and not _names_title_word_for_word(r.title, parsed_title, known_titles):
-            continue
-        if year is not None and parsed_year is not None and abs(parsed_year - year) > 1:
-            continue
-        kept.append(r)
+        names, parsed_year = _film_names(r.title, known_titles, year)
+        both_known = _original_title_known(titles)
+        if any(_is_the_film(r.title, one, parsed_year, known_titles, year, both_known) for one in names):
+            kept.append(r)
     return kept
+
+
+def _is_the_film(
+    release_name: str,
+    parsed_title: str,
+    parsed_year: int | None,
+    known_titles: Sequence[str],
+    year: int | None,
+    both_titles_known: bool,
+) -> bool:
+    """Tell whether one title a release's name carries, with its year, is the wanted movie's.
+
+    Args:
+        release_name: The release's whole name.
+        parsed_title: One of its titles (:func:`_film_names`).
+        parsed_year: Its parsed year, or ``None``.
+        known_titles: Every known title of the wanted movie. With none, nothing matches and every
+            parseable release drops: the fail-closed contract of :func:`filter_to_movie`.
+        year: The wanted movie's year, or ``None``.
+        both_titles_known: Whether the follow's display and original titles are both known.
+
+    Returns:
+        ``True`` when the release may be the wanted movie.
+    """
+    if year is not None:
+        parsed_title, parsed_year = _year_of_the_title(release_name, parsed_title, parsed_year, known_titles, year)
+    if parsed_title and not _names_wanted_movie(
+        release_name, parsed_title, parsed_year, known_titles, year, both_titles_known=both_titles_known
+    ):
+        return False
+    # With no wanted year nothing tells a sequel from its first film but the
+    # title itself, so the subset rule is off: ``Invented.Saga.2009`` must not
+    # pass for « Invented Saga 5 », nor the reverse (row 851).
+    if year is None and parsed_title and not _names_title_word_for_word(release_name, parsed_title, known_titles):
+        return False
+    return year is None or parsed_year is None or abs(parsed_year - year) <= 1
 
 
 #: Letters NFKD does not decompose, spelled out as release names write them
@@ -970,10 +1019,70 @@ _NUMBER_WORDS: dict[str, str] = {
     **{word: "3" for word in ("third", "troisieme")},
     **{word: "4" for word in ("fourth", "quatrieme")},
     **{word: "5" for word in ("fifth", "cinquieme")},
+    # The words that carry a number, one spelling for both languages (« Deuxième partie » / ``Part.2``).
+    "partie": "part",
+    "volume": "vol",
+    "chapitre": "chapter",
 }
+
+#: The words that carry a part's number and tell no film from another on their own.
+_PART_WORDS = frozenset({"part", "vol", "chapter", "episode"})
 
 #: An ordinal written with digits (``1ere``, ``2eme``, ``3rd``), read as its digits.
 _DIGIT_ORDINAL = re.compile(r"^(\d+)(?:er|ere|re|e|eme|st|nd|rd|th)$")
+
+
+@lru_cache(maxsize=512)
+def other_film_named(release_name: str, titles: tuple[str | None, ...], year: int | None) -> str | None:
+    """Name the film a release states when what it states contradicts the wanted one.
+
+    NARROWER THAN :func:`filter_to_movie`, which refuses what it cannot confirm before a download: here the
+    release is taken already, and a name merely unknown (a title in another language) contradicts nothing. Only a
+    stated year more than one year off the film's, a year-like number of its title the film's lacks
+    (``Blade.Runner.2049`` for « Blade Runner »), or a part's number where the film bears another, does. A name
+    that states the film's own year beside another (``Heat.1995.Remastered.2019``) is not contradicted by it.
+
+    Args:
+        release_name: The release's whole name.
+        titles: Every known title of the wanted film.
+        year: The wanted film's year, or ``None``: a year then contradicts nothing.
+
+    Returns:
+        What the release names, with its year (« Avatar (2009) »); ``None`` when it contradicts nothing.
+    """
+    known_titles = [t for t in titles if t]
+    names, parsed_year = _film_names(release_name, known_titles, year)
+    parsed_title = names[0]
+    named = " ".join([parsed_title, *_numbering_words(release_name, parsed_title)])
+    said = named if parsed_year is None else f"{named} ({parsed_year})"
+    if year is not None and str(year) not in _stated_years(release_name):
+        _title, stated = _year_of_the_title(release_name, parsed_title, parsed_year, known_titles, year)
+        if stated is not None and abs(stated - year) > 1:
+            return said
+    return said if all(_contradicts_the_film(release_name, one, known_titles, year) for one in names) else None
+
+
+def _contradicts_the_film(release_name: str, parsed_title: str, known_titles: Sequence[str], year: int | None) -> bool:
+    """Tell whether one title a release's name carries bears another number than the wanted film's.
+
+    Args:
+        release_name: The release's whole name.
+        parsed_title: One of its titles (:func:`_film_names`).
+        known_titles: Every known title of the wanted film.
+        year: The wanted film's year, or ``None``.
+
+    Returns:
+        ``True`` when it names the film's saga with a year-like number or a part's number that is not the
+        film's; ``False`` for a title that names none of the known ones.
+    """
+    compared = " ".join(
+        [_without_the_cut(parsed_title, known_titles), *_numbering_words(release_name, parsed_title)]
+    )  # fmt: skip
+    matching = [t for t in known_titles if _titles_match(parsed_title, t) or _titles_match(compared, t)]
+    if matching and all(_adds_a_year(compared, title, year) for title in matching):
+        return True
+    differences = [_numbers_apart(_title_words(compared), _title_words(title)) for title in matching]
+    return any(added and left_out for added, left_out in differences)
 
 
 def _title_words(title: str) -> list[str]:
@@ -1056,9 +1165,7 @@ def _names_title_word_for_word(release_name: str, release_title: str, known_titl
     release_words = _title_words(release_title)
     # The only year a known title may leave out: the one the release states apart from its title.
     stated_year = _stated_years(release_name)
-    part = _release_part(release_name)
-    if part is not None:
-        release_words += ["part", str(part)]
+    release_words += _numbering_words(release_name)
     for title in known_titles:
         wanted_words = _title_words(title)
         if _covers_distinct(release_words, wanted_words, frozenset()) and _covers_distinct(
@@ -1116,22 +1223,322 @@ def _distinct_words(words: Sequence[str], droppable_years: frozenset[str]) -> li
     return [word for word in words if word not in _ARTICLE_WORDS and word not in droppable_years]
 
 
-def _release_part(release_name: str) -> int | None:
-    """Return the part number guessit reads in a release name (``Dune.Part.2`` → 2), fail-soft.
+def _numbering_words(release_name: str, parsed_title: str = "") -> list[str]:
+    """Return the part, volume or episode number guessit takes OUT of a release's title, as title words.
+
+    ``Dune.Part.2`` is parsed as the title « Dune » and the part 2, ``Kill.Bill.Vol.1`` as « Kill Bill »
+    and the volume 1: read by its parsed title alone, each would pass for the first film of its saga. A
+    season and episode (``S01E02``) are no part of a film.
 
     Args:
         release_name: The release's whole name.
+        parsed_title: The title the number is put back to: one it holds already is not said twice.
 
     Returns:
-        The part number, or ``None`` when the name carries none or cannot be parsed.
+        ``["part", "2"]``, ``["vol", "1"]``, ``["episode", "5"]``, one after the other; empty when the
+        name carries none or cannot be parsed.
     """
     try:
-        from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
-
-        part = guessit(release_name).get("part")
+        info = _read_as_a_film(release_name)
     except Exception:  # noqa: BLE001 — fail-soft: no part read is no part
-        return None
-    return part if isinstance(part, int) else None
+        return []
+    season = info.get("season")
+    numbered = {"part": info.get("part"), "vol": info.get("volume")}
+    # guessit reads the year of ``Star.Wars.Episode.5.1980`` as a season too: that one is no season.
+    if season is None or (isinstance(season, int) and _YEAR_WORD.fullmatch(str(season))):
+        numbered["episode"] = info.get("episode")
+    held = f" {' '.join(_title_words(parsed_title))} "
+    return [
+        text
+        for word, number in numbered.items()
+        if isinstance(number, int) and f" {word} {number} " not in held
+        for text in (word, str(number))
+    ]
+
+
+def _words_apart(words: Sequence[str], other: Sequence[str]) -> list[str]:
+    """Return the words of *words* that *other* does not hold, glued or split words aside.
+
+    Read as :func:`_words_cover` reads them: the ``310`` of ``310.To.Yuma`` is the « 3 10 » of « 3:10 to
+    Yuma », and ``10000`` the « 10,000 » of « 10,000 BC ».
+
+    Args:
+        words: Comparable words (:func:`_title_words`).
+        other: The words they are looked for in.
+
+    Returns:
+        The words found neither alone nor joined to their neighbours, in order.
+    """
+    joins = {"".join(other[i : i + n]) for n in (1, 2, 3) for i in range(len(other) - n + 1)}
+    held = {
+        at
+        for n in (1, 2, 3)
+        for i in range(len(words) - n + 1)
+        if "".join(words[i : i + n]) in joins
+        for at in range(i, i + n)
+    }
+    return [word for i, word in enumerate(words) if i not in held]
+
+
+def _numbers_apart(release_words: Sequence[str], wanted_words: Sequence[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """Return the numbers one title holds and the other lacks, years aside: what tells a saga's parts apart.
+
+    Args:
+        release_words: The release's comparable words (:func:`_title_words`).
+        wanted_words: The wanted title's.
+
+    Returns:
+        ``(added, left_out)``: the release's own numbers, and those of the wanted title it does not hold. The
+        same numbers in another order (« Fahrenheit 11/9 » for « Fahrenheit 9/11 ») are all on both sides. They
+        are COUNTED: « Deuxième Volet, partie 1 » and « Deuxième Volet, partie 2 » both hold a 2, the second twice.
+    """
+
+    def numbers(words: Sequence[str]) -> list[str]:
+        return [word for word in words if word.isdigit() and not _YEAR_WORD.fullmatch(word)]
+
+    ours, theirs = numbers(release_words), numbers(wanted_words)
+    if ours != theirs and sorted(ours) == sorted(theirs):
+        return frozenset(ours), frozenset(theirs)
+    more, fewer = Counter(ours) - Counter(theirs), Counter(theirs) - Counter(ours)
+    return (
+        frozenset(numbers(_words_apart(release_words, wanted_words))) | {word for word in more if word in theirs},
+        frozenset(numbers(_words_apart(wanted_words, release_words))) | {word for word in fewer if word in ours},
+    )
+
+
+def _adds_a_year(release_title: str, wanted_title: str, year: int | None) -> bool:
+    """Tell whether a release's title holds a year-like number the wanted title does not.
+
+    ``Blade.Runner.2049`` is not « Blade Runner » (1982), though its name states no year. The film's own year,
+    one year off or not, is no word of the title.
+
+    Args:
+        release_title: The release's title.
+        wanted_title: One known title of the wanted movie.
+        year: The wanted movie's year, or ``None``: nothing then tells a year from a title's number.
+
+    Returns:
+        ``True`` when the release's title holds such a number.
+    """
+    if year is None:
+        return False
+    added = _words_apart(_title_words(release_title), _title_words(wanted_title))
+    return any(_YEAR_WORD.fullmatch(word) and abs(int(word) - year) > 1 for word in added)
+
+
+#: A cut's name at the end of a title, in comparable words (:func:`_title_words`). guessit knows the usual
+#: editions (``Directors.Cut``, ``Extended``) and takes them out itself; these it leaves in the title.
+_CUT_NAME = re.compile(
+    r"(?: (?:the|la|le))?"  # french-ok: matches French release titles
+    r" (?:(?:final|assembly|rogue|ultimate|international|long|longer|original) cut"
+    r"|redux"
+    r"|version (?:longue|courte|integrale|originale|restauree|remasterisee|remastered|cinema|inedite)"
+    r"|(?:\d+ )?(?:anniversary|final|definitive|integral) edition"
+    r"|edition (?:\d+ )?(?:anniversaire|definitive|integrale|longue|restauree))$"
+)
+
+
+def _without_the_cut(release_title: str, known_titles: Sequence[str]) -> str:
+    """Take the name of a cut off the end of a release's title: it tells no film from another.
+
+    ``Apocalypse.Now.Final.Cut`` and ``Le.Bon.La.Brute.Et.Le.Truand.Version.Longue`` are the film itself, and
+    their last words no sequel's subtitle. A name the wanted title bears (« The Final Cut ») stays.
+
+    Args:
+        release_title: The release's parsed title.
+        known_titles: Every known title of the wanted movie.
+
+    Returns:
+        The title without the cut's name, or as given when it carries none.
+    """
+    words = " ".join(_title_words(release_title))
+    cut = _CUT_NAME.search(words)
+    if cut is None or any(cut.group().strip() in " ".join(_title_words(title)) for title in known_titles):
+        return release_title
+    return words[: cut.start()]
+
+
+#: What stands between a film's name and its subtitle in a catalogue's title (« Thor : Ragnarok »).
+_SUBTITLE_MARK = re.compile(r"\s*[:\u2013\u2014]\s*|\s+-\s+")
+
+
+def _numbers_the_saga(release_title: str, wanted_title: str, *, year_stated: bool) -> bool:
+    """Tell whether a release only puts its saga's number inside the wanted title, held in full.
+
+    ``Thor.3.Ragnarok`` is « Thor : Ragnarok »: the film's own subtitle follows the number, so no other part is
+    meant. Without a mark between the name and the subtitle, a last word alone may be parted from a name that a
+    sequel numbers (``Fast.2.Furious``): the release must then state a year, which the guard's year check reads.
+
+    Args:
+        release_title: The release's parsed title.
+        wanted_title: One known title of the wanted movie.
+        year_stated: Whether the release states a year.
+
+    Returns:
+        ``True`` when the release is the wanted title, word for word, with one number inside it.
+    """
+    release_words, wanted_words = _title_words(release_title), _title_words(wanted_title)
+    heads = [_title_words(wanted_title[: mark.start()]) for mark in _SUBTITLE_MARK.finditer(wanted_title)]
+    for at, word in enumerate(release_words):
+        if not word.isdigit() or _YEAR_WORD.fullmatch(word):
+            continue
+        head = release_words[: at - 1 if at and release_words[at - 1] in _PART_WORDS else at]
+        rest = release_words[at + 1 :]
+        if not head or not rest or not (year_stated or len(rest) > 1 or head in heads):
+            continue
+        if _words_cover([*head, *rest], wanted_words) and _words_cover(wanted_words, [*head, *rest]):
+            return True
+    return False
+
+
+def _year_of_the_title(
+    release_name: str, parsed_title: str, parsed_year: int | None, known_titles: Sequence[str], year: int
+) -> tuple[str, int | None]:
+    """Give back to the title the year-like word guessit took for the release's year.
+
+    ``1917.MULTi.1080p`` and ``Wonder.Woman.1984.MULTi`` name no year: theirs is the title's own word. Read
+    as the year of the release, it refused the right film (1917 is not 2019).
+
+    Args:
+        release_name: The release's whole name.
+        parsed_title: Its parsed title.
+        parsed_year: Its parsed year, or ``None``.
+        known_titles: Every known title of the wanted movie.
+        year: The wanted movie's year.
+
+    Returns:
+        ``(title, year)``, the year ``None`` when the name's only one is a word of the wanted title and
+        cannot be the film's.
+    """
+    if parsed_year is None or abs(parsed_year - year) <= 1:
+        return parsed_title, parsed_year
+    word = str(parsed_year)
+    if not any(word in _title_words(title) for title in known_titles) or _stated_years(release_name) != {word}:
+        return parsed_title, parsed_year
+    # A NAME MADE OF THE NUMBER ALONE (``1984``) is a film of that very name, never « Class 1984 ».
+    if parsed_title == word and all(_title_words(title) != [word] for title in known_titles):
+        return parsed_title, parsed_year
+    if word in _title_words(parsed_title):
+        return parsed_title, None
+    leads = release_name.lstrip(" [(").startswith(word)
+    return (f"{word} {parsed_title}" if leads else f"{parsed_title} {word}"), None
+
+
+def _names_wanted_movie(
+    release_name: str,
+    parsed_title: str,
+    parsed_year: int | None,
+    known_titles: Sequence[str],
+    year: int | None,
+    *,
+    both_titles_known: bool,
+) -> bool:
+    """Tell whether a release names the wanted movie, and not another part of its saga.
+
+    The title must match a known title (:func:`_titles_match`), and:
+
+    * the numbers contradict none of the titles it matches: a number on each side that the other lacks is
+      another part (``Part.One`` for « Part Two »), whatever the year;
+    * a number on one side only (``Back.in.Action.2025`` for « Back in Action 2 », ``Rocky.II`` for
+      « Rocky »), save the number 1 (``Dune.Part.One`` is « Dune »), needs the film's EXACT year in the
+      release: the first film is often one year before its sequel, inside the year tolerance. Not so where
+      the release holds the film's whole title around its saga's number (:func:`_numbers_the_saga`);
+    * so does a year-like number the release's title adds (:func:`_adds_a_year`) or leaves out;
+    * so does a word on one side only (:func:`_told_apart_by_a_word`), be it a sequel's subtitle (``Wicked.2024``
+      for « Wicked: For Good », ``Rocky.Balboa`` for « Rocky ») or a word before the title
+      (``The.Amazing.Spider.Man`` for « Spider-Man »), when the follow's two titles are known: with its
+      original title unknown, a localized subtitle the release drops is no evidence (« The Rookie : Le Flic de
+      Los Angeles »). The name of a cut (:func:`_without_the_cut`) is no such word.
+
+    With no wanted year only the contradiction is judged here; :func:`_names_title_word_for_word` does the rest.
+
+    Args:
+        release_name: The release's whole name.
+        parsed_title: Its parsed title.
+        parsed_year: Its parsed year, or ``None``.
+        known_titles: Every known title of the wanted movie.
+        year: The wanted movie's year, or ``None``.
+        both_titles_known: Whether the follow's display and original titles are both known.
+
+    Returns:
+        ``True`` when the release may be the wanted movie.
+    """
+    parsed_title = _without_the_cut(parsed_title, known_titles)
+    whole_title = " ".join([parsed_title, *_numbering_words(release_name, parsed_title)])
+    release_words = _title_words(whole_title)
+    matching = [t for t in known_titles if _titles_match(parsed_title, t) or _titles_match(whole_title, t)]
+    differences = [_numbers_apart(release_words, _title_words(title)) for title in matching]
+    if any(added and left_out for added, left_out in differences):
+        return False
+    exact_year = year is None or parsed_year == year
+    for title, (added, left_out) in zip(matching, differences, strict=True):
+        if exact_year or _numbers_the_saga(parsed_title, title, year_stated=parsed_year is not None):
+            return True
+        if (added | left_out) - {"1"} or _leaves_a_year_out(release_name, title, year):
+            continue
+        if _adds_a_year(whole_title, title, year):
+            continue
+        if both_titles_known and _told_apart_by_a_word(whole_title, title):
+            continue
+        return True
+    return False
+
+
+def _told_apart(title: str) -> list[str]:
+    """Return the words of a title that tell films apart: neither an article nor a link word.
+
+    Args:
+        title: A release's title or a wanted title.
+
+    Returns:
+        The comparable words left, in order.
+    """
+    return [word for word in _title_words(title) if word not in _LINK_WORDS]
+
+
+def _leaves_a_year_out(release_name: str, wanted_title: str, year: int | None) -> bool:
+    """Tell whether a release leaves out the year-like word its film is named with.
+
+    ``Wonder.Woman.MULTi`` is not « Wonder Woman 1984 ». The film's own year in its title (« Scrubs (2026) »)
+    is no part of its name.
+
+    Args:
+        release_name: The release's whole name.
+        wanted_title: One known title of the wanted movie.
+        year: The wanted movie's year, or ``None``.
+
+    Returns:
+        ``True`` when the title holds a year-like word, other than the film's year, the name does not state.
+    """
+    named = {word for word in _title_words(wanted_title) if _YEAR_WORD.fullmatch(word) and word != str(year)}
+    return bool(named - _stated_years(release_name))
+
+
+def _told_apart_by_a_word(release_title: str, wanted_title: str) -> bool:
+    """Tell whether a release's title and the wanted one differ by a word that tells films apart.
+
+    ``Matrix`` is no more « The Matrix Reloaded » than ``Rocky.Balboa`` is « Rocky ». The words that only carry a
+    part's number (``Dune.Part.One``) tell nothing, and the numbers and the years are compared on their own
+    (:func:`_numbers_apart`, :func:`_adds_a_year`).
+
+    Args:
+        release_title: The release's title, its part's number included.
+        wanted_title: One known title of the wanted movie.
+
+    Returns:
+        ``True`` when either holds a word the other does not, or more often (« Beetlejuice Beetlejuice »), a
+        studio's name before the title aside.
+    """
+    release_words, wanted_words = _told_apart(release_title), _told_apart(wanted_title)
+    while release_words and release_words[0] in _STUDIO_WORDS and release_words[0] not in wanted_words:
+        release_words = release_words[1:]
+        # « Marvel's » is released as ``Marvel.s``.
+        if release_words[:1] == ["s"]:
+            release_words = release_words[1:]
+    apart = [*_words_apart(release_words, wanted_words), *_words_apart(wanted_words, release_words)]
+    ours, theirs = Counter(release_words), Counter(wanted_words)
+    apart += [word for word in ours.keys() & theirs.keys() if ours[word] != theirs[word]]
+    return any(not word.isdigit() and word not in _PART_WORDS for word in apart)
 
 
 def _titles_match(release_title: str, wanted_title: str) -> bool:
@@ -1178,7 +1585,17 @@ def _titles_match(release_title: str, wanted_title: str) -> bool:
 #: (2026) ») is the other one, tested apart.
 _ARTICLE_WORDS = frozenset({"le", "la", "les", "l", "un", "une", "des", "the", "a", "an"})
 
-_YEAR_WORD = re.compile(r"(?:19|20)\d\d")
+#: The words two spellings of a film's title may differ by: the articles, and what « & » stands for.
+_LINK_WORDS = _ARTICLE_WORDS | {"and", "et"}
+
+#: What a release may put before a film's title without naming another film.
+_STUDIO_WORDS = frozenset({"marvel", "marvels", "disney", "disneys", "pixar", "pixars", "dc", "dcs"})
+
+#: A year a film can bear: the first were made in the 1890s.
+_YEAR_WORD = re.compile(r"(?:18|19|20)\d\d")
+
+#: A year a show can bear. « 1883 » is a show's name, never the year of one.
+_SHOW_YEAR_WORD = re.compile(r"(?:19|20)\d\d")
 
 
 def _drops_distinct_words(release_title: str, wanted_title: str) -> bool:
@@ -1205,7 +1622,8 @@ def _drops_distinct_words(release_title: str, wanted_title: str) -> bool:
     if wanted_words[: len(release_words)] != release_words:
         return False
     return any(
-        word not in _ARTICLE_WORDS and not _YEAR_WORD.fullmatch(word) for word in wanted_words[len(release_words) :]
+        word not in _ARTICLE_WORDS and not _SHOW_YEAR_WORD.fullmatch(word)
+        for word in wanted_words[len(release_words) :]
     )
 
 
@@ -1362,7 +1780,121 @@ def _year_outside_window(
     return not (first - 1 <= parsed_year <= last + 1)
 
 
-def _parse_release_identity(release_title: str) -> tuple[str, int | None]:
+@lru_cache(maxsize=512)
+def _read_as_a_film(release_name: str) -> dict[str, Any]:
+    """Parse a release name with guessit, told that it names a film.
+
+    Left to guess, it takes a film's own number for a season and episode, or for a date: ``Blade.Runner.2049``
+    is « Blade Runner » season 20 episode 49, ``310.To.Yuma`` « To Yuma » season 3 episode 10, and
+    ``Fahrenheit.9.11.2004`` the ninth of November 2004. A name marked as an episode's (``S01E02``) stays one.
+
+    Args:
+        release_name: The release's whole name.
+
+    Returns:
+        What guessit reads of it.
+    """
+    from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
+
+    return dict(guessit(release_name, {"type": "movie", "excludes": ["date"]}))
+
+
+#: What parts the two titles of a name that gives both (``Cidade.de.Deus.AKA.City.of.God``).
+_ALSO_KNOWN_AS = re.compile(r"\s+(?:aka|a\W?k\W?a)\W?\s+", re.IGNORECASE)
+
+
+@lru_cache(maxsize=512)
+def _film_title_parts(release_name: str) -> tuple[str, str, int | None]:
+    """Parse a film's release name into its title, the subtitle guessit sets apart, and its year.
+
+    guessit gives what follows a dash as another title: ``Wicked.-.For.Good.2025`` is « Wicked » and « For Good ».
+    Read by its title alone, the sequel passed for the first film. Words that stand elsewhere in the name
+    (``Heat.1995.Pacino.De.Niro``) are no subtitle.
+
+    Args:
+        release_name: The release's whole name.
+
+    Returns:
+        ``(title, subtitle, year)``; the subtitle is empty when the name carries none.
+    """
+    title, year = _parse_release_identity(release_name, film=True)
+    # A film of the 1890s: guessit reads no year before 1900 and leaves it at the end of the title.
+    early = re.fullmatch(r"(.*\S)\W+(18\d\d)\W*", title)
+    if year is None and early is not None:
+        title, year = early.group(1), int(early.group(2))
+    try:
+        apart = _read_as_a_film(release_name).get("alternative_title")
+    except Exception:  # noqa: BLE001 — fail-soft: no subtitle read is no subtitle
+        apart = None
+    subtitle = " ".join(str(one) for one in (apart if isinstance(apart, list) else [apart] if apart else []))
+
+    def spaced(text: str) -> str:
+        """Return a text's words, one space around each."""
+        return f" {' '.join(re.findall(r'[^\W_]+', text))} "
+
+    if spaced(f"{title} {subtitle}") not in spaced(release_name):
+        subtitle = ""
+    return title, subtitle, year
+
+
+def _film_names(release_name: str, known_titles: Sequence[str], year: int | None) -> tuple[list[str], int | None]:
+    """Return the titles a film's release can be read under, the whole one first, and its year.
+
+    * The whole title: guessit's, the subtitle it set apart put back (:func:`_film_title_parts`). Where the
+      name opens with a longer known title, that title: guessit cuts ``OSS.117.Alerte.Rouge.En.Afrique.Noire``
+      at a word it takes for a language, ``South.Park.Bigger.Longer.and.Uncut`` at an edition's.
+    * Each title of a name that gives two: « X AKA Y », or « X - Y » when both are known titles.
+    * The title without its subtitle, where it is a known title whole and the name states the film's exact year:
+      ``Alien.-.Le.Huitieme.Passager.1979`` is « Alien », its subtitle a translation no provider names.
+
+    Args:
+        release_name: The release's whole name.
+        known_titles: Every known title of the wanted movie.
+        year: The wanted movie's year, or ``None``.
+
+    Returns:
+        ``(titles, year)``; at least one title, ``year`` being ``None`` when the name carries none.
+    """
+    title, subtitle, parsed_year = _film_title_parts(release_name)
+    whole = f"{title} {subtitle}" if subtitle else title
+    held = len(_told_apart(whole))
+    opened = [one for one in known_titles if len(_told_apart(one)) > held and _opens_with(release_name, one)]
+    if opened:
+        return [max(opened, key=len)], parsed_year
+    names = [whole]
+    halves = [half for half in _ALSO_KNOWN_AS.split(whole) if half.strip()]
+    if len(halves) > 1:
+        names += halves
+    known = [_told_apart(one) for one in known_titles]
+    if subtitle and _told_apart(title) in known:
+        if _told_apart(subtitle) in known or (year is not None and parsed_year == year):
+            names.append(title)
+    return names, parsed_year
+
+
+def _opens_with(release_name: str, title: str) -> bool:
+    """Tell whether a release's name opens with a whole title, a word glued or split and an article aside.
+
+    Args:
+        release_name: The release's whole name.
+        title: A known title.
+
+    Returns:
+        ``True`` when the name's first words are the title's (``Freddys`` for « Freddy's »).
+    """
+    for words_of in (_title_words, _told_apart):
+        wanted = "".join(words_of(title))
+        opening = ""
+        for word in words_of(release_name):
+            opening += word
+            if len(opening) >= len(wanted):
+                break
+        if wanted and opening == wanted:
+            return True
+    return False
+
+
+def _parse_release_identity(release_title: str, *, film: bool = False) -> tuple[str, int | None]:
     """Parse a release name into ``(title, year)`` via guessit (fail-soft).
 
     Returns ``(raw_title, None)`` on any guessit failure so a parse error never
@@ -1372,6 +1904,7 @@ def _parse_release_identity(release_title: str) -> tuple[str, int | None]:
 
     Args:
         release_title: The release name.
+        film: Whether a film is wanted (:func:`_read_as_a_film`).
 
     Returns:
         ``(title, year)``; ``year`` is ``None`` when the name carries none.
@@ -1379,7 +1912,7 @@ def _parse_release_identity(release_title: str) -> tuple[str, int | None]:
     try:
         from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
 
-        info = guessit(release_title)
+        info = _read_as_a_film(release_title) if film else guessit(release_title)
         raw_year = info.get("year")
         parsed_year = int(raw_year) if isinstance(raw_year, int) else None
         fallback = str(parsed_year) if parsed_year is not None else release_title
@@ -1398,6 +1931,7 @@ __all__ = [
     "filter_to_episode",
     "filter_to_movie",
     "filter_to_season",
+    "other_film_named",
     "refusal_of",
     "screen",
     "season_year_window",

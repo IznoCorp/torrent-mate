@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, get_args
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedKind
 from personalscraper.acquire.domain import release_handle as identity_handle
+from personalscraper.acquire.orchestrator import filter_to_movie
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -233,7 +234,29 @@ class ReleaseReads:
         if row is None or row.id is None:
             return ()
         wanted_id = row.id
-        return tuple(ReleaseOffer(wanted_id, candidate) for candidate in self._store.candidates.list_for(wanted_id))
+        candidates = self._store.candidates.list_for(wanted_id)
+        if row.kind == "movie":
+            candidates = self._of_the_film(row.followed_id, candidates)
+        return tuple(ReleaseOffer(wanted_id, candidate) for candidate in candidates)
+
+    def _of_the_film(self, followed_id: int, candidates: list[WantedCandidate]) -> list[WantedCandidate]:
+        """Drop from a film's stored set the releases that name another film.
+
+        A set an older search kept is not searched again until the row is: it could still offer « Avatar »
+        of 2009 for « Avatar 5 ». The grab refuses them (``filter_to_movie``), so the list does too.
+
+        Args:
+            followed_id: The film's follow.
+            candidates: The stored set, the best rank first.
+
+        Returns:
+            The candidates the film's identity does not refute, in the same order.
+        """
+        film = self._store.follow.get(followed_id)
+        if film is None:
+            return candidates
+        kept = {one.title for one in filter_to_movie(candidates, [film.title, film.original_title], film.year)}
+        return [one for one in candidates if one.title in kept]
 
     def _offers_of_every(self, actor: Actor, season: int | None, episode: int | None) -> tuple[ReleaseOffer, ...]:
         """Read the offers of every standing follow the actor may read.

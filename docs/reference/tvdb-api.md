@@ -612,7 +612,9 @@ GET /series/{id}/episodes/default?season=1&page=0
 }
 ```
 
-The provider iterates pages until `links.next` is null (see `get_series_episodes()`).
+The provider iterates pages until `links.next` is null (see `get_series_episodes()`). Without `season`, the same
+address lists the whole show, 500 episodes a page: `get_every_episode()` reads it so for the sheet of a show the
+library does not hold (six pages at most).
 Search results are returned in a single response (no `page` iteration).
 
 ---

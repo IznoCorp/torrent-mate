@@ -330,6 +330,19 @@ export function heldWrites(): number {
 }
 
 /**
+ * Runs something once, when the outbox holds nothing any more: what it kept was answered, or was given up.
+ *
+ * @param listener What to run.
+ */
+export function onceHeldSent(listener: () => void): void {
+  const unsubscribe = subscribeToOutbox(() => {
+    if (outboxDepth() > 0) return;
+    unsubscribe();
+    listener();
+  });
+}
+
+/**
  * Sends the writes the outbox holds, for an act that asks the server again.
  *
  * @returns When they have been answered, or the server did not take them.

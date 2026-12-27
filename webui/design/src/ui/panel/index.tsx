@@ -28,7 +28,7 @@ import { PosterArtwork } from "../poster";
 import { Icon } from "../../ui/icon";
 import { AFTER_A_DOT, Breakable, RELEASE_SEPARATORS } from "../breakable";
 import { useUiState } from "../../lib/store-access";
-import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
+import { actionButton, avatarImage, comingSoon, factKey, factsPanel, keyValueName, keyValueRow, mentionedAction, option, optionLabel, optionList, optionMark, ruleNote, sheetActions, sheetAvatar, sheetFacts, sheetHead, sheetIdentity, sheetMeta, cardFolderLabel, sheetPoster, sheetPosterFolder, sheetTitle, statusDot, type ChipTone, type StatusTone } from "../variants";
 import {
   isCurrentPlace,
   refuseBlock,
@@ -116,7 +116,9 @@ function PanelActionButton({ action }: { action: Action | null | undefined }) {
       {...attributes}
     >
       {action.icone ? <Icon paths={action.icone} /> : null}
-      {action.text}
+      {/* A MENTION AT THE FAR END makes the button a row: its words start at the left whether they take one line or
+          two, where the button's own centring took over as soon as they wrapped. */}
+      {action.mention && !action.mentionBeside ? <span className={mentionedAction()}>{action.text}</span> : action.text}
       {action.mention ? <span className={comingSoon({ beside: action.mentionBeside })}>{action.mention}</span> : null}
     </button>
   );

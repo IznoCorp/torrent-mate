@@ -41,7 +41,7 @@ READ = """() => {
   const dialog = document.querySelector('#dlg[data-open]'), sheet = document.querySelector('#sheet[data-open]');
   const route = document.querySelector('[data-part="screen"][data-open][data-key]');
   const target = dialog ?? sheet ?? route ?? document.querySelector('#view');
-  return {text: target?.textContent.replace(/\\s+/g, ' ').trim().length ?? 0,
+  return {text: target?.textContent.replace(/[ \\n\\t]+/g, ' ').trim().length ?? 0,
           skeletons: target?.querySelectorAll('[data-skeleton]').length ?? 0,
           pictures: target?.querySelectorAll('img').length ?? 0,
           overflow: document.documentElement.scrollWidth - window.innerWidth};

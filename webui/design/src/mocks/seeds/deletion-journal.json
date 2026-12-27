@@ -48,7 +48,8 @@
       "path": "index:media_item/12",
       "title": null,
       "actor": "web",
-      "runUid": null
+      "runUid": null,
+      "removed": "index"
     },
     {
       "at": 1786001520,
@@ -72,7 +73,8 @@
       "path": "/medias/movies/Dune (2021)",
       "title": "Dune (2021)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785981720,
@@ -85,10 +87,11 @@
     {
       "at": 1785973920,
       "op": "delete",
-      "path": "/medias/series/Severance (2022)",
-      "title": "Severance (2022)",
-      "actor": "cli",
-      "runUid": null
+      "path": "/downloads/complete/Severance.S02E10.MULTi.1080p.WEB-DL.x265-GRP.mkv",
+      "title": null,
+      "actor": "web",
+      "runUid": null,
+      "removed": "download"
     },
     {
       "at": 1785965520,
@@ -112,7 +115,8 @@
       "path": "/medias/series/Slow Horses (2022)",
       "title": "Slow Horses (2022)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785945120,
@@ -128,7 +132,8 @@
       "path": "/medias/series/Shogun (2024)",
       "title": "Shogun (2024)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785931320,
@@ -152,7 +157,8 @@
       "path": "/medias/series/Silo (2023)",
       "title": "Silo (2023)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785906120,
@@ -168,7 +174,8 @@
       "path": "/medias/movies/Dune (2021)",
       "title": "Dune (2021)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785894720,
@@ -192,7 +199,8 @@
       "path": "/medias/series/Foundation (2021)",
       "title": "Foundation (2021)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785873120,
@@ -208,7 +216,8 @@
       "path": "/medias/series/Slow Horses (2022)",
       "title": "Slow Horses (2022)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785855720,
@@ -232,7 +241,8 @@
       "path": "/medias/movies/Heat (1995)",
       "title": "Heat (1995)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785837720,
@@ -248,7 +258,8 @@
       "path": "/medias/series/Silo (2023)",
       "title": "Silo (2023)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785822720,
@@ -272,7 +283,8 @@
       "path": "/medias/movies/Arrival (2016)",
       "title": "Arrival (2016)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785799920,
@@ -288,7 +300,8 @@
       "path": "/medias/series/Foundation (2021)",
       "title": "Foundation (2021)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785787320,
@@ -312,7 +325,8 @@
       "path": "/medias/movies/Perfect Days (2023)",
       "title": "Perfect Days (2023)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785763920,
@@ -328,7 +342,8 @@
       "path": "/medias/movies/Heat (1995)",
       "title": "Heat (1995)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785749520,
@@ -352,7 +367,8 @@
       "path": "/medias/series/Andor (2022)",
       "title": "Andor (2022)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785729720,
@@ -368,7 +384,8 @@
       "path": "/medias/movies/Arrival (2016)",
       "title": "Arrival (2016)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785713520,
@@ -392,7 +409,8 @@
       "path": "/medias/movies/Paterson (2016)",
       "title": "Paterson (2016)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785693120,
@@ -408,7 +426,8 @@
       "path": "/medias/movies/Perfect Days (2023)",
       "title": "Perfect Days (2023)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785679320,
@@ -432,7 +451,8 @@
       "path": "/medias/series/Dark (2017)",
       "title": "Dark (2017)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785654120,
@@ -448,7 +468,8 @@
       "path": "/medias/series/Andor (2022)",
       "title": "Andor (2022)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785642720,
@@ -472,7 +493,8 @@
       "path": "/medias/series/Severance (2022)",
       "title": "Severance (2022)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785621120,
@@ -488,7 +510,8 @@
       "path": "/medias/movies/Paterson (2016)",
       "title": "Paterson (2016)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785603720,
@@ -512,7 +535,8 @@
       "path": "/medias/series/Shogun (2024)",
       "title": "Shogun (2024)",
       "actor": "disk-clean",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     },
     {
       "at": 1785585720,
@@ -528,7 +552,8 @@
       "path": "/medias/series/Dark (2017)",
       "title": "Dark (2017)",
       "actor": "cli",
-      "runUid": null
+      "runUid": null,
+      "removed": "library-folder"
     }
   ]
 }

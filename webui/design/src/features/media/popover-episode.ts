@@ -12,7 +12,7 @@
 // feature that draws the cell the reader tapped
 // (`features/media/panel-seasons.tsx`).
 import i18next from "i18next";
-import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { identityOn, type ProviderAddress } from "../../lib/held-identity";
 import { sharedQueryClient } from "../../lib/query-client";
 import { dateLabel, episodeStateLabel } from "./format";
 import { today } from "../../lib/clock";
@@ -21,24 +21,22 @@ import { today } from "../../lib/clock";
 type Episode = { number: number; title?: string | null; airDate?: string | null };
 
 /**
- * The episode catalogue of the medium drawn under one title, from the cache.
+ * The episode catalogue of the medium a cell is of, from the cache.
  *
  * THE CELL WAS DRAWN FROM A SHEET THAT LANDED — the screen's, or the panel's —
- * so the cache holds it: the title gives the medium's identity, and the identity
- * finds the sheet whichever provider its address was read under.
+ * so the cache holds it: the identity the cell carries finds the sheet
+ * whichever provider its address was read under.
  *
- * @param title The title the cell was drawn under.
+ * @param wanted The medium's address, as the cell carries it.
  * @returns The catalogue, season by season, or undefined.
  */
-function catalogueOf(title: string): Record<string, Episode[]> | undefined {
-  const wanted = providerAddress(heldIdentity(title)?.ids);
+function catalogueOf(wanted: ProviderAddress | null): Record<string, Episode[]> | undefined {
   if (wanted === null || sharedQueryClient === undefined) return undefined;
   for (const query of sharedQueryClient.getQueryCache().getAll()) {
     const [address, , , , part] = query.queryKey as unknown[];
     if (address !== "/api/v1/media" || part !== undefined) continue;
     const sheet = query.state.data as { ids?: Record<string, number | string>; episodes?: Record<string, Episode[]> } | null | undefined;
-    const held = providerAddress(sheet?.ids);
-    if (sheet?.episodes && held?.provider === wanted.provider && held.id === wanted.id) return sheet.episodes;
+    if (sheet?.episodes && String(sheet.ids?.[wanted.provider] ?? "") === wanted.id) return sheet.episodes;
   }
   return undefined;
 }
@@ -62,9 +60,9 @@ export function episodeSaying(
 ): { title: string; text: string; note: string } | null {
   const written = cell.dataset.ep;
   if (written === undefined) return null;
-  const [title, season, number, state] = written.split("|");
+  const [, season, number, state] = written.split("|");
   const episode =
-    catalogueOf(title)?.[season]?.find((one) => String(one.number) === number) ?? null;
+    catalogueOf(identityOn(cell))?.[season]?.find((one) => String(one.number) === number) ?? null;
   const airDate = episode?.airDate ? dateLabel(episode.airDate) : null;
   // ANNOUNCED IS EITHER OF TWO THINGS, and both are read: a date still ahead of
   // today, or a state the catalogue already calls announced. A rule that read

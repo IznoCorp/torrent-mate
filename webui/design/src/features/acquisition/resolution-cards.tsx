@@ -224,7 +224,7 @@ export function DecisionCard({ decision }: { decision: SettledDecision }) {
               <Chip
                 tone={state[0] as ChipTone}
                 label={state[1]}
-                title={decisionStateDetail(decision.state)}
+                title={decisionStateDetail(decision.state, decision.settledBy)}
               />
             ) : (
               ""

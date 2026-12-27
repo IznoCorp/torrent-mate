@@ -22,8 +22,7 @@ The decisions live in ``app.db`` (``scrape_decision``, ruling O-9 A, moved there
 tied to its tunnel by its folder: the tunnel's scrape moves the decision with the folder it renames
 (:meth:`DecisionWriter.follow`), so the folder a tunnel holds names its decision. The engine's own clean
 match, on the tunnel path only (ruling O-3 A), is a decision ``settledBy`` ``engine``, whose route is
-answered ``pick``: it took the first of the candidates it found, the contract's ``DecisionRoute`` naming
-no other.
+answered ``auto_match``: nobody picked it in a list.
 """
 
 from __future__ import annotations
@@ -79,8 +78,8 @@ log = get_logger("app.tunnels.decisions")
 #: The engine's route of a match it made alone (``DecisionWriter.record_engine_match``).
 _ENGINE_VIA: Final = "auto_match"
 
-#: How the contract's ``DecisionRoute`` names the engine's route: it took the first candidate it found.
-_ENGINE_ROUTE: Final = "pick"
+#: The route of an operator's choice whose own is not held: a candidate of the list.
+_PICKED: Final = "pick"
 
 #: The providers a resolve names, and the one a film is scraped from.
 _PROVIDERS: Final = frozenset({"tmdb", "tvdb"})
@@ -355,7 +354,7 @@ class DecisionChoice:
     Attributes:
         provider: ``tmdb`` or ``tvdb``.
         provider_id: The provider's id.
-        via: ``pick`` or ``search_override`` (the engine's own match is answered ``pick``).
+        via: ``pick`` or ``search_override`` for a person's choice, ``auto_match`` for the engine's own match.
         title: The chosen medium's title, from the candidate it names; the folder's when none does.
         poster: The candidate's poster, if any.
     """
@@ -495,7 +494,7 @@ def _choice(row: DecisionRow, candidates: list[DecisionCandidate]) -> DecisionCh
     return DecisionChoice(
         provider=provider,
         provider_id=provider_id,
-        via=_ENGINE_ROUTE if via == _ENGINE_VIA or not isinstance(via, str) else via,
+        via=via if isinstance(via, str) else _ENGINE_VIA if row.settled_by == "engine" else _PICKED,
         title=picked.title if picked is not None else row.extracted_title,
         poster=picked.poster_url if picked is not None else None,
     )

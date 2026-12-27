@@ -64,6 +64,17 @@ describe.each(["fr", "en"])("in %s", (language) => {
     expect(html).not.toContain(mention());
   });
 
+  it("a trial that logged an error: said in the open, before the button", async () => {
+    await i18next.changeLanguage(language);
+    const output = "2026-12-27T09:45:08.607815 [error    ] library_clean.journal_store_unavailable error='disk I/O error'";
+    const html = drawn({ ...OPEN, trial: { ...TRIAL, output } });
+    expect(html).not.toContain("maintenance/raw-log");
+    expect(html).toContain(i18next.t("panels.maintenance.outcome.loggedErrors", { count: 1 }));
+    expect(html.indexOf("disk I/O error")).toBeGreaterThan(-1);
+    expect(html.indexOf("disk I/O error")).toBeLessThan(html.indexOf("data-run-for-real"));
+    expect(html).not.toContain(words("namedNothing"));
+  });
+
   it("a trial that wrote nothing: open, and says so", async () => {
     await i18next.changeLanguage(language);
     const html = drawn({ ...OPEN, trial: { ...TRIAL, output: null } });

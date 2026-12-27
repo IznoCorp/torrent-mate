@@ -66,7 +66,7 @@ PAGE = WORDS["screens"]["accountPage"]
 NOTIFICATIONS = PAGE.get("notifications", {})
 DEVICE = NOTIFICATIONS.get("device", {})
 TYPE_WORDS = WORDS.get("notifications", {}).get("types", {})
-REFUSED = NOTIFICATIONS.get("refused", ABSENT)
+REFUSED = NOTIFICATIONS.get("refused", ABSENT).replace("\xa0", " ")
 CEILING_EVERY = WORDS["access"]["ceilingEvery"]
 
 
@@ -177,7 +177,8 @@ async def main():
             words = DEVICE.get(support, {})
             # WHERE THE DEVICE CAN STILL BE REGISTERED, its value IS the action: « Activer sur cet appareil ».
             value = DEVICE.get("enable", ABSENT) if support in OFFERED else words.get("value", ABSENT)
-            line = words.get("line", ABSENT)
+            value = value.replace("\xa0", " ")
+            line = words.get("line", ABSENT).replace("\xa0", " ")
             journal.check(f"{state}: the device's line LEADS the section, « {support} »",
                           seen["deviceFirst"] and seen["support"] == support,
                           f"first {seen['deviceFirst']} · {seen['support']}")

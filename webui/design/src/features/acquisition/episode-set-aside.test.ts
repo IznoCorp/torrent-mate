@@ -131,7 +131,7 @@ describe("the tap", () => {
     } as unknown as HTMLElement;
     verbs.get("episode-set-aside")?.("Silo", element);
     expect(opened).toHaveLength(1);
-    expect(opened[0].heading).toBe("Ne plus attendre S02E05 de « Silo » ?"); // french-ok: the catalogue's own words, asserted
+    expect(opened[0].heading).toBe("Ne plus attendre S02E05 de « Silo » ?"); // french-ok: the catalogue's own words, asserted
     expect(sent).toEqual([]);
   });
 });
@@ -144,7 +144,7 @@ describe("the act", () => {
     (await import("../../lib/panel-opening")).panelOpened();
     await setEpisodeAside("Silo", unit);
     expect(sent).toEqual([{ address: ADDRESS, body: { episode: 5 } }]);
-    expect(said).toEqual(["S02E05 de « Silo » n'est plus attendu : son torrent reste en partage, rien n'est supprimé."]); // french-ok: the catalogue's own words, asserted
+    expect(said).toEqual(["S02E05 de « Silo » n'est plus attendu : son torrent reste en partage, rien n'est supprimé."]); // french-ok: the catalogue's own words, asserted
     expect(invalidated).toEqual([
       { queryKey: ["/api/v1/acquisition/to-handle"] },
       { queryKey: ["/api/v1/acquisition/followed"] },

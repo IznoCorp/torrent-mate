@@ -306,7 +306,7 @@ function FollowProfile({ subject }: { subject: string }) {
     <ProfileFrame id={subject} label={unfollowed ? t("screens.profile.unknownMedium") : title ? baseTitle(title) : ""}>
       <p className={qualityHint()}>
         {t("screens.profile.leadBefore")}{" "}
-        <b>{t("screens.profile.leadEmphasis")}</b>{" "}
+        <b>{t("screens.profile.leadEmphasis")}</b>{"\u00a0"}
         {t("screens.profile.leadAfter")}
       </p>
       {/* A FOLLOW'S NOTE NEEDS A FOLLOW: « Ce suivi règle… » stood above « Ce média n'est pas suivi ». */}
@@ -504,7 +504,7 @@ function DefaultProfile() {
     <ProfileFrame id={GLOBAL_PROFILE} label={t("screens.profile.defaultProfileHeading")}>
       <p className={qualityHint()}>
         {t("screens.profile.leadBefore")}{" "}
-        <b>{t("screens.profile.leadEmphasis")}</b>{" "}
+        <b>{t("screens.profile.leadEmphasis")}</b>{"\u00a0"}
         {t("screens.profile.leadAfter")}
       </p>
       <p className={qualityHint()}>{t("screens.profile.defaultNote")}</p>

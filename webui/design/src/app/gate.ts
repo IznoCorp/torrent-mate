@@ -409,6 +409,21 @@ export function restGate(passwordOpen: boolean): void {
 // superseded stops asking, and the page opened for it, closed once it ends.
 let plexGeneration = 0;
 let plexPage: Window | null = null;
+// WHETHER ONE IS UNDER WAY, from the tap to its ending: it holds the button.
+let plexAsked = false;
+
+/**
+ * Draws Plex's button: off with its words from the tap until the sign-in ends, as it was otherwise.
+ *
+ * @param asked Whether a sign-in is under way.
+ */
+function drawPlexAsked(asked: boolean): void {
+  plexAsked = asked;
+  const button = node<HTMLButtonElement>('[data-part="login/plex-submit"]');
+  if (!button) return;
+  button.disabled = asked;
+  worded(button, asked ? "plexConnecting" : "plex");
+}
 
 /** Shows or hides one part of the Plex block. */
 function showPart(part: string, shown: boolean): void {
@@ -419,6 +434,7 @@ function showPart(part: string, shown: boolean): void {
 /** Ends the Plex sign-in in flight: no more asking, no wait, no page left open. */
 function stopPlex(): void {
   plexGeneration += 1;
+  drawPlexAsked(false);
   showPart("plex-pending", false);
   plexPage?.close();
   plexPage = null;
@@ -519,10 +535,15 @@ async function bodyOf(answer: Response): Promise<unknown> {
  *
  * THE PAGE IS OPENED IN THE TAP, before the server answers: a window opened
  * after an `await` is a popup the browser blocks. Its address follows.
+ *
+ * ONE AT A TIME, SAID AT THE TAP: the button showed nothing while the server was slow, and each further tap
+ * asked another PIN and opened another page. « Annuler », under the wait, is the way out.
  */
 async function signInWithPlex(): Promise<void> {
+  if (plexAsked) return;
   stopPlex();
   const generation = plexGeneration;
+  drawPlexAsked(true);
   showPart("plex-unreachable", false);
   showPart("plex-refusal", false);
   plexPage = window.open("", "_blank");
@@ -562,7 +583,15 @@ async function awaitPlex(pinId: number, generation: number): Promise<void> {
       continue;
     }
     stopPlex();
-    if (answer?.ok) return land();
+    if (answer?.ok) {
+      // THE BUTTON STAYS BUSY while the account is read and the frame lands, then is given back under the gate.
+      drawPlexAsked(true);
+      try {
+        return await land();
+      } finally {
+        drawPlexAsked(false);
+      }
+    }
     if (answer === null) return plexDown();
     if (answer.status === UNREACHABLE) return plexUnavailable(answer);
     return plexRefused(await bodyOf(answer));

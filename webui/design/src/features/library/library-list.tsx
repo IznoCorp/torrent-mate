@@ -11,6 +11,7 @@ import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { LIBRARY_WINDOW } from "./types";
 import { registerListingPaging, useLibraryCategories, useLibraryListing } from "./queries";
 import { rowsIn } from "./category-filter";
+import { listingOrder } from "./sorting";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { EmptyLibrary } from "./library-empty";
 import { readsTheMocksSample } from "../../lib/mock-sample";
@@ -47,11 +48,12 @@ export function LibraryList(): ReactElement {
   // counts that one read, and the pill keeps its share here.
   const recent = state.libLens === "rec";
   const { data: CATS = [] } = useLibraryCategories();
+  const order = listingOrder(state);
   const listing = useLibraryListing(
     String(state.q ?? ""),
     recent ? "" : String(state.libCat ?? ""),
-    String(state.sortKey ?? ""),
-    Boolean(state.sortReversed),
+    order.sort,
+    order.reversed,
   );
   const read = (listing.data?.pages ?? []).flatMap((page) => page.items);
   const rows = recent ? rowsIn(read, CATS.find((entry) => entry.id === state.libCat)) : read;

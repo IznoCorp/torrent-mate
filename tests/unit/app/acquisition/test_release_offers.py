@@ -102,11 +102,11 @@ def test_no_key_offers_the_candidates_of_every_item_the_reader_may_see(store: Co
     show = _follow(store, MediaRef(tvdb_id=81189), asked_by=ALICE)
     film = _follow(store, MediaRef(tmdb_id=603), asked_by=ALICE)
     store.candidates.replace(_wanted(store, show, season=2, episode=5), [_candidate(1, "Show.S02E05")])
-    store.candidates.replace(_wanted(store, film, kind="movie"), [_candidate(1, "The.Matrix.1999")])
+    store.candidates.replace(_wanted(store, film, kind="movie"), [_candidate(1, "Title.1999")])
 
     offers = ReleaseReads(store, owner=OWNER).offers(_actor(ALICE), None, None, None)
 
-    assert sorted(o.candidate.title for o in offers) == ["Show.S02E05", "The.Matrix.1999"]
+    assert sorted(o.candidate.title for o in offers) == ["Show.S02E05", "Title.1999"]
 
 
 def test_no_key_leaves_out_what_the_reader_may_not_see(store: ConcreteAcquireStore) -> None:
@@ -167,7 +167,7 @@ def test_a_keyed_film_offer_names_the_film_row(store: ConcreteAcquireStore) -> N
     """A film is asked with neither season nor episode and offers its single row's set."""
     follow = _follow(store, MediaRef(tmdb_id=603), asked_by=ALICE)
     wanted = _wanted(store, follow, kind="movie")
-    store.candidates.replace(wanted, [_candidate(1, "The.Matrix.1999.1080p")])
+    store.candidates.replace(wanted, [_candidate(1, "Title.1999.1080p")])
 
     (offer,) = ReleaseReads(store, owner=OWNER).offers(_actor(ALICE), FILM, None, None)
 

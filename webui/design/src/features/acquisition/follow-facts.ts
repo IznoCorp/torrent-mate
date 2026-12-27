@@ -14,8 +14,8 @@
 // READ FROM THE SAME DERIVATIONS the urgency sections read. A section that
 // computes what is to be grabbed while the panel computes it separately is two
 // answers to one question, and they part company on the first change (§13).
-import { heldIdentity, providerAddress } from "../../lib/held-identity";
-import { membershipQuery, type Membership } from "../../lib/membership";
+import { heldIdentity, identityTarget, providerAddress } from "../../lib/held-identity";
+import { mediaRefOf, membershipByRefQuery, membershipQuery, type Membership } from "../../lib/membership";
 import { knownCatalogue, mediaSheetQuery, type CatalogueSeason, type KnownCatalogue } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
@@ -33,7 +33,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 // undefined, which is what the engine's object literal did in practice.
 import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
-import { followKeyOf } from "../../lib/follow-key";
+import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, filteredWord } from "../../lib/follow-outcome";
 import { failureInWords } from "../../lib/reasons";
 import {
@@ -47,6 +47,11 @@ import { settledDecisionOf } from "./decision-block";
 
 // The contract's tokens for a season asked once, in the application: standing, or its request removed (row 627).
 const ASKED_ONCE = new Set(["request", "requestRemoved"]);
+
+/** A row of « Incomplets », as far as the panel reads it. */
+type IncompleteRow = {
+  title: string; owned: number; aired: number; ids?: Record<string, string | number> | null; kind?: string | null;
+};
 
 export type { Follow };
 
@@ -149,6 +154,8 @@ export type FollowFacts = {
   setAside: boolean;
   /** It has a media sheet — an unidentified release has none. */
   hasSheet: boolean;
+  /** The identity « Voir la fiche » and « Re-scraper » carry (`identityTarget`): empty where it has no sheet. */
+  sheetTarget: Record<string, string>;
   /** An arrived series nobody follows: « Suivre » is proposed (ruling 1), with its identity. */
   followOffer: Record<string, unknown> | null;
   /** Episodes held over episodes aired, or null for a film. */
@@ -182,7 +189,7 @@ export type MediumTarget = {
   /** The card the address names, when it names one. */
   card?: QueueCard;
   /** The medium's own identity, where the address names it by its ids (`medium-address.ts`). */
-  identity?: { ids: Record<string, string | number> | null; kind: string };
+  identity?: { ids: Record<string, string | number> | null; kind: string; poster?: string | null };
   /**
    * A library folder named by its title (`dossier:<title>`, until row 704), with what its own listing row
    * serves: the panel withholds every act addressed by the title alone, and says only what that row says.
@@ -329,12 +336,45 @@ function oneKeyOf(cards: readonly QueueCard[], subject: MediumTarget): string | 
  * Returns:
  *     The identifiers and the kind, or null where none is known.
  */
-export function identityOf(target: MediumTarget): { ids?: Record<string, string | number> | null; kind?: string | null } | null {
+export function identityOf(target: MediumTarget): { ids?: Record<string, string | number> | null; kind?: string | null; poster?: string | null } | null {
   // A LIBRARY FOLDER HAS NO IDENTITY: its title names no other item's.
   if (target.libraryFolder !== undefined) return null;
   if (target.card !== undefined) return target.card.ids == null ? null : target.card;
   if (target.identity !== undefined) return target.identity.ids === null ? null : target.identity;
+  if (target.follow != null) return target.follow.ids == null ? null : target.follow;
   return heldIdentity(target.title);
+}
+
+/**
+ * Whether a target is a bare title: nothing served stands behind it to say an identity, or to say there is none.
+ *
+ * Args:
+ *     target: What the panel is about.
+ *
+ * Returns:
+ *     True for a title alone.
+ */
+function namedByTitleAlone(target: MediumTarget): boolean {
+  return target.card === undefined && target.identity === undefined && target.follow == null && target.libraryFolder === undefined;
+}
+
+/**
+ * The membership read of a panel's medium: by its provider identity wherever the target serves one.
+ *
+ * A bare title alone is asked of the library's own search (`membershipQuery`): it answers a title, never an act.
+ * THE ADDRESS'S OWN IDENTITY BEFORE ITS FOLLOW'S: the panel's needs asked the membership under the address, and the
+ * follow may put another provider first.
+ *
+ * Args:
+ *     target: What the panel is about.
+ *
+ * Returns:
+ *     The query, its key the same for the panel's need and for its producer.
+ */
+export function membershipOf(target: MediumTarget): ReturnType<typeof membershipQuery> | ReturnType<typeof membershipByRefQuery> {
+  const medium = target.card ?? target.identity ?? target.follow;
+  const ref = medium == null ? null : mediaRefOf(medium.ids, medium.kind);
+  return ref === null ? membershipQuery(target.title) : membershipByRefQuery(ref);
 }
 
 /**
@@ -380,15 +420,22 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // a medium it simply has not asked about yet.
   const membership: Membership | undefined = folder !== undefined
     ? { inLibrary: true, kind: folder.kind } as Membership
-    : cache.held<Membership>(membershipQuery(title).queryKey);
-  const incompleteAnswer = folder !== undefined ? [] : cache.held<{ title: string; owned: number; aired: number }[]>(
-    incompleteShowsQuery.queryKey);
+    : cache.held<Membership>(membershipOf(subject).queryKey);
+  const incompleteAnswer = folder !== undefined ? [] : cache.held<IncompleteRow[]>(incompleteShowsQuery.queryKey);
   if (followed === undefined || membership === undefined || incompleteAnswer === undefined)
     return null;
   // THE SERVED ANSWERS, every one of them: the incomplete shows, the
   // membership and the seasons are read from the cache the layer fills, never
   // from a copy the layer does not write.
-  const incompleteShows = incompleteAnswer;
+  // THE SHOW'S ROW BY ITS IDENTITY where the target and the row serve one: two shows may share a title.
+  // A BARE TITLE no list held identifies is what the library itself answered of it: that read refuses two media of
+  // one title.
+  const own = identityOf(subject) ?? (namedByTitleAlone(subject) && membership.ids != null
+    ? { ids: membership.ids as Record<string, string | number>, kind: membership.kind ?? null } : null);
+  const incompleteShow = incompleteAnswer.find((show) => {
+    const key = own?.ids == null ? null : followKeyOf(show);
+    return key === null || own === null ? show.title === title : isOfMedium(own, key, "show");
+  });
   const scenario = String(store.read().state.scen) === "loaded" ? "loaded" : "";
   const answer = cache.held<AcquisitionQueue>(queueKey(scenario));
   // THE CARDS THE ADDRESS NAMES, by the id it carries (served-state P2): a card's panel reads its
@@ -426,15 +473,13 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
   // another medium's of the same title (served-state P2); a bare title looks it up by title.
   const served = followOf(subject, followed);
-  const known = carried !== null || served !== undefined
-    || incompleteShows.some((show) => show.title === title);
+  const known = carried !== null || served !== undefined || incompleteShow !== undefined;
   const follow: FollowSubject =
     served ??
-    incompleteShows
-      .map((show) => ({
-        title: show.title, kind: "show", year: "", status: "to_grab", owned: show.owned, aired: show.aired,
-      }))
-      .find((one) => one.title === title) ??
+    (incompleteShow === undefined ? undefined : {
+      title: incompleteShow.title, kind: "show", year: "", status: "to_grab",
+      owned: incompleteShow.owned, aired: incompleteShow.aired, ids: own?.ids ?? undefined,
+    }) ??
     // THE KIND IS THE MEDIUM'S OWN: its acquisition card carries it — a film
     // added by hand and still in flight was drawn as a series (B-612) — else
     // the library answers it for this very title (B-581), and a series only
@@ -447,12 +492,13 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     {
       title,
       kind: carried ?? "movie",
+      ids: own?.ids ?? undefined,
       year: folder?.year ?? "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
   // A CARD'S OWN IDENTITY, where the address names a card: never what a cached read says of its title.
   // A LIBRARY FOLDER HAS NONE: its title names it in `libraryFolderTarget` alone, never another item's identity.
-  const identity = folder !== undefined ? null : follow.ids ?? identityOf(subject)?.ids;
+  const identity = folder !== undefined ? null : follow.ids ?? own?.ids;
   const address = providerAddress(identity, follow.kind);
   const seasonsAnswer = address
     ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
@@ -465,14 +511,16 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS (NE-DOIT-PAS-1): the
   // Médiathèque sheet reads the same answer, so the two cannot disagree. A
   // medium nobody follows keeps the figures its seasons read crosses.
+  // UNDER THE FOLLOW'S OWN TITLE, where the season block reads it and a season's act invalidates it: the library, or
+  // a card, may title the same show otherwise.
   const completeness = isFollowed
-    ? cache.held<FollowCompleteness>(completenessQuery(title).queryKey)
+    ? cache.held<FollowCompleteness>(completenessQuery(follow.title, followKeyOf(follow)).queryKey)
     : undefined;
   const seasons = (isFollowed ? completenessHeld(completeness) : seasonsHeld(seasonsAnswer))
     .slice()
     .sort((one, other) => other[0] - one[0]);
   const isFilm = follow.kind === "movie";
-  const incomplete = incompleteShows.some((show) => show.title === title);
+  const incomplete = incompleteShow !== undefined;
   const inLibrary = incomplete || membership.inLibrary;
   const queue = queueNow();
   const toTake = queue.takeable.some(subject.own);
@@ -485,6 +533,11 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // the queue serves the medium — one still waiting to be taken has its own ladder, its journey.
   const ladderCard = recovery ?? acquisition ?? arrival ?? subject.card
     ?? everyCard(answer, stagingHeld(cache.held<Staging>(currentStagingQuery().queryKey))).find(subject.own);
+  // THE JOURNEY A DECISION NAMES, where no card does: by the title the panel was addressed under, else by its follow's.
+  const decided = () => {
+    const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
+    return decisionJourneyOf(decisions, title) ?? decisionJourneyOf(decisions, follow.title);
+  };
   const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
   // « RÉSOUDRE » IS THE CARD'S FOOT'S OWN DERIVATION (R43, one card, one behaviour): a card the triage leaves alone
@@ -552,7 +605,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),
     takeAcquisitionId: oneIdOf(queue.takeable, subject, "acquisitionId"),
     setAside: setAsideCard !== undefined,
-    hasSheet: identity != null,
+    hasSheet: address !== null,
+    // THE KIND ONLY WHERE SOMETHING SAYS IT: the fall-back that draws an unidentified release as a film names none.
+    sheetTarget: identityTarget(identity, known ? follow.kind : own?.kind),
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,
     // AND A FOLLOW SEVERAL ACCOUNTS ASKED FOR says who (round 9 Q16), where no
@@ -560,14 +615,16 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     origin: acquisition
       ? originLine(acquisition) ?? null
       : (follow.requesters?.length ?? 0) > 1 ? originLine({ requesters: follow.requesters }) ?? null : null,
-    // NO CARD: the journey its decision names, read by the medium's title until P3 keys decisions by id.
-    journey: ladderCard !== undefined ? ladderIdOf(ladderCard)
-      : subject.card === undefined ? decisionJourneyOf(cache.held<Decisions>(DECISIONS_QUERY.queryKey), title) : null,
+    // NO CARD: its decision's, read by title until P3 keys decisions by id.
+    journey: ladderCard !== undefined ? ladderIdOf(ladderCard) : subject.card === undefined ? decided() : null,
     acquisitionCard: acquisition,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.
+    // A SHOW NEITHER HELD NOR FOLLOWED HAS NO FRACTION: its seasons are its provider's list, and « 0/158 » reads as a hole.
     fraction: isFilm
       ? null
+      : !isFollowed && !inLibrary && held === 0
+      ? UNKNOWN_FRACTION
       : seasons.length
         ? heldOverTotal(held, aired)
         : (followFraction(follow) ?? UNKNOWN_FRACTION),

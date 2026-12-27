@@ -84,7 +84,7 @@ SHEET = """async (subject) => ({
   stages: window.__queries.getQueryData(['/api/v1/acquisition/journeys', await window.__ladderOf(subject)]) ?? []})"""
 
 CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')].map((card) => ({
-  text: card.textContent.replace(/\\s+/g, ' '),
+  text: card.textContent.replace(/[ \\n\\t]+/g, ' '),
   chips: [...card.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent.trim())}))"""
 
 

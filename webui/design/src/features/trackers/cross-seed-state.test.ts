@@ -175,17 +175,17 @@ describe("the roster's line", () => {
   const summary = { enabled: true, acceptsUploads: true, engineEnabled: true, active: 2, failed: 0, lastInjectedAt: null };
 
   it("says the count the server gave, and its failures", () => {
-    expect(rosterLine(summary)).toBe("Cross-seed : actif — 2 torrents");
-    expect(rosterLine({ ...summary, failed: 1 })).toBe("Cross-seed : actif — 2 torrents · 1 échec"); // french-ok: the operator's words, rendered output asserted
+    expect(rosterLine(summary)).toBe("Cross-seed : actif — 2 torrents");
+    expect(rosterLine({ ...summary, failed: 1 })).toBe("Cross-seed : actif — 2 torrents · 1 échec"); // french-ok: the operator's words, rendered output asserted
   });
 
   it("says the engine off FIRST and the tracker's own switch SECOND (M6)", () => {
-    expect(rosterLine({ ...summary, engineEnabled: false })).toBe("Cross-seed : le moteur est coupé · ce tracker : actif"); // french-ok: the operator's words, rendered output asserted
+    expect(rosterLine({ ...summary, engineEnabled: false })).toBe("Cross-seed : le moteur est coupé · ce tracker : actif"); // french-ok: the operator's words, rendered output asserted
     expect(rosterLine({ ...summary, engineEnabled: false, enabled: false }))
-      .toBe("Cross-seed : le moteur est coupé · ce tracker : coupé"); // french-ok: the operator's words, rendered output asserted
+      .toBe("Cross-seed : le moteur est coupé · ce tracker : coupé"); // french-ok: the operator's words, rendered output asserted
   });
 
   it("says a tracker switched off still runs what was running", () => {
-    expect(rosterLine({ ...summary, enabled: false })).toBe("Cross-seed : coupé sur ce tracker — 2 torrents continuent"); // french-ok: the operator's words, rendered output asserted
+    expect(rosterLine({ ...summary, enabled: false })).toBe("Cross-seed : coupé sur ce tracker — 2 torrents continuent"); // french-ok: the operator's words, rendered output asserted
   });
 });

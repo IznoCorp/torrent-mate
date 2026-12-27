@@ -118,7 +118,7 @@ SECTION = """(section) => {
   const heading = document.querySelector(`#view [data-section="${section}"]`);
   const facts = [];
   for (let node = heading?.nextElementSibling; node && !node.matches('h2'); node = node.nextElementSibling)
-    facts.push(...[...node.querySelectorAll('li')].map(row => row.textContent.replace(/\\s+/g, ' ').trim()));
+    facts.push(...[...node.querySelectorAll('li')].map(row => row.textContent.replace(/[ \\n\\t]+/g, ' ').trim()));
   const box = heading?.getBoundingClientRect();
   return {path: location.pathname, found: Boolean(heading),
     inView: Boolean(box && box.top >= 0 && box.bottom <= innerHeight),
@@ -130,7 +130,7 @@ TODO_BACK = """(key) => ({path: location.pathname,
     .some(card => (window.__seedKeyOf(card)) === key)})"""
 PANEL = """() => ({path: location.pathname,
   title: document.querySelector('#sheet[data-open] [data-part="sheet/title"]')?.textContent.trim() ?? '',
-  text: document.querySelector('#sheet[data-open]')?.textContent.replace(/\\s+/g, ' ') ?? ''})"""
+  text: document.querySelector('#sheet[data-open]')?.textContent.replace(/[ \\n\\t]+/g, ' ') ?? ''})"""
 
 
 async def go(page, journal, state):

@@ -4,8 +4,8 @@ No store held a film's release date: a film followed before its release read « 
 every pass searched the trackers for a film none can hold. The provider's answer is now kept on the
 follow's row (migration 052), read by the detection for the rows that never had it and again while the
 film is ahead, and the search pass leaves a film whose date is ahead alone, unless a person asks the
-search of that one acquisition. These tests drive a real store, a real :class:`DetectService` and a real
-:class:`AcquisitionService`.
+search of that one acquisition in its last month. These tests drive a real store, a real
+:class:`DetectService` and a real :class:`AcquisitionService`.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import pytest
 
 from personalscraper.acquire.detect import DetectService
 from personalscraper.acquire.domain import FollowCard, FollowedSeries, WantedItem
-from personalscraper.acquire.film_release import FilmRelease, film_release_of
+from personalscraper.acquire.film_release import Awaited, FilmRelease, awaited_of, film_release_of
 from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -157,6 +157,10 @@ def test_a_release_is_read_from_the_details() -> None:
     )
     assert film_release_of(SimpleNamespace(release_date="not a date", release_status=None)) == FilmRelease(None, False)
     assert film_release_of(object()) == FilmRelease(None, False)
+    # No status beside a date: the date alone tells.
+    assert film_release_of(SimpleNamespace(release_date="2027-03-12", release_status=None)) == FilmRelease(
+        "2027-03-12", True
+    )
 
 
 # --- the detection keeps it ----------------------------------------------------
@@ -171,7 +175,7 @@ def test_detection_reads_the_release_of_a_film_that_never_had_it(store: Concrete
 
     card = _card(store, fid)
     assert (card.release_date, card.unreleased, card.release_read_at) == ("2027-03-12", True, _NOW)
-    assert card.awaited_release(_TODAY) == "2027-03-12"
+    assert awaited_of(card.release_date, card.unreleased, _TODAY) == Awaited("2027-03-12")
 
 
 def test_a_released_film_is_read_once(store: ConcreteAcquireStore) -> None:
@@ -183,7 +187,8 @@ def test_a_released_film_is_read_once(store: ConcreteAcquireStore) -> None:
     _detect(store, tmdb, now=_NOW + 400 * _DAY)
 
     assert tmdb.calls == 1
-    assert _card(store, fid).awaited_release(_TODAY) is None
+    card = _card(store, fid)
+    assert awaited_of(card.release_date, card.unreleased, _TODAY) is None
 
 
 def test_an_unreleased_film_is_read_again_a_day_later_and_its_new_date_kept(store: ConcreteAcquireStore) -> None:
@@ -209,7 +214,7 @@ def test_a_film_announced_with_no_date_reads_announced_undated(store: ConcreteAc
 
     card = _card(store, fid)
     assert card.announced_undated() is True
-    assert card.awaited_release(_TODAY) is None
+    assert awaited_of(card.release_date, card.unreleased, _TODAY) == Awaited(None)
 
 
 def test_a_provider_that_fails_leaves_the_film_to_the_next_pass(store: ConcreteAcquireStore) -> None:
@@ -244,10 +249,10 @@ def test_the_search_pass_does_not_search_a_film_before_its_release(store: Concre
 
 
 def test_the_search_a_person_asks_runs_before_the_release(store: ConcreteAcquireStore) -> None:
-    """« Chercher maintenant » on that film searches it whatever its date."""
+    """« Chercher maintenant » on a film out within the month searches it: another country may have it first."""
     fid = _follow(store)
     _want(store, fid)
-    store.follow.set_release(fid, release_date="2027-03-12", unreleased=True, read_at=_NOW)
+    store.follow.set_release(fid, release_date="2027-01-12", unreleased=True, read_at=_NOW)
     service, orch = _search_service(store)
 
     with patch("personalscraper.acquire.service.time.time", return_value=_NOW):

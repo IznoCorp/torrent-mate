@@ -3,9 +3,10 @@
 // The header read « 0 série et 20 films à découvrir » over a deck of hundreds of each: it counted the first page.
 // The server serves the deck's totals by kind with its first page; the header says them, less what this reading
 // rejected, and says no number when no totals came.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
+import { producerFor } from "../../ui/panel/contract";
 import { headerSentence } from "./panel-discover-header";
 
 /**
@@ -29,6 +30,26 @@ function said(series: number, films: number): string {
   const say = (key: string, values: Record<string, unknown>) => i18next.t(`screens.acquisition.${key}`, values);
   return say("headerCount", { series: say("headerSeries", { count: series }), films: say("headerFilms", { count: films }) });
 }
+
+vi.mock("../../lib/store-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/store-access")>()),
+  store: { read: () => ({ state: { sugGone: new Set<number>() } }), touch: () => undefined, write: () => undefined },
+}));
+
+describe("the discover header's panel", () => {
+  it("says where the titles come from and how one leaves, not the tapped sentence alone", async () => {
+    await i18next.changeLanguage("fr");
+    const page = { suggestions: [card("movie")], nextCursor: null, source: "tmdb", totals: { movies: 1, shows: 0 } };
+
+    const drawn = producerFor("discover-header")!("", { held: () => page as never });
+
+    expect(drawn?.blocs?.map((bloc: unknown) => (bloc as { text?: string }).text)).toEqual([
+      said(0, 1),
+      i18next.t("discover.about.fromSource", { provider: i18next.t("settings.labels.tmdb") }),
+      i18next.t("discover.about.leaves"),
+    ]);
+  });
+});
 
 describe("the discover header", () => {
   it("counts the deck's totals, not the page loaded", async () => {

@@ -10,11 +10,12 @@
 // the seasons are that crossed with what we HOLD, and the layer answers both
 // halves — the catalogue and the owned numbers — so the crossing happens in one
 // place rather than once per surface (§13).
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import type { MediaKind } from "../../lib/held-identity";
+import { followKeyOf } from "../../lib/follow-key";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, offCatalogueBySeason, seasonTally, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
 import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
@@ -104,6 +105,40 @@ export function useMediaSeasons(
   });
 }
 
+/** What a read says of itself, as far as the sheet's episodes are concerned. */
+type Landed = { data?: unknown; dataUpdatedAt: number };
+
+/**
+ * Whether a sheet opened before its episodes were read, and they have been since.
+ *
+ * THE SERVER DOES NOT HOLD A SHEET FOR A SLOW PROVIDER: of a show nobody holds it answers without the episodes, and
+ * the seasons read waits for them. Once that one has landed, the sheet read again carries them.
+ *
+ * @param sheet The sheet's read.
+ * @param seasons The seasons' read.
+ * @returns True when the sheet is worth reading again; false once it has been, whatever it then carries.
+ */
+export function sheetLacksItsEpisodes(sheet: Landed, seasons: Landed): boolean {
+  const held = sheet.data as { owned?: boolean | null; episodes?: unknown } | null | undefined;
+  const listed = (seasons.data as SeasonsAnswer | null | undefined)?.seasons ?? [];
+  return held?.owned === false && held.episodes == null && listed.length > 0
+    && seasons.dataUpdatedAt > sheet.dataUpdatedAt;
+}
+
+/**
+ * Read a sheet again where its episodes came after it (`sheetLacksItsEpisodes`).
+ *
+ * @param sheet The sheet's read.
+ * @param seasons The seasons' read.
+ */
+export function useSheetEpisodesAfterwards(sheet: UseQueryResult<unknown>, seasons: UseQueryResult<unknown>): void {
+  const lacks = sheetLacksItsEpisodes(sheet, seasons);
+  const { refetch } = sheet;
+  useEffect(() => {
+    if (lacks) void refetch();
+  }, [lacks, refetch]);
+}
+
 /**
  * The files the library holds of one medium, measured by the server.
  *
@@ -165,9 +200,9 @@ export function announcedAfter(
 /**
  * A follow's completeness, the season figures of a FOLLOWED series (NE-DOIT-PAS-1).
  *
- * @param followedId The follow, or null for a medium nobody follows — then nothing is asked.
+ * @param follow The follow, or undefined for a medium nobody follows — then nothing is asked.
  * @returns The query.
  */
-export function useFollowCompleteness(followedId: string | null) {
-  return useQuery({ ...completenessQuery(followedId ?? ""), enabled: followedId !== null });
+export function useFollowCompleteness(follow: Parameters<typeof followKeyOf>[0] & { title: string } | undefined) {
+  return useQuery({ ...completenessQuery(follow?.title ?? "", follow === undefined ? null : followKeyOf(follow)), enabled: follow !== undefined });
 }

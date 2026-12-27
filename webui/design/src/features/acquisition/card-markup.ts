@@ -13,6 +13,8 @@ import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type TrackerOut
 import { filteredWord, grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
+import { identityAttributes, providerAddress } from "../../lib/held-identity";
+import { mediumAddress } from "../../lib/medium-address";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
@@ -65,6 +67,8 @@ export type MediumCard = {
   journeyId?: string | null;
   mediaId?: string | null;
   k?: string;
+  /** What the medium is, as the queue serves it — `k` where a list writes it for the drawing. */
+  kind?: string | null;
   secondaryLine?: string;
   reason?: unknown;
   f?: string;
@@ -87,8 +91,6 @@ export type MediumCard = {
   ladder?: Rung[];
   withoutPoster?: boolean;
   overview?: string;
-  /** The identity its poster opens the sheet by (`identityTarget`), where the title alone could name another medium. */
-  sheetTarget?: Record<string, string>;
   panel?: string;
   poster?: string | null;
   /** The provider identifiers — null for a title no sheet stands behind. */
@@ -112,6 +114,8 @@ export type MediumCard = {
   nextSearchAt?: number | null;
   /** Its film's release date, while it is ahead and the request waits on a search: no search before it (row 813). */
   releaseDate?: string;
+  /** What the release taken names, when it is another film than the one asked for. */
+  takenInstead?: string;
   /** Its film is announced with no release date (row 813). */
   releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
@@ -466,16 +470,18 @@ export function originLine(
 /**
  * The address of a card's panel, by the id the card serves (served-state P2, DESIGN § 3.2).
  *
- * Its tunnel's when one carries it, else its wanted row's. A card serving neither (a direct add no
- * tunnel carries yet) is named by its title until the medium's own address (P3).
+ * Its tunnel's when one carries it, else its wanted row's, else its medium's identity (a follow, a direct add no
+ * tunnel carries yet). Only a card that serves none of the three is named by its title.
  *
  * @param medium The card.
- * @returns `journey:<journeyId>`, `acquisition:<acquisitionId>`, or `media:<title>`.
+ * @returns `journey:<journeyId>`, `acquisition:<acquisitionId>`, `media:<kind>:<provider>:<id>` or `media:<title>`.
  */
-export function cardPanelAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId">): string {
+export function cardPanelAddress(
+  medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId" | "ids" | "k" | "kind">,
+): string {
   if (medium.journeyId != null) return `journey:${medium.journeyId}`;
   if (medium.acquisitionId != null) return `acquisition:${medium.acquisitionId}`;
-  return `media:${medium.title}`;
+  return mediumAddress(medium.title, { ids: medium.ids, kind: medium.k ?? medium.kind });
 }
 
 /**
@@ -484,7 +490,7 @@ export function cardPanelAddress(medium: Pick<MediumCard, "title" | "journeyId" 
  * @param medium The medium, as the list holds it.
  * @returns The body's `data-panel`.
  */
-export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId" | "mediaId" | "ids" | "panel">): string {
+export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId" | "mediaId" | "ids" | "k" | "kind" | "panel">): string {
   const cardAddress = cardPanelAddress(medium);
   // A FOLDER'S PANEL IS ADDRESSED BY ITS STAGED MEDIUM (served-state P2); one not staged yet, by its card.
   // french-ok: a panel ADDRESS kind, a contract value the delegation and R46 read
@@ -525,7 +531,8 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
  */
 export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[]): string {
   const title = medium.title;
-  const hasSheet = medium.ids != null;
+  // A SHEET STANDS BEHIND A PROVIDER THE MEDIUM IS ADDRESSED BY, never behind its title.
+  const hasSheet = providerAddress(medium.ids) !== null;
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
@@ -554,7 +561,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
           attributes: {
             "aria-label": i18next.t("surfaces.card.sheetOf", { title }),
             "data-mediasheet": title,
-            ...Object.fromEntries(Object.entries(medium.sheetTarget ?? {}).map(([name, value]) => [`data-${name}`, value])),
+            ...identityAttributes(medium.ids, medium.k ?? medium.kind),
           },
         }
       : {
@@ -583,6 +590,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
         nothingFound ? "surfaces.card.plexNotFound"
           : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))
+      // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
+      : medium.takenInstead
+      ? escapeMarkup(i18next.t("surfaces.card.takenInstead", { taken: medium.takenInstead }))
       : onLadder?.setAside
       ? escapeMarkup(onLadder.setAside)
       : medium.reason

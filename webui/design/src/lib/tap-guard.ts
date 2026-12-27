@@ -42,12 +42,20 @@
 // finger: none has a place, none is ever refused. A scroll, a swipe and a drag are never refused either; each ends
 // the watch, since it is the finger itself that brought something else under it.
 //
+// A REFUSED TAP LEAVES NO SIGN OF HAVING BEEN TAKEN. The browser wears a button `:active` under any finger, so a tap
+// refused while its panel was still sliding dimmed « Retirer de la liste » and asked nothing (2026-12-27). The page's
+// root says it for as long as that finger's `:active` may last (`TAP_REFUSED`), and the pressed state is not drawn
+// (`styles/base.css`). It is not kept to act later: the person has seen nothing taken, and taps again.
+//
 // IT IS INSTALLED ON THE WINDOW, in the capture phase: before the press, the swipe and the tap registry, which all
 // listen on the document, and before React's own root.
 import { PRESS_TOLERANCE_PIXELS } from "./press-arbitration";
 
 /** How long a control must have been under the last tap's place before a tap there is taken. */
 export const SETTLE_MILLISECONDS = 450;
+
+/** What the page's root wears while the finger down is refused: the pressed state is not drawn. */
+export const TAP_REFUSED = "data-tap-refused";
 
 /** How close two taps at one place are for the second to go on with the first: past it, the person has looked. */
 export const CHAIN_MILLISECONDS = 1000;
@@ -396,10 +404,13 @@ export function installTapGuard(
   let watch = 0;
   let landing: Point | null = null;
   let refused = false;
+  /** Says on the page's root whether the press under way is refused. */
+  const showRefused = (shown: boolean) => void document.documentElement.toggleAttribute(TAP_REFUSED, shown);
   /** The gesture under way is no tap: nothing of it is refused, and its place no longer counts. */
   const notATap = () => {
     landing = null;
     refused = false;
+    showRefused(false);
     guard.letGo();
   };
   const refuse = (event: Event) => {
@@ -409,9 +420,12 @@ export function installTapGuard(
   window.addEventListener("pointerdown", (event) => {
     refused = false;
     landing = null;
+    showRefused(false);
     if (!event.isPrimary || event.button !== 0 || isVirtual(event)) return;
     landing = { x: event.clientX, y: event.clientY };
     refused = !guard.landed(landing);
+    // UNTIL THE NEXT FINGER OR KEY, not until this one lifts: a tap's `:active` is drawn for a while after it.
+    showRefused(refused);
     stopRepeating(watch);
     watch = repeat(() => {
       if (!guard.look()) stopRepeating(watch);
@@ -425,7 +439,10 @@ export function installTapGuard(
   window.addEventListener("pointerup", () => void (landing = null), { capture: true });
   window.addEventListener("popstate", guard.wentBack, { capture: true });
   window.addEventListener("wheel", guard.letGo, { capture: true, passive: true });
-  window.addEventListener("keydown", guard.letGo, { capture: true, passive: true });
+  window.addEventListener("keydown", () => {
+    showRefused(false);
+    guard.letGo();
+  }, { capture: true, passive: true });
   // THE PRESS ITSELF IS REFUSED TOO: it moves the focus, and a field left commits what it holds.
   window.addEventListener("mousedown", (event) => {
     if (refused) refuse(event);

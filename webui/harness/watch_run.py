@@ -139,7 +139,7 @@ POLL = 500
 # WHAT A PART SAYS.
 TEXT = """(part)=>{
   const node = document.querySelector(`[data-part="${part}"]`);
-  return node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+  return node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 
 # WHAT IS SAID ABOUT THE VEILLE, for the success-word hold: its own block and

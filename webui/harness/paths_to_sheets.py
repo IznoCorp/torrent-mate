@@ -20,9 +20,16 @@ document-level delegation reads:
 A ROW THAT CARRIES NONE OF THE THREE IS A DEAD END, and that is what this rule
 refuses.
 
-WHAT IT DOES NOT READ, said before what it does: whether the path LANDS. That
+WHAT IT DOES NOT READ, said before what it does: whether every path LANDS. That
 is `gallery.py`'s subject on the five it names. This rule reads REACHABILITY,
 on the surfaces it does not cover — which is the half the clause map calls unproved.
+
+ONE LANDING IT DOES READ: OF TWO MEDIA OF ONE TITLE, EACH OPENS ITS OWN SHEET.
+A twin of a drawn medium — its title, another provider's number — is put into
+the list the surface reads, both are opened by a finger, from the poster and
+from the panel's « Voir la fiche », and the addresses reached must name the two
+numbers. The acts named the title alone and both opened the first one's sheet
+(2026-12-27).
 
 AND IT READS THE ROWS THAT NAME A MEDIUM, never every row on the page. A
 section heading, a pill, a counter and a guidance sentence name no medium and
@@ -115,8 +122,109 @@ NAMING = """(scope)=>{
     // and a reader had no way to tell a partial failure from a total one.
     deadCount: dead.length,
     dead: dead.slice(0, 4).map(
-      (node) => (node.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 60)),
+      (node) => (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim().slice(0, 60)),
   };}"""
+
+
+# WHERE A TWIN IS PUT: the state, the read that serves the list, the list within it.
+TWINS = (
+    ("acq-follows-list", "a follow", "/api/v1/acquisition/followed", ""),
+    ("discover-full", "a suggestion", "/api/v1/acquisition/suggestions", "suggestions"),
+    ("acq-now-loaded", "a card of the queue", "/api/v1/acquisition/to-handle", "inFlight"),
+    ("torrents-list", "a torrent", "/api/v1/acquisition/downloads", "downloads"),
+)
+
+# THE TWIN OF THE FIRST IDENTIFIED MEDIUM OF THE LIST, right after it. Every id it carries is its own.
+PUT_A_TWIN = """([address, list])=>{
+  let put = null;
+  for (const [key, data] of window.__queries.getQueriesData({queryKey: [address]})) {
+    const rows = list === "" ? data : data?.[list];
+    if (!Array.isArray(rows)) continue;
+    const at = rows.findIndex((row) => row.ids && (row.ids.tvdb || row.ids.tmdb));
+    if (at < 0) continue;
+    const twin = {...rows[at], ids: Object.fromEntries(Object.keys(rows[at].ids).map((name) => [name, '99000' + name.length])),
+      ...('journeyId' in rows[at] ? {journeyId: 'tunnel-twin', acquisitionId: null} : {}),
+      ...('id' in rows[at] ? {id: 'twin'} : {}),
+      ...('infoHash' in rows[at] ? {infoHash: 'ab'.repeat(20)} : {})};
+    const both = [...rows.slice(0, at + 1), twin, ...rows.slice(at + 1)];
+    window.__queries.setQueryData(key, list === "" ? both : {...data, [list]: both});
+    put = {title: twin.title, mine: Object.values(rows[at].ids).map(String), twin: Object.values(twin.ids).map(String)};
+  }
+  return put;}"""
+
+# THE NTH CARD OF A TITLE, and a place on its poster or its body.
+CARD_OF = """([title, nth, part])=>{
+  const cards = [...document.querySelectorAll('#view [data-part="card"]')]
+    .filter((card) => card.querySelector('[data-mediasheet]')?.dataset.mediasheet === title);
+  const node = cards[nth]?.querySelector(part);
+  if (!node) return {drawn: cards.length};
+  node.scrollIntoView({block: 'center', behavior: 'instant'});
+  const box = node.getBoundingClientRect();
+  return {drawn: cards.length, x: box.left + box.width / 2, y: box.top + Math.min(box.height / 2, 40)};}"""
+
+
+async def opened_by(page, state, address, inside, nth, through_panel):
+    """Opens the sheet of one of two media of a title, by a finger.
+
+    Args:
+        page: The page.
+        state: The named state.
+        address: The read that serves the list.
+        inside: The list within the answer, or an empty string.
+        nth: Which of the two, 0 for the one drawn, 1 for its twin.
+        through_panel: Whether the finger goes by the panel's « Voir la fiche ».
+
+    Returns:
+        The twin put in, and the path reached.
+    """
+    await page.evaluate("(id)=>window.__go(id)", state)
+    # « Découvrir » in its list, where a card has a poster and a body.
+    await page.evaluate("()=>window.__store.write({sugMode: 'list'})")
+    await page.evaluate("()=>window.__mocks?.quiet()")
+    await page.wait_for_timeout(SETTLED)
+    put = await page.evaluate(PUT_A_TWIN, [address, inside])
+    await page.wait_for_timeout(SETTLED)
+    if put is None:
+        return None, "no list held"
+    aim = [put["title"], nth, '[data-part="card/body"]' if through_panel else "[data-mediasheet]"]
+    await page.evaluate(CARD_OF, aim)
+    await page.wait_for_timeout(SETTLED)
+    at = await page.evaluate(CARD_OF, aim)
+    if "x" not in at:
+        return put, f"{at['drawn']} card(s) of the title"
+    await page.touchscreen.tap(at["x"], at["y"])
+    await page.wait_for_timeout(PANEL_IN + 700)
+    if through_panel:
+        act = await page.query_selector("#sheetin [data-mediasheet]")
+        if act is None:
+            return put, "a panel with no « Voir la fiche »"
+        await act.scroll_into_view_if_needed()
+        box = await act.bounding_box()
+        await page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        await page.wait_for_timeout(PANEL_OUT + ACTED)
+    return put, await page.evaluate("()=>location.pathname")
+
+
+async def twins_open_their_own_sheet(page, journal):
+    """Of two media of one title, each opens its own sheet, from its poster and from its panel.
+
+    Args:
+        page: The page.
+        journal: Where the holds are recorded.
+    """
+    for state, what, address, inside in TWINS:
+        for through_panel in (False, True):
+            reached = []
+            for nth in (0, 1):
+                put, path = await opened_by(page, state, address, inside, nth, through_panel)
+                reached.append((put, path))
+            by = "its panel's « Voir la fiche »" if through_panel else "its poster"
+            journal.check(
+                f"{what}, two media of one title: {by} opens each one's own sheet",
+                all(put is not None and path.startswith("/media/")
+                    and path.rsplit("/", 1)[-1] in put[one]
+                    for (put, path), one in zip(reached, ("mine", "twin"), strict=True)),
+                f"{[path for _, path in reached]}")
 
 
 async def main():
@@ -147,6 +255,8 @@ async def main():
                 not read["deadCount"],
                 f"{read['deadCount']} dead of {read['drawn']} — carried by "
                 f"{carriers}{': ' + str(read['dead']) if read['dead'] else ''}")
+
+        await twins_open_their_own_sheet(page, journal)
 
         journal.check("no JS error along the walk", not errors, str(errors))
         await context.close()

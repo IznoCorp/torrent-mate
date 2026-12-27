@@ -19,6 +19,7 @@ import { cardMarkup, type CardMark } from "../../ui/card-markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { swipeRowMarkup } from "../../ui/rows";
 import { escapeMarkup } from "../../ui/markup";
+import { identityAttributes, providerAddress } from "../../lib/held-identity";
 import { svgIcon } from "../../lib/markup-text";
 import { withheldChip } from "../../lib/replacement-withheld";
 import type { LegendEntry } from "../../ui/legend";
@@ -358,7 +359,7 @@ export function torrentItemMarkup(
   const say = (key: string, values: Record<string, string> = {}) => i18next.t(`screens.torrents.${key}`, values);
   const panelAddress = torrentPanelAddress(entry);
   const transfer = transferOf(entry);
-  const linked = entry.ids !== null;
+  const linked = providerAddress(entry.ids) !== null;
   const card = cardMarkup({
     title: entry.name,
     // A TORRENT'S LINES ARE FEW AND ITS CARD HAS NO FOOT: they stand in the middle, never over a band.
@@ -368,7 +369,7 @@ export function torrentItemMarkup(
     side: linked
       ? {
           poster: posterArtworkMarkup(posterArtwork(icons, entry.poster, entry.title, entry.kind)),
-          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title: entry.title }), "data-mediasheet": entry.title },
+          attributes: { "aria-label": i18next.t("surfaces.card.sheetOf", { title: entry.title }), "data-mediasheet": entry.title, ...identityAttributes(entry.ids, entry.kind) },
         }
       : {
           folderIcon: icons.folder,

@@ -91,7 +91,7 @@ ANSWERED = """(name)=>(window.__mocks?.answered?.() || [])
 ON_SCREEN = """()=>{
   const sheet = document.querySelector('#sheetin');
   if (!sheet) return null;
-  return {text: (sheet.textContent || '').replace(/\\s+/g, ' ').trim(),
+  return {text: (sheet.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim(),
           dots: [...sheet.querySelectorAll('[data-part="status-dot"]')]
                 .map((one) => String(one.className)),
           queued: sheet.querySelectorAll('[data-part="season/queued"]').length};}"""

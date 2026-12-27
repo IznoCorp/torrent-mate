@@ -42,7 +42,7 @@ vi.mock("../../lib/navigation-entry", async (original) => ({
   entriesAbovePage: () => 0,
 }));
 vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () => undefined }));
-vi.mock("./add-visit", () => ({ identifying: () => true, markAdded: () => undefined, forgetAdded: () => undefined }));
+vi.mock("./add-visit", () => ({ identifying: () => true, markAdded: () => undefined }));
 vi.mock("./follow-verbs", () => ({ followVerbs: {} }));
 vi.mock("./queries", () => ({ followActions: undefined }));
 vi.mock("./search-queries", () => ({

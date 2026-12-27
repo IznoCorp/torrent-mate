@@ -142,8 +142,8 @@ describe("a command's ask", () => {
       { state: "queued", uid: expect.stringMatching(/^maintenance-run-/) },
     ]);
     expect(shell.said).toEqual([
-      "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».", // french-ok: the rendered toast
-      "Commande en file — suivez-la dans « Système ».", // french-ok: the rendered toast
+      "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».", // french-ok: the rendered toast
+      "Commande en file — suivez-la dans « Système ».", // french-ok: the rendered toast
     ]);
   });
 });
@@ -153,7 +153,7 @@ describe("a run's trigger", () => {
     const said = (language: string) => words(language, "screens.run.triggeredBy", {
       trigger: words(language, "screens.system.trigger.cli"),
     });
-    expect(said("fr")).toBe("déclenchement : en ligne de commande"); // french-ok: the rendered line
+    expect(said("fr")).toBe("déclenchement : en ligne de commande"); // french-ok: the rendered line
     expect(said("en")).toBe("trigger: on the command line");
   });
 });

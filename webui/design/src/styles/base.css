@@ -101,6 +101,13 @@
     background: oklch(0.93 0.002 286);
   }
   /* login:socle:end */
+
+  /* A WORD WIDER THAN ITS LINE BREAKS INSIDE IT, wherever it is drawn: a release name holds no space, and one drawn
+     by a line nobody thought of ran off the phone's edge. Only a word that does not fit: an ordinary one never breaks,
+     and a control keeps the width its words ask. */
+  body {
+    overflow-wrap: break-word;
+  }
   /* THE DESKTOP'S THREE MEASURES (the desktop milestone, DECIDED 1–2). The menu's width when it is
      pinned beside the content, open or collapsed to its icons (`data-rail`, written by
      `app/rail.ts` and by the envelope's pre-paint script); the reading column's cap. Read only
@@ -333,7 +340,7 @@ input[type="search"]::-webkit-search-decoration {
   width: 12px;
   height: 12px;
 }
-/* The list field's two controls. An `<svg>` with no size is not merely
+/* The list field's « add » control. An `<svg>` with no size is not merely
    unstyled — it falls back to the replaced-element default of 300x150, and the
    « add » button came out 313px tall. */
 .installkey svg {
@@ -349,8 +356,7 @@ input[type="search"]::-webkit-search-decoration {
   width: 16px;
   height: 16px;
 }
-.ladd svg,
-.lremove svg {
+.ladd svg {
   width: 15px;
   height: 15px;
 }
@@ -1062,8 +1068,13 @@ input[type="search"]::-webkit-search-decoration {
 
    IT IS SEPARATE FROM THE ACKNOWLEDGEMENT ABOVE, and the two are not the same
    moment: `:active` is WHILE the finger is down, `data-feedback` is AFTER a
-   gesture committed. A press shows both, in that order. */
-:where(button, a, [role="button"], [data-panel], summary):active {
+   gesture committed. A press shows both, in that order.
+
+   ONLY A PRESS THAT WILL ACT IS WORN. A tap the guard refuses
+   (`lib/tap-guard.ts`, which marks the root for its whole length) and a control
+   that takes no tap — disabled, or busy with the last one — are not dimmed:
+   the sign said « taken » and nothing had been. */
+:where(:root:not([data-tap-refused])) :where(button, a, [role="button"], [data-panel], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {
   opacity: 0.7;
 }
 
@@ -1286,6 +1297,11 @@ input[type="search"]::-webkit-search-decoration {
     sans-serif;
   color: var(--color-primary-foreground);
   background: var(--color-primary);
+}
+
+/* ASKED AND NOT ANSWERED YET: a button that is off looks off, beside the words that say why. */
+.loginsubmit:disabled {
+  opacity: 0.6;
 }
 
 /* Startup — the wait between signing in and an interface being there.

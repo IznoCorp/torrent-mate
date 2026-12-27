@@ -22,9 +22,13 @@ from personalscraper.app.configuration.catalogue import (
     TopicId,
 )
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
 from personalscraper.conf.models.api_config import MetadataPriorities
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.preferences import RESOLUTIONS, VIDEO_CODECS
+from personalscraper.conf.models.schedules import JobId
 
 from .conftest import EXAMPLE_DIR
 
@@ -365,6 +369,42 @@ def test_a_decimal_carries_its_strict_bound_and_a_whole_number_says_it_is_one(
     assert found["thresholds.min_free_space_disk_gb"][1].exclusive_minimum is None
 
 
+def test_no_size_no_duration_and_no_count_is_served_without_its_floor(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """Rehearsal of 2026-12-27: the largest film took -3, shown « -3,0 Go » and offered to be saved.
+
+    A priority and a score may be of any sign, or hold no bound of their own: they are not in this list.
+    """
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    floors = {
+        key: (found[key][1].minimum, found[key][1].exclusive_minimum)
+        for key in (
+            "library.video.max_size_movie_gb",
+            "library.video.max_size_episode_gb",
+            "acquire.cadence.cutoff_days",
+            "web.stream_maxlen",
+            "tracker.max_total_results",
+            "tracker.max_per_tracker",
+            "tracker.timeout_per_tracker",
+            "ranking.min_seeders",
+        )
+    }
+    assert floors == {
+        "library.video.max_size_movie_gb": (None, 0),
+        "library.video.max_size_episode_gb": (None, 0),
+        "acquire.cadence.cutoff_days": (1, None),
+        "web.stream_maxlen": (1, None),
+        "tracker.max_total_results": (0, None),
+        "tracker.max_per_tracker": (0, None),
+        "tracker.timeout_per_tracker": (1, None),
+        "ranking.min_seeders": (0, None),
+    }
+
+
 def test_v0_s_session_lifetime_is_no_setting(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
     """``web.session_ttl_hours`` is read by nothing on v1: served, it took 0 and -3 and changed no session."""
     found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
@@ -415,6 +455,52 @@ def test_the_freeleech_only_list_names_the_trackers_it_can_hold(
     assert found["acquire.freeleech_only_trackers"][1].choices == ("v3x.club",)
     # A list that takes any value names none.
     assert found["acquire.accepted_audio"][1].choices is None
+
+
+def test_a_category_a_codec_and_a_resolution_name_the_words_they_take(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """« nimporte » was taken for a category and « zzz » for a codec: the words are served, to choose among them."""
+    (config_dir / "categories.json5").write_text(
+        '{ custom_categories: ["concerts"], genre_mapping: { tmdb_movies: { "16": "movies_animation" } } }',
+        encoding="utf-8",
+    )
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    genre = found["genre_mapping.tmdb_movies.16"][1].choices
+    assert genre is not None
+    assert set(genre) == {*BUILTIN_CATEGORY_IDS, "concerts"}
+    assert found["genre_mapping.default_movies_category"][1].choices == genre
+    assert found["anime_rule.maps_to"][1].choices == genre
+    assert found["anime_rule.applies_to"][1].choices == ("movie", "tv", "both")
+    for key in ("preferred_codec", "fallback_codecs", "rejected_codecs"):
+        assert found[f"library.video.{key}"][1].choices == VIDEO_CODECS
+    assert found["library.video.preferred_resolution"][1].choices == RESOLUTIONS
+
+
+def test_a_rate_is_served_with_its_floor(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """-1 octets per second was taken where it is typed: the model refused it in a validator, which serves no bound."""
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    rates = {key: setting.minimum for key, (_topic, setting) in found.items() if ".bandwidth." in key}
+
+    assert len(rates) == 4
+    assert set(rates.values()) == {1}
+
+
+def test_a_schedule_says_what_applies_when_it_is_emptied(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """An emptied schedule read « not set »: the job follows its catalogue's cadence, which the setting carries."""
+    (config_dir / "schedules.json5").write_text(
+        '{ schedules: { jobs: { "health-check": { cron: "5 4 * * *" } } } }', encoding="utf-8"
+    )
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    setting = found["schedules.jobs.health-check.cron"][1]
+    assert setting.raw == "5 4 * * *"
+    assert setting.fallback == JOBS[JobId.HEALTH_CHECK].default(Environment.DEV).cron
+    assert found["schedules.enabled"][1].fallback is None
 
 
 _TRACKER_NO_ECONOMY = """{

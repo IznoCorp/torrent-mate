@@ -19,6 +19,7 @@ const TOPICS = [{
     { file: "tracker", key: "tracker.timeout_per_tracker", type: "number", raw: 15 },
     { file: "thresholds", key: "thresholds.circuit_breaker_cooldown", type: "number", raw: 300 },
     { file: "web", key: "web.port", type: "number", raw: 8710 },
+    { file: "indexer", key: "indexer.db_path", type: "path", raw: null },
     { file: "indexer", key: "indexer.scan.read_rate_mb_per_sec", type: "number", raw: 50 },
     { file: "trailers", key: "trailers.ytdlp.socket_timeout_sec", type: "number", raw: 30 },
     { file: "tracker", key: "tracker.providers.c411.economy.min_ratio", type: "number", raw: 1, precision: 1 },
@@ -106,6 +107,15 @@ describe("the settings search", () => {
     const note = (fr.settings.notes as Record<string, string>)["web.port"] ?? "";
     expect(note).not.toBe("");
     expect(found(await searched(note.slice(0, 18).toLowerCase()))).toContain("web:web.port");
+  });
+
+  // The catalogue holds no-break spaces before « : ; ! ? » and inside quotation marks; a phone's keyboard types an
+  // ordinary one, so a sentence read on the screen and typed back found nothing.
+  it("finds a note typed with ordinary spaces where the catalogue holds no-break ones", async () => {
+    const note = (fr.settings.notes as Record<string, string>)["indexer.db_path"] ?? "";
+    const typed = note.replace(/\u00a0/g, " ");
+    expect(typed).not.toBe(note);
+    expect(found(await searched(typed))).toEqual(["indexer:indexer.db_path"]);
   });
 
   it("still finds nothing for a text no row says", async () => {

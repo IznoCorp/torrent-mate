@@ -142,6 +142,58 @@ def rewritten_of(op: str, path: str, detail: str | None) -> tuple[RewrittenKind,
     return ("nfo",) if path.lower().endswith(".nfo") else None
 
 
+#: What a deletion's line removed, when the row says it by itself: a download with its torrent, the index's record
+#: of a medium or its second record, a file whose name does not say it is one, or what an interrupted act left. What
+#: else it removed is told by where its path lies, which the reader knows.
+RemovedKind = Literal["download", "index", "index-duplicate", "file", "work"]
+
+#: What opens the path of a line about the index's record of a medium.
+INDEX_PATH_PREFIX: Final = "index:"
+
+#: The detail of the line of an index record removed alone, its folder already gone.
+INDEX_ONLY_DETAIL: Final = "index record removed, no folder deleted"
+
+#: What opens the detail of a download the torrent client removed with its torrent.
+DOWNLOAD_DETAIL: Final = "Removed from the download client with its files: "
+
+#: The actors that delete nothing but downloads.
+_DOWNLOAD_ACTORS: Final = frozenset({"preprod-purge", "reswitch"})
+
+#: The actor whose index lines are all a medium's second record, the medium's folder and its other record kept.
+_DUPLICATE_RECORDS_ACTOR: Final = "maintenance"
+
+#: The actor that deletes nothing but what an interrupted act left: a stage, an emptied backup.
+_LEFTOVERS_ACTOR: Final = "crash-recovery"
+
+#: The actor of the disk cleaning, and what ends the detail of a junk file it removed: the rest it removes is folders.
+_DISK_CLEAN_ACTOR: Final = "disk-clean"
+JUNK_FILE_LABEL: Final = "junk file"
+
+
+def removed_of(op: str, path: str, actor: str, detail: str | None) -> RemovedKind | None:
+    """Read what a deletion's line removed, from its row.
+
+    Args:
+        op: The row's operation.
+        path: What it was done to.
+        actor: What did it, as stored.
+        detail: Its stored sentence.
+
+    Returns:
+        The kind; ``None`` for another operation, and for a row only its path can tell.
+    """
+    if op != OP_DELETE:
+        return None
+    if path.startswith(INDEX_PATH_PREFIX):
+        return "index-duplicate" if actor == _DUPLICATE_RECORDS_ACTOR else "index"
+    if actor == _LEFTOVERS_ACTOR:
+        return "work"
+    if actor == _DISK_CLEAN_ACTOR and (detail or "").endswith(JUNK_FILE_LABEL):
+        return "file"
+    said = (detail or "").removeprefix(INTENT_PREFIX).removeprefix(UNKNOWN_PREFIX)
+    return "download" if actor in _DOWNLOAD_ACTORS or said.startswith(DOWNLOAD_DETAIL) else None
+
+
 def record_destruction_strict(
     db_path: Path,
     *,
@@ -303,6 +355,7 @@ class JournalEntry:
         actor: What did it, as stored (``web:<account>`` included).
         run_uid: The run it belongs to, when known.
         rewritten: What a refresh wrote over its previous copy (:func:`rewritten_of`).
+        removed: What a deletion removed, when its row says it (:func:`removed_of`).
     """
 
     ts: float
@@ -311,6 +364,7 @@ class JournalEntry:
     actor: str
     run_uid: str | None
     rewritten: tuple[RewrittenKind, ...] | None = None
+    removed: RemovedKind | None = None
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
@@ -318,6 +372,8 @@ class JournalEntry:
 #: the intent just before it on the same op, path and actor: an earlier intent, abandoned by a stopped
 #: run, stays served (another intent closes none). A detail is matched by its prefix with ``substr``,
 #: never ``LIKE``, whose ``_`` and ``%`` would read the prefixes as patterns.
+#: Nor the index's line written right after its folder's by one same deletion: until 2026-12-16 a deletion wrote
+#: both, and one act read as two. That line has no detail; a record removed alone has one (:data:`INDEX_ONLY_DETAIL`).
 _SERVED = (
     "(d.detail IS NULL OR (substr(d.detail, 1, ?) != ? AND substr(d.detail, 1, ?) != ?))"
     " AND NOT (d.detail IS NOT NULL AND substr(d.detail, 1, ?) = ? AND EXISTS ("
@@ -325,11 +381,16 @@ _SERVED = (
     " AND (c.detail IS NULL OR substr(c.detail, 1, ?) != ?)"
     " AND NOT EXISTS (SELECT 1 FROM destructive_op i WHERE i.op = d.op AND i.path = d.path AND i.actor = d.actor"
     " AND i.id > d.id AND i.id < c.id AND i.detail IS NOT NULL AND substr(i.detail, 1, ?) = ?)))"
+    " AND NOT (d.op = ? AND d.detail IS NULL AND substr(d.path, 1, ?) = ? AND EXISTS ("
+    "SELECT 1 FROM destructive_op f WHERE f.id = d.id - 1 AND f.op = d.op AND f.actor = d.actor"
+    " AND substr(f.path, 1, ?) != ? AND d.ts - f.ts < 2))"
 )
 _SERVED_ARGS = (
     *(len(FAILED_PREFIX), FAILED_PREFIX),
     *(len(NOTHING_DESTROYED_PREFIX), NOTHING_DESTROYED_PREFIX),
     *(len(INTENT_PREFIX), INTENT_PREFIX) * 3,
+    OP_DELETE,
+    *(len(INDEX_PATH_PREFIX), INDEX_PATH_PREFIX) * 2,
 )
 
 
@@ -367,7 +428,15 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
     finally:
         conn.close()
     return total, tuple(
-        JournalEntry(float(ts), op, path, actor, run_uid, rewritten_of(op, path, detail))
+        JournalEntry(
+            float(ts),
+            op,
+            path,
+            actor,
+            run_uid,
+            rewritten_of(op, path, detail),
+            removed_of(op, path, actor, detail),
+        )
         for ts, op, path, actor, run_uid, detail in rows
     )
 
@@ -514,6 +583,9 @@ __all__ = [
     "OP_MOVE",
     "FAILED_PREFIX",
     "INTENT_PREFIX",
+    "DOWNLOAD_DETAIL",
+    "INDEX_ONLY_DETAIL",
+    "JUNK_FILE_LABEL",
     "NOTHING_DESTROYED_PREFIX",
     "PARTIAL_PREFIX",
     "UNKNOWN_PREFIX",

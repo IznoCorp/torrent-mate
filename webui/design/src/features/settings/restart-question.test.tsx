@@ -83,9 +83,9 @@ describe("the question asked before a restart", () => {
 
     expect(net.asked).toEqual(["/api/v1/config/restart-web"]);
     const lines = said.split("\n").slice(1);
-    expect(lines[0]).toMatch(/^! « .+ » est en cours : le redémarrage l'arrête, et l'opération ne reprend pas/); // french-ok: the rendered copy
+    expect(lines[0]).toMatch(/^! « .+ » est en cours : le redémarrage l'arrête, et l'opération ne reprend pas/); // french-ok: the rendered copy
     expect(lines[0]).not.toContain("library-index");
-    expect(lines[1]).toMatch(/2 fois est en cours : .+ reprend /); // french-ok: the rendered copy
+    expect(lines[1]).toMatch(/2 fois est en cours : .+ reprend /); // french-ok: the rendered copy
     expect(lines).toHaveLength(2);
   });
 

@@ -57,7 +57,7 @@ def _series(series_id: int) -> dict[str, Any]:
 def _episodes(series_id: int, season: int) -> dict[str, Any]:
     """One aired episode of *season*."""
     episode = {"id": series_id * 100 + 1, "number": 1, "seasonNumber": season, "name": "Pilot", "aired": "2020-01-06"}
-    return _answer({"episodes": [episode], "links": {"next": None}})
+    return {**_answer({"episodes": [episode]}), "links": {"next": None}}
 
 
 def _route(path: str, params: dict[str, object] | None = None) -> dict[str, Any]:

@@ -21,13 +21,14 @@ import { settingIdentifier } from "./catalog";
 import { dropRefusal } from "./refusal-toast";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
-import { settingLabel, unitOf } from "../../features/settings/labels";
+import { settingLabel, unitOf, valueWord } from "../../features/settings/labels";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import {
   fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listMove, listRemove, panelField, structureEntry, structureLine,
 } from "./variants";
 import { settingInWords } from "../../lib/setting-words";
-import { ruleNote } from "../../ui/variants";
+import { ScheduleField } from "./schedule-field";
+import { formControl, ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
 
 // The kind this file adds to the panel's block map. Declared here, beside what
@@ -233,6 +234,28 @@ function FieldBlock({
   }
 
   const empty = v === null || v === undefined || v === "";
+  // KEYED BY THE SETTING, for the reason the input below is.
+  if (setting.type === "schedule")
+    return <ScheduleField key={id} id={id} label={settingLabel(setting)} held={empty ? "" : String(v)}
+      fallback={setting.fallback} onKeyDown={(event) => onEnter(event, "[data-commitsetting]")} />;
+
+  // A VALUE AMONG FEW IS CHOSEN, never typed: « nimporte » was taken for a category and « zzz » for a codec (preprod
+  // reading, 2026-12-27). One the file holds and the catalogue does not know stays drawn, as the file writes it.
+  if (setting.type === "text" && setting.choices !== undefined) {
+    const held = empty ? "" : String(v);
+    const offered = setting.choices.includes(held) ? setting.choices : [held, ...setting.choices];
+    return (
+      <div className={panelField()} data-part="field">
+        <select key={id} className={formControl()} data-part="field/input" data-field={id} defaultValue={held}
+          aria-label={settingLabel(setting)} onChange={dropRefusal}>
+          {offered.map((one) => (
+            <option key={one} value={one}>{one === "" ? t("settings.field.undefinedPlaceholder") : String(valueWord(setting.key, one))}</option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+
   const mono = setting.type === "path";
   const numeric = setting.type === "number";
   const unit = unitOf(setting);
@@ -271,8 +294,6 @@ function FieldBlock({
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
         <span className={fieldUnit({ sentence: true })}>{t("settings.field.durationFormat")}</span>
-      ) : setting.type === "schedule" ? (
-        <span className={fieldUnit()}>{t("settings.field.scheduleFormat")}</span>
       ) : null}
     </div>
   );

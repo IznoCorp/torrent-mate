@@ -252,17 +252,18 @@ export function offCatalogueBySeason(held: SeasonsAnswer | undefined): Record<st
  * engine's own matrix. A series nobody follows has no follow to ask it of, and
  * keeps the figures `seasonsHeld` crosses from its seasons read.
  *
- * THE CACHE IS KEYED BY THE TITLE a surface holds the follow under; the READ
- * is addressed by the follow's own key (K3-G1), crossed at the door.
+ * THE CACHE IS KEYED BY THE FOLLOW'S OWN KEY under the title a surface holds it by: two follows may share one.
+ * Asked with no key, its queryKey is every follow's of that title — what an invalidation names.
  *
  * @param title The follow, as the surface holds it.
+ * @param followKey The follow's key (K3-G1), where the surface holds it; crossed from the title otherwise.
  * @returns The query's key and function.
  */
-export function completenessQuery(title: string) {
+export function completenessQuery(title: string, followKey: string | null = null) {
   return {
-    queryKey: ["/api/v1/acquisition/followed", title, "completeness"] as const,
+    queryKey: ["/api/v1/acquisition/followed", title, "completeness", ...(followKey === null ? [] : [followKey])] as const,
     queryFn: async (): Promise<FollowCompleteness> => {
-      const key = await followKeyOfTitle(title);
+      const key = followKey ?? await followKeyOfTitle(title);
       if (key === null) throw new Error(`no provider identity names ${title}`);
       return read<FollowCompleteness>(`/api/v1/acquisition/followed/${followSegment(key)}/completeness`);
     },

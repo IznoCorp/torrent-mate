@@ -122,17 +122,20 @@ export const UNKNOWN_FRACTION = "—";
 
 /**
  * A series' « held/aired » fraction. A film has none; a series whose catalogue
- * is unknown says « — » rather than a figure it does not have.
+ * is unknown says « — » rather than a figure it does not have, and one only
+ * announced says nothing: its own word already says that nothing aired.
  *
  * @param follow The follow.
- * @returns The fraction, « — », or null for a film.
+ * @returns The fraction, « — », or null for a film and for an announced series that holds nothing.
  */
 export function followFraction(follow: FollowSubject): string | null {
   if (follow.kind === "movie") return null;
   // A TOTAL NOBODY HAS — unknown, or zero (nothing aired) — IS NO DENOMINATOR: what is held is said alone, in words,
   // and a medium that holds nothing says nothing (row 628).
   if (follow.aired == null || follow.aired === 0) {
-    return (follow.owned ?? 0) > 0 ? heldOverTotal(follow.owned ?? 0, null) : UNKNOWN_FRACTION;
+    if ((follow.owned ?? 0) > 0) return heldOverTotal(follow.owned ?? 0, null);
+    // STILL TO COME WHATEVER ITS STATUS: paused, or being checked after a pause, its first episode is as far ahead.
+    return follow.status === "announced" || follow.nextAirDate != null ? null : UNKNOWN_FRACTION;
   }
   return heldOverTotal(follow.owned ?? 0, follow.aired);
 }

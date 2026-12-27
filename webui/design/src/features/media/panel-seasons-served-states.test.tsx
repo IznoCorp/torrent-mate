@@ -10,7 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import "../../i18n";
-import { completenessQuery, type FollowCompleteness } from "../../lib/season-rows";
+import { completenessQuery, seasonsQuery, type FollowCompleteness } from "../../lib/season-rows";
+import { mediaSheetQuery } from "../../lib/media-sheet";
 import { queueKey } from "../../lib/queue";
 import { rendererFor } from "../../ui/panel/contract";
 
@@ -52,7 +53,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     expect(render).not.toBeNull();
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
-    client.setQueryData(completenessQuery(TITLE).queryKey, COMPLETENESS);
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, COMPLETENESS);
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
@@ -76,7 +77,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     const render = rendererFor("saisons");
     const client = new QueryClient();
     client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
-    client.setQueryData(completenessQuery(TITLE).queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, { ...COMPLETENESS, seasons: [COMPLETENESS.seasons[1]] });
     const html = renderToStaticMarkup(
       createElement(
         QueryClientProvider,
@@ -90,5 +91,26 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
     );
     expect(html).not.toContain(i18next.t("screens.media.episodeState.pending"));
     expect(html).toContain(i18next.t("screens.media.episodeState.unverified"));
+  });
+});
+
+// ITS PROVIDER LISTS ITS EPISODES NOW, which no search of ours ran for: one season asked once must not paint them all
+// « en cours », nor offer each of them.
+describe("the panel of a show neither held nor followed", () => {
+  it("lists its episodes, claims none is on its way, and offers no season", async () => {
+    await import("./panel-seasons");
+    const client = new QueryClient();
+    client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
+    client.setQueryData(mediaSheetQuery("tvdb", "77041", "show").queryKey, { owned: false, episodes: {} } as never);
+    client.setQueryData(seasonsQuery("tvdb", "77041", "show").queryKey, { seasons: [], owned: {}, aired: { 1: 2 }, tally: null, heldAired: {}, missing: {} } as never);
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
+      type: "saisons",
+      follow: { title: TITLE, status: "acquiring", kind: "show", ids: { tvdb: 77041 } },
+      seasons: [[1, 2, 0]],
+    })));
+    const cells = [...html.matchAll(/data-part="episode"[^>]*data-state="([^"]*)"/g)].map((match) => match[1]);
+    expect(cells).toEqual(["unverified", "unverified"]);
+    expect(html).not.toContain("data-grab-season");
+    expect(html).toContain(`2 ${i18next.t("screens.media.episodesShort")}`);
   });
 });

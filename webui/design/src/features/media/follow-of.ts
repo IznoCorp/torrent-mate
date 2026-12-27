@@ -6,6 +6,7 @@
 // provider's (« The Rookie : Le Flic de Los Angeles »): compared by title, the sheet
 // found no follow and said « inactif » for an active one (row 409, D10). The address
 // the sheet answers names a provider id, and the follow carries the same ids.
+import { differentMedia } from "../../lib/held-identity";
 import { followedAs } from "../../lib/titles";
 import type { Follow } from "./sheet-fields";
 
@@ -38,7 +39,8 @@ function sameIdentity(left: Follow["ids"], right: Follow["ids"]): boolean {
 
 /**
  * The follow a medium is followed by: the one carrying its provider identity, else
- * the one its title names (`followedAs`, B-676).
+ * the one its title names (`followedAs`, B-676) — never one a provider numbers apart
+ * from the medium: two media may share a title.
  *
  * @param follows The follows the stores hold.
  * @param title The sheet's title.
@@ -48,8 +50,9 @@ function sameIdentity(left: Follow["ids"], right: Follow["ids"]): boolean {
 export function followOf(follows: readonly Follow[], title: string, ids: Follow["ids"]): Follow | undefined {
   const byIdentity = follows.find((follow) => sameIdentity(follow.ids, ids));
   if (byIdentity !== undefined) return byIdentity;
-  const named = followedAs(follows.map((follow) => follow.title), title);
-  return named === undefined ? undefined : follows.find((follow) => follow.title === named);
+  const possible = follows.filter((follow) => !differentMedia({ ids: follow.ids }, { ids }));
+  const named = followedAs(possible.map((follow) => follow.title), title);
+  return named === undefined ? undefined : possible.find((follow) => follow.title === named);
 }
 
 /**

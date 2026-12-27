@@ -204,7 +204,7 @@ def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory
 def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
     v1_client: ClientFactory, paused: bool, code: str
 ) -> None:
-    """A paused follow, or one holding no ask that waits on a search: refused by its own code, never « en file »."""
+    """A paused follow, or one holding no ask that waits on a search: refused by its own code, never queued."""
     client = v1_client()
     _follow(client)
     if paused:
@@ -215,6 +215,28 @@ def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
 
     assert (response.status_code, response.json().get("code")) == (409, code)
     assert response.json()["params"] == {"followedId": SILO_KEY}
+    assert _jobs(client, JobKind.SEARCH) == []
+
+
+def test_a_search_of_a_film_not_out_is_a_409_and_queues_nothing(v1_client: ClientFactory) -> None:
+    """A film announced for 2099 has no release to find: refused by its own code, never queued."""
+    client = v1_client()
+    asked = {"title": "Avatar 5", "kind": "movie", "year": 2099, "provider": "tmdb", "providerId": 393209}
+    assert client.post("/acquisition/followed", json=asked).status_code == 200
+    store = _services(client).acquisition.triggers._open_store()
+    try:
+        (row,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=393209), kind="movie")
+        store.wanted.add(
+            WantedItem(
+                media_ref=row.media_ref, kind="movie", status="pending", enqueued_at=1_700_000_000, followed_id=row.id
+            )
+        )
+    finally:
+        store.close()
+
+    response = client.post("/acquisition/followed/tmdb:393209/search")
+
+    assert (response.status_code, response.json().get("code")) == (409, "follow.not_released")
     assert _jobs(client, JobKind.SEARCH) == []
 
 

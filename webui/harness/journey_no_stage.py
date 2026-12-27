@@ -43,7 +43,7 @@ ARRIVAL_CEILING = 5000
 SHEET = """() => {
   const sheet = document.querySelector('#sheet[data-open] #sheetin');
   if (!sheet) return null;
-  const text = (node) => node.textContent.replace(/\\s+/g, ' ').trim();
+  const text = (node) => node.textContent.replace(/[ \\n\\t]+/g, ' ').trim();
   return {
     title: sheet.querySelector('[data-part="sheet/title"]')?.textContent.trim() ?? '',
     notes: [...sheet.querySelectorAll('p')].map(text),

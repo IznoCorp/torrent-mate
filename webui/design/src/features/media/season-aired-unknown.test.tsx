@@ -46,7 +46,7 @@ async function sheetText(aired: number | null): Promise<string> {
       }),
     ),
   );
-  return html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  return html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ");
 }
 
 describe("the media sheet's season whose aired count is unknown", () => {

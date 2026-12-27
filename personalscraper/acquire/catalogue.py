@@ -277,7 +277,7 @@ class CatalogueStore:
             "WHERE provider = ? AND provider_id = ? ORDER BY season, episode",
             key,
         ).fetchall()
-        return [CatalogueEpisode(int(r[0]), int(r[1]), _to_date(r[2]), r[3]) for r in rows]
+        return [CatalogueEpisode(int(r[0]), int(r[1]), air_date_of(r[2]), r[3]) for r in rows]
 
     def due(
         self,
@@ -336,7 +336,7 @@ def _is_ended(status: str | None) -> bool:
     return status is not None and status.strip().lower() in _ENDED_STATUSES
 
 
-def _to_date(raw: str | None) -> date | None:
+def air_date_of(raw: str | None) -> date | None:
     """Parse a stored or provider ISO date; ``None`` for empty or malformed."""
     if not raw:
         return None
@@ -615,6 +615,6 @@ def _fetch_show(client: TvCatalogueClient, provider_id: str) -> tuple[str | None
         for info in client.get_episodes(provider_id, season):
             episodes.setdefault(
                 (season, info.episode_number),
-                CatalogueEpisode(season, info.episode_number, _to_date(info.air_date), info.title or None),
+                CatalogueEpisode(season, info.episode_number, air_date_of(info.air_date), info.title or None),
             )
     return details.series_status, [episodes[k] for k in sorted(episodes)]

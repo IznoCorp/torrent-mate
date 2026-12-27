@@ -13,10 +13,10 @@ import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
-import { identityTarget } from "../../lib/held-identity";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
 import { nothingSought } from "../../lib/follow-outcome";
+import { today } from "../../lib/clock";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -38,6 +38,23 @@ function forAll(follow: { requesters?: readonly unknown[] }): string {
 // found again by the title, which two media share.
 const onJourney = (facts: FollowFacts, journeyId: string | null = facts.journeyId) => ({ [JOURNEY_ID]: carriedId(journeyId) });
 const onFollow = (facts: FollowFacts) => ({ [FOLLOW_KEY]: carriedId(facts.followKey) });
+
+// How far ahead of its date a film may still be searched by hand, as the server accepts it (`SEARCH_LEAD_DAYS`).
+const SEARCH_LEAD_MS = 30 * 86_400_000;
+
+/**
+ * Whether no release of a film can exist yet: announced with no date, or out in more than a month.
+ *
+ * WHAT A TRACKER ANSWERS THEN IS ANOTHER FILM — « Avatar 5 », announced for 2031, took « Avatar » of 2009 — and the
+ * server refuses the search (`follow.not_released`): neither the search nor the choice of a release is offered.
+ *
+ * @param follow The follow, with the release date still ahead where one is served.
+ * @returns True when nothing can be searched yet.
+ */
+function noReleaseYet(follow: { releaseDate?: string | null; releaseUndated?: boolean }): boolean {
+  if (follow.releaseUndated === true) return true;
+  return follow.releaseDate != null && Date.parse(follow.releaseDate) - Date.parse(today()) > SEARCH_LEAD_MS;
+}
 
 // The status of a follow whose grab is running.
 const BEING_ACQUIRED = "acquiring";
@@ -144,7 +161,8 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   // A FOLLOW THAT WANTS NOTHING HAS NOTHING TO SEARCH: the search the server queues for it runs idle and says so
   // to nobody. It leads to its sheet, or its journey, below.
-  if (facts.isFollowed && idOffered(facts.followKey) && !nothingSought(follow.status))
+  // NOR HAS A FILM NO RELEASE CAN EXIST OF YET.
+  if (facts.isFollowed && idOffered(facts.followKey) && !nothingSought(follow.status) && !noReleaseYet(follow))
     return {
       text: say(follow.status === "to_grab" ? "takeNow" : "searchNow"),
       icone: icons.play, ton: "primary",
@@ -156,7 +174,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   if (facts.hasSheet)
     return {
       text: say("seeSheet"), icone: icons.eye, ton: "primary",
-      target: { mediasheet: follow.title },
+      target: { mediasheet: follow.title, ...facts.sheetTarget },
     };
   // AN UNIDENTIFIED RELEASE HAS NO SHEET, and this is the branch it keeps: a
   // FOLLOW without one is refused at its creation now (B-366), but a queued
@@ -184,10 +202,11 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
  */
 export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   const { follow, isFilm } = facts;
-  const beingAcquired = facts.isFollowed || facts.incomplete || facts.toTake;
   // WHAT IS BEING LOOKED FOR, which a follow alone does not say: a series up to date or ended wants no release,
-  // and the releases screen can only answer it with an empty list.
-  const sought = (facts.isFollowed && !nothingSought(follow.status)) || facts.incomplete || facts.toTake;
+  // and the releases screen can only answer it with an empty list. A SERIES THE LIBRARY HOLDS WITH HOLES AND NOBODY
+  // FOLLOWS HAS NO SEARCH RUNNING either: the screen said « rien n'est en cours d'acquisition pour ce titre ».
+  const sought = !noReleaseYet(follow)
+    && ((facts.isFollowed && (!nothingSought(follow.status) || facts.incomplete)) || facts.toTake);
   const lead = primaryAction(facts);
   // THE COST LIMIT THAT REFUSED THEM, alone or beside the profile: neither setting lets a release through without the
   // other then, so the panel offers both.
@@ -224,7 +243,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // owned and whole.
     facts.hasSheet && lead?.target?.mediasheet === undefined
       && (facts.closure !== null || facts.plexMatch || facts.tunnelError || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
-      ? { text: say("seeSheet"), icone: icons.eye, target: { mediasheet: follow.title } }
+      ? { text: say("seeSheet"), icone: icons.eye, target: { mediasheet: follow.title, ...facts.sheetTarget } }
       : null,
     // « Voir le parcours » is guarded exactly as « Voir la fiche » is, and for
     // the same reason: it is omitted only when it is ALREADY the primary
@@ -246,11 +265,13 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     limitDoor != null && lead?.target?.["open-setting"] === undefined
       ? { text: limitDoor.label, icone: icons.sort, target: { "open-setting": limitDoor.setting } }
       : null,
-    beingAcquired && !facts.toProfile
+    // A PROFILE IS A FOLLOW'S: without one the screen can only say « Média non suivi ».
+    facts.isFollowed && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }
       : null,
-    facts.inLibrary
-      ? { text: say("rescrape"), icone: icons.refresh, target: { rescrape: follow.title, ...identityTarget(follow.ids, follow.kind) } }
+    // BY ITS IDENTITY, and not offered without one: a title names no medium to re-scrape.
+    facts.inLibrary && facts.hasSheet
+      ? { text: say("rescrape"), icone: icons.refresh, target: { rescrape: follow.title, ...facts.sheetTarget } }
       : null,
     // Pausing or dropping a follow requires a follow. An incomplete series in
     // the library is not one: nothing is watching it, so there is nothing to

@@ -50,7 +50,7 @@ function fileRow(files: FilesRead): string {
 
 /** A files read that has landed. */
 const landed = (videos: { name: string; sizeBytes: number }[]): FilesRead =>
-  ({ isPending: false, isError: false, data: { videos, sideFiles: 4, sideBytes: 335, unread: 0 } }) as unknown as FilesRead;
+  ({ isPending: false, isError: false, data: { videos, trailerFiles: 0, trailerBytes: 0, sideFiles: 4, sideBytes: 335, unread: 0 } }) as unknown as FilesRead;
 
 describe("a film's « Fichier » row", () => {
   it("states the name the library holds, never one composed from the title", () => {
@@ -76,7 +76,7 @@ describe("a film's « Fichier » row", () => {
   });
 
   it("says the file is unread when the folder could not be measured", () => {
-    const shown = fileRow({ isPending: false, isError: false, data: { videos: [], sideFiles: 0, sideBytes: 0, unread: 1 } } as unknown as FilesRead);
+    const shown = fileRow({ isPending: false, isError: false, data: { videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 1 } } as unknown as FilesRead);
     expect(shown).toBe(fr.screens.media.unread);
   });
 });

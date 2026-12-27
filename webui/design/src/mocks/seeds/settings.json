@@ -193,103 +193,316 @@
         "file": "categories",
         "key": "anime_rule.maps_to",
         "type": "text",
-        "raw": "anime"
+        "raw": "anime",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "anime_rule.applies_to",
         "type": "text",
-        "raw": "tv"
+        "raw": "tv",
+        "choices": [
+          "movie",
+          "tv",
+          "both"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_movies.16",
         "type": "text",
-        "raw": "movies_animation"
+        "raw": "movies_animation",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_movies.99",
         "type": "text",
-        "raw": "movies_documentary"
+        "raw": "movies_documentary",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_tv.16",
         "type": "text",
-        "raw": "tv_shows_animation"
+        "raw": "tv_shows_animation",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_tv.99",
         "type": "text",
-        "raw": "tv_shows_documentary"
+        "raw": "tv_shows_documentary",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_tv.10764",
         "type": "text",
-        "raw": "tv_programs"
+        "raw": "tv_programs",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_tv.10767",
         "type": "text",
-        "raw": "tv_programs"
+        "raw": "tv_programs",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tmdb_tv.10763",
         "type": "text",
-        "raw": "tv_programs"
+        "raw": "tv_programs",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tvdb.27",
         "type": "text",
-        "raw": "anime"
+        "raw": "anime",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tvdb.17",
         "type": "text",
-        "raw": "tv_shows_animation"
+        "raw": "tv_shows_animation",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tvdb.3",
         "type": "text",
-        "raw": "tv_shows_documentary"
+        "raw": "tv_shows_documentary",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tvdb.8",
         "type": "text",
-        "raw": "tv_programs"
+        "raw": "tv_programs",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tvdb.10",
         "type": "text",
-        "raw": "tv_programs"
+        "raw": "tv_programs",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.tvdb.11",
         "type": "text",
-        "raw": "tv_programs"
+        "raw": "tv_programs",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.default_movies_category",
         "type": "text",
-        "raw": "movies"
+        "raw": "movies",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       },
       {
         "file": "categories",
         "key": "genre_mapping.default_tv_category",
         "type": "text",
-        "raw": "tv_shows"
+        "raw": "tv_shows",
+        "choices": [
+          "movies",
+          "movies_animation",
+          "movies_documentary",
+          "tv_shows",
+          "tv_shows_animation",
+          "tv_shows_documentary",
+          "anime",
+          "tv_programs",
+          "standup",
+          "theater",
+          "audiobooks"
+        ]
       }
     ]
   },
@@ -352,7 +565,17 @@
         "file": "encoding",
         "key": "library.video.preferred_codec",
         "type": "text",
-        "raw": "hevc"
+        "raw": "hevc",
+        "choices": [
+          "hevc",
+          "av1",
+          "h264",
+          "vp9",
+          "vp8",
+          "vc1",
+          "mpeg4",
+          "mpeg2"
+        ]
       },
       {
         "file": "encoding",
@@ -360,6 +583,16 @@
         "type": "list",
         "raw": [
           "av1"
+        ],
+        "choices": [
+          "hevc",
+          "av1",
+          "h264",
+          "vp9",
+          "vp8",
+          "vc1",
+          "mpeg4",
+          "mpeg2"
         ]
       },
       {
@@ -369,27 +602,45 @@
         "raw": [
           "mpeg2",
           "mpeg4"
+        ],
+        "choices": [
+          "hevc",
+          "av1",
+          "h264",
+          "vp9",
+          "vp8",
+          "vc1",
+          "mpeg4",
+          "mpeg2"
         ]
       },
       {
         "file": "encoding",
         "key": "library.video.preferred_resolution",
         "type": "text",
-        "raw": "1080p"
+        "raw": "1080p",
+        "choices": [
+          "2160p",
+          "1080p",
+          "720p",
+          "480p"
+        ]
       },
       {
         "file": "encoding",
         "key": "library.video.max_size_movie_gb",
         "type": "number",
         "raw": 4,
-        "precision": 1
+        "precision": 1,
+        "exclusiveMinimum": 0
       },
       {
         "file": "encoding",
         "key": "library.video.max_size_episode_gb",
         "type": "number",
         "raw": 2,
-        "precision": 1
+        "precision": 1,
+        "exclusiveMinimum": 0
       },
       {
         "file": "encoding",
@@ -1184,7 +1435,8 @@
         "file": "schedules",
         "key": "schedules.jobs.index-full.cron",
         "type": "schedule",
-        "raw": "0 1 * * 1"
+        "raw": "0 1 * * 1",
+        "fallback": "0 1 * * 1"
       },
       {
         "file": "schedules",
@@ -1196,7 +1448,8 @@
         "file": "schedules",
         "key": "schedules.jobs.index-enrich.cron",
         "type": "schedule",
-        "raw": "30 4 * * 0"
+        "raw": "30 4 * * 0",
+        "fallback": "30 4 * * 0"
       },
       {
         "file": "schedules",
@@ -1208,7 +1461,8 @@
         "file": "schedules",
         "key": "schedules.jobs.backfill-ids.cron",
         "type": "schedule",
-        "raw": "0 5 * * 0"
+        "raw": "0 5 * * 0",
+        "fallback": "0 5 * * 0"
       },
       {
         "file": "schedules",
@@ -1220,7 +1474,8 @@
         "file": "schedules",
         "key": "schedules.jobs.suggestions-refresh.cron",
         "type": "schedule",
-        "raw": "30 5 * * *"
+        "raw": "30 5 * * *",
+        "fallback": "30 5 * * *"
       },
       {
         "file": "schedules",
@@ -1232,7 +1487,8 @@
         "file": "schedules",
         "key": "schedules.jobs.follow-detect.cron",
         "type": "schedule",
-        "raw": "0 3 * * *"
+        "raw": "0 3 * * *",
+        "fallback": "0 3 * * *"
       },
       {
         "file": "schedules",
@@ -1244,7 +1500,8 @@
         "file": "schedules",
         "key": "schedules.jobs.search.cron",
         "type": "schedule",
-        "raw": "10 3,15 * * *"
+        "raw": "10 3,15 * * *",
+        "fallback": "10 3,15 * * *"
       },
       {
         "file": "schedules",
@@ -1256,7 +1513,8 @@
         "file": "schedules",
         "key": "schedules.jobs.grab.cron",
         "type": "schedule",
-        "raw": "20 3,15 * * *"
+        "raw": "20 3,15 * * *",
+        "fallback": "20 3,15 * * *"
       },
       {
         "file": "schedules",
@@ -1268,7 +1526,8 @@
         "file": "schedules",
         "key": "schedules.jobs.health-check.cron",
         "type": "schedule",
-        "raw": "15 * * * *"
+        "raw": "15 * * * *",
+        "fallback": "15 * * * *"
       },
       {
         "file": "schedules",
@@ -1280,7 +1539,8 @@
         "file": "schedules",
         "key": "schedules.jobs.seed-sweep.cron",
         "type": "schedule",
-        "raw": "45 * * * *"
+        "raw": "45 * * * *",
+        "fallback": "45 * * * *"
       },
       {
         "file": "schedules",
@@ -1292,7 +1552,8 @@
         "file": "schedules",
         "key": "schedules.jobs.seed-purge.cron",
         "type": "schedule",
-        "raw": "0 2 * * *"
+        "raw": "0 2 * * *",
+        "fallback": "0 2 * * *"
       },
       {
         "file": "schedules",
@@ -1304,7 +1565,8 @@
         "file": "schedules",
         "key": "schedules.jobs.library-catalogue-refresh.cron",
         "type": "schedule",
-        "raw": "0 6 * * *"
+        "raw": "0 6 * * *",
+        "fallback": "0 6 * * *"
       },
       {
         "file": "schedules",
@@ -1316,7 +1578,8 @@
         "file": "schedules",
         "key": "schedules.jobs.cross-seed-sweep.cron",
         "type": "schedule",
-        "raw": "25 * * * *"
+        "raw": "25 * * * *",
+        "fallback": "25 * * * *"
       }
     ]
   }

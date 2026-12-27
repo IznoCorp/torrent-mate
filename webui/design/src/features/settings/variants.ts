@@ -128,21 +128,41 @@ export const fieldUnit = cva("fieldunit text-3 text-muted-foreground", {
   defaultVariants: { sentence: false },
 });
 
+/** One of a schedule's controls: its name over it, each a finger high. */
+export const scheduleControl = cva(
+  "flex flex-col gap-2 text-3 text-muted-foreground [&>select]:min-h-[44px] [&>input]:min-h-[44px]",
+);
+
+/** What the schedule in the field means, in words: the sentence that says what « Valider » will take. */
+export const scheduleMeaning = cva("m-0 text-4 font-semibold text-foreground");
+
 /** The label of a field that has no input of its own. */
 export const fieldLabel = cva("fieldlabel text-4 text-muted-foreground");
 
 /** One entry of a list field. */
 export const listItem = cva(
-  "litem flex items-center gap-4 py-4 px-6 rounded-3 border border-border bg-background text-4 " +
-    "[&_span]:flex-1 [&_span]:min-w-0 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap",
+  // THE CONTROLS BESIDE IT ARE A FINGER WIDE, so the value WRAPS in what they leave: cut, a folder's path or a
+  // release word showed its first letters alone (§ 12).
+  "litem flex items-center pl-6 pr-2 rounded-3 border border-border bg-background text-4 " +
+    "[&_span]:flex-1 [&_span]:min-w-0 [&_span]:py-4 [&_span]:[overflow-wrap:anywhere]",
 );
 
-/** The control that removes one. */
-export const listRemove = cva("lremove flex-none [border:0] bg-transparent text-muted-foreground p-1 flex");
+/**
+ * The control that removes one: 44 px for the finger.
+ *
+ * IT SIZES ITS OWN ICON, as `listMove` does. The size was a rule of the base layer naming one class, and the arrows,
+ * built beside it without a rule of their own, came out 4 px wide: an `<svg>` with no size takes what the flex box
+ * leaves it (rehearsal, 2026-12-27: « Monter » and « Descendre » were there and invisible).
+ */
+export const listRemove = cva(
+  "lremove flex-none grid place-items-center w-[44px] h-[44px] [border:0] bg-transparent text-muted-foreground " +
+    "[&>svg]:w-[16px] [&>svg]:h-[16px]",
+);
 
-/** The control that moves one a place up or down; dimmed at the end it cannot pass. */
+/** The control that moves one a place up or down, 44 px for the finger; dimmed at the end it cannot pass. */
 export const listMove = cva(
-  "lmove flex-none [border:0] bg-transparent text-muted-foreground p-1 flex disabled:opacity-30",
+  "lmove flex-none grid place-items-center w-[44px] h-[44px] [border:0] bg-transparent text-foreground " +
+    "disabled:opacity-30 [&>svg]:w-[18px] [&>svg]:h-[18px]",
 );
 
 /** One entry of a structure, read-only: its keys and values. */
@@ -192,9 +212,12 @@ export const saveBarNotice = cva("basis-full min-w-0");
  * in line with its text and off the row's lower edge.
  */
 export const rankingCriterion = cva(
-  "[&>input]:ml-5 [&>input]:mb-4 desk:[&>input]:ml-0 desk:[&>input]:mb-0 " +
+  "[&>label]:ml-5 [&>label]:mb-4 desk:[&>label]:ml-0 desk:[&>label]:mb-0 " +
     "desk:flex desk:items-center desk:gap-x-4 desk:pr-5 desk:[&>.fw]:flex-1 desk:[&>.fw]:min-w-0",
 );
+
+/** A criterion's weight: its label, then its box, on one line. */
+export const weightField = cva("inline-flex items-center gap-4 text-3 text-muted-foreground");
 
 /** « Relire le classement »: the conflict's way out, at a finger's height. */
 export const readAgainAction = cva("min-h-[44px]");

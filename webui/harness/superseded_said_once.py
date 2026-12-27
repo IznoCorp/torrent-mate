@@ -73,7 +73,7 @@ BADGE = """() => {
 ACTIONS = """() => [...document.querySelectorAll('#sheet[data-open] [data-part="sheet/action"]')]
   .map(action => action.textContent.trim())"""
 JOURNEY_LINES = """() => [...document.querySelectorAll('#sheet[data-open] [data-part="key-value"]')]
-  .map(row => row.textContent.replace(/\\s+/g, ' ').trim())"""
+  .map(row => row.textContent.replace(/[ \\n\\t]+/g, ' ').trim())"""
 # The Torrents tab, asked for as a page's dials are: the downloads read again.
 TO_TORRENTS = """() => {
   window.__queries?.removeQueries({queryKey: ['/api/v1/acquisition/downloads']});

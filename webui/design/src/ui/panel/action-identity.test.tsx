@@ -70,3 +70,28 @@ describe("a panel's action that keeps the focus", () => {
     expect(buttonOf(COMMIT).props.onMouseDown).toBeUndefined();
   });
 });
+
+// Rehearsal of 2026-12-27: a role's right whose name took two lines was centred, and its « non détenu » broke in two.
+describe("a panel's action with a mention at its far end", () => {
+  /** The children of the button an action draws. */
+  function childrenOf(action: Action): ReactElement<{ className?: string; children?: unknown }>[] {
+    const block = rendererFor("actions")!({ type: "actions", actions: [action] } as never) as ReactElement<{ block: unknown }>;
+    const drawn = (block.type as (props: { block: unknown }) => ReactElement<{ children: ReactElement[] }>)(block.props);
+    const [child] = drawn.props.children;
+    const button = (child.type as (props: unknown) => ReactElement<{ children: never[] }>)(child.props);
+    return button.props.children.filter(Boolean);
+  }
+
+  it("starts its words at the left, and keeps the mention on one line", () => {
+    const [words, mention] = childrenOf({ text: "a long right", mention: "not held" });
+
+    expect(words.props.className).toContain("text-left");
+    expect(words.props.children).toBe("a long right");
+    expect(mention.props.className).toContain("whitespace-nowrap");
+    expect(mention.props.className).toContain("flex-none");
+  });
+
+  it("leaves a mention beside the words to the button's centring", () => {
+    expect(childrenOf({ text: "act", mention: "soon", mentionBeside: true })[0]).toBe("act");
+  });
+});

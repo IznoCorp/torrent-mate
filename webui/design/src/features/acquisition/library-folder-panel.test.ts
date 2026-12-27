@@ -14,7 +14,7 @@ import i18next from "../../lib/unit-words";
 import type { QueueCard } from "../../lib/engine-queue";
 import { holderFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { queueKey, stagingKey } from "../../lib/queue";
-import { membershipQuery } from "../../lib/membership";
+import { membershipByRefQuery, membershipQuery } from "../../lib/membership";
 import { followsQuery, incompleteShowsQuery } from "./queries";
 
 const client = vi.hoisted(() => ({ value: undefined as unknown }));
@@ -60,6 +60,7 @@ function cacheWith(rows: { title: string; ids: null | Record<string, string> }[]
   held.setQueryData(stagingKey(""), { stuck: [], moving: [], settled });
   held.setQueryData(followsQuery().queryKey, []);
   held.setQueryData(membershipQuery(FOLDER).queryKey, { inLibrary: true, kind: "show" });
+  held.setQueryData(membershipByRefQuery({ provider: "tvdb", providerId: "7" }).queryKey, { inLibrary: true, kind: "show" });
   held.setQueryData(incompleteShowsQuery.queryKey, []);
   held.setQueryData(["/api/v1/library/items", "", "all", "", false], { pages: [{ items: rows }] });
   client.value = held;

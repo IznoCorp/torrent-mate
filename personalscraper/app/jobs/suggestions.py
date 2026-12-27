@@ -11,13 +11,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from personalscraper.acquire.library_synopses import SynopsisClient, complete_synopses
+from personalscraper.acquire.library_synopses import SynopsisClient, complete_synopses, lacks_synopses
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.suggestions_refresh import (
     DEFAULT_MAX_DETAILS,
     DEFAULT_MAX_SEEDS,
     CardReader,
     Recommender,
+    SheetTitleReader,
     refresh_suggestions,
 )
 from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
@@ -94,6 +95,7 @@ def run(
                 max_seeds=max_seeds,
                 force=force,
                 cards=_card_reader(app_context.provider_registry),
+                show_titles=_show_titles(app_context.provider_registry),
                 max_details=max_details,
             )
             synopses_stored, synopses_remaining = complete_synopses(
@@ -126,6 +128,32 @@ def run(
     return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
 
 
+def lacks_first_fill(config: Config) -> bool:
+    """Say whether the library's lists still wait for this job: a medium held has no synopsis asked for yet.
+
+    After a first deployment, or a change of the metadata language, the lists read English until the job's next
+    boundary. The scheduler asks this once after its start (``Scheduler``'s ``first_fills``).
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        ``True`` when a run would ask for one; ``False`` where a store's path is not configured.
+
+    Raises:
+        IndexUnavailable: The library index cannot be read.
+        sqlite3.Error: ``acquire.db`` cannot be read.
+    """
+    if config.acquire.db_path is None or config.indexer.db_path is None:
+        return False
+    return lacks_synopses(
+        Path(config.acquire.db_path),
+        held_titles(LibraryIndex(Path(config.indexer.db_path))),
+        language=config.scraper.language,
+        now=int(time.time()),
+    )
+
+
 def _card_reader(registry: ProviderRegistry) -> CardReader | None:
     """Return the client a card's title and poster are read from: the registry's TMDB (rows 941, 942).
 
@@ -140,6 +168,22 @@ def _card_reader(registry: ProviderRegistry) -> CardReader | None:
     except UnknownProviderError:
         return None
     return cast("CardReader", tmdb) if callable(getattr(tmdb, "get_title_card", None)) else None
+
+
+def _show_titles(registry: ProviderRegistry) -> SheetTitleReader | None:
+    """Return the client a suggested show's title is read from, as its sheet reads it: the registry's TVDB.
+
+    Args:
+        registry: The provider registry.
+
+    Returns:
+        The TVDB client; ``None`` when TVDB is not built (no key), and the cards keep TMDB's title.
+    """
+    try:
+        tvdb = registry.get("tvdb")
+    except UnknownProviderError:
+        return None
+    return cast("SheetTitleReader", tvdb) if callable(getattr(tvdb, "get_series", None)) else None
 
 
 def _synopsis_clients(registry: ProviderRegistry) -> dict[str, SynopsisClient]:

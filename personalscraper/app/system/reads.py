@@ -22,13 +22,13 @@ import socket
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.history.run_reader import RunHistoryIndex, RunHistoryReader
@@ -56,7 +56,13 @@ from personalscraper.dispatch.crash_recovery import (
     stage_medium_name,
 )
 from personalscraper.dispatch.disk_scanner import get_disk_status
-from personalscraper.indexer.destructive_journal import RewrittenKind, read_page
+from personalscraper.indexer.destructive_journal import (
+    OP_DELETE,
+    JournalEntry,
+    RewrittenKind,
+    read_page,
+    rewritten_kind,
+)
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex, LibraryReader, ScanRecord
 from personalscraper.lock import is_dispatch_disk_lock_held
 from personalscraper.logger import get_logger
@@ -395,6 +401,33 @@ class Locks:
     sweep: TmpOrphanSweep
 
 
+#: What a deletion of the journal removed: a download with its torrent, a folder or a file of the library, the
+#: index's record of a medium or its second record, or something the pipeline works on outside the library.
+RemovedThing = Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work"]
+
+
+def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing | None:
+    """Name what a line of the journal says was removed.
+
+    Args:
+        entry: The line.
+        disks: The library's disks.
+
+    Returns:
+        The thing; ``None`` for a line that is no deletion.
+    """
+    if entry.op != OP_DELETE:
+        return None
+    if entry.removed is not None and entry.removed != "file":
+        return entry.removed
+    path = Path(entry.path)
+    if not any(path.is_relative_to(disk) for disk in disks):
+        return "work"
+    # A folder's name may hold a dot: only the extensions a medium's folder holds make a file of it.
+    is_file = entry.removed == "file" or rewritten_kind(path) != "other"
+    return "library-file" if is_file else "library-folder"
+
+
 @dataclass(frozen=True)
 class JournalRow:
     """One entry of the journal of deletions.
@@ -408,6 +441,7 @@ class JournalRow:
         actor: What did it, as a code, without the account that asked.
         run_uid: The run it belongs to.
         rewritten: What a refresh wrote over its previous copy; ``None`` when its row does not say.
+        removed: What a deletion removed; ``None`` for another operation.
     """
 
     at: float
@@ -418,6 +452,7 @@ class JournalRow:
     actor: str
     run_uid: str | None
     rewritten: tuple[RewrittenKind, ...] | None = None
+    removed: RemovedThing | None = None
 
 
 @dataclass(frozen=True)
@@ -1139,6 +1174,7 @@ class SystemReads:
             titles = reader.titles_of_paths(paths)
             kinds = reader.kinds_of_paths(paths)
             gone = reader.tombstoned_media((entry.path, entry.ts) for entry in entries)
+        disks = [disk.path for disk in self._config.disks]
         rows = tuple(
             JournalRow(
                 at=entry.ts,
@@ -1149,6 +1185,7 @@ class SystemReads:
                 actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
                 rewritten=entry.rewritten,
+                removed=_removed_thing(entry, disks),
             )
             for entry in entries
         )

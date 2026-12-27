@@ -370,8 +370,29 @@
         "3": "the month",
         "4": "the day of the week"
       },
+      "schedule": {
+        "kind": "Frequency",
+        "kinds": {
+          "hours": "At a regular interval",
+          "day": "Every day",
+          "week": "Every week",
+          "code": "Cron code (advanced)"
+        },
+        "every": "Interval",
+        "everyHours_one": "every hour",
+        "everyHours_other": "every {{count}} hours",
+        "from": "Starting at",
+        "at": "Time",
+        "weekday": "Day",
+        "code": "Cron code",
+        "meaning": "Runs {{words}}.",
+        "unread": "This code does not give a run yet.",
+        "unset": "No time chosen: the job keeps its default schedule.",
+        "unsetDefault": "No time chosen: the job keeps its default schedule, {{words}}."
+      },
       "notAChoice": "“{{value}}” is not a name this list takes. Possible names: {{choices}}. Nothing was added.",
-      "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured."
+      "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured.",
+      "notAnOption": "“{{value}}” is not a value this setting takes. Possible values: {{choices}}. Nothing was kept."
     },
     "topics": {
       "rangement": {
@@ -461,7 +482,7 @@
       "library.subtitles.required_languages": "The required subtitles, as ISO codes; their absence is an error.",
       "library.encoding_rules": "Encoding rules for particular media, animation for instance.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
-      "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF (French audio, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH and FRENCH included), VOSTFR (French subtitles), VO (original version).",
+      "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF, French track (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH); VOSTFR, French subtitles; VO, original version.",
       "acquire.max_release_size_gb": "No heavier release is taken, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 15 GB is 13.97 GiB, the unit sizes are shown in. Empty: no limit.",
       "acquire.freeleech_only_trackers": "On these trackers, only a release the tracker states freeleech is taken, by the engine and by hand. If the tracker says nothing, the release is refused. Write the tracker's name as the configuration holds it, c411 for instance. Empty: no tracker is limited.",
       "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
@@ -559,6 +580,11 @@
           "audio": "audio file",
           "app": "app",
           "other": "other"
+        },
+        "applies_to": {
+          "movie": "Films",
+          "tv": "Series",
+          "both": "Films and series"
         }
       }
     }
@@ -630,7 +656,7 @@
       "floorGuidance": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio is above the floor by a margin: whichever comes first. The exact ratio that frees it is said on each torrent's panel.",
       "floorGuidanceFigure": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio reaches {{ratio}} (the floor plus the margin): whichever comes first.",
       "timeOnlyGuidance": "On this tracker, seed time alone frees a torrent: no ratio frees it earlier.",
-      "policyUnset": "No policy set for this tracker.",
+      "policyUnset": "No seeding time is set for this tracker: TorrentMate cannot say when a torrent is released there.",
       "policyErrorSubject": "this tracker's policy",
       "seeTorrents": "See the torrents",
       "disabledByOperator": "Disabled",
@@ -959,6 +985,7 @@
       "acquisitionToHandle": "to handle",
       "seeRequest": "See the request",
       "acquisitionInFlight": "in progress",
+      "acquisitionTakenInstead": "downloaded: {{taken}}, another film",
       "releaseFreeleech": "Freeleech at grab",
       "releaseFreeleechYes": "yes, stated by the tracker",
       "releaseFreeleechNo": "no",
@@ -1111,7 +1138,7 @@
       "save": "Save",
       "saving": "Saving…",
       "audioOptions": {
-        "VF": "French track (VF, VFF, VFQ, TRUEFRENCH)",
+        "VF": "French track (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH)",
         "VOSTFR": "French subtitles",
         "VO": "Original version"
       },
@@ -1202,8 +1229,13 @@
         "associate": "Link",
         "added": "✓ Added",
         "followed": "✓ Followed",
-        "associated": "✓ Linked"
+        "associated": "✓ Linked",
+        "adding": "Adding…",
+        "following": "Following…",
+        "addKept": "Add waiting to be sent",
+        "followKept": "Follow waiting to be sent"
       },
+      "alreadyRequested": "Already requested",
       "alreadyFollowed": "Already followed",
       "idChoice_one": "The {{prov}} ID “{{typed}}” names a single title: check it is the right one.",
       "idChoice_other": "The {{prov}} ID “{{typed}}” names {{count}} titles: choose the right one.",
@@ -1243,6 +1275,9 @@
       "notMedia": "This is not a title",
       "note2Title": "Leaving as is does not mean ignoring.",
       "note2Body": "It means “later”: the folder stays on the machine, set aside, folded at the end of “To handle” — out of its count, never forgotten. You pick it up from there whenever you want.",
+      "settledHere": "This folder is already settled: it is no longer waiting for an answer.",
+      "settledCorrect": "The medium is reached through its sheet: that is where its identity is corrected.",
+      "settledSheet": "See the sheet",
       "settledHeading": "Recently settled",
       "settledHint": "What has already been decided, so you do not answer twice — and so you can find what you chose.",
       "reason": {
@@ -1806,11 +1841,11 @@
       "incompleteSubNoYearOne": "{{count}} episode missing",
       "incompleteSubNoYearMany": "{{count}} episodes missing",
       "incompleteChip": "Incomplete",
-      "recentTitle": "Seen by the index for the first time",
-      "recentNoteLead": "Honest wording.",
+      "recentTitle": "Recently added",
+      "recentNoteLead": "Date added.",
       "recentNoteMiddle": " The database does not know the date a title arrived on disk, only the one on which ",
       "recentNoteEmphasis": "the index first saw the title",
-      "recentNoteEnd": ". That is therefore what the page says — §13: no state shown is a silent approximation.",
+      "recentNoteEnd": ": the titles are ordered by it, the last added first.",
       "select": "Select",
       "mediaNoteLead": "Entirely new page.",
       "mediaNoteMiddle": " No route listed what you own: the sheet ",
@@ -1830,9 +1865,8 @@
       "emptySearchDot": ".",
       "emptySearchBody": "The search ignores case and accents.",
       "emptySearchNarrow": " The category filter may be too narrow — try “All”.",
-      "emptySearchElsewhereLead": "This title may not be yours: ",
-      "emptySearchElsewhereAction": "add it",
-      "emptySearchElsewhereEnd": " from Acquisition.",
+      "emptySearchElsewhereLead": "This title may not be in your library.",
+      "emptySearchElsewhereAction": "Search for it to add it",
       "emptyCategoryLead": "No title in {{category}}.",
       "emptyCategoryFallback": "this view",
       "categoryNamed": "“{{label}}”",
@@ -2379,7 +2413,9 @@
           "enabling": "Turning on…",
           "failed": "Turning on did not go through: try again in a moment."
         },
-        "refused": "“{{type}}” was not changed: the server refused the request."
+        "refused": "“{{type}}” was not changed: the server refused the request.",
+        "turnedOn": "“{{type}}”: notification turned on.",
+        "turnedOff": "“{{type}}”: notification turned off."
       },
       "addressSub": "your sign-in identifier",
       "signIn": "Sign-in",
@@ -2628,6 +2664,14 @@
         "instance": {
           "forbidden_write": "This instance forbids running it, for every account."
         }
+      },
+      "removed": {
+        "download": "download deleted with its torrent, the library lost nothing",
+        "library-folder": "folder deleted from the library",
+        "library-file": "file deleted from the library",
+        "index": "record removed from the index, its folder was already gone",
+        "index-duplicate": "duplicate record removed from the index, no file deleted",
+        "work": "working file deleted, outside the library"
       }
     },
     "settings": {
@@ -2743,6 +2787,7 @@
       "reasonPasswordReset": "Your password was changed by an administrator: sign in with the new one.",
       "reasonSignOutUnconfirmed": "Sign-out not confirmed: the server did not answer. Your session may still be open.",
       "plex": "Sign in with Plex",
+      "plexConnecting": "Signing in with Plex…",
       "plexUnreachable": "Plex is not answering: sign in with a password.",
       "showPassword": "Show password",
       "usePassword": "Use a password",
@@ -2823,7 +2868,7 @@
       "roleCreate": {
         "done": "Role “{{name}}” created.",
         "title": "New role",
-        "lead": "A role carries a name and the rights it gives every account that holds it. Nothing is created before « Create the role ».",
+        "lead": "A role carries a name and the rights it gives every account that holds it. Nothing is created before « Create the role ».",
         "rights": "Its rights",
         "act": "Create the role",
         "refused": "The role’s creation was refused."
@@ -2852,7 +2897,7 @@
       "roleDelete": {
         "act": "Delete the role",
         "deleting": "Deleting…",
-        "heading": "Delete the role « {{name}} »?",
+        "heading": "Delete the role « {{name}} »?",
         "body": "No account holds it and no new account starts on it. The deletion is final.",
         "confirm": "Delete",
         "cancel": "Cancel",
@@ -3069,6 +3114,7 @@
     },
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
+      "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -3304,6 +3350,7 @@
   },
   "settingValue": {
     "undefined": "not set",
+    "defaultSchedule": "default schedule",
     "none": "none",
     "entries_one": "{{count}} entry",
     "entries_other": "{{count}} entries",
@@ -3311,7 +3358,19 @@
     "everyHourAtMinute": "every hour, at minute {{minute}}",
     "everyDayAt": "every day at {{time}}",
     "onDayAt": "on {{day}} at {{time}}",
-    "atTimes": "at {{first}} and {{last}}",
+    "atTime": "at {{time}}",
+    "andLast": "{{first}} and {{last}}",
+    "everyMinute": "every minute",
+    "everyMinutes": "every {{minutes}} minutes",
+    "atMinutes": "at minutes {{minutes}} of every hour",
+    "everyHoursFrom": "every {{hours}} hours, starting at {{time}}",
+    "duringHours": "{{often}}, during hours {{hours}}",
+    "onMonthDay": "on day {{days}} of the month",
+    "onMonthDays": "on days {{days}} of the month",
+    "onWeekday": "on {{days}}",
+    "onWeekdays": "on {{days}}",
+    "eitherDay": "{{first}} or {{second}}",
+    "inMonths": "in {{months}}",
     "days": {
       "0": "Sunday",
       "1": "Monday",
@@ -3333,7 +3392,9 @@
       "d_other": "{{count}} days",
       "w_one": "{{count}} week",
       "w_other": "{{count}} weeks"
-    }
+    },
+    "firstOfMonth": "1",
+    "defaultScheduleNamed": "default schedule ({{words}})"
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
@@ -3400,6 +3461,10 @@
     "railExpand": "Expand the menu",
     "appearanceGroup": "Appearance",
     "appearanceLabel": "Theme",
+    "followRemoved": "This medium is no longer followed: its follow was removed. To follow it again, add it from Acquisition.",
+    "followEndedHeld": "This medium is no longer followed: your library holds it.",
+    "followEndedAsked": "This medium is no longer followed, but its request still stands in Acquisition.",
+    "followEnded": "This medium is no longer followed.",
     "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",
@@ -3447,6 +3512,10 @@
         "killed": "Interrupted before the end.",
         "paused": "Paused.",
         "wroteNothing": "The command wrote nothing.",
+        "loggedErrors_one": "{{count}} error reported during the run",
+        "loggedErrors_other": "{{count}} errors reported during the run",
+        "rawLog_one": "{{count}} alert in the technical log",
+        "rawLog_other": "{{count}} alerts in the technical log",
         "seeRun": "See the run",
         "neverRan": "The command could not start: it left no run in the history.",
         "unreadable": "The command's run could not be read: try again in a moment.",
@@ -3664,11 +3733,12 @@
       "conflictToast": "Not saved — {{files}} changed on disk while you were editing it.",
       "restartToast": "A restart is needed for it to apply.",
       "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending.",
-      "namedIn": "{{settings}}, in {{file}}"
+      "namedIn": "{{settings}}, in {{file}}",
+      "rankingElsewhere": "The criteria and their weights are set on the “Release ranking” screen."
     },
     "sort": {
       "title": "Sort the library",
-      "note": "The sort is a preference, not a location: it stays on this device and does not enter the URL (A7).",
+      "note": "Your choice is kept on this device. The “Recent” tab always stays in order of addition.",
       "ways": {
         "recent": {
           "normal": "Recently added",
@@ -3725,6 +3795,9 @@
     "add": {
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
+      "ownedShow": "This series is already in your library. Following it searches for the missing episodes and the ones to come.",
+      "ownedShowFollowed": "This series is already in your library.",
+      "requested": "This film is already requested. Acquisition: {{standing}}.",
       "ownedFilm": "This film is already in your library.",
       "seeSheet": "See the sheet",
       "replace": "Replace…",
@@ -3842,9 +3915,9 @@
         "videoFiles": "Video files",
         "videoFilesValue": "{{files}} · {{size}}",
         "unread": "not measured",
-        "metadata": "Metadata (NFO, posters, fanart)",
-        "metadataValueOne": "{{count}} file",
-        "metadataValue": "{{count}} files",
+        "metadata": "Other files (NFO, posters, subtitles)",
+        "metadataValueOne": "{{count}} file · {{size}}",
+        "metadataValue": "{{count}} files · {{size}}",
         "libraryRows": "Library rows",
         "itemOne": "{{count}} item",
         "itemMany": "{{count}} items",
@@ -3885,11 +3958,16 @@
         "foldersGoing": "What would be deleted of “{{title}}”:",
         "leftHeading": "Deleted, except what is another title",
         "keptSeparator": " — ",
-        "keptText": "What is kept stays whole: its files, its library row and its Plex entry."
+        "keptText": "What is kept stays whole: its files, its library row and its Plex entry.",
+        "trailer": "Trailer",
+        "trailers": "Trailers",
+        "diskTotal": "Total deleted from the disks"
       },
       "deletedOne": "{{count}} title deleted.",
       "deletedMany": "{{count}} titles deleted.",
       "deleteRefused": "The deletion was refused: nothing was deleted.",
+      "deleteNothingWent": "Nothing was deleted.",
+      "deleteUnknown": "The server did not confirm the deletion: it is not known whether anything was deleted. Look at the library before trying again.",
       "deleteHeld": "The deletion will go as soon as the server answers.",
       "deleteReading": "Reading what would be deleted…",
       "deleteGoing": "Deletion of “{{title}}” taken: it is in progress.",
@@ -4080,8 +4158,8 @@
         "deleteFiles": "Also delete the downloaded files",
         "shared": "The same files are shared on {{trackers}}: that sharing ends too.",
         "obligation": "Obligation in progress on {{tracker}}.",
-        "obligationBody": " Removing it now closes it before it is fulfilled.",
-        "obligationReachedBody": " Deadline reached, check at the next reading: removing it now closes it without that check.",
+        "obligationBody": " Removing the torrent now closes it before it is fulfilled.",
+        "obligationReachedBody": " Deadline reached, check at the next reading: removing the torrent now closes it without that check.",
         "obligationUnwritten": "{{tracker}} seeding rules not set.",
         "obligationUnwrittenBody": " TorrentMate therefore does not know whether this torrent must still be shared. Removing it stops its sharing, without being able to say whether the obligation was fulfilled.",
         "confirm": "Remove",
@@ -4269,6 +4347,11 @@
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
     "deckSource": "Suggestions from {{provider}}.",
+    "about": {
+      "from": "These titles resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
+    },
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
     "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
@@ -4523,7 +4606,8 @@
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
       "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
-      "paused": "This follow is paused: no search was started. Resume it to search for it."
+      "paused": "This follow is paused: no search was started. Resume it to search for it.",
+      "not_released": "This film is not out yet: no release can exist, no search was started. It will be searched once it is out."
     },
     "replacement": {
       "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
@@ -5064,7 +5148,7 @@
       }
     },
     "identityCause": {
-      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
+      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
       "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
       "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
       "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",

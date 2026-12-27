@@ -16,13 +16,13 @@
 // THE SUBJECT IS ADDRESSED BY IDENTITY, never by title. A sheet is reachable at
 // `/media/:provider/:id` (DOIT-11) and twenty identities in this fixture are
 // carried by two title keys at once, so an operation keyed by title would ask
-// about whichever key happened to be matched first (B-088). The callers hold a
-// TITLE, so the crossing happens here, through the same reader
-// `history-bridge.ts` already crosses with.
+// about whichever key happened to be matched first (B-088). Each act carries its
+// medium's identity beside its verb (`identityTarget`), and one that carries
+// none asks nothing.
 //
 // THE ENGINE LOST A BRANCH BY IT (D5). The `data-rescrape` branch of
 // `engine/legacy.js@c0a5062ac` was deleted, not duplicated.
-import { asMediaKind, heldIdentity, mediaReadPath, providerAddress, type ProviderAddress } from "../../lib/held-identity";
+import { heldMedium, identityOn, mediaReadPath, type ProviderAddress } from "../../lib/held-identity";
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
@@ -65,11 +65,11 @@ type MediaRescrape = {
  * Args:
  *     client: The cache both surfaces read.
  *     title: The medium, as the surfaces know it — by title: the words said of it.
- *     carried: The provider identity the tapped act carried beside its verb. The medium is addressed by it; an
- *         act that carried none (the sheet's own button) is addressed by what the cache holds under the title.
+ *     identity: The provider identity the tapped act carried beside its verb, or null: a title names no medium.
+ *     control: The control tapped.
  */
 async function rescrapeMedia(
-  client: QueryClient, title: string, carried: ProviderAddress | null = null, control: Element | null = null,
+  client: QueryClient, title: string, identity: ProviderAddress | null, control: Element | null = null,
 ): Promise<void> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
@@ -77,8 +77,6 @@ async function rescrapeMedia(
   // provider identity has no sheet and no address, so there is nothing to ask
   // about. It is SAID — a verb that answered silence would be the defect this
   // file exists to end, wearing a different cause.
-  const held = carried === null ? heldIdentity(title.normalize("NFC")) : null;
-  const identity = carried ?? providerAddress(held?.ids, held?.kind);
   if (identity === null) {
     toast?.show({ message: say("rescrapeUnidentified", { title }) });
     return;
@@ -159,23 +157,16 @@ async function sayWhatItCameTo(runUid: string, title: string): Promise<void> {
  *     client: The cache the surfaces read.
  */
 export function installMediaVerbs(client: QueryClient): void {
-  // « Voir la fiche », from any list: the crossing resolves the identity the
-  // list holds and closes an open panel inside its own commit.
-  // A POSTER MAY CARRY ITS IDENTITY: a resolution candidate is in no read the
-  // cache holds under its title, and two candidates may share one title — so
-  // its poster names the provider and the identifier, and the sheet is
-  // addressed by them (B-578).
+  // « Voir la fiche » and every poster: THE SHEET OF THE IDENTITY THE ACT CARRIES, never of its title, which two
+  // media may share. The poster held of that very medium draws the first frame; an act that carries no identity
+  // has no sheet, and the door leads to the resolution (§ 11).
   registerVerb("mediasheet", (title, cell) => {
     if (!title) return;
-    const provider = cell?.getAttribute("data-provider");
-    const identifier = cell?.getAttribute("data-provider-id");
-    // THE KIND THE CARD WAS DRAWN WITH rides the poster as it rides the card (row 533).
-    const kind = asMediaKind(cell?.getAttribute("data-kind"));
-    if (!provider || !identifier) return screens.mediaSheet(title);
-    // THE CACHE LENDS THE POSTER of the first frame where it holds that very medium, never another's.
-    const held = heldIdentity(title);
-    const same = held !== null && String(held.ids[provider] ?? "") === identifier && (kind === null || held.kind === kind);
-    screens.mediaSheet(title, { title, poster: same ? held.poster : null, ids: { [provider]: identifier }, kind });
+    const address = identityOn(cell);
+    if (address === null) return screens.mediaSheet(title);
+    screens.mediaSheet(title, {
+      title, poster: heldMedium(address)?.poster ?? null, ids: { [address.provider]: address.id }, kind: address.kind ?? null,
+    });
   });
   // A season cell's episode: the feature says it, the frame places it.
   registerVerb("ep", (written, cell) => {
@@ -183,15 +174,7 @@ export function installMediaVerbs(client: QueryClient): void {
     const saying = episodeSaying(cell);
     if (saying) popover?.open(cell, saying);
   });
-  // THE ACT'S OWN IDENTITY FIRST: the follow panel's button names its medium's provider and identifier beside the
-  // verb, as a poster does, so two media of one title are never told apart by which the cache answers first.
-  registerVerb("rescrape", (title, cell) => {
-    const provider = cell?.getAttribute?.("data-provider");
-    const identifier = cell?.getAttribute?.("data-provider-id");
-    const kind = asMediaKind(cell?.getAttribute?.("data-kind"));
-    // HANDED BACK: « Re-scraper » is held until the server answered (`runVerb`).
-    return rescrapeMedia(client, title, provider && identifier
-      ? { provider, id: identifier, ...(kind === null ? {} : { kind }) }
-      : null, cell ?? null);
-  });
+  // BY THE ACT'S OWN IDENTITY, as a poster's: two media of one title are never told apart by which the cache
+  // answers first. HANDED BACK: « Re-scraper » is held until the server answered (`runVerb`).
+  registerVerb("rescrape", (title, cell) => rescrapeMedia(client, title, identityOn(cell), cell ?? null));
 }

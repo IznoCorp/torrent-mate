@@ -60,10 +60,10 @@ async def main():
     print("── season matrix ──")
     await pg.click('[data-acqtab="follows"]'); await pg.wait_for_timeout(520)
     # A card body addresses its panel; it no longer opens a sheet of its own.
-    await pg.click('[data-panel="media:American Dad!"]'); await pg.wait_for_timeout(500)
+    await pg.click('[data-part="card"]:has([data-mediasheet="American Dad!"]) [data-part="card/body"]'); await pg.wait_for_timeout(500)
     r=await pg.evaluate("""()=>{const s=document.querySelector('#sheet');
       const ss=[...s.querySelectorAll('[data-part="season"]')];
-      return {seasons:ss.length, order:ss.slice(0,3).map(x=>x.querySelector('summary').textContent.replace(/\\s+/g,' ').trim()),
+      return {seasons:ss.length, order:ss.slice(0,3).map(x=>x.querySelector('summary').textContent.replace(/[ \\n\\t]+/g,' ').trim()),
               allCollapsed:ss.every(x=>!x.open), legend:s.querySelectorAll('[data-part="legend"] span').length,
               cells:s.querySelectorAll('[data-part="episode"]').length};}""")
     print(" ", r)

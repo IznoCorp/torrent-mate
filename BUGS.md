@@ -40,17 +40,15 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- « Retirer de la liste » seen once to do nothing: the button dimmed under two taps 200 ms apart, no request left, the
-  panel stayed open (played on dev, 2026-12-26, right after another act and the panel opened; nine more tries removed
-  the follow). Not reproduced. What the code can do there: `lib/tap-guard.ts` refuses a tap while the panel slides, and
-  one at the place of an act less than a second old, and a refused tap still dims the button. No proof it was that.
-- « Voir la fiche » and a card's poster, on a follow, a suggestion, a card of the queue and a torrent, still name their
-  medium by its title alone: with two media of one title in the lists read, the sheet opened is the first one's. The
-  « + » screen's results carry their identifier and kind (`identityTarget`, `webui/design/src/lib/held-identity.ts`);
-  these do not. Code, 2026-12-27.
-- Retour from a sheet opened from a panel brings the panel back over a list drawn at its top: the « + » screen left 361 px
-  down came back at 0. `webui/design/src/app/scroll-restoration.ts` neither keeps nor restores an offset across a
-  panel's entry, even when the screen under it was left meanwhile. Seen in the harness, 2026-12-27.
+- A TVDB show of more than 500 episodes reads all its pages again for each season on a scrape and in the aired catalogue:
+  TVDB's translated list ignores the season asked. More calls than needed, no wrong data. A show of more than 3000
+  episodes says every season's airing unknown. Code, 2026-12-27.
+- An add made from a suggestion or a sheet, then looked for on « + » before the server has answered, can read « Déjà
+  suivi »: only the adds of the « + » screen itself are tracked while they are out. Code, 2026-12-27.
+- A folder deletion that stopped part-way reads « dossier supprimé de la médiathèque » in « Journal des modifications »: the
+  reader ignores the row's `partial:` detail. Code, 2026-12-27.
+- Two films of the very same title cannot be told apart by a release that states no year (« Mulan », « Superman »): the name
+  holds nothing more. Seen when the matcher was crossed with 614 library films, 2026-12-27.
 
 ## 5. Not defects: not built
 

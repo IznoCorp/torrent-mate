@@ -2557,7 +2557,7 @@
             }
           },
           "409": {
-            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.ambiguous` when two rows hold the key",
+            "description": "refused, nothing queued: `follow.paused` when the follow is paused in force (no pass takes its asks); `acquisition.nothing_sought` when none of its asks waits on a search (every one is offered, taken, done or abandoned, or it holds none); `follow.not_released` when it is a film no release can exist of yet (announced with no date, or out in more than a month); `follow.ambiguous` when two rows hold the key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9891,6 +9891,10 @@
             ],
             "description": "the release this acquisition follows — the name its torrent carries, a season's pack for a whole season's recovery, an episode's own for an episode; null until one is taken, and then no release is named. The engine holds it on the wanted row's grab and does not serve it on the card yet: demand SR4 (a journey per acquisition, with the release it followed)."
           },
+          "takenInstead": {
+            "type": "string",
+            "description": "what that release names, with its year, when it is another film than the one asked for (« Avatar (2009) » taken for « Avatar 5 »): the card says what was downloaded; left out when the release contradicts nothing"
+          },
           "releaseCost": {
             "$ref": "#/components/schemas/RatioCost",
             "description": "what taking that release added to the account's counted download, fixed at the grab; left out when no grab recorded it"
@@ -11154,6 +11158,22 @@
               ]
             },
             "description": "what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation"
+          },
+          "removed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "download",
+              "library-folder",
+              "library-file",
+              "index",
+              "index-duplicate",
+              "work",
+              null
+            ],
+            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation"
           }
         },
         "required": [
@@ -11384,7 +11404,11 @@
             "items": {
               "type": "string"
             },
-            "description": "the only values the items of this list may take, read from the files as they are now (the configured trackers' names for `acquire.freeleech_only_trackers`): the interface refuses another where it is typed, as the save would. Left out for a list that takes any value."
+            "description": "the only values the setting, or each item of a list, may take: the words its field closes (a category, a codec, a resolution) and the names another key holds as the files are now (the configured trackers' for `acquire.freeleech_only_trackers`, the added categories'). The interface offers them for a text and refuses another where a list's item is typed. Left out for a setting that takes any value."
+          },
+          "fallback": {
+            "type": "string",
+            "description": "the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting."
           }
         },
         "required": [
@@ -11562,7 +11586,7 @@
             "type": "integer"
           },
           "via": {
-            "$ref": "#/components/schemas/DecisionRoute"
+            "$ref": "#/components/schemas/DecisionOrigin"
           },
           "poster": {
             "type": [
@@ -12047,9 +12071,17 @@
             },
             "description": "its videos, sorted by name — an episode each for a show; a film's one is the name of its file"
           },
+          "trailerFiles": {
+            "type": "integer",
+            "description": "how many trailers its media folders hold"
+          },
+          "trailerBytes": {
+            "type": "integer",
+            "description": "their size together, in bytes"
+          },
           "sideFiles": {
             "type": "integer",
-            "description": "how many other files its media folders hold: metadata, artwork, subtitles, trailers, hidden files"
+            "description": "how many other files its media folders hold: metadata, artwork, subtitles, hidden files"
           },
           "sideBytes": {
             "type": "integer",
@@ -12063,6 +12095,8 @@
         "required": [
           "sideBytes",
           "sideFiles",
+          "trailerBytes",
+          "trailerFiles",
           "unread",
           "videos"
         ]
@@ -12359,6 +12393,15 @@
           "superseded"
         ],
         "description": "Where a decision has got to. The engine keys its French labels by these same tokens (`DECISION_STATE`, classified `interface` — the labels belong to the interface, the tokens to this contract)."
+      },
+      "DecisionOrigin": {
+        "type": "string",
+        "enum": [
+          "pick",
+          "search_override",
+          "auto_match"
+        ],
+        "description": "how a decision's choice was reached: one of a person's two routes (`DecisionRoute`), or the engine's own clean match, which nobody picked"
       },
       "DecisionRoute": {
         "type": "string",
@@ -16282,6 +16325,7 @@
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",
+          "follow.not_released",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

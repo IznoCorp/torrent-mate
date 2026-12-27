@@ -59,7 +59,7 @@ describe("the journey sheet over a download whose replacement is held back", () 
     const lines = linesOver(ladder(WITHHELD));
     const at = lines.indexOf(i18next.t("surfaces.ladder.rungs.downloading"));
     expect(lines[at + 1]).toMatch(/^Remplacement suspendu depuis le \d+\s\S+,\s\d{2}\sh\s\d{2}$/);
-    expect(lines[at + 2]).toMatch(/^Cause constatée le \d+\s\S+,\s\d{2}\sh\s\d{2} : le disque de téléchargement est plein$/);
+    expect(lines[at + 2]).toMatch(/^Cause constatée le \d+\s\S+,\s\d{2}\sh\s\d{2} : le disque de téléchargement est plein$/);
     expect(lines[at + 3]).toBe(i18next.t("surfaces.ladder.rungs.arrived"));
   });
 
@@ -68,7 +68,7 @@ describe("the journey sheet over a download whose replacement is held back", () 
   });
 });
 
-describe("the acquisition card in « En vol » over a download whose replacement is held back", () => {
+describe("the acquisition card in « En vol » over a download whose replacement is held back", () => {
   const card = (withheld: typeof WITHHELD | null) => mediumCardMarkup({
     title: "An Invented Title", ladder: ladder(withheld) as unknown as MediumCard["ladder"],
   });

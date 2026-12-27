@@ -53,7 +53,7 @@ const CLOSED_LADDER = KEYS.map((rung, index) => ({
 function wordsOf(card: Partial<MediumCard>): string {
   return mediumCardMarkup({ title: "Glass Harbour", ...card })
     .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/[ \n]+/g, " ");
 }
 
 /** The journey sheet's blocks, over one card of the queue and the stages its journey answers. */
@@ -153,7 +153,7 @@ describe("the sheet of a closed journey (row 866 (c))", () => {
     });
   });
 
-  it("reads every rung it will not reach « sans objet », the one it stopped on included, none « à venir »", () => {
+  it("reads every rung it will not reach « sans objet », the one it stopped on included, none « à venir »", () => {
     const blocks = sheetOf(
       { closure: { reason: "not_own", at: 1, winner: null } },
       CLOSED_LADDER,
@@ -168,7 +168,7 @@ describe("the sheet of a closed journey (row 866 (c))", () => {
     ).toHaveLength(KEYS.length - 4);
   });
 
-  it("reads the steps under « rangé » « sans objet » too, and drops the note about « à venir »", () => {
+  it("reads the steps under « rangé » « sans objet » too, and drops the note about « à venir »", () => {
     const steps = [
       { rung: "sorted", state: "pending", at: null },
       {
@@ -224,6 +224,13 @@ describe("a removed follow (row 866 (a))", () => {
     expect(texts).toContain(
       i18next.t("surfaces.card.requester.requestRemovedLine"),
     );
+  });
+
+  it.each(["followRemoved", "requestRemoved"])("a medium already filed is promised nothing (%s)", (via) => {
+    // FILED, its check in Plex still out: the sheet said the download « will still be filed » over a medium shelved.
+    const filed = KEYS.map((rung, index) => ({ rung, state: index < 7 ? "done" : "now", at: null }));
+    const texts = sheetOf({ requester: { name: "alex", via } }, filed).map((block) => block.text);
+    expect(texts).not.toContain(i18next.t(`surfaces.card.requester.${via}Line`));
   });
 
   it("a live follow, or a closed journey, says nothing of it", () => {

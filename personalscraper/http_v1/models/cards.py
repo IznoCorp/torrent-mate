@@ -406,6 +406,7 @@ class QueueCardModel(ContractModel):
         absorbed_by: The season's journey that carries it, if any.
         trigger: Who launched the acquisition, when known.
         release: The release it follows, once one is taken.
+        taken_instead: What that release names when it is another film than the one asked for; left out else.
         release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
         closure: The tunnel's closure, until the reader saw it.
         found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the
@@ -449,6 +450,7 @@ class QueueCardModel(ContractModel):
     absorbed_by: str | None = None
     trigger: _Trigger = None
     release: str | None = None
+    taken_instead: str | None = None
     release_cost: RatioCostModel | None = None
     closure: ClosureModel | None = None
     found_nothing: bool | None = None
@@ -512,6 +514,7 @@ class QueueCardModel(ContractModel):
             "pick_held": card.pick_held,
             "grab_failed": card.grab_failed,
             "release_date": card.release_date,
+            "taken_instead": card.taken_instead,
         }
         values.update({name: value for name, value in optional.items() if value is not None})
         if card.search_refusals is not None:

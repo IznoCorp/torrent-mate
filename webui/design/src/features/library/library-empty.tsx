@@ -2,7 +2,9 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useLibraryCategories } from "./queries";
 import { useUiState } from "../../lib/store-access";
-import { emptyNote } from "../../ui/variants";
+import { actionButton, emptyNote } from "../../ui/variants";
+import { useRights } from "../../lib/account";
+import { screens } from "../../lib/shell-doors";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 
 // The note stands in the list's own container: across all of it, never in the
@@ -16,6 +18,8 @@ export function EmptyLibrary(): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
   const { data: CATS = [] } = useLibraryCategories();
+  // OFFERED TO WHO MAY ASK FOR A MEDIUM, as the « ＋ » is (F65).
+  const mayAsk = useRights().holds("acquisition.request");
   const category = CATS.find((entry) => entry.id === state.libCat);
   // THE CATEGORY AS ITS PILL WRITES IT, quoted: lower-cased after « dans » it read « dans animation ».
   const filter = category && category.includes ? t("screens.library.categoryNamed", { label: category.label }) : null;
@@ -32,15 +36,23 @@ export function EmptyLibrary(): ReactElement {
         {t("screens.library.emptySearchBody")}
         {filter ? (
           t("screens.library.emptySearchNarrow")
-        ) : (
+        ) : mayAsk ? (
           <>
             <br />
             <br />
             {t("screens.library.emptySearchElsewhereLead")}
-            <b>{t("screens.library.emptySearchElsewhereAction")}</b>
-            {t("screens.library.emptySearchElsewhereEnd")}
+            {/* IT OPENS THE « + » SCREEN ON THE TEXT SEARCHED: drawn in bold, « ajoutez-le » looked like a link and
+                answered no tap. */}
+            <button
+              type="button"
+              className={`${actionButton({ kind: "panelAction" })} mt-5`}
+              data-part="empty-state/add"
+              onClick={() => screens.add((state.q as string).trim(), "follow")}
+            >
+              {t("screens.library.emptySearchElsewhereAction")}
+            </button>
           </>
-        )}
+        ) : null}
       </div>
     );
   }

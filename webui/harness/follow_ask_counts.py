@@ -54,17 +54,17 @@ FOLLOW_CARD = """(title) => {
   const heading = [...document.querySelectorAll('#view [data-part="card/title"]')]
     .find(one => one.textContent.trim() === title);
   const card = heading?.closest('[data-part="card"]') ?? heading?.parentElement?.parentElement;
-  return card ? card.textContent.replace(/\\s+/g, ' ').trim() : null;
+  return card ? card.textContent.replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 # The OPEN panel's own text, and nothing when no panel is open or the node read would hold the Suivis list: the card
 # behind the panel says the same line, so a read that reached it would pass without the panel's note.
 PANEL_TEXT = """() => {
   const node = document.querySelector('#sheetin');
   if (!node || node.closest('#view') || node.querySelector('#view')) return null;
-  return node.textContent.replace(/\\s+/g, ' ').trim();
+  return node.textContent.replace(/[ \\n\\t]+/g, ' ').trim();
 }"""
 SEASONS_TEXT = """() => [...document.querySelectorAll('[data-part="season"] summary, [data-part="season"] > :first-child')]
-  .map(node => node.textContent.replace(/\\s+/g, ' ').trim())"""
+  .map(node => node.textContent.replace(/[ \\n\\t]+/g, ' ').trim())"""
 
 
 async def go(page, journal, state):

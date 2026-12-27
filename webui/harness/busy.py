@@ -152,7 +152,7 @@ PRESS_THE_ACTION = """(verb)=>{
 # a subject chosen from the fixture alone can be one no row on this page shows.
 THE_MEDIUM_WITH_A_HOLE = """()=>{
   const drawn = [...document.querySelectorAll('[data-panel]')].map(
-    (one) => one.dataset.panel);
+    (one) => window.__panelNames(one));
   const reachable = (title) => drawn.some(
     (seen) => seen === title || seen.endsWith(":" + title));
   for (const follow of (window.__followActions?.all() || [])) {
@@ -188,8 +188,8 @@ PRESS_THE_ACTION_BY_PART = """(part)=>{
 # actually hit, which is a different question from « is the node in the tree ».
 AIM_AT_THE_ROW = """(title)=>{
   const row = [...document.querySelectorAll('[data-panel]')].find(
-    (one) => one.dataset.panel === title
-          || one.dataset.panel.endsWith(":" + title));
+    (one) => window.__panelNames(one) === title
+          || window.__panelNames(one).endsWith(":" + title));
   if (!row) return {found: false};
   const box = row.getBoundingClientRect();
   const x = box.left + box.width / 2;
@@ -287,7 +287,7 @@ async def main():
         # The follows list is long, and the row may stand below the fold: it is
         # scrolled to first, as a thumb would, and only then aimed at.
         await page.evaluate("""(title)=>[...document.querySelectorAll('[data-panel]')]
-          .find((one) => one.dataset.panel.endsWith(":" + title))
+          .find((one) => window.__panelNames(one).endsWith(":" + title))
           ?.scrollIntoView({ block: "center" })""", title)
         await page.wait_for_timeout(SETTLED)
         aim = await raise_by_finger(page, title)
@@ -333,7 +333,7 @@ async def main():
 
         drawn = await page.evaluate(
             """()=>[...document.querySelectorAll('[data-panel]')].map(
-                 (one) => one.dataset.panel)""")
+                 (one) => window.__panelNames(one))""")
         watched = next(
             (one for one in before["follows"]
              if one in drawn or any(seen.endswith(":" + one) for seen in drawn)),

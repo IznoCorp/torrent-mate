@@ -27,7 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.acquire.suggestions_refresh import DEFAULT_MIN_INTERVAL_S
 from personalscraper.acquire.suggestions_refresh import refresh_suggestions as _refresh
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
-from personalscraper.api.metadata._base import Recommendation, TitleCard
+from personalscraper.api.metadata._base import MediaDetails, Recommendation, TitleCard
 from personalscraper.api.metadata.registry import UnknownProviderError
 from personalscraper.api.metadata.trakt import TraktClient
 from personalscraper.api.transport._http import HttpTransport
@@ -126,6 +126,22 @@ class _Cards:
         if tmdb_id in self.unknown:
             raise ApiError(provider="tmdb", http_status=404, message="not found")
         return self.cards.get(tmdb_id, TitleCard(title=f"Localized {tmdb_id}"))
+
+
+class _Sheets:
+    """A fake TVDB: the title each show's sheet carries; a show it was not given fails as an outage."""
+
+    def __init__(self, titles: dict[int, str]) -> None:
+        """Hold the titles."""
+        self.titles = titles
+        self.calls: list[int] = []
+
+    def get_series(self, series_id: int) -> MediaDetails:
+        """Answer the show, or fail."""
+        self.calls.append(series_id)
+        if series_id not in self.titles:
+            raise ApiError(provider="tvdb", http_status=503, message="unavailable")
+        return MediaDetails(provider="tvdb", provider_id=str(series_id), title=self.titles[series_id], year=1957)
 
 
 class _FakeIndex:
@@ -1027,6 +1043,29 @@ class TestDetails:
         (row,) = _deck(store)
         assert (row.title, row.details_at) == ("Original 1", _NOW)
         assert len(cards.calls) == 1
+
+    def test_a_show_card_carries_the_title_of_the_sheet_it_opens(self, store: ConcreteAcquireStore) -> None:
+        """TVDB answers the sheet, so TVDB names the card; read once, though TMDB itself recommended the show."""
+        tvdb = _Sheets({71575: "Localized By TVDB"})
+        tmdb = _TmdbProvider({"5": [_tmdb_rec("10", "Leave It to Beaver")]}, ids={"10": {"tvdb": "71575"}})
+        index = _FakeIndex([_item("show", "Held", tmdb=5)])
+
+        for later in (0, 60):
+            refresh_suggestions(store, index, [tmdb], now=_NOW + later, max_seeds=10, cards=_Cards(), show_titles=tvdb)
+
+        assert [row.title for row in _deck(store)] == ["Localized By TVDB"]
+        assert tvdb.calls == [71575]
+
+    def test_tvdb_failing_leaves_the_card_to_the_next_run(self, store: ConcreteAcquireStore) -> None:
+        """An outage names nothing: the card keeps its title and is taken again."""
+        tvdb = _Sheets({})
+        tmdb = _TmdbProvider({"5": [_tmdb_rec("10", "Served")]}, ids={"10": {"tvdb": "71575"}})
+        index = _FakeIndex([_item("show", "Held", tmdb=5)])
+
+        report = refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10, cards=_Cards(), show_titles=tvdb)
+
+        assert report.details_remaining == 1
+        assert [(row.title, row.details_at) for row in _deck(store)] == [("Served", None)]
 
     def test_answered_without_a_poster_is_not_asked_again(self, store: ConcreteAcquireStore) -> None:
         """A card TMDB has no poster for is answered: the mark, not the poster, says « done »."""

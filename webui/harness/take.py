@@ -154,7 +154,8 @@ async def main():
         # its tap closes the panel and opens the release screen for THAT title,
         # at its address — read after the screen has had time to open, never
         # by timing the opening itself.
-        await page.evaluate("()=>window.__go('followsheet-gaps')")
+        # A FOLLOWED TITLE STILL SOUGHT: a series nobody follows is searched by nobody, and its panel offers no release.
+        await page.evaluate("()=>{window.__go('acq-now-loaded'); window.__panel.produce('media', 'Silo');}")
         await page.wait_for_timeout(SETTLED)
         chase = await page.evaluate(
             """()=>{const one = document.querySelector('#sheet [data-releases]');
