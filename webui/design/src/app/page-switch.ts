@@ -85,6 +85,10 @@ export const walk = {
      Armed AFTER the traversal is issued, never before, so a traversal that
      threw leaves no continuation waiting to fire on somebody else's unwind. */
   afterUnwind: null as null | (() => boolean),
+  /* SAYS THE ENTRY JUST LANDED ON IS STEPPED OFF AT ONCE, its page never shown: the scroll of both pages stands.
+     `scroll-restoration.ts` fills it at the boot; a field and not an import, so that what asks before leaving does
+     not evaluate the browser's history. */
+  passOverEntry: (): void => undefined,
   /* WHETHER A NAMED STATE IS BEING BUILT — the harness's drive, and only it.
      `driven` says no history is written, and Retour and the arrival raise it
      too; this one says the closes and pages written are no reader's moves

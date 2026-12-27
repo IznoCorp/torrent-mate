@@ -72,6 +72,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.events import DownloadRates
@@ -485,9 +486,11 @@ class Supervisor:
         Returns:
             The supervisor.
         """
+        from personalscraper.app.jobs.suggestions import lacks_first_fill  # noqa: PLC0415 — a job body, loaded late
         from personalscraper.app.schedulers.scheduler import LiveSchedules, Scheduler  # noqa: PLC0415
         from personalscraper.app.tunnels.arrivals import ArrivalWatch  # noqa: PLC0415 — the tunnels load here only
         from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source
+        from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415
 
         arrivals = ArrivalWatch.for_environment(
             config,
@@ -501,6 +504,8 @@ class Supervisor:
             system_actor=services.credentials.system_actor,
             schedules=LiveSchedules(resolve_config_path(), config.schedules),
             environment=current_environment(),
+            # The library's lists read English until the job has run once: a first deployment asks it at its start.
+            first_fills={JobId.SUGGESTIONS_REFRESH: partial(lacks_first_fill, config)},
         )
         return cls(
             store=services.app_store,

@@ -3,6 +3,7 @@
 // Its own file because it is its own subject: nothing else in the shell reads
 // or writes a scroll offset, and nothing here knows what a route or a panel is.
 import { history } from "./history-bridge";
+import { walk } from "./page-switch";
 
 /* ── SCROLL FOLLOWS THE HISTORY ENTRY ─────────────────────────────────────
    A screen opened OVER another one replaces it by UNMOUNTING it: the
@@ -52,9 +53,8 @@ let pageKey: string | null = null;
 // THE PAGE EACH LAYER WAS OPENED OVER, by the layer's entry: a return that lands
 // on the layer's entry lands on that page, whose content is drawn again.
 const layerPages = new Map<string, string | null>();
-// The entry `holdLeavingOffset` has just written for. The history write that
-// follows it must not overwrite that position with the top the verb has
-// scrolled to since.
+// The entry whose stored position stands: `holdLeavingOffset` has just written it, or `passOverEntry` says that its
+// page was never drawn. The history write that follows must not overwrite that position with what the port shows.
 let heldKey: string | null = null;
 
 /**
@@ -190,6 +190,21 @@ export function holdLeavingOffset(): void {
 }
 
 /**
+ * Says that the entry just landed on is stepped off at once, without its page being shown.
+ *
+ * A RETOUR THE UNSAVED CHANGES HOLD lands on the page below and steps forward again: the page drawn never changed.
+ * Without this, the offset of the page kept was stored as the one of the page below, which came back there once the
+ * reader had left at last; and the restoration of the page below scrolled the page kept.
+ *
+ * Called as `walk.passOverEntry`, after this module has heard of the landing (it subscribes before the ladder) and
+ * before the step forward.
+ */
+function passOverEntry(): void {
+  heldKey = pageKey;
+  restoreToken += 1;
+}
+
+/**
  * Starts remembering and restoring the scroll offset per history entry.
  *
  * Called once from the boot. It subscribes for the document's lifetime — there
@@ -199,6 +214,7 @@ export function holdLeavingOffset(): void {
 export function installScrollRestoration(): void {
   const bootKey = entryKey(history.location.state);
   pageKey = isLayer(history.location.state) ? null : bootKey;
+  walk.passOverEntry = passOverEntry;
   history.subscribe(({ action, location }) => {
     const nextKey = entryKey(location.state);
     const returning = action.type === "BACK" || action.type === "FORWARD" || action.type === "GO";

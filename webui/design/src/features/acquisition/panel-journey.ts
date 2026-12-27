@@ -137,13 +137,16 @@ const REMOVED_LINE: Readonly<Record<string, string>> = {
  * THE DOWNLOAD IS STILL FILED: a completed torrent opens its tunnel whatever its follow
  * (`app/tunnels/arrivals.py` `_torrent_tunnel`). A closed journey says its closure instead, and a download the
  * triage leaves alone (seeding only, or not this instance's) is NOT filed: its sheet says the triage's reason, and
- * « il sera tout de même rangé » would contradict it.
+ * « il sera tout de même rangé » would contradict it. A medium ALREADY FILED is promised nothing either.
  *
  * @param own The sheet's card, if any.
- * @returns The line, or undefined where nobody's asking was removed, the journey is closed, or the triage leaves it.
+ * @param stages The rungs the journey's read answered.
+ * @returns The line, or undefined where nobody's asking was removed, the journey is closed, the triage leaves it, or
+ *     the medium is in the library.
  */
-function removedLine(own: QueueCard | undefined): string | undefined {
+function removedLine(own: QueueCard | undefined, stages: readonly Stage[]): string | undefined {
   if (own === undefined || own.closure != null || leftByTheTriage(own)) return undefined;
+  if ([...stages, ...(own.ladder ?? [])].some((stage) => stage.rung === "shelved" && stage.state === "done")) return undefined;
   const vias = new Set([own.requester?.via, ...(own.requesters ?? []).map((one) => one.via)]);
   const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
   return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
@@ -379,6 +382,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       };
   // A CLOSED JOURNEY RUNS NOTHING AGAIN (a closure that reopens opens a new one): what it did not reach will not come.
   const closed = own?.closure != null;
+  const removed = removedLine(own, stages);
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -400,7 +404,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.subtitlesAccepted === true
         ? [{ type: "note" as const, text: translate("panels.follow.subtitlesAccepted") }] : []),
       // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
-      ...(removedLine(own) === undefined ? [] : [{ type: "note" as const, text: removedLine(own) as string }]),
+      ...(removed === undefined ? [] : [{ type: "note" as const, text: removed }]),
       // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE SAYS WHY, in its card's own sentence: the waiting rung below
       // reads « en attente », and this line says of what.
       ...(own === undefined || triageWait(own) === null ? []

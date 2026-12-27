@@ -14,7 +14,9 @@ import { baseTitle } from "../../lib/titles";
 import { followVerbs, sayFollowed } from "./follow-verbs";
 import { followActions } from "./queries";
 import { followedAlready } from "./followed-already";
-import { identifying, markAdded, forgetAdded } from "./add-visit";
+import { onceHeldSent } from "../../lib/query-client";
+import { sayWriteHeld } from "../../lib/say-write-failure";
+import { forgetAsking, identifying, isAsking, isKept, markAdded, markAsking, markKept } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { carriedMedium, resolveMedium } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
@@ -93,8 +95,7 @@ function identityOf(result: SearchResult): Identity | undefined {
 }
 
 /**
- * Follows a result, marking it added before the layer answers and taking the
- * mark back if the layer refuses.
+ * Follows a result: its row says the ask is out from the tap, and « added » once the server took it.
  *
  * Args:
  *     result: The result to follow.
@@ -103,20 +104,24 @@ function identityOf(result: SearchResult): Identity | undefined {
  *     When the layer has answered.
  */
 function followResult(result: SearchResult): Promise<void> {
-  // The screen stays open and redraws itself from this same store bump,
-  // with the result marked added and, once it is the first, the footer.
-  //
-  // AND THE MARK IS TAKEN BACK IF THE LAYER REFUSES. It is written here, before
-  // anything is known, which is what the optimistic list beside it does; what
-  // was missing is the other half — a row left wearing « ✓ Suivi » over a
-  // create the layer rejected, which is a claim the interface has no right to
-  // make. The act answers whether it stood, and the visit learns from it.
-  markAdded(result);
+  // The screen stays open and redraws itself from these store bumps: « en cours » at the tap, then the check
+  // and the footer's count at the answer. MARKED ADDED BEFORE IT, the row wore « ✓ Ajouté » and the footer said
+  // « 1 média ajouté » over a create the server could still refuse. One the outbox keeps is not counted either.
+  markAsking(result);
   store.touch();
   return followVerbs.follow(result.title, result.kind, result.ids)
-    .then((stood) => {
-      if (stood) return;
-      forgetAdded(result);
+    .then((outcome) => {
+      // NOT ON A SCREEN OPENED SINCE FOR A FOLDER: the check there says that the folder was associated.
+      if (outcome === "added" && !identifying()) markAdded(result);
+      if (outcome !== "held") return;
+      markKept(result, true);
+      onceHeldSent(() => {
+        markKept(result, false);
+        store.touch();
+      });
+    })
+    .finally(() => {
+      forgetAsking(result);
       store.touch();
     });
 }
@@ -130,6 +135,8 @@ registerVerb("add", (value) => {
     identify(result);
     return;
   }
+  // THE SAME ASK IS STILL OUT: a second tap sends nothing.
+  if (isAsking(result)) return;
   // A FILM THE LIBRARY HOLDS IS NOT ADDED AGAIN: its panel offers the replacement, which
   // confirms first (`replace-film.ts`); this refusal holds for an add reached any other way.
   if (replacesHeld(result)) return;
@@ -138,6 +145,9 @@ registerVerb("add", (value) => {
   panel.close();
   // ALREADY FOLLOWED IS SAID, and counted nowhere: marked as added, the screen announced « 1 média ajouté » over
   // nothing that had happened.
-  if (followedAlready(followActions?.all() ?? [], result) !== undefined) return sayFollowed(result.title);
+  if (followedAlready(followActions?.all() ?? [], result) !== undefined) {
+    // ONE THE OUTBOX KEEPS is not followed yet: the message says that it waits.
+    return isKept(result) ? sayWriteHeld() : sayFollowed(result.title);
+  }
   return followResult(result);
 });

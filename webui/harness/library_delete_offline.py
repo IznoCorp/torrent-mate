@@ -8,8 +8,8 @@ confirms « Supprimer ». What a reader must then see, at a phone's width and at
 1. NOTHING WAITS: the outbox holds no envelope, in its counter and on its disk, and the notice
    « Une action attend d'être envoyée au serveur » is not drawn.
 2. THE ROW IS BACK: « Les Animaniacs » is still drawn in the list.
-3. THE NOT-SENT WORDS SHOW: the interface's own words for a write the network did not answer
-   (`verbs.acquisition.failed`), and no sentence that says the delete was kept or done.
+3. NOBODY KNOWS, AND IT SAYS SO: a lost answer may have deleted the folders, so the words are
+   `verbs.library.deleteUnknown`, and no sentence that says the delete was kept or done.
 
 A shot of the state at each width is written under `TM_SHOTS_DIR` when it is set (the pull request's
 captures).
@@ -44,7 +44,7 @@ async def check_at(journal, page, label):
         label: The width's name, for the messages.
     """
     seen = await read_at(page, STATE, READ)
-    words = await page.evaluate("()=>window.__i18n.t('verbs.acquisition.failed')")
+    words = await page.evaluate("()=>window.__i18n.t('verbs.library.deleteUnknown')")
     kept = await page.evaluate("()=>window.__i18n.t('connection.waiting', { count: 1 })")
     on_disk = await page.evaluate("async()=>(await window.__outbox.waiting()).length")
     journal.check(
@@ -58,13 +58,13 @@ async def check_at(journal, page, label):
         f"mark {seen['pendingMark']!r}, notice {seen['notice']!r}",
     )
     journal.check(f"{label}: the row is back", TITLE in seen["rows"], str(seen["rows"][:8]))
-    journal.check(f"{label}: and the not-sent words show", words in seen["toast"], f"{seen['toast']!r} vs {words!r}")
+    journal.check(f"{label}: and the words that nobody knows show", words in seen["toast"], f"{seen['toast']!r} vs {words!r}")
 
 
 async def shot(page, name):
-    """Writes a capture of the page, the not-sent toast on screen, when the run asks for them.
+    """Writes a capture of the page, the not-known toast on screen, when the run asks for them.
 
-    The state is asked for again and the capture is taken the frame the toast reads the not-sent
+    The state is asked for again and the capture is taken the frame the toast reads the not-known
     words: the toast gives way to the next one within a second, and a capture taken after the
     checks would show the design hint instead.
 
@@ -75,7 +75,7 @@ async def shot(page, name):
     folder = os.environ.get("TM_SHOTS_DIR")
     if not folder:
         return
-    words = await page.evaluate("()=>window.__i18n.t('verbs.acquisition.failed')")
+    words = await page.evaluate("()=>window.__i18n.t('verbs.library.deleteUnknown')")
     await page.evaluate("(id)=>window.__go(id)", STATE)
     await page.wait_for_function(
         "(words) => document.getElementById('toast')?.textContent?.includes(words)", arg=words, timeout=8000

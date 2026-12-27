@@ -109,9 +109,13 @@ function takeSuggestionOutOfTheDeck(id: string, position: number): void {
  *         engine's own default and the safe one: a series is followed
  *         indefinitely and a film is not, so a kind nobody supplied errs
  *         towards the state that keeps looking.
+ *     ids: The medium's provider identifiers, when the emitter holds them.
+ *
+ * Returns:
+ *     What became of the create, or « already » when nothing was asked.
  */
 async function follow(title: string, kind: string,
-                      ids?: Follow["ids"] | null): Promise<boolean> {
+                      ids?: Follow["ids"] | null): Promise<FollowOutcome | "already"> {
   // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
   // emits — the same literal, compared where it arrives; a suggestion and a
   // search result carry the contract's own value (K3-G7, K3-G8)
@@ -119,7 +123,7 @@ async function follow(title: string, kind: string,
   // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands.
   if (followedAlready(followActions?.all() ?? [], { title, ids, kind: kind === "" ? null : film ? "movie" : "show" })) {
     sayFollowed(title);
-    return true;
+    return "already";
   }
   // THE MESSAGE FOLLOWS THE LAYER'S ANSWER, and this is the whole of the
   // repair. It was shown here, before the request left, so a create the layer
@@ -148,17 +152,17 @@ async function follow(title: string, kind: string,
     // cache is `queries.ts`'s and it has already rolled back; the visit's mark
     // is the add screen's, and this answer is how it learns.
     store.touch();
-    return false;
+    return "refused";
   }
   if (outcome === "held") {
     sayWriteHeld();
-    return true;
+    return "held";
   }
   toast?.show({
     message: i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed",
                        { title }),
   });
-  return true;
+  return "added";
 }
 
 /**
@@ -334,9 +338,9 @@ function removeFollow(key: string): Promise<void> | undefined {
  * how two truths about one follow start.
  */
 type FollowVerbs = {
-  /** Follows a medium, and answers whether the act STOOD — false on a refusal. */
+  /** Follows a medium, and answers what became of the create: « already » when nothing was asked. */
   follow: (title: string, kind: string,
-           ids?: Follow["ids"] | null) => Promise<boolean>;
+           ids?: Follow["ids"] | null) => Promise<FollowOutcome | "already">;
   pause: (key: string) => Promise<void> | undefined;
   removeFollow: (key: string) => Promise<void> | undefined;
 };
@@ -391,7 +395,8 @@ registerVerb("follow", (title, element) => {
               suggestion?.ids ?? identityOn(element))
     // A REFUSED « AJOUTER » BRINGS ITS CARD BACK: the medium is not followed, and the card gone took it out of reach
     // until the page was loaded again.
-    .then((stood) => {
+    .then((outcome) => {
+      const stood = outcome !== "refused";
       if (!stood && suggestion !== null && spend(suggestion.id, false)) redrawReserve();
       return stood;
     });

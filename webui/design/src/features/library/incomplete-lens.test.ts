@@ -53,6 +53,25 @@ describe("an incomplete show's fraction", () => {
   });
 });
 
+// PLAYED: « Aucun média incomplet dans cette vue. » stood over a list still on its way, and over a read refused.
+describe("the Incomplets lens before its list is read", () => {
+  const drawn = (read: object): string => renderToStaticMarkup(createElement(IncompleteLens, { rows: undefined, ...read }));
+
+  it.each(["list", "grid"] as const)("draws placeholders while the read is out, never an empty list (%s)", (mode) => {
+    shell.libMode = mode;
+    const html = drawn({});
+    expect(html).toContain("data-skeleton");
+    expect(html).not.toContain('data-part="empty-state"');
+  });
+
+  it("says that the read failed and offers to ask again, never an empty list", () => {
+    const html = drawn({ failed: true, failure: { status: 500 } });
+    expect(html).toContain('data-part="surface-error"');
+    expect(html).toContain('data-part="surface-error/retry"');
+    expect(html).not.toContain('data-part="empty-state"');
+  });
+});
+
 /** The text the lens draws for these shows, as its cards (`list`) or as its tiles (`grid`). */
 function lensText(mode: "list" | "grid", rows: IncompleteShow[]): string {
   shell.libMode = mode;

@@ -32,7 +32,10 @@ vi.mock("../../lib/query-client", () => ({
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element: HTMLElement) => unknown) => verbs.set(name, act),
 }));
-vi.mock("../../lib/unsent-words", () => ({ neverHeldWords: (_failure: unknown, key: string) => i18next.t(key) }));
+vi.mock("../../lib/unsent-words", () => ({
+  neverHeldWords: (_failure: unknown, key: string) => i18next.t(key),
+  deletionFailureWords: (_failure: unknown, key: string) => i18next.t(key),
+}));
 vi.mock("../../lib/shell-doors", () => ({
   redraw: () => undefined,
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },

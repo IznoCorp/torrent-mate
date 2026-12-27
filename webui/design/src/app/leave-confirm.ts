@@ -206,6 +206,7 @@ export function heldScreen(left: string): boolean {
  */
 function steppedBackOn(ask: () => void): boolean {
   try {
+    walk.passOverEntry();
     bridge.forward();
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.

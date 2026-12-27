@@ -36,7 +36,8 @@ import { body, countLine, sectionCount, statusDot } from "../../ui/variants";
 export function LibraryPage(): ReactElement | null {
   const state = useUiState();
   const { t } = useTranslation();
-  const { data: INCOMPLETE = [] } = useLibraryIncomplete();
+  const incomplete = useLibraryIncomplete();
+  const INCOMPLETE = incomplete.data;
   // THE SAME REMEMBERED PILL THE LENS AND ITS HEAD READ: the count line counts what they keep.
   const { data: CATS = [] } = useLibraryCategories();
   const category = CATS.find((entry) => entry.id === state.libCat);
@@ -56,11 +57,19 @@ export function LibraryPage(): ReactElement | null {
         <div className={countLine()} data-part="count-line" data-region="library/count-line">
           <span className={statusDot({ tone: "warning" })} data-part="status-dot"></span>
           <span>{t("screens.library.incompleteTitle")}</span>
-          <span className={sectionCount()} data-part="count-line/count">
-            {incompleteListed(INCOMPLETE, category, String(state.q ?? ""), incompleteCount(INCOMPLETE.length))}
-          </span>
+          {/* NO FIGURE BEFORE THE LIST IS READ: a zero there says that no series lacks an episode. */}
+          {INCOMPLETE === undefined ? null : (
+            <span className={sectionCount()} data-part="count-line/count">
+              {incompleteListed(INCOMPLETE, category, String(state.q ?? ""), incompleteCount(INCOMPLETE.length))}
+            </span>
+          )}
         </div>
-        <IncompleteLens rows={INCOMPLETE} />
+        <IncompleteLens
+          rows={INCOMPLETE}
+          failed={incomplete.isError}
+          failure={incomplete.error}
+          onRetry={() => void incomplete.refetch()}
+        />
       </>
     );
   }
