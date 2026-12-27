@@ -21,6 +21,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import Account, PlexLink, SignInKind, is_email
 from personalscraper.app.accounts.passwords import hash_password, policy_refusal, verify_password
 from personalscraper.app.accounts.ratelimit import SlidingWindowRateLimiter
+from personalscraper.app.accounts.session_repository import SessionEndReason
 from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.accounts.views import AccountView, account_view
 from personalscraper.app.errors import (
@@ -303,7 +304,9 @@ class CredentialService:
         with store.immediate():
             now = self._clock()
             store.accounts.set_password_hash(account.id, new_hash, now=now)
-            revoked = store.sessions.revoke_sessions_of(account.id, except_id=None, now=now)
+            revoked = store.sessions.revoke_sessions_of(
+                account.id, except_id=None, now=now, because=SessionEndReason.PASSWORD_RESET
+            )
         log.info("account_password_set", account_id=account.id, sessions_revoked=revoked)
 
     def create_owner(self, *, email: str, name: str, password: str, plex: OwnerPlexIdentity) -> AccountId:

@@ -22,6 +22,7 @@ import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, comingSoon, ruleNote, runLog, sheetActions } from "../../ui/variants";
 import { runFailureWords, sendRun } from "./action-verbs";
+import { resultInWords } from "./command-result";
 import { realRunOf, trialQuery, type RealRun } from "./trial";
 
 declare module "../../ui/panel/contract" {
@@ -82,7 +83,7 @@ export function RealRunView({ state, refusal, asking, unavailable = null, onRun 
         {/* WHAT THE TRIAL NAMED, before the button that acts on it. */}
         {state.kind !== "open" ? null : state.trial.output ? (
           <pre className={runLog({ inPanel: true })} data-part="maintenance/trial-output" tabIndex={0}>
-            {state.trial.output}
+            {resultInWords(state.trial.output)}
           </pre>
         ) : (
           <p className={ruleNote()} data-part="maintenance/trial-output">

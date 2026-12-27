@@ -168,9 +168,11 @@ EDGES = [
      "stops": [("/resolution/*", HOME_PAGE, False)], "emits": []},
     {"edge": "S4", "walk": ["bar:lib", "tap:#view [data-panel]", 'tap:[data-part="screen/back"]'],
      "landing": (LIBRARY, "lib", False), "stops": [HOME_STOP], "emits": []},
+    # THE SIGN-IN PAGE TAKES THE PLACE OF THE SCREEN whose session ended: a Retour that gave that screen back would show
+    # the page of an account nobody is signed in as.
     {"edge": "S5", "walk": ["js:window.__relay.force('refused')",
                             'tap:[data-connection-action="signin"]'],
-     "landing": ("/login", HOME_PAGE, False), "stops": [HOME_STOP],
+     "landing": ("/login", HOME_PAGE, False), "stops": [GUARD],
      "emits": []},
     {"edge": "S6", "start": "settings/ranking", "walk": [],
      "stops": [(SETTINGS, "cfg", False), HOME_STOP, GUARD], "emits": []},

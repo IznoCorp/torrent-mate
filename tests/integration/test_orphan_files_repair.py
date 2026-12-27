@@ -133,7 +133,7 @@ def test_orphan_file_with_single_release_is_linked(tmp_path: Path, test_config: 
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 1
     assert data["no_release"] == 0
     assert data["ambiguous"] == 0
@@ -179,7 +179,7 @@ def test_orphan_file_with_no_release_is_left_alone(tmp_path: Path, test_config: 
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 0
     assert data["no_release"] == 1
     assert data["ambiguous"] == 0
@@ -225,7 +225,7 @@ def test_orphan_file_with_multiple_releases_is_ambiguous(tmp_path: Path, test_co
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 0
     assert data["ambiguous"] == 1
 
@@ -268,7 +268,7 @@ def test_dry_run_does_not_mutate(tmp_path: Path, test_config: Any) -> None:
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is False
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["would_fix"] == 1
     assert data["no_release"] == 0
     assert data["ambiguous"] == 0
@@ -325,7 +325,7 @@ def test_idempotent_re_run(tmp_path: Path, test_config: Any) -> None:
         )
         assert r2.exit_code == 0, r2.output
         d2 = _json_from_result(r2)
-        assert d2["items_scanned"] == 0
+        assert d2["files_scanned"] == 0
         assert d2["fixed"] == 0
         assert d2["no_release"] == 0
         assert d2["ambiguous"] == 0
@@ -404,7 +404,7 @@ def test_orphan_episode_file_with_single_episode_release_is_linked(tmp_path: Pat
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 1
     assert data["episode_level_fixed"] >= 1
     assert data["item_level_fixed"] == 0
@@ -454,7 +454,7 @@ def test_orphan_episode_file_with_no_season_falls_through(tmp_path: Path, test_c
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 0
     assert data["episode_level_fixed"] == 0
     assert data["no_release"] == 1
@@ -503,7 +503,7 @@ def test_orphan_episode_file_with_no_episode_falls_through(tmp_path: Path, test_
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 0
     assert data["episode_level_fixed"] == 0
     assert data["no_release"] == 1
@@ -554,7 +554,7 @@ def test_orphan_episode_file_with_multiple_releases_is_ambiguous(tmp_path: Path,
     assert result.exit_code == 0, result.output
     data = _json_from_result(result)
     assert data["apply"] is True
-    assert data["items_scanned"] == 1
+    assert data["files_scanned"] == 1
     assert data["fixed"] == 0
     assert data["episode_level_fixed"] == 0
     assert data["ambiguous"] == 1

@@ -183,8 +183,11 @@ CUT = "cut-session"
 
 
 @contextmanager
-def stub_v1() -> Iterator[tuple[str, list[str]]]:
+def stub_v1(role: dict[str, object] | None = None) -> Iterator[tuple[str, list[str]]]:
     """Run a stub v1 that accepts one session on `/api/v1/auth/me`.
+
+    Args:
+        role: The role the accepted session's account holds; an Admin's by default.
 
     Yields:
         Its base URL, and the `Cookie` headers it was asked with, in order.
@@ -199,7 +202,7 @@ def stub_v1() -> Iterator[tuple[str, list[str]]]:
             cookie = self.headers.get("Cookie") or ""
             asked.append(cookie)
             status = 200 if self.path == "/api/v1/auth/me" and cookie == f"tm_v1_session={ACCEPTED}" else 401
-            body = b"{}"
+            body = json.dumps({"role": role or {"kind": "admin", "rights": []}} if status == 200 else {}).encode()
             if status == 401 and cookie == f"tm_v1_session={ENDED}":
                 body = json.dumps({"code": "auth.required"}).encode()
             if cookie == f"tm_v1_session={CUT}":

@@ -167,6 +167,15 @@ export function proposeAfterSignIn(show: (platform: InstallPlatform) => boolean 
   proposeNow();
 }
 
+/** Leaves that mark for the next boot: a sign-in that ends in a document of its own. */
+export function markSignedIn(): void {
+  try {
+    sessionStorage.setItem(SIGNED_IN, "1");
+  } catch (unavailable) {
+    void unavailable;
+  }
+}
+
 /**
  * Takes the mark the sign-in page left for the first boot after it.
  *

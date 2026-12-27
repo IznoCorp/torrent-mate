@@ -23,9 +23,9 @@ import { refusalCode } from "../../lib/refusal";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { bypassesRights } from "../../lib/rights";
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
-import { bridge } from "../../lib/shell-doors";
 import { CreationForm, CreationScreen, Field } from "../../ui/creation-form";
 import { emptyNote, formControl, surfaceError } from "../../ui/variants";
+import { leaveCreated } from "./created";
 import { useAccount, useRights } from "./queries";
 import { withinReach } from "./roster-panels";
 import { sendNow } from "./send-now";
@@ -113,12 +113,9 @@ export function AccountCreateScreen(): ReactElement {
     setSending(true);
     setRefusal(null);
     const problem = await sendNow("POST", "/api/v1/accounts", { ...typed, password: values.password });
+    // THE BUTTON STAYS BUSY until the page is left: given back while the list was read again, it created twice.
+    if (problem === null) return leaveCreated(client, t("screens.accounts.accountCreate.done", { name: typed.name }));
     setSending(false);
-    if (problem === null) {
-      await client.refetchQueries({ queryKey: accountsQuery.queryKey });
-      bridge.back();
-      return;
-    }
     // A REFUSAL SAYS WHY, AT ITS FIELD, in `fr.json`'s words for its code (gap G-1).
     const code = refusalCode(problem);
     setRefusal({ field: code === undefined ? null : FIELD_OF[code] ?? null, words: neverHeldWords(problem, "screens.accounts.createRefused") });

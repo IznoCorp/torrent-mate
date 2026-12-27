@@ -14,8 +14,7 @@ from typing import Any
 
 import typer
 
-from personalscraper.cli_helpers.output import emit
-from personalscraper.cli_state import state
+from personalscraper.cli_helpers.output import emit, print_payload
 from personalscraper.core.unread import Unread
 from personalscraper.i18n import t, t_code
 from personalscraper.logger import TRIAL_ENV
@@ -120,7 +119,7 @@ def emit_with_trial(
         return
 
     def _render() -> None:
-        state["console"].print(payload)
+        print_payload(payload)
         echo_trial(lines, unread)
 
     emit(payload, rich_renderer=_render)
