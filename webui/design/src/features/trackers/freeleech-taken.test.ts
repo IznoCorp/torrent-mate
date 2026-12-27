@@ -40,9 +40,9 @@ describe("what the tracker stated of the release taken", () => {
 
   it("is a line of the panel, in both cases the tracker stated", () => {
     // french-ok: the rendered words
-    expect(lineOf({ ...seeded, freeleech: true })).toBe("oui, annoncé par le tracker : ce téléchargement n'était pas compté");
+    expect(lineOf({ ...seeded, freeleech: true })).toBe("oui, annoncé par le tracker : ce téléchargement n'était pas compté");
     // french-ok: the rendered words
-    expect(lineOf({ ...seeded, freeleech: false })).toBe("non : le tracker ne l'annonçait pas freeleech");
+    expect(lineOf({ ...seeded, freeleech: false })).toBe("non : le tracker ne l'annonçait pas freeleech");
   });
 
   it("is no line where the tracker said nothing, or nothing took the entry here", () => {

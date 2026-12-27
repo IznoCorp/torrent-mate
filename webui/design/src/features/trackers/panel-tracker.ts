@@ -6,8 +6,8 @@
 // The activation switch is NOT here: it stays on the row, where a finger reaches
 // it without opening anything.
 //
-// NO ADDRESS: the roster's landing names the tracker, and the page opens this
-// panel for it.
+// ITS ADDRESS NAMES THE TRACKER (`?panel=tracker:<name>`), as a torrent's does: a reload shut it, and only its
+// torrents' panels came back (preprod reading, 2026-12-27).
 import { accountQuery, heldRights } from "../../lib/account";
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -121,6 +121,22 @@ export function seedTimeOnly(tracker: string, settings: Setting[]): boolean {
 }
 
 /**
+ * How many rules of its policy a tracker states, for its note: none while no seed time is set.
+ *
+ * NO SEED TIME, NO RULE TO EXPLAIN: « un torrent est libéré dès que sa durée de partage minimale est atteinte »
+ * stood over a duration nobody had set (LaCale, preprod reading, 2026-12-27).
+ *
+ * @param tracker The tracker's name.
+ * @param settings The settings catalogue, flattened.
+ * @param rows How many policy rows the panel draws.
+ * @returns That count, or zero when the seed time is not set.
+ */
+export function statedRules(tracker: string, settings: Setting[], rows: number): number {
+  const time = settings.find((one) => one.key === `tracker.providers.${tracker}.economy.min_seed_time`)?.raw;
+  return time === undefined || time === null || time === "" ? 0 : rows;
+}
+
+/**
  * The tracker's policy, as actions raising each setting's own panel.
  *
  * ON A SEED-TIME-ONLY TRACKER THE RATIO FLOOR IS NOT A ROW (journeys 2026-12-25, draupnirr and v3x): the
@@ -202,6 +218,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const policy = policyActions(tracker.name, settings);
   const broken = tracker.brokenObligations;
   return {
+    address: `tracker:${tracker.name}`,
     title: trackerName(tracker.name),
     meta: ratio === null ? say("ratioUnknown") : say("ratio", { ratio: written(ratio, 2) }),
     blocs: [
@@ -216,7 +233,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
       { type: "countedDownloads", tracker: tracker.name },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.
       { type: "crossSeedSwitch", tracker: tracker.name, summary: tracker.crossSeed, switched: switchedThisVisit.get(tracker.name) ?? null },
-      { type: "note", text: policyNote(catalogue, policy.length, seedTimeOnly(tracker.name, settings), tracker.releaseRatio) },
+      { type: "note", text: policyNote(catalogue, statedRules(tracker.name, settings, policy.length), seedTimeOnly(tracker.name, settings), tracker.releaseRatio) },
       policy.length === 0 ? null : { type: "actions", actions: policy },
       broken.length === 0 ? null : { type: "note", text: say("panel.brokenLead") },
       broken.length === 0 ? null : {
@@ -247,6 +264,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
 
 registerProducer("tracker", {
   produce: trackerPanel,
+  holds: (name, cache) => cache.held<Tracker[]>(trackersKey)?.some((one) => one.name === name) ?? false,
   needs: () => [
     accountQuery,
     { queryKey: trackersKey, queryFn: async () => read<Tracker[]>(trackersKey[0]) },

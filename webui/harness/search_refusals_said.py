@@ -68,12 +68,12 @@ CARD_OF = """(title) => {
     .find(one => one.textContent.trim() === title);
   return heading?.closest('[data-part="card"]') ?? null;
 }"""
-CARD_TEXT = "(title) => { const card = (%s)(title); return card ? card.textContent.replace(/\\s+/g, ' ').trim() : null; }" % CARD_OF
+CARD_TEXT = "(title) => { const card = (%s)(title); return card ? card.textContent.replace(/[ \\n\\t]+/g, ' ').trim() : null; }" % CARD_OF
 # Whether the swipe row around the card offers the quality profile.
 CARD_PROFILE = """(title) => !!document.querySelector(`#view [data-profile="${CSS.escape(title)}"]`)"""
 RELEASES_TEXT = """() => {
   const screen = document.querySelector('.screen.open[data-key^="releases:"]');
-  return screen ? screen.textContent.replace(/\\s+/g, ' ').trim() : null;
+  return screen ? screen.textContent.replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 
 

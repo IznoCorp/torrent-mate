@@ -103,17 +103,17 @@ describe("followGroups", () => {
 describe("cadenceSentence and nextSearchTime", () => {
   it("says a readable schedule as a sentence", () => {
     expect(cadenceSentence("20 3,15 * * *")).toBe(
-      "Recherche automatique : 2 fois par jour, à 3 h 20 et 15 h 20", // french-ok: the engine's own output, asserted
+      "Recherche automatique : 2 fois par jour, à 3 h 20 et 15 h 20", // french-ok: the engine's own output, asserted
     );
-    expect(cadenceSentence("5 4 * * *")).toBe("Recherche automatique : une fois par jour, à 4 h 05"); // french-ok: the engine's own output, asserted
+    expect(cadenceSentence("5 4 * * *")).toBe("Recherche automatique : une fois par jour, à 4 h 05"); // french-ok: the engine's own output, asserted
     expect(cadenceSentence("0 1,2,3 * * *")).toBe(
-      "Recherche automatique : 3 fois par jour, à 1 h 00, 2 h 00 et 3 h 00", // french-ok: the engine's own output, asserted
+      "Recherche automatique : 3 fois par jour, à 1 h 00, 2 h 00 et 3 h 00", // french-ok: the engine's own output, asserted
     );
   });
 
   it("says an unreadable schedule raw, escaped, and says it could not read it", () => {
     expect(cadenceSentence("*/5 <x> * * 1")).toBe(
-      "Recherche automatique : */5 &lt;x&gt; * * 1 (cadence non interprétée)", // french-ok: the engine's own output, asserted
+      "Recherche automatique : */5 &lt;x&gt; * * 1 (cadence non interprétée)", // french-ok: the engine's own output, asserted
     );
     expect(nextSearchTime("*/5 * * * 1", new Date(2026, 7, 10, 12, 0))).toBeNull();
   });

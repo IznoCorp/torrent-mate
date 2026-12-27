@@ -5,13 +5,17 @@ and the special anime detection rule.
 """
 
 import re
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import Field, field_validator, model_validator
+from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
-from personalscraper.conf.ids import default_label
+from personalscraper.conf.ids import CATEGORY_IDS_IN_ORDER, default_label
 from personalscraper.conf.models._base import _StrictModel
+
+#: A setting that names a category takes a built-in one, or one the configuration adds.
+_NAMES_A_CATEGORY: Final[JsonDict] = {"choices": [*CATEGORY_IDS_IN_ORDER], "choices_from": "custom_categories"}
 
 
 class CategoryConfig(_StrictModel):
@@ -195,12 +199,26 @@ class GenreMapping(_StrictModel):
         default_tv_category: Fallback if no TV genre matches.
     """
 
-    tmdb_movies: dict[int, str] = Field(default_factory=dict, description="TMDB Movies genre_id → category_id.")
-    tmdb_tv: dict[int, str] = Field(default_factory=dict, description="TMDB TV genre_id → category_id.")
-    tvdb: dict[int, str] = Field(default_factory=dict, description="TVDB genre_id → category_id.")
+    tmdb_movies: dict[int, str] = Field(
+        default_factory=dict,
+        description="TMDB Movies genre_id → category_id.",
+        json_schema_extra=_NAMES_A_CATEGORY,
+    )
+    tmdb_tv: dict[int, str] = Field(
+        default_factory=dict,
+        description="TMDB TV genre_id → category_id.",
+        json_schema_extra=_NAMES_A_CATEGORY,
+    )
+    tvdb: dict[int, str] = Field(
+        default_factory=dict, description="TVDB genre_id → category_id.", json_schema_extra=_NAMES_A_CATEGORY
+    )
 
-    default_movies_category: str = Field(default="movies", description="Fallback when no movie genre matches.")
-    default_tv_category: str = Field(default="tv_shows", description="Fallback when no TV genre matches.")
+    default_movies_category: str = Field(
+        default="movies", description="Fallback when no movie genre matches.", json_schema_extra=_NAMES_A_CATEGORY
+    )
+    default_tv_category: str = Field(
+        default="tv_shows", description="Fallback when no TV genre matches.", json_schema_extra=_NAMES_A_CATEGORY
+    )
 
 
 class AnimeRule(_StrictModel):
@@ -220,5 +238,5 @@ class AnimeRule(_StrictModel):
     enabled: bool = Field(default=True)
     requires_genre_id: int = Field(default=16, description="TMDB Animation genre ID.")
     requires_origin_country: list[str] = Field(default_factory=lambda: ["JP"], description="Codes ISO origin_country.")
-    maps_to: str = Field(default="anime", description="Resulting category_id.")
+    maps_to: str = Field(default="anime", description="Resulting category_id.", json_schema_extra=_NAMES_A_CATEGORY)
     applies_to: Literal["movie", "tv", "both"] = Field(default="tv", description="Media types the rule applies to.")

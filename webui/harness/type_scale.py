@@ -177,7 +177,7 @@ SWEEP = """([selectors, steps]) => {
         // is reported with it, and a few words of what it says.
         const named = element.parentElement
           && element.parentElement.closest('[data-part]');
-        const words = (element.textContent || '').replace(/\\s+/g, ' ').trim();
+        const words = (element.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim();
         off.push({
           at: element.tagName.toLowerCase()
               + (id ? `#${id}` : '')

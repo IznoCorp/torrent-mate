@@ -113,6 +113,8 @@ _SEASONS = SeasonsFacts(
 
 _FILES = MediumFiles(
     videos=(VideoFile(name="Nosferatu.mkv", size_bytes=9_523_537_062),),
+    trailer_files=1,
+    trailer_bytes=165_000_000,
     side_files=4,
     side_bytes=1_024,
     unread=0,
@@ -686,6 +688,8 @@ class TestReadMediaFiles:
         assert response.status_code == 200
         assert response.json() == {
             "videos": [{"name": "Nosferatu.mkv", "sizeBytes": 9_523_537_062}],
+            "trailerFiles": 1,
+            "trailerBytes": 165_000_000,
             "sideFiles": 4,
             "sideBytes": 1_024,
             "unread": 0,

@@ -15,7 +15,7 @@ vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   icons: {},
 }));
 
-const { policyActions, policyNote, reachabilityLines, seedTimeOnly } = await import("./panel-tracker");
+const { policyActions, policyNote, reachabilityLines, seedTimeOnly, statedRules } = await import("./panel-tracker");
 
 const on = { ...(TRACKERS[0] as unknown as Tracker), enabled: true, disabled: null, reachable: true, unreachableSince: null };
 const offByOperator: Tracker = { ...on, enabled: false, disabled: { by: "operator", reason: null, since: null } as Tracker["disabled"] };
@@ -51,6 +51,24 @@ describe("a tracker's policy rows", () => {
   it("are found under the tracker's file as before", () => {
     const rows = policyActions(on.name, [{ file: "tracker", key, type: "number", raw: 1, precision: 1 }] as Setting[]);
     expect(rows.map((row) => row.target)).toEqual([{ setting: `tracker:${key}` }]);
+  });
+});
+
+describe("the note over a policy that sets no seed time", () => {
+  // LaCale, preprod reading of 2026-12-27: « dès que sa durée de partage minimale est atteinte » over a duration
+  // nobody had set.
+  const time = (raw: unknown) => [
+    { file: "tracker", key: `tracker.providers.${on.name}.economy.min_seed_time`, type: "duration", raw }] as Setting[];
+
+  it("explains no duration when none is set", async () => {
+    await i18next.changeLanguage("fr");
+    const said = policyNote([], statedRules(on.name, time(null), 3), false);
+    expect(said).toContain("Aucune durée de partage"); // french-ok: the note, as rendered
+    expect(said).not.toContain("est atteinte"); // french-ok: the explanation it replaces
+  });
+
+  it("explains it when it is set", () => {
+    expect(statedRules(on.name, time("72h"), 3)).toBe(3);
   });
 });
 

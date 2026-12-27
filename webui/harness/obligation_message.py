@@ -123,7 +123,7 @@ async def main():
                           seen["leads"] and seen["outcome"] == outcome and seen["reason"] == reason,
                           f"leads {seen['leads']} · {seen['outcome']} / {seen['reason']}")
             message = (seen["message"] or "").replace("\xa0", " ").replace(" ", " ")
-            missing = [word for word in [lead_word(lead), *whys] if word not in message]
+            missing = [word for word in [lead_word(lead), *whys] if word.replace("\xa0", " ") not in message]
             journal.check(f"{state}: the message says its outcome, its date and its why", not missing,
                           f"missing {missing} in {message!r}")
             if outcome == "released":

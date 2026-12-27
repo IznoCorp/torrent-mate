@@ -35,9 +35,8 @@ import { Chip } from "../../ui/chip";
 import { type Secret, type Setting, type SettingsTopic } from "../../features/settings/types";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
-import { settingInWords } from "../../lib/setting-words";
 import { useConfigurationStatus, useSecrets, useSettings } from "./queries";
-import { saidWithUnit, settingLabel, settingNote } from "../../features/settings/labels";
+import { saidWithUnit, settingLabel, settingNote, settingSaid } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
@@ -62,7 +61,7 @@ import { bridge } from "../../lib/shell-doors";
  */
 function rowValue(setting: Setting): string {
   const shown = valueShown(setting, SETTINGS_STATE.modifs);
-  return saidWithUnit(setting, shown, settingInWords(setting.type, shown, setting.precision));
+  return saidWithUnit(setting, shown, settingSaid(setting, shown));
 }
 
 // The pending-edit marker and the row's own identity live on the same element:
@@ -207,6 +206,17 @@ function SearchField(): ReactElement {
       ) : null}
     </div>
   );
+}
+
+/**
+ * What the search compares: case ignored, and every space one ordinary space. The catalogue holds no-break spaces
+ * before « : ; ! ? » and inside quotation marks, and a keyboard types an ordinary one.
+ *
+ * @param text What a row says, or what was typed.
+ * @returns The text to compare.
+ */
+function searchable(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ");
 }
 
 /**
@@ -392,24 +402,24 @@ export function SettingsPage(): ReactElement | null {
     );
   }
 
-  const query = SETTINGS_STATE.q.trim().toLowerCase();
+  const query = searchable(SETTINGS_STATE.q.trim());
   if (query) {
     const all = flattenSettings(SETTINGS);
     // A SETTING IS FOUND BY WHAT ITS ROW SAYS — its label, its key, its value with its unit — and by its note:
     // « 72 » and « heures » found nothing while a row read « 72 heures ».
     const found = all.filter(
       (setting) =>
-        settingLabel(setting).toLowerCase().includes(query) ||
-        setting.key.toLowerCase().includes(query) ||
-        rowValue(setting).toLowerCase().includes(query) ||
-        (settingNote(setting.key) ?? "").toLowerCase().includes(query),
+        searchable(settingLabel(setting)).includes(query) ||
+        searchable(setting.key).includes(query) ||
+        searchable(rowValue(setting)).includes(query) ||
+        searchable(settingNote(setting.key) ?? "").includes(query),
     );
     // THE SECRETS ARE SEARCHED TOO, by their name and their key: « tmdb » found the provider's switch and never the
     // key it needs, under a count that said « réglages » over the settings alone.
     const secrets = SECRETS.filter(
       (secret) =>
-        t(`settings.secrets.${secret.key}`, { defaultValue: secret.key }).toLowerCase().includes(query) ||
-        secret.key.toLowerCase().includes(query),
+        searchable(t(`settings.secrets.${secret.key}`, { defaultValue: secret.key })).includes(query) ||
+        searchable(secret.key).includes(query),
     );
     const hits = found.length + secrets.length;
     return (

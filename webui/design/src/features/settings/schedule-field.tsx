@@ -23,13 +23,15 @@ const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
  * @param props.id The setting's identifier, as « Valider » finds the field.
  * @param props.label The setting's name.
  * @param props.held The code the setting holds, empty when it holds none.
+ * @param props.fallback The schedule that applies when the field is emptied, as the catalogue serves it.
  * @param props.onKeyDown What a key does in a field that is typed: Enter validates.
  * @returns The field.
  */
-export function ScheduleField({ id, label, held, onKeyDown }: {
+export function ScheduleField({ id, label, held, fallback, onKeyDown }: {
   id: string;
   label: string;
   held: string;
+  fallback?: string;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
 }): ReactElement {
   const { t } = useTranslation();
@@ -51,7 +53,8 @@ export function ScheduleField({ id, label, held, onKeyDown }: {
     setChoice(null);
   }
 
-  const meaning = code.trim() === "" ? say("unset")
+  const meaning = code.trim() === ""
+    ? (fallback === undefined ? say("unset") : say("unsetDefault", { words: scheduleInWords(fallback) }))
     : validSchedule(code) ? say("meaning", { words: scheduleInWords(code) }) : say("unread");
 
   return (

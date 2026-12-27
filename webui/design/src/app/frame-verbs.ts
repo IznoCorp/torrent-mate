@@ -287,6 +287,7 @@ const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
   sug: "suggestion",
   add: "add",
   torrent: "torrent",
+  tracker: "tracker",
   reassign: "reassign",
   roster: "roster",
   role: "role",

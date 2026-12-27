@@ -54,7 +54,7 @@ PICK = """() => {
 
 CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')].map((card) => ({
   title: card.querySelector('[data-part="card/title"]')?.textContent.trim() ?? '',
-  text: card.textContent.replace(/\\s+/g, ' '),
+  text: card.textContent.replace(/[ \\n\\t]+/g, ' '),
   chips: [...card.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent.trim())}))"""
 
 # RE-AIMED (K4b-G2, ruled 2026-11-29): the card carries no sentence any more, so the seed's

@@ -94,7 +94,7 @@ async def main():
         sent = after[len(before):]
         toast = await page.evaluate("()=>(document.querySelector('#toast')?.textContent || '').trim()")
         journal.check("the reclassification is answered, and the message says the destination",
-                      len(sent) == 1 and FOLDER in sent[0] and f"« {CHOSEN} »" in toast,
+                      len(sent) == 1 and FOLDER in sent[0] and f"« {CHOSEN} »" in toast,
                       f"{sent}, {toast!r}")
         where = await page.evaluate(WHERE)
         journal.check("and the operator is back on « À traiter », no screen left",

@@ -46,6 +46,17 @@ function placeholders(leaf: Leaf): string[] {
 const FR_LEAVES = leaves(FR, "");
 const EN_LEAVES = new Map(leaves(EN, ""));
 
+// A MARK ALONE AT THE HEAD OF A LINE is what an ordinary space before it gives a phone (preprod reading, 2026-12-27):
+// French sets a space before « : ; ! ? » and inside its quotation marks, and that space is never a place to cut a line.
+describe("the punctuation of both catalogues", () => {
+  it("is bound to its word by a no-break space", () => {
+    const cut = Object.entries({ fr: FR_LEAVES, en: [...EN_LEAVES] }).flatMap(([language, all]) =>
+      all.flatMap(([path, leaf]) => texts(leaf).filter((text) => / [:;!?»]|« /.test(text)).map(() => `${language}:${path}`)));
+
+    expect(cut).toEqual([]);
+  });
+});
+
 // THE LEAVES THAT READ THE SAME IN BOTH LANGUAGES, each family for its reason. Anything else equal
 // to its French is a French value copied into the English catalogue — an English reader would meet
 // it as French. A leaf that has since been translated must leave the list.
@@ -102,7 +113,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "verbs.trackers.remove.bodyFiles", "verbs.library.delete.keptSeparator", "verbs.trackers.remove.filesSize",
   // Words both languages spell alike.
   "settings.units.minutes", "settings.units.m", "settings.units.ratio", "settings.genre",
-  "settings.field.structureWord", "screens.ranking.previewScore", "screens.trackers.ratio",
+  "settings.structure.values.applies_to.movie", "settings.field.structureWord", "screens.ranking.previewScore", "screens.trackers.ratio",
   "screens.trackers.trends.stable", "screens.trackers.panel.ratio", "screens.trackers.panel.volumes",
   "screens.torrents.sources_one", "screens.torrents.sources_other", "screens.torrents.panel.tracker",
   "screens.torrents.panel.obligation", "screens.torrents.panel.hours", "settingValue.duration.m_one", "settingValue.duration.m_other", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",

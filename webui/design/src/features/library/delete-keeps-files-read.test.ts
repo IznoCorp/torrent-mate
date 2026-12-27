@@ -21,7 +21,7 @@ describe("the sheet still open when its medium is deleted", () => {
   it("does not ask the server for the files of what just went", async () => {
     const client = new QueryClient();
     library.installLibraryDelete(client);
-    const asked = vi.fn(async () => ({ videos: [], sideFiles: 0, sideBytes: 0, unread: 0 }));
+    const asked = vi.fn(async () => ({ videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 0 }));
     const files = { ...mediaFilesQuery({ provider: "tmdb", providerId: "775" }), queryFn: asked };
     // The sheet is mounted: its files read has an observer, as `useMediaFiles` gives it.
     const observer = new QueryObserver(client, files);

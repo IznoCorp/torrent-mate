@@ -69,7 +69,7 @@ describe("a lever the server refuses", () => {
     await new Promise((done) => setTimeout(done, 0));
 
     // french-ok: the rendered toast
-    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]);
+    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]);
   });
 
   it("says the network did not answer when no server did", async () => {
@@ -79,7 +79,7 @@ describe("a lever the server refuses", () => {
     await new Promise((done) => setTimeout(done, 0));
 
     // french-ok: the rendered toast
-    expect(said).toEqual(["Le réseau n'a pas répondu : l'action n'a pas été faite."]);
+    expect(said).toEqual(["Le réseau n'a pas répondu : l'action n'a pas été faite."]);
   });
 });
 

@@ -27,7 +27,7 @@ function wordsOf(tracker: string | null, minimumRatio: number | null): string {
     { rung: "requested", state: "done", at: 1 },
     { rung: "arrived", state: "waiting", reason: "ratio_below_threshold", resumes: "auto", tracker, minimumRatio, at: 2 },
   ] as unknown as MediumCard["ladder"];
-  return mediumCardMarkup({ title: "An Invented Film", ladder }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return mediumCardMarkup({ title: "An Invented Film", ladder }).replace(/<[^>]*>/g, " ").replace(/[ \n]+/g, " ");
 }
 
 beforeEach(async () => {
@@ -75,7 +75,7 @@ describe("a card deferred on its ratio", () => {
       { rung: "requested", state: "done", at: 1 },
       { rung: "arrived", state: "waiting", reason: "ratio_below_threshold", resumes: "auto", tracker: null, minimumRatio: 1.5, ratio: 0.42, at: 2 },
     ] as unknown as MediumCard["ladder"];
-    const words = mediumCardMarkup({ title: "An Invented Film", ladder }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    const words = mediumCardMarkup({ title: "An Invented Film", ladder }).replace(/<[^>]*>/g, " ").replace(/[ \n]+/g, " ");
     expect(words).toContain(i18next.t("surfaces.ladder.ratioUnderFilingFloor", { ratio: "0,42", minimum: "1,5" }));
     expect(words).toContain(i18next.t("surfaces.ladder.liftAtFilingFloor", { minimum: "1,5" }));
     expect(words).not.toContain("{{");

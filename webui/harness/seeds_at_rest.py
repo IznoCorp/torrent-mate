@@ -183,7 +183,7 @@ LIBRARY_AT_REST = """async()=>{
 }"""
 
 BANNERS = """()=>[...document.querySelectorAll('[data-part="settings/notice"]')]
-  .map((one) => one.textContent.replace(/\\s+/g, ' ').trim())"""
+  .map((one) => one.textContent.replace(/[ \\n\\t]+/g, ' ').trim())"""
 
 
 async def main():

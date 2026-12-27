@@ -19,7 +19,7 @@ import { WriteRefusalLine } from "./trackers-tab";
 function said(refusal: Parameters<typeof WriteRefusalLine>[0]["refusal"]): string {
   const html = renderToStaticMarkup(createElement(WriteRefusalLine, { refusal }));
   // No DOM in this environment: the text is the markup without its tags.
-  return html.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+  return html.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ").trim();
 }
 
 afterEach(() => {

@@ -57,7 +57,7 @@ def _disk(world: World, tmp_path: Path) -> Path:
 
 
 def test_a_film_reads_its_video_by_name_and_the_files_beside_it(world: World, tmp_path: Path) -> None:
-    """One video named as it is filed, and the four others it sits with counted and summed, a trailer among them."""
+    """One video named as it is filed, its trailer apart, and the three others it sits with counted and summed."""
     root = _disk(world, tmp_path)
     film = world.index.item("Nosferatu", tmdb="653")
     world.index.movie_file(film, "movies/Nosferatu")
@@ -71,7 +71,8 @@ def test_a_film_reads_its_video_by_name_and_the_files_beside_it(world: World, tm
     files = world.library.read_files(world.actor, MediaRef(tmdb_id=653))
 
     assert [(video.name, video.size_bytes) for video in files.videos] == [("Nosferatu.mkv", 9000)]
-    assert (files.side_files, files.side_bytes) == (4, 335)
+    assert (files.trailer_files, files.trailer_bytes) == (1, 300)
+    assert (files.side_files, files.side_bytes) == (3, 35)
     assert files.unread == 0
 
 
@@ -92,7 +93,8 @@ def test_a_show_reads_every_episode_under_its_seasons(world: World, tmp_path: Pa
         ("Silo.S01E01.mkv", 100),
         ("Silo.S01E02.mkv", 200),
     ]
-    assert (files.side_files, files.side_bytes) == (2, 47)
+    assert (files.trailer_files, files.trailer_bytes) == (1, 40)
+    assert (files.side_files, files.side_bytes) == (1, 7)
 
 
 def test_a_folder_on_an_unmounted_disk_is_unread_not_empty(world: World) -> None:

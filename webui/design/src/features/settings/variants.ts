@@ -212,9 +212,12 @@ export const saveBarNotice = cva("basis-full min-w-0");
  * in line with its text and off the row's lower edge.
  */
 export const rankingCriterion = cva(
-  "[&>input]:ml-5 [&>input]:mb-4 desk:[&>input]:ml-0 desk:[&>input]:mb-0 " +
+  "[&>label]:ml-5 [&>label]:mb-4 desk:[&>label]:ml-0 desk:[&>label]:mb-0 " +
     "desk:flex desk:items-center desk:gap-x-4 desk:pr-5 desk:[&>.fw]:flex-1 desk:[&>.fw]:min-w-0",
 );
+
+/** A criterion's weight: its label, then its box, on one line. */
+export const weightField = cva("inline-flex items-center gap-4 text-3 text-muted-foreground");
 
 /** « Relire le classement »: the conflict's way out, at a finger's height. */
 export const readAgainAction = cva("min-h-[44px]");

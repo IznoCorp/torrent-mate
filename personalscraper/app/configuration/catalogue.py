@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Final, Union, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, Union, get_args, get_origin
 
 from annotated_types import Ge, Gt, Le, Lt
 from pydantic import BaseModel
@@ -134,10 +134,11 @@ class Setting:
         whole: Whether its field takes whole numbers only.
         required: Whether it cannot be emptied: its field takes no ``None``, which an emptied field is saved as.
         absolute: Whether its path must be absolute.
-        choices: The only values a list's items may take, when the model draws them from another
-            key; ``None`` where any value is taken.
-        choices_from: The dotted key of the object whose keys are those values (the field's
-            ``choices_from`` mark); never served.
+        choices: The only values it may take, or each item of a list (the field's ``choices`` mark, its
+            closed set of words, the names another key holds); ``None`` where any value is taken.
+        choices_from: The dotted key whose names are taken too: an object's keys, a list's items (the
+            field's ``choices_from`` mark); never served.
+        fallback: The schedule that applies when the key is emptied; ``None`` for every other setting.
         written: Whether that file holds the key. ``False`` where it holds none and ``raw`` is the default
             that applies: a reader must not call that value stored.
     """
@@ -156,6 +157,7 @@ class Setting:
     absolute: bool = False
     choices: tuple[str, ...] | None = None
     choices_from: str | None = None
+    fallback: str | None = None
     written: bool = True
 
 
@@ -300,6 +302,23 @@ def _bounds(annotation: Any, constraints: Iterable[Any]) -> _Bounds:
     return _Bounds(**found)
 
 
+def _closed_words(annotation: Any, marks: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """Name the words a field takes, when it closes them itself.
+
+    Args:
+        annotation: The field's type, unwrapped.
+        marks: The field's ``json_schema_extra``.
+
+    Returns:
+        Its ``choices`` mark, or the words of its ``Literal``; ``None`` for a field that takes any.
+    """
+    if "choices" in marks:
+        return tuple(marks["choices"])
+    if get_origin(annotation) is Literal:
+        return tuple(str(word) for word in get_args(annotation) if word is not None)
+    return None
+
+
 def _walk(
     annotation: Any,
     value: Any,
@@ -345,8 +364,10 @@ def _walk(
             names = [member.value for member in key_type]
         else:
             names = list(defaults if value is _MISSING else held)
+        # The values of a table take the words its field names.
+        words = {mark: marks[mark] for mark in ("choices", "choices_from") if mark in marks}
         for name in names:
-            yield from _walk(value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", {})
+            yield from _walk(value_type, held.get(name, _MISSING), defaults.get(name, _MISSING), f"{key}.{name}", words)
         return
     written = value is not _MISSING
     if not written:
@@ -368,8 +389,10 @@ def _walk(
         # that is not typed is never emptied so.
         required=(required or kind in _TYPED) and base is annotation,
         absolute=kind is SettingType.PATH and bool(marks.get("absolute")),
-        # The catalogue fills ``choices`` in: it holds the other key's value.
+        choices=_closed_words(base, marks),
+        # The catalogue adds the names the other key holds.
         choices_from=marks.get("choices_from"),
+        fallback=default if kind is SettingType.SCHEDULE and isinstance(default, str) else None,
         written=written,
     )
 
@@ -511,7 +534,7 @@ class SettingsCatalogue:
     def _choices(
         setting: Setting, contents: Mapping[str, Mapping[str, Any]], owners: Mapping[str, str]
     ) -> tuple[str, ...] | None:
-        """Name the only values a list's items may take, read from the key its field points at.
+        """Name the only values a setting takes: its field's own, and those of the key it points at.
 
         Args:
             setting: The setting.
@@ -519,16 +542,18 @@ class SettingsCatalogue:
             owners: The file that owns each top-level key.
 
         Returns:
-            The keys of the object at ``choices_from``, as the files hold it now (none where no
-            file holds it); ``None`` for a setting that takes any value.
+            The field's own words, then the names at ``choices_from`` as the files hold them now (an
+            object's keys, a list's items; none where no file holds it); ``None`` for a setting that
+            takes any value.
         """
         if setting.choices_from is None:
-            return None
+            return setting.choices
         head, *rest = setting.choices_from.split(".")
         held: Any = contents.get(owners.get(head, ""), {}).get(head, {})
         for part in rest:
             held = held.get(part, {}) if isinstance(held, Mapping) else {}
-        return tuple(str(name) for name in held) if isinstance(held, Mapping) else ()
+        names = tuple(str(name) for name in held) if isinstance(held, (Mapping, list)) else ()
+        return tuple(dict.fromkeys((*(setting.choices or ()), *names)))
 
     def _schedules_default(self) -> SchedulesConfig:
         """What the ``schedules`` file means where it says nothing, in this environment.

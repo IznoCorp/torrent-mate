@@ -88,7 +88,7 @@ async function drawn(one: QueueCard): Promise<string> {
 
 /** The text of a markup, tags and entities gone. */
 const textOf = (markup: string): string =>
-  markup.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+  markup.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/[ \n]+/g, " ");
 
 /**
  * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute.
@@ -143,7 +143,7 @@ describe("a card stopped on a dispatch that said why", () => {
 
 describe("the feet of a card stopped on a dispatch that said why", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
-    "are « Relancer » and « Abandonner » only, for the cause %s: « Re-scraper ce passage » is the panel's", async (cause) => {
+    "are « Relancer » and « Abandonner » only, for the cause %s: « Re-scraper ce passage » is the panel's", async (cause) => {
       const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));
       expect(rescrapeFeet(markup)).toHaveLength(0);
       expect(markup).toContain("data-journey-requeue");
@@ -181,7 +181,7 @@ describe("a film the sorter parked, served with no tunnel", () => {
     expect(text).not.toContain("{{");
   });
 
-  it("offers « Abandonner » on the parked folder's own medium, and no « Relancer »", async () => {
+  it("offers « Abandonner » on the parked folder's own medium, and no « Relancer »", async () => {
     const markup = await drawn(parked());
     expect(markup).toContain("data-journey-abandon");
     expect(markup).toContain('data-staged-medium="media-parked"');

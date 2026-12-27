@@ -47,7 +47,7 @@ async function textOf(follows: Follow[], nextSearch: string | null | undefined):
   schedule.nextSearch = nextSearch;
   held.follows = follows;
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(FollowsTab)).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return renderToStaticMarkup(createElement(FollowsTab)).replace(/<[^>]*>/g, " ").replace(/[ \n]+/g, " ");
 }
 
 describe("the Suivis header's cadence sentence", () => {

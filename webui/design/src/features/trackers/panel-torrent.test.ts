@@ -197,7 +197,7 @@ describe("a download whose replacement is held back", () => {
     const notes = blocks.filter((block) => block.type === "note").map((block) => (block as { text: string }).text);
     expect(notes).toEqual([
       expect.stringMatching(/^Remplacement suspendu depuis le \d/),
-      expect.stringMatching(/^Cause constatée le \d+\s\S+ : tous les téléchargements en cours sont bloqués/),
+      expect.stringMatching(/^Cause constatée le \d+\s\S+ : tous les téléchargements en cours sont bloqués/),
     ]);
     expect(blocks.findIndex((block) => block.type === "note")).toBeLessThan(blocks.findIndex((block) => block.type === "faits"));
   });

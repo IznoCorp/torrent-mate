@@ -30,7 +30,7 @@ ROWS = """(surface) => {
   return [...root.querySelectorAll('[data-part="season"]')].map((row) => {
     const note = row.querySelector('[data-part="season/unknown"]');
     return {
-      head: row.querySelector('summary').textContent.replace(/\\s+/g, ' ').trim(),
+      head: row.querySelector('summary').textContent.replace(/[ \\n\\t]+/g, ' ').trim(),
       note: note ? note.textContent.trim() : null,
       shown: !!note && note.getBoundingClientRect().height > 0,
       act: !!row.querySelector('[data-grab-season]'),

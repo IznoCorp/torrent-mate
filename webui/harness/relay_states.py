@@ -108,7 +108,7 @@ SIGN_IN_PATH = "/login"
 # Read off `i18n/fr.json`, never retyped:
 # <sub>`python3 -c "import json;print(json.load(open('webui/design/src/i18n/fr.json'))['connection']['lost']['body'])"`</sub>
 REASONS = {                                  # french-ok: the app's rendered output
-    "lost": "Cet écran ne se met plus à jour : la connexion au serveur est perdue.",
+    "lost": "Cet écran ne se met plus à jour : la connexion au serveur est perdue.",
     "refused": "Votre session n'est plus valide, cet écran ne se met plus à jour.",
 }
 
@@ -126,7 +126,7 @@ LABELS = {                                   # french-ok: the app's rendered out
 # is also the only WORDS a reader gets, because the label is `display: none`.
 TITLES = {                                  # french-ok: the app's rendered output
     "connected": "Temps réel connecté",
-    "reconnecting": "Temps réel : la connexion a été perdue, reconnexion en cours",
+    "reconnecting": "Temps réel : la connexion a été perdue, reconnexion en cours",
     "lost": "Temps réel interrompu — cet écran ne se met plus à jour",
     "refused": "Session expirée — reconnectez-vous pour revoir les mises à jour",
 }

@@ -557,7 +557,13 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   const wholeRead = counts.every((count) => count !== null);
   const measuredFiles = answered.filter((answer): answer is MediaFiles => answer !== undefined);
   const videoBytes = measuredFiles.reduce((sum, one) => sum + one.videos.reduce((bytes, video) => bytes + video.sizeBytes, 0), 0);
-  const sideFiles = measuredFiles.reduce((sum, one) => sum + one.sideFiles, 0);
+  const sum = (figure: "trailerFiles" | "trailerBytes" | "sideFiles" | "sideBytes"): number =>
+    measuredFiles.reduce((total, one) => total + one[figure], 0);
+  const trailers = sum("trailerFiles");
+  // EVERY GROUP SAYS ITS SIZE, and their total is what the disk gives back (preprod reading, 2026-12-27): a trailer
+  // can weigh more than its film, and it was one of « 5 fichiers » with no size.
+  const group = (count: number, bytes: number): string =>
+    wholeRead ? say(count > 1 ? "metadataValue" : "metadataValueOne", { count, size: sizeOf(bytes) }) : say("unread");
   const titles = going.map((one) => one.title);
   const heading =
     keeping.length > 0
@@ -592,7 +598,10 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
         text: say("videoFiles"),
         value: wholeRead ? say("videoFilesValue", { files, size: sizeOf(videoBytes) }) : say("unread"),
       },
-      { text: say("metadata"), value: wholeRead ? counted(sideFiles, "metadataValueOne", "metadataValue") : say("unread") },
+      // THE TRAILER IS NAMED: absent where there is none, and unread with the rest.
+      ...(trailers > 0 ? [{ text: say(trailers > 1 ? "trailers" : "trailer"), value: group(trailers, sum("trailerBytes")) }] : []),
+      { text: say("metadata"), value: group(sum("sideFiles"), sum("sideBytes")) },
+      { text: say("diskTotal"), value: wholeRead ? sizeOf(videoBytes + sum("trailerBytes") + sum("sideBytes")) : say("unread") },
       { text: say("libraryRows"), value: counted(media, "itemOne", "itemMany") },
       { text: say("plexEntry"), value: say("plexEntryValue", { count: media }) },
     ],

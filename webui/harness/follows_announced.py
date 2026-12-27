@@ -45,14 +45,14 @@ GROUPED = """()=>document.querySelector('[data-fmode="group"]')?.click()"""
 
 # WHAT THE GROUPED MODE DRAWS: each section's heading and the cards under it, by title.
 SECTIONS = """()=>[...document.querySelectorAll('#view [data-part="section"]')].map((section) => ({
-  heading: (section.querySelector('[data-part="section/title"], h2, h3, header')?.textContent || '').replace(/\\s+/g, ' ').trim(),
-  text: (section.textContent || '').replace(/\\s+/g, ' ').trim()}))"""
+  heading: (section.querySelector('[data-part="section/title"], h2, h3, header')?.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim(),
+  text: (section.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim()}))"""
 
 # WHAT ONE ROW SAYS, found by the title its card carries: the visible text of that card.
 ROW_OF = """(title)=>{
   const card = [...document.querySelectorAll('#view [data-part="card"]')].find(
     (one) => (one.querySelector('[data-part="card/title"]')?.textContent || '').trim() === title);
-  return card ? (card.textContent || '').replace(/\\s+/g, ' ').trim() : null;}"""
+  return card ? (card.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;}"""
 
 # THE CARD (OR ITS SECTION) BROUGHT TO THE TOP OF THE VISIBLE LIST, so that the capture starts on a whole card and shows
 # what the rule reads. The sticky tabs cover the scroller's own top: the list's visible top is where they end.

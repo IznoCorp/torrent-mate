@@ -94,7 +94,7 @@ async function readQualityScreen(): Promise<{
     text: html
       .replace(/<[^>]*>/g, "")
       .replace(/&#x27;/g, "'")
-      .replace(/\s+/g, " "),
+      .replace(/[ \n]+/g, " "),
     html,
   };
 }
@@ -201,11 +201,11 @@ describe("the quality screen opened on the global profile", () => {
 
     expect(html).not.toContain("data-qaud");
     expect(html).not.toContain("data-save-profile");
-    expect(text).toContain("Pistes acceptées : VF."); // french-ok: the read-only line
+    expect(text).toContain("Pistes acceptées : VF."); // french-ok: the read-only line
   });
 });
 
-describe("« Enregistrer » on the global profile, beside other settings waiting", () => {
+describe("« Enregistrer » on the global profile, beside other settings waiting", () => {
   it("says how many other settings the same press writes", async () => {
     route.name = "global";
     held.pending = { value: ["VF", "VO"] };
@@ -252,7 +252,7 @@ describe("the quality screen opened on a follow", () => {
     const { html, text } = await readQualityScreen();
 
     expect(checked(html, "data-qres")).toEqual(["1080p"]);
-    expect(text).toContain("En vigueur : 2160p"); // french-ok: the floor in force
+    expect(text).toContain("En vigueur : 2160p"); // french-ok: the floor in force
   });
 
   it("draws no audio track and no lock: a follow stores a floor alone", async () => {
@@ -295,7 +295,7 @@ describe("the quality screen opened on a follow", () => {
     expect(stranger.text).toContain(i18next.t("screens.profile.notOwn"));
   });
 
-  it("carries an act on « Enregistrer », never a sentence", async () => {
+  it("carries an act on « Enregistrer », never a sentence", async () => {
     route.name = "tmdb:438631";
     held.follow = DUNE;
     const { html } = await readQualityScreen();
@@ -391,7 +391,7 @@ describe("the quality screen opened on a key no follow carries", () => {
 });
 
 // The operator, preprod, 2026-12-26: an act must not look as though the tap was not taken.
-describe("« Enregistrer », while its write is out", () => {
+describe("« Enregistrer », while its write is out", () => {
   /** The save action's markup. */
   async function action(saving: boolean): Promise<string> {
     await i18next.changeLanguage("fr");
@@ -407,7 +407,7 @@ describe("« Enregistrer », while its write is out", () => {
     expect(busy).toContain('aria-busy="true"');
   });
 
-  it("offers « Enregistrer » again once the write is answered", async () => {
+  it("offers « Enregistrer » again once the write is answered", async () => {
     const idle = await action(false);
 
     expect(idle).toContain("Enregistrer"); // french-ok: the rendered words

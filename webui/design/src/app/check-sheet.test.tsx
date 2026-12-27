@@ -67,7 +67,7 @@ const run = (runUid: string, at: number, outcome: string, counts: object, extra:
 });
 
 /** The visible text of some markup. */
-const text = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const text = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ");
 /** Draws an element over the cache as it is now. */
 const drawn = (element: ReturnType<typeof createElement>): string =>
   renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));

@@ -94,7 +94,7 @@ describe("the follow panel's season with no episode to draw", () => {
   it.each([[0, "screens.media.seasonAnnounced"], [null, "screens.media.seasonAiredUnknown"]] as const)(
     "never opens on nothing (aired: %s)", async (aired, words) => {
       await i18next.changeLanguage("fr");
-      expect((await panelText([[1, aired, 0]])).replaceAll("&#x27;", "'")).toContain(i18next.t(words));
+      expect((await panelText([[1, aired, 0]])).replaceAll("&#x27;", "'")).toContain(i18next.t(words).replace(/\s+/g, " "));
     });
 });
 

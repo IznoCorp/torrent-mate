@@ -112,7 +112,7 @@ ANSWERED_RUNS = """async ()=>{
 # WHAT A PART SAYS.
 TEXT = """(part)=>{
   const node = document.querySelector(`[data-part="${part}"]`);
-  return node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+  return node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 
 # WHAT ONE PASSAGE'S ROW SAYS, found by the run it stands for.
@@ -123,7 +123,7 @@ ROWS_SAID = """async ()=>{
     const row = document.querySelector(`[data-run="${run.runUid}"]`);
     const said = (part) => {
       const node = row && row.querySelector(`[data-part="${part}"]`);
-      return node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+      return node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;
     };
     return {runUid: run.runUid, command: run.command, outcome: run.outcome,
             detected: ((run.steps || [])[0] || {}).counts?.detected ?? null,
@@ -160,7 +160,7 @@ WORDS_CUT = """()=>[...document.querySelectorAll('[data-part="run/reason"]')].fl
 
 ROW_TEXT = """(runUid)=>{
   const row = document.querySelector(`[data-run="${runUid}"]`);
-  return row ? (row.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+  return row ? (row.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 
 # THE ROWS IN THE ORDER THEY ARE DRAWN, each with the instant the layer answered
@@ -171,7 +171,7 @@ DRAWN_ORDER = """async ()=>{
   return [...document.querySelectorAll('[data-run]')].map((row) => ({
     runUid: row.dataset.run || '',
     at: started.has(row.dataset.run) ? Date.parse(started.get(row.dataset.run)) : null,
-    text: (row.textContent || '').replace(/\\s+/g, ' ').trim()}));
+    text: (row.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim()}));
 }"""
 
 # HOW MANY ROWS ARE DRAWN.
@@ -200,7 +200,7 @@ ANSWERED_RUN = """async ()=>{
 
 # WHAT THE SCREEN DREW, step by step.
 DRAWN_STEPS = """()=>[...document.querySelectorAll('[data-part="run/step"]')].map((row) => {
-  const text = (node) => node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+  const text = (node) => node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;
   return {
     name: row.dataset.step || null,
     status: text(row.querySelector('[data-part="run/step-status"]')),

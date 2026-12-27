@@ -15,7 +15,7 @@ const byOperator: Tracker = { ...seeded, name: "lacale", enabled: false, disable
 
 // THE SENTENCE, WRITTEN OUT: reading it from the catalogue would make the test agree with the code.
 // french-ok: the sentence the panel's state must carry (its apostrophe hides a trailing pragma from the scan)
-const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.";
+const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.";
 
 /** The tracker's panel, built over one tracker the cache holds. */
 function panelOf(tracker: Tracker): PanelDescriptor {

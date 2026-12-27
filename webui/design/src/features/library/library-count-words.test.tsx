@@ -35,7 +35,7 @@ const { EmptyLibrary } = await import("./library-empty");
 const SHOWN_ONE = " affiché sur "; // french-ok: the count line's singular, as rendered
 const SHOWN_MANY = " affichés sur "; // french-ok: the count line's plural, as rendered
 const LOADED = "chargé"; // french-ok: the word of the mocks' sample a real library must not read
-const EMPTY = "Aucun média dans « Animation »."; // french-ok: the empty state's rendered sentence, the category as its pill writes it
+const EMPTY = "Aucun média dans « Animation »."; // french-ok: the empty state's rendered sentence, the category as its pill writes it
 const COUNT_IN_CATEGORY = "0 affiché sur 0 · Animation"; // french-ok: the count line under a category, as rendered
 
 /** The count line's text, its markup dropped. */

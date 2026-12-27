@@ -56,7 +56,7 @@ async function drawn(): Promise<{ html: string; text: string }> {
   await i18next.changeLanguage("fr");
   const { WatchBlock } = await import("./watch");
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(WatchBlock)));
-  return { html, text: html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ") };
+  return { html, text: html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ") };
 }
 
 /** The visible text of the block, in French. */
@@ -125,7 +125,7 @@ describe("what became of what the check found", () => {
     held.run = detection({ ...AFTER, available: 0, grabbed: 0, unsearched: 3 });
     held.schedulers = [...job(), next];
     const text = await block();
-    expect(text).toContain("3 nouveaux films ou épisodes détectés, pas encore cherchés. Prochaine recherche automatique :"); // french-ok: the rendered line
+    expect(text).toContain("3 nouveaux films ou épisodes détectés, pas encore cherchés. Prochaine recherche automatique :"); // french-ok: the rendered line
     expect(text).not.toContain("0 disponible"); // french-ok: the rendered line
   });
 
@@ -227,7 +227,7 @@ describe("what a tap does, above the button", () => {
     ["own", ["pipeline.control", "acquisition.pilot.own"], true],
     ["detects", ["pipeline.control"], true],
     ["refused", ["acquisition.pilot.any"], false],
-  ])("is « %s » for the rights %j", async (scope, rights, offered) => {
+  ])("is « %s » for the rights %j", async (scope, rights, offered) => {
     held.launched = undefined;
     held.run = detection(OWNED);
     held.schedulers = job();

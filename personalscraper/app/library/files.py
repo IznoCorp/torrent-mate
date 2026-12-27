@@ -1,9 +1,10 @@
 """What a medium's media folders hold on disk: the files a deletion of it would remove.
 
 A deletion takes the whole media folder (``deleting.py``), so the honest figures of its
-confirmation are the folder's own: the videos by name and size, and every other file it
-holds (metadata, artwork, subtitles, trailers, hidden files) counted and summed. The index
-knows the videos only, so this reads the disk.
+confirmation are the folder's own: the videos by name and size, the trailers, and every other
+file it holds (metadata, artwork, subtitles, hidden files), each group counted and summed: a
+trailer can weigh more than its film, so it is never one of the « other files ». The index knows
+the videos only, so this reads the disk.
 
 Nothing here changes a file, and a folder that cannot be read whole is reported
 unread: it is never counted as empty.
@@ -15,9 +16,15 @@ import os
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from personalscraper.app.library.copies import is_video
+from personalscraper.core.media_types import (
+    TRAILER_EXTENSIONS,
+    TV_TRAILER_SUBFOLDER,
+    VIDEO_EXTENSIONS,
+    is_trailer_filename,
+)
 
 __all__ = ["MediumFiles", "VideoFile", "measure_folders"]
 
@@ -41,6 +48,8 @@ class MediumFiles:
 
     Attributes:
         videos: Its videos (an episode each for a show), sorted by name.
+        trailer_files: How many trailers its folders hold.
+        trailer_bytes: Their size together.
         side_files: How many other files its folders hold.
         side_bytes: Their size together.
         unread: How many of its media folders could not be measured (a disk that is not
@@ -49,28 +58,46 @@ class MediumFiles:
     """
 
     videos: tuple[VideoFile, ...]
+    trailer_files: int
+    trailer_bytes: int
     side_files: int
     side_bytes: int
     unread: int
 
 
-def _read_folder(directory: Path) -> tuple[list[VideoFile], int, int] | None:
+def _is_trailer(relative: PurePosixPath) -> bool:
+    """Whether a file of a media folder is a trailer: named as a film's, or a video of a trailers folder.
+
+    Args:
+        relative: The file's path inside the media folder.
+
+    Returns:
+        True for a trailer, false for any other file.
+    """
+    if relative.suffix.lstrip(".").casefold() not in {*VIDEO_EXTENSIONS, *TRAILER_EXTENSIONS}:
+        return False
+    folders = {part.casefold() for part in relative.parts[:-1]}
+    return is_trailer_filename(relative.name) or TV_TRAILER_SUBFOLDER.casefold() in folders
+
+
+def _read_folder(directory: Path) -> tuple[list[VideoFile], list[int], list[int]] | None:
     """Measure one media folder, every level of it.
 
     Args:
         directory: The media folder, resolved.
 
     Returns:
-        ``(videos, side files, side bytes)``, or ``None`` when a directory below it cannot be
-        listed or a file cannot be stat'ed. A symlink counts as the link itself: a deletion
-        removes the link and never what it points to.
+        ``(videos, the size of each trailer, the size of each other file)``, or ``None`` when a
+        directory below it cannot be listed or a file cannot be stat'ed. A symlink counts as the
+        link itself: a deletion removes the link and never what it points to.
     """
 
     def failed(error: OSError) -> None:
         raise error
 
     videos: list[VideoFile] = []
-    side_files = side_bytes = 0
+    trailers: list[int] = []
+    others: list[int] = []
     try:
         for current, folders, names in os.walk(directory, onerror=failed):
             base = Path(current)
@@ -80,14 +107,14 @@ def _read_folder(directory: Path) -> tuple[list[VideoFile], int, int] | None:
             for name in (*names, *links):
                 path = base / name
                 size = path.lstat().st_size
-                if is_video(path.relative_to(directory).as_posix()):
+                relative = path.relative_to(directory).as_posix()
+                if is_video(relative):
                     videos.append(VideoFile(unicodedata.normalize("NFC", name), size))
                 else:
-                    side_files += 1
-                    side_bytes += size
+                    (trailers if _is_trailer(PurePosixPath(relative)) else others).append(size)
     except OSError:
         return None
-    return videos, side_files, side_bytes
+    return videos, trailers, others
 
 
 def measure_folders(folders: Iterable[Path], *, unresolved: int = 0) -> MediumFiles:
@@ -101,7 +128,8 @@ def measure_folders(folders: Iterable[Path], *, unresolved: int = 0) -> MediumFi
         Their files together, the videos sorted by name.
     """
     videos: list[VideoFile] = []
-    side_files = side_bytes = 0
+    trailers: list[int] = []
+    others: list[int] = []
     unread = unresolved
     for folder in folders:
         measured = _read_folder(folder)
@@ -109,11 +137,13 @@ def measure_folders(folders: Iterable[Path], *, unresolved: int = 0) -> MediumFi
             unread += 1
             continue
         videos.extend(measured[0])
-        side_files += measured[1]
-        side_bytes += measured[2]
+        trailers.extend(measured[1])
+        others.extend(measured[2])
     return MediumFiles(
         videos=tuple(sorted(videos, key=lambda video: video.name)),
-        side_files=side_files,
-        side_bytes=side_bytes,
+        trailer_files=len(trailers),
+        trailer_bytes=sum(trailers),
+        side_files=len(others),
+        side_bytes=sum(others),
         unread=unread,
     )

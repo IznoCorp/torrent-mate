@@ -84,20 +84,20 @@ async function screenText(): Promise<string> {
   return html
     .replace(/<[^>]*>/g, "")
     .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ");
+    .replace(/[ \n]+/g, " ");
 }
 
 describe("the release list's empty note", () => {
   it("reads « None of them fits? » over a list with candidates", async () => {
     reads.releases = [candidate("Dune.2021.1080p.WEB-DL")];
-    expect(await screenText()).toContain("Aucune ne convient ?"); // french-ok: the empty note's title over candidates
+    expect(await screenText()).toContain("Aucune ne convient ?"); // french-ok: the empty note's title over candidates
   });
 
   it("reads « no release matches the profile » over an answer with no candidate", async () => {
     reads.releases = [];
     const text = await screenText();
     expect(text).toContain("Aucune release conforme au profil."); // french-ok: the empty note's title over no candidate
-    expect(text).not.toContain("Aucune ne convient ?"); // french-ok: the title that must not show over no candidate
+    expect(text).not.toContain("Aucune ne convient ?"); // french-ok: the title that must not show over no candidate
   });
 });
 
@@ -263,7 +263,7 @@ describe("a release's row", () => {
     const html = renderToStaticMarkup(createElement(ReleasesScreen));
     // french-ok: the rendered words
     expect([...html.matchAll(/data-chip="ratio-cost"[^>]*>([^<]+)</g)].map((found) => found[1])).toEqual([
-      "Coût ratio : 2,5 Gio", "Coût ratio : 1,3 Gio (50 % de la taille)", "Coût ratio : inconnu", // french-ok: the rendered words
+      "Coût ratio : 2,5 Gio", "Coût ratio : 1,3 Gio (50 % de la taille)", "Coût ratio : inconnu", // french-ok: the rendered words
     ]);
   });
 });

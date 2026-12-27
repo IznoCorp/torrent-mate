@@ -11,7 +11,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 
 /** The words a markup draws, tags out. */
-const words = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+const words = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/[ \n]+/g, " ");
 
 /**
  * A film's card on a ladder.

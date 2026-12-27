@@ -45,6 +45,8 @@ const { membershipQuery } = await import("../lib/membership");
 const { queueKey, stagingKey } = await import("../lib/queue");
 const { incompleteShowsQuery } = await import("../features/acquisition/queries");
 await import("../features/acquisition/panel-follow");
+await import("../features/trackers/panel-tracker");
+const { trackersKey } = await import("../features/trackers/queries");
 const { reopenAddressedPanel } = await import("./addressed-panels");
 
 const flying = {
@@ -104,6 +106,21 @@ describe("a card named in a typed address", () => {
     ["dossier", "fedcba9876543210"],
   ])("refuses `%s:` by an id no card serves", (kind, id) => {
     expect(reopenAddressedPanel(`?panel=${kind}:${id}`, true)).toBe(false);
+    expect(produced.calls).toEqual([]);
+  });
+});
+
+// Preprod reading, 2026-12-27: a reload brought a torrent's panel back, never a tracker's, which had no address.
+describe("a tracker named in an address", () => {
+  beforeEach(() => void (client.value as QueryClient).setQueryData(trackersKey, [{ name: "quietshelf.example" }]));
+
+  it("opens by the name the roster serves", () => {
+    expect(reopenAddressedPanel("?panel=tracker:quietshelf.example", true)).toBe(true);
+    expect(produced.calls).toEqual([["tracker", "quietshelf.example"]]);
+  });
+
+  it("is refused under a name no tracker has", () => {
+    expect(reopenAddressedPanel("?panel=tracker:nobody", true)).toBe(false);
     expect(produced.calls).toEqual([]);
   });
 });

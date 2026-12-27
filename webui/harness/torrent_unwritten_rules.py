@@ -55,9 +55,9 @@ DONE_WORDS = TORRENT_WORDS["obligationDone"]
 INVENTED_TRACKER = "rivertrack"
 DEADLINE_SAID = TORRENT_WORDS["deadlineStates"]["rulesUnwritten"].replace("{{tracker}}", INVENTED_TRACKER)
 REMOVE_WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["verbs"]["trackers"]["remove"]
-DIALOG_HEAD = REMOVE_WORDS["obligationUnwritten"].replace("{{tracker}}", INVENTED_TRACKER)
-DIALOG_BODY = REMOVE_WORDS["obligationUnwrittenBody"].strip()
-RUNNING_DIALOG = REMOVE_WORDS["obligation"].replace("{{tracker}}", INVENTED_TRACKER)
+DIALOG_HEAD = REMOVE_WORDS["obligationUnwritten"].replace("{{tracker}}", INVENTED_TRACKER).replace("\xa0", " ")
+DIALOG_BODY = REMOVE_WORDS["obligationUnwrittenBody"].strip().replace("\xa0", " ")
+RUNNING_DIALOG = REMOVE_WORDS["obligation"].replace("{{tracker}}", INVENTED_TRACKER).replace("\xa0", " ")
 # What the application cannot promise for a rule it does not know: a release, a breach, a fulfilled obligation.
 PROMISES = ("libérée", "infraction", "clôt", "remplie avant")  # french-ok: rendered words the rule refuses
 WIDTHS = {"390": {"width": 390, "height": 844}, "desktop": None}
@@ -75,7 +75,7 @@ CARD = """() => {
 }"""
 DIALOG = """() => {
   const open = document.querySelector('[data-part="dialog"][data-open]');
-  return open ? open.textContent.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim() : null;
+  return open ? open.textContent.replace(/\\u00a0/g, ' ').replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 PANEL = """([obligation, owed, ratio, deadline]) => {
   const sheet = document.querySelector('#sheet');

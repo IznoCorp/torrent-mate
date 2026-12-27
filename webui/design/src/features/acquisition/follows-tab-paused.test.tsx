@@ -53,7 +53,7 @@ async function textOf(follows: Follow[], pill: string = FOLLOW_FILTERS[0]): Prom
   held.follows = follows;
   held.pill = pill;
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(FollowsTab)).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return renderToStaticMarkup(createElement(FollowsTab)).replace(/<[^>]*>/g, " ").replace(/[ \n]+/g, " ");
 }
 
 describe("a list whose only follows are paused", () => {

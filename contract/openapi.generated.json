@@ -3318,7 +3318,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.",
         "properties": {
           "actor": {
             "enum": [
@@ -3363,6 +3363,18 @@
           "path": {
             "title": "Path",
             "type": "string"
+          },
+          "removed": {
+            "enum": [
+              "download",
+              "library-folder",
+              "library-file",
+              "index",
+              "index-duplicate",
+              "work",
+              null
+            ],
+            "title": "Removed"
           },
           "rewritten": {
             "anyOf": [
@@ -4543,7 +4555,7 @@
       },
       "MediaFiles": {
         "additionalProperties": false,
-        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.",
+        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.",
         "properties": {
           "sideBytes": {
             "title": "Sidebytes",
@@ -4551,6 +4563,14 @@
           },
           "sideFiles": {
             "title": "Sidefiles",
+            "type": "integer"
+          },
+          "trailerBytes": {
+            "title": "Trailerbytes",
+            "type": "integer"
+          },
+          "trailerFiles": {
+            "title": "Trailerfiles",
             "type": "integer"
           },
           "unread": {
@@ -4567,6 +4587,8 @@
         },
         "required": [
           "videos",
+          "trailerFiles",
+          "trailerBytes",
           "sideFiles",
           "sideBytes",
           "unread"
@@ -9693,7 +9715,7 @@
       },
       "SettingModel": {
         "additionalProperties": false,
-        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    exclusive_minimum: The number it must stay strictly above; left out when its field declares none.\n    exclusive_maximum: The number it must stay strictly under; left out when its field declares none.\n    integer: Whether it takes whole numbers only; left out when it does not.\n    required: Whether it cannot be emptied; left out when it can.\n    absolute: Whether its path must be absolute; left out when it need not.\n    choices: The only values its items may take; left out when any value is taken.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
+        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    exclusive_minimum: The number it must stay strictly above; left out when its field declares none.\n    exclusive_maximum: The number it must stay strictly under; left out when its field declares none.\n    integer: Whether it takes whole numbers only; left out when it does not.\n    required: Whether it cannot be emptied; left out when it can.\n    absolute: Whether its path must be absolute; left out when it need not.\n    choices: The only values it, or each item of a list, may take; left out when any value is taken.\n    fallback: The schedule that applies when it is emptied; left out for every other setting.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
         "properties": {
           "absolute": {
             "default": false,
@@ -9717,6 +9739,11 @@
             "default": 0,
             "title": "Exclusiveminimum",
             "type": "number"
+          },
+          "fallback": {
+            "default": "",
+            "title": "Fallback",
+            "type": "string"
           },
           "file": {
             "title": "File",

@@ -16,8 +16,8 @@ const noClient: Tracker = { ...healthy, name: "lacale", enabled: true, disabled:
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 // french-ok: the sentence the row must show (its apostrophe hides a trailing pragma from the scan)
-const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.";
-const LEGEND = "Désactivé : aucun client"; // french-ok: the legend word
+const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.";
+const LEGEND = "Désactivé : aucun client"; // french-ok: the legend word
 const NO_ALERT: Alert = { under: new Set(), unseen: new Map() } as unknown as Alert;
 
 const reads = vi.hoisted(() => ({ trackers: [] as unknown[] }));

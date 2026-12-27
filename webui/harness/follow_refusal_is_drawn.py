@@ -71,8 +71,8 @@ REFUSED = SENTENCES.get("refused")
 
 # What a SUCCESS says, in the words that make it recognisable: the verb a film
 # takes and the verb a series takes, each read from the resource.
-SUCCESS_WORDS = [SENTENCES["added"].split(" » ")[-1].split(" —")[0],
-                 SENTENCES["followed"].split(" » ")[-1].split(" —")[0]]
+SUCCESS_WORDS = [SENTENCES["added"].split(" » ")[-1].split(" —")[0],
+                 SENTENCES["followed"].split(" » ")[-1].split(" —")[0]]
 
 CREATE = """async(body)=>{
   const answer = await fetch("/api/v1/acquisition/followed", {

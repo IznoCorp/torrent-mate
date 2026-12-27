@@ -63,7 +63,7 @@ RENDERED = """(part)=>{
 # WHAT THE BLOCK HOLDS.
 TEXT = """(part)=>{
   const node = document.querySelector(`[data-part="${part}"]`);
-  return node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : null;
+  return node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;
 }"""
 
 # THE SUMMARY THAT CARRIES A PART, scrolled to, and where its centre is — so a
@@ -86,7 +86,7 @@ TARGET_HEIGHT = """(selector)=>{
   if (!node) return null;
   const box = node.getBoundingClientRect();
   return {height: Math.round(box.height * 10) / 10, width: Math.round(box.width * 10) / 10,
-          text: (node.textContent || '').replace(/\\s+/g, ' ').trim()};
+          text: (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim()};
 }"""
 
 # THE FLOOR A FINGER NEEDS, in CSS pixels.
@@ -187,7 +187,7 @@ async def main():
         # head of the output still ends the same way, and « verbatim » is a
         # claim about every line. Whitespace is collapsed on both sides, since
         # the part is read as text.
-        whole = "" if not tail else " ".join(str(tail).split())
+        whole = "" if not tail else " ".join(str(tail).replace("\xa0", "\x00").split()).replace("\x00", "\xa0")
         journal.check("what it shows is the run's own output, verbatim and WHOLE",
                       bool(shown) and bool(whole) and shown == whole,
                       f"shown {len(shown or '')} characters, answered {len(whole)}; "

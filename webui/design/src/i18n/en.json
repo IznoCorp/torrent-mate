@@ -387,10 +387,12 @@
         "code": "Cron code",
         "meaning": "Runs {{words}}.",
         "unread": "This code does not give a run yet.",
-        "unset": "No time chosen: the job keeps its default schedule."
+        "unset": "No time chosen: the job keeps its default schedule.",
+        "unsetDefault": "No time chosen: the job keeps its default schedule, {{words}}."
       },
       "notAChoice": "“{{value}}” is not a name this list takes. Possible names: {{choices}}. Nothing was added.",
-      "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured."
+      "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured.",
+      "notAnOption": "“{{value}}” is not a value this setting takes. Possible values: {{choices}}. Nothing was kept."
     },
     "topics": {
       "rangement": {
@@ -480,7 +482,7 @@
       "library.subtitles.required_languages": "The required subtitles, as ISO codes; their absence is an error.",
       "library.encoding_rules": "Encoding rules for particular media, animation for instance.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
-      "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF (French audio, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH and FRENCH included), VOSTFR (French subtitles), VO (original version).",
+      "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF, French track (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH); VOSTFR, French subtitles; VO, original version.",
       "acquire.max_release_size_gb": "No heavier release is taken, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 15 GB is 13.97 GiB, the unit sizes are shown in. Empty: no limit.",
       "acquire.freeleech_only_trackers": "On these trackers, only a release the tracker states freeleech is taken, by the engine and by hand. If the tracker says nothing, the release is refused. Write the tracker's name as the configuration holds it, c411 for instance. Empty: no tracker is limited.",
       "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
@@ -578,6 +580,11 @@
           "audio": "audio file",
           "app": "app",
           "other": "other"
+        },
+        "applies_to": {
+          "movie": "Films",
+          "tv": "Series",
+          "both": "Films and series"
         }
       }
     }
@@ -649,7 +656,7 @@
       "floorGuidance": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio is above the floor by a margin: whichever comes first. The exact ratio that frees it is said on each torrent's panel.",
       "floorGuidanceFigure": "On this tracker, a torrent is freed as soon as its minimum seed time is reached, or as soon as its ratio reaches {{ratio}} (the floor plus the margin): whichever comes first.",
       "timeOnlyGuidance": "On this tracker, seed time alone frees a torrent: no ratio frees it earlier.",
-      "policyUnset": "No policy set for this tracker.",
+      "policyUnset": "No seeding time is set for this tracker: TorrentMate cannot say when a torrent is released there.",
       "policyErrorSubject": "this tracker's policy",
       "seeTorrents": "See the torrents",
       "disabledByOperator": "Disabled",
@@ -1131,7 +1138,7 @@
       "save": "Save",
       "saving": "Saving…",
       "audioOptions": {
-        "VF": "French track (VF, VFF, VFQ, TRUEFRENCH)",
+        "VF": "French track (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH)",
         "VOSTFR": "French subtitles",
         "VO": "Original version"
       },
@@ -1834,11 +1841,11 @@
       "incompleteSubNoYearOne": "{{count}} episode missing",
       "incompleteSubNoYearMany": "{{count}} episodes missing",
       "incompleteChip": "Incomplete",
-      "recentTitle": "Seen by the index for the first time",
-      "recentNoteLead": "Honest wording.",
+      "recentTitle": "Recently added",
+      "recentNoteLead": "Date added.",
       "recentNoteMiddle": " The database does not know the date a title arrived on disk, only the one on which ",
       "recentNoteEmphasis": "the index first saw the title",
-      "recentNoteEnd": ". That is therefore what the page says — §13: no state shown is a silent approximation.",
+      "recentNoteEnd": ": the titles are ordered by it, the last added first.",
       "select": "Select",
       "mediaNoteLead": "Entirely new page.",
       "mediaNoteMiddle": " No route listed what you own: the sheet ",
@@ -2657,6 +2664,14 @@
         "instance": {
           "forbidden_write": "This instance forbids running it, for every account."
         }
+      },
+      "removed": {
+        "download": "download deleted with its torrent, the library lost nothing",
+        "library-folder": "folder deleted from the library",
+        "library-file": "file deleted from the library",
+        "index": "record removed from the index, its folder was already gone",
+        "index-duplicate": "duplicate record removed from the index, no file deleted",
+        "work": "working file deleted, outside the library"
       }
     },
     "settings": {
@@ -2853,7 +2868,7 @@
       "roleCreate": {
         "done": "Role “{{name}}” created.",
         "title": "New role",
-        "lead": "A role carries a name and the rights it gives every account that holds it. Nothing is created before « Create the role ».",
+        "lead": "A role carries a name and the rights it gives every account that holds it. Nothing is created before « Create the role ».",
         "rights": "Its rights",
         "act": "Create the role",
         "refused": "The role’s creation was refused."
@@ -2882,7 +2897,7 @@
       "roleDelete": {
         "act": "Delete the role",
         "deleting": "Deleting…",
-        "heading": "Delete the role « {{name}} »?",
+        "heading": "Delete the role « {{name}} »?",
         "body": "No account holds it and no new account starts on it. The deletion is final.",
         "confirm": "Delete",
         "cancel": "Cancel",
@@ -3378,7 +3393,8 @@
       "w_one": "{{count}} week",
       "w_other": "{{count}} weeks"
     },
-    "firstOfMonth": "1"
+    "firstOfMonth": "1",
+    "defaultScheduleNamed": "default schedule ({{words}})"
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
@@ -3717,11 +3733,12 @@
       "conflictToast": "Not saved — {{files}} changed on disk while you were editing it.",
       "restartToast": "A restart is needed for it to apply.",
       "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending.",
-      "namedIn": "{{settings}}, in {{file}}"
+      "namedIn": "{{settings}}, in {{file}}",
+      "rankingElsewhere": "The criteria and their weights are set on the “Release ranking” screen."
     },
     "sort": {
       "title": "Sort the library",
-      "note": "The sort is a preference, not a location: it stays on this device and does not enter the URL (A7).",
+      "note": "Your choice is kept on this device. The “Recent” tab always stays in order of addition.",
       "ways": {
         "recent": {
           "normal": "Recently added",
@@ -3898,9 +3915,9 @@
         "videoFiles": "Video files",
         "videoFilesValue": "{{files}} · {{size}}",
         "unread": "not measured",
-        "metadata": "Metadata (NFO, posters, fanart)",
-        "metadataValueOne": "{{count}} file",
-        "metadataValue": "{{count}} files",
+        "metadata": "Other files (NFO, posters, subtitles)",
+        "metadataValueOne": "{{count}} file · {{size}}",
+        "metadataValue": "{{count}} files · {{size}}",
         "libraryRows": "Library rows",
         "itemOne": "{{count}} item",
         "itemMany": "{{count}} items",
@@ -3941,7 +3958,10 @@
         "foldersGoing": "What would be deleted of “{{title}}”:",
         "leftHeading": "Deleted, except what is another title",
         "keptSeparator": " — ",
-        "keptText": "What is kept stays whole: its files, its library row and its Plex entry."
+        "keptText": "What is kept stays whole: its files, its library row and its Plex entry.",
+        "trailer": "Trailer",
+        "trailers": "Trailers",
+        "diskTotal": "Total deleted from the disks"
       },
       "deletedOne": "{{count}} title deleted.",
       "deletedMany": "{{count}} titles deleted.",
@@ -4138,8 +4158,8 @@
         "deleteFiles": "Also delete the downloaded files",
         "shared": "The same files are shared on {{trackers}}: that sharing ends too.",
         "obligation": "Obligation in progress on {{tracker}}.",
-        "obligationBody": " Removing it now closes it before it is fulfilled.",
-        "obligationReachedBody": " Deadline reached, check at the next reading: removing it now closes it without that check.",
+        "obligationBody": " Removing the torrent now closes it before it is fulfilled.",
+        "obligationReachedBody": " Deadline reached, check at the next reading: removing the torrent now closes it without that check.",
         "obligationUnwritten": "{{tracker}} seeding rules not set.",
         "obligationUnwrittenBody": " TorrentMate therefore does not know whether this torrent must still be shared. Removing it stops its sharing, without being able to say whether the obligation was fulfilled.",
         "confirm": "Remove",
@@ -5128,7 +5148,7 @@
       }
     },
     "identityCause": {
-      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
+      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
       "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
       "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
       "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",

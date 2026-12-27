@@ -384,7 +384,7 @@ describe("an origin from none of the configured trackers (K6-G7)", () => {
 
   it("names no tracker for the original, on its panel or on the sheet", () => {
     const entry = untracked();
-    expect(block(entry)).toContain("Source : "); // french-ok: the refusal's rendered source line
+    expect(block(entry)).toContain("Source : "); // french-ok: the refusal's rendered source line
     expect(block(entry)).not.toMatch(DANGLING);
 
     const client = new QueryClient();

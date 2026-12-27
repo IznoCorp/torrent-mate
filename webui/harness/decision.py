@@ -119,7 +119,7 @@ SCREEN = """() => {
       chips: [...c.querySelectorAll('[data-part="chip"]')].map(x => x.textContent.trim()),
     })),
     exits: [...s.querySelectorAll('[data-part="sheet/action"], [data-part="card/foot"]')].map(x => x.textContent.trim()),
-    text: (s.textContent || '').replace(/\\s+/g, ' '),
+    text: (s.textContent || '').replace(/[ \\n\\t]+/g, ' '),
   };
 }"""
 

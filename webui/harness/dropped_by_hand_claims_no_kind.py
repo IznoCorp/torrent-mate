@@ -26,7 +26,7 @@ WIDTHS = {"desktop": {"width": 1440, "height": 900}, "390": {"width": 390, "heig
 
 READ = """() => {
   const sheet = document.querySelector('#sheet[data-open]');
-  const text = (node) => node?.textContent.replace(/\\s+/g, ' ').trim() ?? '';
+  const text = (node) => node?.textContent.replace(/[ \\n\\t]+/g, ' ').trim() ?? '';
   return { open: !!sheet, text: text(sheet) };
 }"""
 

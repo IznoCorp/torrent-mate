@@ -109,7 +109,7 @@ const screenText = (): string =>
   renderToStaticMarkup(createElement(ResolutionScreen))
     .replace(/<[^>]*>/g, " ")
     .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ");
+    .replace(/[ \n]+/g, " ");
 
 beforeEach(async () => {
   held.pending = [];
@@ -123,7 +123,7 @@ beforeEach(async () => {
   await i18next.changeLanguage("fr");
 });
 
-describe("« Résoudre » on a decision whose folder is the server's staging path", () => {
+describe("« Résoudre » on a decision whose folder is the server's staging path", () => {
   const none = i18next.t("screens.resolution.noCandidates");
 
   it("offers the candidates of the decision of the card it was opened from", () => {
@@ -183,7 +183,7 @@ describe("« Résoudre » on a decision whose folder is the server's staging pat
   });
 });
 
-describe("« Réglées récemment »", () => {
+describe("« Réglées récemment »", () => {
   it("names each decision by its folder's name in the mono face, never by the path that holds it", () => {
     held.settled = [settledDecision("/Volumes/Staging/001-MOVIES/Pluto (2024)", "Pluto")];
     const markup = renderToStaticMarkup(createElement(ResolutionScreen));
@@ -285,7 +285,7 @@ describe("the name « Chercher manuellement » searches", () => {
   });
 });
 
-describe("« Chercher manuellement »", () => {
+describe("« Chercher manuellement »", () => {
   it("searches the release's title alone, without its source, codec and group", () => {
     held.verbs.get("manual")?.(RELEASE);
     expect(held.added).toEqual([["Pluto", "identify"]]);

@@ -345,7 +345,7 @@ async def main():
                 pending_row["title"])
             journal.check(
                 "a pending follow's « Chercher » sends the search, says it is queued, and the row comes back to rest",
-                f"« {pending_row['title']} » : recherche en file" in after["said"] and after["rest"],  # french-ok: the rendered sentence, asserted
+                f"« {pending_row['title']} » : recherche en file" in after["said"] and after["rest"],  # french-ok: the rendered sentence, asserted
                 f"{search['label']} / {pending_row['title']}: {after}")
 
         # ── B-337 AGAIN, WITH A THUMB'S DRIFT ─────────────────────────────
