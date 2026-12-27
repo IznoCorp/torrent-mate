@@ -77,6 +77,8 @@ Details that matter when operating them:
   torrentmate-supervisor-dev --interpreter none --no-treekill --kill-timeout 30000 --stop-exit-codes 78 -- supervise` from
   the checkout tm-design serves, dev's environment set, then `pm2 save`. An app deleted and started again without
   `--no-treekill` kills its workers at the next restart: `pm2 jlist` must read `treekill: false`.
+  The follower that serves `develop` on tm-design deletes and starts it again at each change of the package, from an
+  ecosystem file of the machine that carries `treekill: false`.
 - **No scheduler app.** There is no PM2 cron and no `schedule` or `watch` app in v1: the supervisor fires the scheduled
   jobs while the environment's `schedules.enabled` is true, and starts everything else ([Scheduling](#scheduling)). The only
   PM2 `cron_restart` guard left is `personalscraper/cron_align.py`, which makes a process PM2 started for a cron wait out
@@ -263,8 +265,8 @@ Each line is done, and read, before a date is set. None of them stops v0.
 4. **The backups run from the versioned scripts**, installed by hand, and the secrets archive exists
    ([The backups](#the-backups)). The unversioned snapshot script they replace fails on a store whose last process closed it,
    which is the state of every store at step D3.
-5. **The settings were read**: `scripts/switchover_settings.py`, key by key, and the operator said what he takes of the keys
-   marked `asked`.
+5. **The settings were read**: `scripts/switchover_settings.py`, key by key. His ruling of 2026-12-26: every key is carried,
+   the three new trackers included, but c411's cross-seed and publication, which stay off on the day.
 6. **The preflight is green**, `--live` included.
 7. The day is neither a Sunday nor a Monday: the long index jobs run then, and the machine restarts on Monday at 05:00.
 
@@ -285,7 +287,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D1 | `<python> scripts/release_preflight.py --live` | every line green | seconds | nothing done |
 | D2 | v0 stops, **the poller first**: left running, it would deploy `prod` within a minute of D4. `install -m 600 ~/.pm2/dump.pm2 ~/.pm2/dump.pm2.before-switchover` (that list holds tokens: never a copy under `~/.torrentmate/backups/`, [The secrets](#the-secrets)); `pm2 delete torrentmate-autodeploy`; `pm2 delete` of the eight crons, of `personalscraper-watch` and of `torrentmate-web`; `pm2 save` | `pm2 list` shows none of the eleven; the preflight says « no v0 run in progress »; nothing listens on 8710 | *2 min* | [v0 starts again](#starting-the-previous-version-again) |
 | D3 | `~/.local/bin/tm-data-snapshot.sh --label before-switchover --secrets`, then `python3 ~/.local/bin/tm_snapshot_check.py <the labeled archive> --covers ~/.torrentmate/data`; the dry run of `personalscraper torrents adopt`, which lists the client's torrents, is kept beside them | the check is green for v0's and v1's stores; `secrets/` holds an archive of the day | *2 min* | nothing done |
-| D3b | The settings: `<python> scripts/switchover_settings.py`, read once more; the same with `--apply --day <today>` and the operator's `--take` and `--leave`; then D1 again | a second reading says « 0 keys to carry »; the preflight is still green | *3 min* | the files kept in `config-prod/.backups/switchover-<stamp>/`, and `.env-prod.bak-<stamp>`, go back |
+| D3b | The settings: `<python> scripts/switchover_settings.py`, read once more; the same with `--apply --day <today> --leave tracker.providers.c411.cross_seed --leave tracker.providers.c411.accepts_uploads` (his ruling of 2026-12-26); then D1 again | a second reading names those two keys alone; the preflight is still green | *3 min* | the files kept in `config-prod/.backups/switchover-<stamp>/`, and `.env-prod.bak-<stamp>`, go back |
 | D4 | `scripts/promote.sh prod`, which tags; then `git fetch origin && git checkout -B prod origin/prod` | the tag exists; the commit is the one `staging` serves | *2 min* | none for the branch, which only moves forward; v0's clone has not moved |
 | D5 | v1's web, with **no supervisor**: `scripts/deploy.sh --first-run`. The stores migrate at this boot | the script ends green: `GET /api/v1/health` answers the commit; the public address shows v1's sign-in page | *3 min* | `pm2 delete torrentmate-app`, then v0 starts again |
 | D6 | **The operator signs in with Plex**: he owns the Plex server, so he becomes the first Admin | the interface opens on his account, an Admin | *2 min* | as D5 |
@@ -295,7 +297,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later** | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
 | D11 | `personalscraper follow detect --dry-run`: what v1 would ask for | nothing that v0's last detection did not ask | 37 s | as D8. **The last step after which going back loses nothing** |
 | D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`, then `pm2 save` | it holds its lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
-| D13 | Cross-seed on, if the operator wants it and D3b did not carry it: Réglages, the tracker's page | the page shows it on after a reload | *2 min* | the switch off |
+| D13 | Nothing to switch on: cross-seed and publication stay off in production on the day (his ruling of 2026-12-26). The cross-seed engine is tried on the preprod with one small torrent right after the switchover, then proposed to him | c411's page shows both off | *1 min* | — |
 | D14 | The operator's phone: the application opened, sign-in, notifications allowed, a test one received | on his phone | *5 min* | — |
 | D15 | v1's poller: `pm2 start ecosystem.config.js --only torrentmate-autodeploy`, then `pm2 save` | its next pass logs both clones « up to date » | *2 min* | `pm2 delete torrentmate-autodeploy`: a deploy is then made by hand |
 
