@@ -89,6 +89,9 @@ function askBeforeLeaving(left: DraftsLeft, leave: () => void, stay?: () => void
   }
   const count = left.waiting;
   const page = i18next.t(left.nameKey);
+  // A FORM IS NOT SAVED: what is typed in it is created by its own button, or lost.
+  const { save } = left;
+  const bodyKey = save === undefined ? "leaveBodyForm" : count > 1 ? "leaveBodyMany" : "leaveBodyOne";
   let entryLaid = false;
   const onceClosed = (act: () => void) => () => {
     if (!entryLaid) {
@@ -101,24 +104,23 @@ function askBeforeLeaving(left: DraftsLeft, leave: () => void, stay?: () => void
     };
   };
   dialog.open({
-    heading: i18next.t("screens.settings.leaveHeading"),
+    heading: i18next.t(save === undefined ? "screens.settings.leaveHeadingForm" : "screens.settings.leaveHeading"),
     body: [{
       type: "paragraph",
-      runs: [{ text: i18next.t(count > 1 ? "screens.settings.leaveBodyMany" : "screens.settings.leaveBodyOne",
-        { count, page }) }],
+      runs: [{ text: i18next.t(`screens.settings.${bodyKey}`, { count, page }) }],
     }],
     actions: [
-      {
+      ...(save === undefined ? [] : [{
         text: i18next.t("screens.settings.leaveSave"),
-        tone: "primary",
+        tone: "primary" as const,
         run: onceClosed(() => {
-          void left.save().then((taken) => {
+          void save().then((taken) => {
             if (taken) leave();
           });
         }),
-      },
+      }]),
       {
-        text: i18next.t("screens.settings.leaveAbandon"),
+        text: i18next.t(save === undefined ? "screens.settings.leaveAbandonForm" : "screens.settings.leaveAbandon"),
         tone: "dangerOutline",
         run: onceClosed(() => {
           left.drop();

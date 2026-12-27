@@ -25,7 +25,7 @@ scope) and the Plex server (each with its own sections).
 | Configuration directory | `~/.torrentmate/config-prod` | `~/.torrentmate/config-staging` | `~/.torrentmate/config-dev` |
 | Secrets file | `~/.torrentmate/.env-prod` | `~/.torrentmate/.env-staging` | its own |
 | Web | `torrentmate-app`, port 8710 | `torrentmate-web-staging`, port 8711 | `web`, default port 8713 |
-| Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | none by default; `personalscraper supervise` by hand when a session needs one |
+| Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | `torrentmate-supervisor-dev`, declared by hand ([The processes](#the-processes)) |
 | Moves | by hand, on the operator's word | at each green `develop`, after `main`, without his word | `develop` moves on every merge |
 
 Rules that make the separation real:
@@ -73,6 +73,10 @@ Details that matter when operating them:
   instance has no committed PM2 declaration: its app `torrentmate-v1-dev` needs `PERSONALSCRAPER_PM2_NAME=torrentmate-v1-dev`
   and `PERSONALSCRAPER_PM2_SUPERVISOR=torrentmate-supervisor-dev` in its own environment
   (`pm2 restart torrentmate-v1-dev --update-env` with both set, then `pm2 save`).
+- **Dev's supervisor is declared by hand, with the tree kill off**: `pm2 start <dev venv>/bin/personalscraper --name
+  torrentmate-supervisor-dev --interpreter none --no-treekill --kill-timeout 30000 --stop-exit-codes 78 -- supervise` from
+  the checkout tm-design serves, dev's environment set, then `pm2 save`. An app deleted and started again without
+  `--no-treekill` kills its workers at the next restart: `pm2 jlist` must read `treekill: false`.
 - **No scheduler app.** There is no PM2 cron and no `schedule` or `watch` app in v1: the supervisor fires the scheduled
   jobs while the environment's `schedules.enabled` is true, and starts everything else ([Scheduling](#scheduling)). The only
   PM2 `cron_restart` guard left is `personalscraper/cron_align.py`, which makes a process PM2 started for a cron wait out

@@ -95,8 +95,8 @@ class KeptReason(StrEnum):
     The first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:
     ``seed_rules_unwritten`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed folder, rows 832
     and 873), ``disk_unreachable``,
-    ``failed`` for a folder whose removal failed, ``outside_sandbox``, then ``failed`` for
-    whatever else kept it.
+    ``failed`` for a folder whose removal failed, ``outside_sandbox``, ``another_medium``, then
+    ``failed`` for whatever else kept it.
     """
 
     SEED_RULES_UNWRITTEN = "seed_rules_unwritten"
@@ -114,6 +114,8 @@ class KeptReason(StrEnum):
     OUTSIDE_SANDBOX = "outside_sandbox"
     """In a sandbox, the guard refused one of its folders: it lies outside the sandbox's own marked roots
     (prod's library, copied into the preprod's index), so this environment never removes it (row 718)."""
+    ANOTHER_MEDIUM = "another_medium"
+    """No folder of it went: the NFO in the folders asked names another medium, which the index does not know yet."""
 
 
 class TrashKept(StrEnum):
@@ -201,6 +203,9 @@ class MediaDeletion:
             tried on them, and the medium is kept for its own reason (row 718).
         folders_partial: Its media folders whose removal failed once part of their files were gone,
             counted in ``folders_failed`` too.
+        folders_of_another: Its media folders the index files under it and whose NFO, read as they were about to
+            go, names another medium, as a screen names them: never deleted, and never what keeps the medium when
+            another folder of it went.
     """
 
     ref: MediaRef
@@ -217,6 +222,7 @@ class MediaDeletion:
     folders_refused: int = 0
     state_unrecorded: bool = False
     folders_partial: int = 0
+    folders_of_another: tuple[str, ...] = ()
 
     @property
     def deleted(self) -> bool:
@@ -247,6 +253,8 @@ class MediaDeletion:
             return KeptReason.DISK_UNREACHABLE
         if self.folders_refused and not self.folders_failed:
             return KeptReason.OUTSIDE_SANDBOX
+        if self.folders_of_another and not self.folders_failed:
+            return KeptReason.ANOTHER_MEDIUM
         return KeptReason.FAILED
 
 
@@ -276,6 +284,7 @@ class DeletionPreview:
             with no folder, only its rows would be removed.
         owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.
         tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.
+        folders_of_another: Its media folders whose NFO names another medium: they stay whatever the verdict.
     """
 
     ref: MediaRef
@@ -285,6 +294,7 @@ class DeletionPreview:
     folders_gone: int = 0
     owed_until: int | None = None
     tracker: str | None = None
+    folders_of_another: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

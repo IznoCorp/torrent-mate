@@ -94,7 +94,7 @@ def test_a_drain_that_raises_leaves_the_folders_restaged(
         raise RuntimeError("outbox locked")
 
     monkeypatch.setattr(_DRAIN, drain)
-    monkeypatch.setattr(_STAGE, lambda conn, folder, *rest: staged.append(folder.name))
+    monkeypatch.setattr(_STAGE, lambda conn, folder, *rest, **named: staged.append(folder.name))
     conn = MagicMock()
 
     publish_rescrape_to_index(conn, config, _result(*(_action(folder) for folder in folders)))
@@ -109,7 +109,7 @@ def test_an_unknown_disk_and_a_path_that_is_no_directory_are_skipped(
     """An item on no configured disk and one whose folder is gone are passed over; the next one is restaged."""
     staged: list[str] = []
     monkeypatch.setattr(_DRAIN, lambda *args: None)
-    monkeypatch.setattr(_STAGE, lambda conn, folder, *rest: staged.append(folder.name))
+    monkeypatch.setattr(_STAGE, lambda conn, folder, *rest, **named: staged.append(folder.name))
     gone = tmp_path / "Gone (1999)"
     conn = MagicMock()
 
@@ -129,7 +129,7 @@ def test_a_stage_that_raises_leaves_the_other_folders_restaged(
     """One folder failing to stage is a warning, and the next folder is still staged and committed."""
     staged: list[str] = []
 
-    def stage(conn: object, folder: Path, *rest: object) -> None:
+    def stage(conn: object, folder: Path, *rest: object, **named: object) -> None:
         if folder.name == "First (2001)":
             raise RuntimeError("unreadable sidecar")
         staged.append(folder.name)

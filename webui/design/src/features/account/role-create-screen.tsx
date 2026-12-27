@@ -22,18 +22,29 @@ import { refusalCode } from "../../lib/refusal";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { RIGHTS, type Right } from "../../lib/rights";
 import { sayWriteHeld } from "../../lib/say-write-failure";
-import { bridge } from "../../lib/shell-doors";
+import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import { CreationForm, CreationScreen, Field } from "../../ui/creation-form";
 import { Switch } from "../../ui/switch";
 import {
   emptyNote, factList, factName, factRow, factRowBody, factDetail, formControl, sectionHeading, surfaceError,
 } from "../../ui/variants";
-import { leaveCreated } from "./created";
+import { leaveCreated, leaveForm } from "./created";
 import { useAccount, useRights } from "./queries";
 import { withinReach } from "./roster-panels";
 
 /** The screen's key: its `data-key`, and its body's region. */
 const KEY = "role-create";
+
+/** The screen's address: what its draft is kept under. */
+const ADDRESS = "/accounts/roles/new";
+
+/** What the form holds unsent. It outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it. */
+type Draft = {
+  name: string;
+  touched: boolean;
+  chosen: Right[];
+};
+const EMPTY: Draft = { name: "", touched: false, chosen: [] };
 
 /** The refusals the server answers about the name — said at the name field. */
 const NAME_CODES: ReadonlySet<string> = new Set(["role.name_required", "role.name_taken"]);
@@ -61,32 +72,38 @@ export function nameTaken(typed: string, roles: readonly Pick<Schemas["Role"], "
  */
 export function RoleCreateScreen(): ReactElement {
   const { t } = useTranslation();
+  const rights = useRights();
+  return (
+    <CreationScreen screenKey={KEY} title={t("screens.accounts.roleCreate.title")} back={t("screens.accounts.back")}
+      lead={t("screens.accounts.roleCreate.lead")}>
+      {/* A VIEWER WITHOUT THE RIGHT IS TOLD SO here, as « Comptes » tells it — never
+          a form it could not send. */}
+      {rights.holds("accounts.manage") ? <RoleForm /> : (
+        <p className={emptyNote()} data-part="access/reserved" data-right="accounts.manage">
+          {t("access.reservedBody", { right: t("access.rights.accounts.manage") })}
+        </p>
+      )}
+    </CreationScreen>
+  );
+}
+
+/**
+ * The role's form, over what is typed in it.
+ *
+ * @returns The form.
+ */
+function RoleForm(): ReactElement {
+  const { t } = useTranslation();
   const client = useQueryClient();
   const { data: roster } = useQuery(accountsQuery);
   const { data: manager } = useAccount();
-  const rights = useRights();
-  const [name, setName] = useState("");
-  const [touched, setTouched] = useState(false);
-  const [chosen, setChosen] = useState<Right[]>([]);
+  const [draft, setDraft] = useScreenDraft(ADDRESS, EMPTY);
+  const { name, touched, chosen } = draft;
   const [sending, setSending] = useState(false);
   // A REFUSAL THE SERVER STILL ANSWERS, by the field it concerns — the name's,
   // or the form's as a whole when no field owns it.
   const [refusal, setRefusal] = useState<{ field: "name" | null; words: string } | null>(null);
-
-  const screen = (children: ReactElement) => (
-    <CreationScreen screenKey={KEY} title={t("screens.accounts.roleCreate.title")} back={t("screens.accounts.back")}
-      lead={t("screens.accounts.roleCreate.lead")}>
-      {children}
-    </CreationScreen>
-  );
-  // A VIEWER WITHOUT THE RIGHT IS TOLD SO here, as « Comptes » tells it — never
-  // a form it could not send.
-  if (!rights.holds("accounts.manage"))
-    return screen(
-      <p className={emptyNote()} data-part="access/reserved" data-right="accounts.manage">
-        {t("access.reservedBody", { right: t("access.rights.accounts.manage") })}
-      </p>,
-    );
+  useDraftSaid(ADDRESS, { nameKey: "screens.accounts.roleCreate.title", waiting: Number(name.trim() !== "") + chosen.length });
 
   const trimmed = name.trim();
   const taken = nameTaken(trimmed, roster?.roles ?? []);
@@ -103,9 +120,9 @@ export function RoleCreateScreen(): ReactElement {
       const answer = await send("POST", "/api/v1/roles", { name: trimmed, rights: chosen });
       // HELD offline, it departs with the outbox: the roster shows it then, and the page that closes
       // says so ([850]) — a role absent from the list it returned to read as a creation lost.
-      if (answer !== HELD) return await leaveCreated(client, t("screens.accounts.roleCreate.done", { name: trimmed }));
+      if (answer !== HELD) return await leaveCreated(client, ADDRESS, t("screens.accounts.roleCreate.done", { name: trimmed }));
       sayWriteHeld();
-      bridge.back();
+      leaveForm(ADDRESS);
     } catch (failure) {
       const code = isRequestFailure(failure) ? refusalCode(failure) : undefined;
       setRefusal({
@@ -117,7 +134,7 @@ export function RoleCreateScreen(): ReactElement {
     }
   }
 
-  return screen(
+  return (
     <CreationForm onSubmit={() => void create()} valid={valid} sending={sending}
       act={t("screens.accounts.roleCreate.act")} sendingAct={t("screens.accounts.creating")}>
       <Field name="name" label={t("screens.accounts.roleName")} required requiredWords={t("screens.accounts.required")}
@@ -127,8 +144,7 @@ export function RoleCreateScreen(): ReactElement {
           aria-invalid={nameError !== null}
           aria-describedby={nameError !== null ? "creation-name-error" : undefined}
           onChange={(event) => {
-            setName(event.currentTarget.value);
-            setTouched(true);
+            setDraft({ ...draft, name: event.currentTarget.value, touched: true });
             if (refusal?.field === "name") setRefusal(null);
           }} />
       </Field>
@@ -148,7 +164,7 @@ export function RoleCreateScreen(): ReactElement {
                 </span>
                 <Switch checked={on} label={t(`access.rights.${right}`)} disabled={!reach}
                   data-part="role-create/right-switch" data-role-create-right={right}
-                  onClick={() => setChosen((before) => (on ? before.filter((one) => one !== right) : [...before, right]))} />
+                  onClick={() => setDraft({ ...draft, chosen: on ? chosen.filter((one) => one !== right) : [...chosen, right] })} />
               </li>
             );
           })}
@@ -158,6 +174,6 @@ export function RoleCreateScreen(): ReactElement {
       {refusal !== null && refusal.field === null ? (
         <p className={surfaceError({ tone: "danger" })} role="alert" data-part="role-create/refusal">{refusal.words}</p>
       ) : null}
-    </CreationForm>,
+    </CreationForm>
   );
 }

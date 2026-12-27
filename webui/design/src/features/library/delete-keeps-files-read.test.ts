@@ -9,7 +9,7 @@ vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   isRequestFailure: () => false,
   read: async () => undefined,
-  send: async () => ({ media: [{ ref: { provider: "tmdb", providerId: "775" }, outcome: "deleted", reason: null, owedUntil: null }] }),
+  send: async () => ({ media: [{ ref: { provider: "tmdb", providerId: "775" }, outcome: "deleted", reason: null, owedUntil: null, foldersOfAnotherMedium: [] }] }),
 }));
 vi.mock("../../lib/shell-doors", () => ({ toast: { show: () => undefined } }));
 

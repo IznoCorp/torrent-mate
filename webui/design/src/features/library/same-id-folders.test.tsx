@@ -85,7 +85,7 @@ function said(): string {
 beforeEach(() => {
   for (const list of [opened, toasts, shown, sent]) list.length = 0;
   held = ["library.delete", "pipeline.control", "acquisition.see.others"];
-  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0 };
+  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
   client = new QueryClient();
   installSameIdVerbs(client);
 });
@@ -107,6 +107,23 @@ describe("an identifier several folders hold", () => {
     const unread = folder("tv/Demo Uncut", [], { block: "disk_unreachable" });
     // Both « keep », and the unreadable folder's « another medium ».
     expect(drawn(show(FIRST, unread)).match(/disabled=""/g)).toHaveLength(3);
+  });
+
+  it("offers no « keep » on a folder that names another medium, nor any that would take it", () => {
+    const corrected = folder("tv/Demo Uncut", ["S01E01"], { kept: "another_medium" });
+    expect(drawn(show(FIRST, corrected)).match(/disabled=""/g)).toHaveLength(2);
+    // A third, true copy can go: the corrected one stays whatever is kept.
+    expect(drawn(show(FIRST, corrected, folder("tv/Demo Copy", ["S01E01"]))).match(/disabled=""/g)).toHaveLength(1);
+  });
+
+  it("names the folder the act left because it is another medium", async () => {
+    const medium = show(FIRST, SECOND, folder("tv/Demo Copy", ["S01E01"]));
+    drawn(medium);
+    answer = { ref: medium.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: ["tv/Demo Uncut"] };
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(said()).toContain("tv/Demo Uncut");
   });
 
   it("asks before anything goes, naming what goes and what the kept folder lacks", async () => {
@@ -143,7 +160,7 @@ describe("an identifier several folders hold", () => {
   it("says why every folder was kept, never that one went", async () => {
     const medium = show(FIRST, SECOND);
     drawn(medium);
-    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 };
+    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
     await tap("same-id-keep", medium, FIRST);
     opened[0].actions[0].run?.();
     await vi.waitFor(() => expect(opened).toHaveLength(2));
@@ -160,7 +177,7 @@ describe("an identifier several folders hold", () => {
     drawn(medium);
     answer = {
       ref: medium.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null,
-      foldersDeleted: gone, foldersPartlyDeleted: partly,
+      foldersDeleted: gone, foldersPartlyDeleted: partly, foldersOfAnotherMedium: [],
     };
     await tap("same-id-keep", medium, FIRST);
     opened[0].actions[0].run?.();

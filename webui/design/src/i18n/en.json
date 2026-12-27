@@ -2462,7 +2462,7 @@
       "op": {
         "overwrite": "content replaced by a new version",
         "delete": "deleted",
-        "metadata-refresh": "companion files rewritten",
+        "metadata-refresh": "companion files rewritten (the journal did not yet note which)",
         "move": "renamed or moved"
       },
       "rewritten": {
@@ -2676,6 +2676,10 @@
       "restartDone": "Service restarted — the settings are in effect.",
       "allTopics": "All settings",
       "leaveHeading": "Unsaved changes",
+      "leaveHeadingForm": "Form not finished",
+      "leaveBodyForm": "Nothing has been created yet: what is typed on {{page}} will be lost if you leave.",
+      "leaveAbandonForm": "Discard what was typed",
+      "waitingToLeave": "Saved on this device, waiting to be sent to the server",
       "leaveBodyOne": "{{count}} change is waiting to be saved. What should happen before leaving {{page}}?",
       "leaveBodyMany": "{{count}} changes are waiting to be saved. What should happen before leaving {{page}}?",
       "leaveSave": "Save",
@@ -2830,6 +2834,7 @@
         "email": "E-mail address",
         "nameRequired": "An account carries a name: it is required.",
         "roleRequired": "Choose the account’s starting role.",
+        "passwordAgain": "The password was not kept when the page was left: type it again.",
         "chooseRole": "Choose a role…"
       },
       "accountDelete": {
@@ -3874,6 +3879,11 @@
         "keptDiskUnreachable": "Its disk is not plugged in.",
         "keptFailed": "Removing one of its folders failed.",
         "keptOutsideSandbox": "Deletion refused: this title is outside this environment's folders.",
+        "keptAnotherMedium": "Its folder holds another title, according to its NFO file: it is kept. Run “Index the library” from Maintenance so that it takes its real title there. For a film, indexing only reads the NFO file named after the film or its folder: if it has another name, rename it first.",
+        "anotherStaysOne": "One folder of “{{title}}” is kept, because its NFO file names another title: {{folders}}. Run “Index the library” from Maintenance so that it takes its real title there. For a film, indexing only reads the NFO file named after the film or its folder: if it has another name, rename it first.",
+        "anotherStaysMany": "{{count}} folders of “{{title}}” are kept, because their NFO files name another title: {{folders}}. Run “Index the library” from Maintenance so that they take their real titles there. For a film, indexing only reads the NFO file named after the film or its folder: if it has another name, rename it first.",
+        "foldersGoing": "What would be deleted of “{{title}}”:",
+        "leftHeading": "Deleted, except what is another title",
         "keptSeparator": " — ",
         "keptText": "What is kept stays whole: its files, its library row and its Plex entry."
       },

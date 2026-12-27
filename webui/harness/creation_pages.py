@@ -27,6 +27,9 @@ the viewer cannot perform, the API refusal is for direct calls.
    `role.in_use` / `role.default`.
 7. DELETING ASKS FIRST, THEN REMOVES: the tap opens a confirmation and no write leaves; confirming calls
    `deleteRole` and the roster no longer draws the role.
+8. « RETOUR » ASKS BEFORE DROPPING WHAT WAS TYPED: staying gives every field back but the provisional
+   password, which is said to be typed again; the bar's menu asks too; abandoning leaves, and the page
+   opened again is empty.
 """
 import asyncio
 import json
@@ -246,6 +249,45 @@ async def main():
                       f"{await page.evaluate(CALLS, 'deleteRole')} / {unused} in {roles}")
         drawn = await page.evaluate(ROLES)
         journal.check("7: the roster no longer draws it", "Amis" not in drawn, str(drawn))
+
+        # 8. « Retour » asks before dropping what was typed.
+        dialog = "()=>document.querySelector('#dlg[data-open]')?.textContent ?? ''"
+
+        async def press(label):
+            await page.evaluate("(words)=>[...document.querySelectorAll('#dlg[data-open] button')]"
+                                ".find((one)=>one.textContent.trim() === words)?.click()", label)
+            await page.wait_for_timeout(ACTED + SETTLED)
+
+        await to_accounts()
+        await page.click('#view [data-part="accounts/account-create"]')
+        await page.wait_for_timeout(ACTED + SETTLED)
+        for name, typed in (("name", "Lena"), ("email", "lena@example.invalid"), ("password", "Correct-horse battery 9")):
+            await page.fill(f'{ACCOUNT_SCREEN} [name="{name}"]', typed)
+        await page.click(f'{ACCOUNT_SCREEN} [data-part="screen/back"]')
+        await page.wait_for_timeout(ACTED + SETTLED)
+        heading = await words("screens.settings.leaveHeadingForm")
+        journal.check("8: « Retour » asks what becomes of what was typed", heading in await page.evaluate(dialog),
+                      await page.evaluate(dialog))
+        title = await words("screens.accounts.accountCreate.title")
+        await press(await words("screens.settings.leaveStay", page=title))
+        stayed = await form(ACCOUNT_SCREEN, ACCOUNT_FIELDS)
+        journal.check("8: staying gives the fields back, never the password, said to be typed again",
+                      stayed is not None and stayed["values"]["name"] == "Lena"
+                      and stayed["values"]["email"] == "lena@example.invalid" and stayed["values"]["password"] == ""
+                      and stayed["errors"]["password"] == await words("screens.accounts.accountCreate.passwordAgain"),
+                      str({**(stayed or {}), "values": {**(stayed or {"values": {}})["values"], "password": "…"}}))
+        await page.go_back()
+        await page.wait_for_timeout(ACTED + SETTLED)
+        journal.check("8: the phone's back asks too", heading in await page.evaluate(dialog), await page.evaluate(dialog))
+        await press(await words("screens.settings.leaveAbandonForm"))
+        path = await page.evaluate("()=>location.pathname")
+        journal.check("8: abandoning leaves for the roster", path.endswith("/accounts")
+                      and await page.query_selector(ACCOUNT_SCREEN) is None, path)
+        await page.click('#view [data-part="accounts/account-create"]')
+        await page.wait_for_timeout(ACTED + SETTLED)
+        anew = await form(ACCOUNT_SCREEN, ACCOUNT_FIELDS)
+        journal.check("8: and the page opened again is empty",
+                      anew is not None and all(value == "" for value in anew["values"].values()), str(anew))
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

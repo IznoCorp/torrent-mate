@@ -42,7 +42,7 @@ vi.mock("./queries", () => ({
   deleteLibraryItems: (doomed: { ref: MediaRef }[]) => {
     world.asked += 1;
     return new Promise((resolve) => {
-      world.answer = () => resolve(doomed.map((one) => ({ ref: one.ref, outcome: "deleted", foldersDeleted: 1 })));
+      world.answer = () => resolve(doomed.map((one) => ({ ref: one.ref, outcome: "deleted", foldersDeleted: 1, foldersOfAnotherMedium: [] })));
     });
   },
 }));

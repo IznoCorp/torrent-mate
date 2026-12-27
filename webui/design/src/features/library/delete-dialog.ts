@@ -103,7 +103,14 @@ async function removeMedia(
   const rowsOnly = answer.filter((medium) => medium.outcome === "deleted" && medium.foldersDeleted === 0).length;
   if (gone.length > 0) went(gone, rowsOnly);
   if (gone.length > 0) leaveTheSheetOf(gone);
-  if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length);
+  // A FOLDER THAT IS ANOTHER MEDIUM STAYED while the medium went: said, with what to do, never left to a toast.
+  const left = answer.flatMap((medium) => {
+    const one = doomed.find((candidate) => named(candidate, medium.ref));
+    return one !== undefined && medium.reason !== "another_medium" && medium.foldersOfAnotherMedium.length > 0
+      ? [anotherStays(one.title, medium.foldersOfAnotherMedium)] : [];
+  });
+  if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length, left);
+  else if (left.length > 0) openLeftDialog(left);
 }
 
 /* The path of a medium's sheet: `/media/<provider>/<id>`. */
@@ -173,6 +180,8 @@ export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" 
   if (medium.reason === "seed_state_unrecorded") return say("keptSeedStateUnrecorded");
   // A SANDBOX'S GUARD REFUSED IT (row 718): its own words, never « a folder failed » — nothing was tried.
   if (medium.reason === "outside_sandbox") return say("keptOutsideSandbox");
+  // ITS NFO NAMES ANOTHER MEDIUM: the index files it here until the library is indexed, and that is what to do.
+  if (medium.reason === "another_medium") return say("keptAnotherMedium");
   if (medium.reason === "seed_owed") {
     if (medium.owedUntil === null) return say("keptSeedOwedUndated");
     // THE DATE HAS PASSED AND THE DEBT STILL STANDS: the server closes it at its next reading, and a date already
@@ -186,6 +195,41 @@ export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" 
 }
 
 /**
+ * The sentence naming the folders left in place because they are another medium.
+ *
+ * @param title The medium that was asked.
+ * @param folders The folders that stay.
+ * @returns The sentence, with what to do for them to take their own title.
+ */
+export function anotherStays(title: string, folders: readonly string[]): string {
+  return say(folders.length > 1 ? "anotherStaysMany" : "anotherStaysOne", { title, count: folders.length, folders: folders.join(", ") });
+}
+
+/**
+ * The dialog of a deletion that went, but for folders that are another medium.
+ *
+ * Args:
+ *     sentences: One per medium that left some.
+ */
+function openLeftDialog(sentences: string[]): void {
+  dialog?.open({
+    heading: say("leftHeading"),
+    body: sentences.map((text): DialogBlock => ({ type: "paragraph", runs: [{ text }] })),
+    actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
+  });
+}
+
+/**
+ * Says what « keep this folder » left in place because it is another medium.
+ *
+ * @param title The medium.
+ * @param folders The folders that stay.
+ */
+export function sayAnotherStays(title: string, folders: readonly string[]): void {
+  openLeftDialog([anotherStays(title, folders)]);
+}
+
+/**
  * The dialog a deletion that kept media draws: each kept medium named with its
  * reason, and, for a request of several media, how many of them went.
  *
@@ -196,8 +240,9 @@ export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" 
  * Args:
  *     kept: The media kept, each with the layer's answer for it.
  *     asked: How many media the layer answered for.
+ *     left: What is said of the folders that are another medium.
  */
-function openKeptDialog(kept: (Doomed & { medium: LibraryDeletion })[], asked: number): void {
+function openKeptDialog(kept: (Doomed & { medium: LibraryDeletion })[], asked: number, left: string[]): void {
   const heading =
     kept.length < asked
       ? say("partlyHeading", { deleted: asked - kept.length, asked })
@@ -224,6 +269,7 @@ function openKeptDialog(kept: (Doomed & { medium: LibraryDeletion })[], asked: n
         }),
       ),
       { type: "paragraph", runs: [{ text: say(kept.some((one) => one.medium.foldersDeleted + one.medium.foldersPartlyDeleted > 0) ? "keptPartlyText" : "keptText") }] },
+      ...left.map((text): DialogBlock => ({ type: "paragraph", runs: [{ text }] })),
     ],
     actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
   });
@@ -389,6 +435,12 @@ function verdictBlocks(doomed: Doomed[], verdicts: Verdicts): DialogBlock[] {
       return [{ type: "paragraph", runs }];
     }
     if (verdict.verdict !== "deletes") return [];
+    if (verdict.foldersOfAnotherMedium.length > 0)
+      return [
+        { type: "paragraph", runs: [{ text: say("foldersGoing", { title: one.title }) }] },
+        { type: "manifest", entries: verdict.folders.map((folder) => ({ text: folder, value: "" })) },
+        { type: "paragraph", runs: [{ text: anotherStays(one.title, verdict.foldersOfAnotherMedium) }] },
+      ];
     if (verdict.folders.length === 0) return [{ type: "paragraph", runs: [{ text: say("foldersGone", { title: one.title }) }] }];
     if (verdict.folders.length === 1) return [];
     return [
@@ -492,7 +544,8 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // The follow is the acquisition's, named by title — it is stopped, never deleted.
   const followedDoomed = going.filter((one) => followedAs(followingNow, one.title) !== undefined);
   const followed = followedDoomed.map((one) => one.title);
-  const counts = going.map((one) => filesOf(one, measured));
+  // A MEDIUM ONE OF WHOSE FOLDERS STAYS WAS MEASURED WITH IT: its figures are not what goes, and none is stated.
+  const counts = going.map((one) => ((verdictOf(one)?.foldersOfAnotherMedium.length ?? 0) > 0 ? null : filesOf(one, measured)));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
   // ONE MEDIUM IS ONE, however many folders hold it: an id two library entries hold was refused above, so each one
   // left is one entry and one Plex item, and its folders are listed under its own name.

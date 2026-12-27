@@ -14,8 +14,11 @@ type Held = {
   nameKey: string;
   /** How many changes wait to be saved. */
   waiting: number;
-  /** Saves them; false when one was not taken, and the reader stays to see why. */
-  save: () => Promise<boolean>;
+  /**
+   * Saves them; false when one was not taken, and the reader stays to see why. ABSENT FOR A FORM: what is typed in a
+   * creation is nothing yet, and only its own button creates.
+   */
+  save?: () => Promise<boolean>;
 };
 
 const values = new Map<string, unknown>();
@@ -66,11 +69,11 @@ export function sayDrawn(address: string, screen: Held): void {
 }
 
 /**
- * Drops a screen's draft.
+ * Drops a screen's draft: what it held was saved, or created.
  *
  * @param address The screen's address.
  */
-function forget(address: string): void {
+export function forgetDraft(address: string): void {
   values.delete(address);
   held.delete(address);
   moved();
@@ -98,8 +101,8 @@ export type DraftsLeft = {
   nameKey: string;
   /** How many changes wait. */
   waiting: number;
-  /** Saves them, and says whether everything was taken. */
-  save: () => Promise<boolean>;
+  /** Saves them, and says whether everything was taken; absent when one of them is a form nothing but its button sends. */
+  save?: () => Promise<boolean>;
   /** Drops them. */
   drop: () => void;
 };
@@ -117,14 +120,14 @@ function leftAt(addresses: string[]): DraftsLeft | null {
   return {
     nameKey: screens[screens.length - 1][1].nameKey,
     waiting: screens.reduce((count, [, screen]) => count + screen.waiting, 0),
-    save: async () => {
+    save: screens.some(([, screen]) => screen.save === undefined) ? undefined : async () => {
       for (const [address, screen] of screens) {
-        if (!(await saveOnce(address, screen.save))) return false;
-        forget(address);
+        if (!(await saveOnce(address, screen.save!))) return false;
+        forgetDraft(address);
       }
       return true;
     },
-    drop: () => waiting.forEach(forget),
+    drop: () => waiting.forEach(forgetDraft),
   };
 }
 
@@ -190,5 +193,5 @@ export function useDraftSaid(address: string, screen: Held): () => Promise<boole
     latest.current = screen;
     sayDrawn(address, screen);
   });
-  return useCallback(() => saveOnce(address, () => latest.current.save()), [address]);
+  return useCallback(() => saveOnce(address, async () => (await latest.current.save?.()) ?? false), [address]);
 }

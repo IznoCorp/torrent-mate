@@ -39,7 +39,7 @@ describe("a row of the deletion journal", () => {
         labelWraps: true,
         value: dayStampOf(AT),
         // french-ok: the rendered line
-        secondaryLine: "fichiers d'accompagnement réécrits, aucun épisode écrasé · par le pipeline",
+        secondaryLine: "fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels), aucun épisode écrasé · par le pipeline",
       });
   });
 

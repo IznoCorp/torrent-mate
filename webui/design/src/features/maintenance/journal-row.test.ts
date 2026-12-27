@@ -28,19 +28,19 @@ describe("a journal row's sentence", () => {
   it("names no episode under a film, and says the interface acted", () => {
     expect(journalRow(row({ kind: "movie" })).secondaryLine)
       // french-ok: the rendered line
-      .toBe("fichiers d'accompagnement réécrits · depuis l'interface");
+      .toBe("fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels) · depuis l'interface");
   });
 
   it("keeps « aucun épisode écrasé » for a show", () => {
     expect(journalRow(row({ kind: "show", title: "Silo (2023)", actor: "dispatch" })).secondaryLine)
       // french-ok: the rendered line
-      .toBe("fichiers d'accompagnement réécrits, aucun épisode écrasé · par le pipeline");
+      .toBe("fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels), aucun épisode écrasé · par le pipeline");
   });
 
   it("claims no episode for a medium the index does not know", () => {
     expect(journalRow(row({ kind: null, title: null })).secondaryLine)
       // french-ok: the rendered line
-      .toBe("fichiers d'accompagnement réécrits · depuis l'interface");
+      .toBe("fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels) · depuis l'interface");
   });
 
   it("words a deletion the same whatever the kind", () => {

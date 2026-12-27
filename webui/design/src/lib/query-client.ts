@@ -467,6 +467,37 @@ export async function heldBody<Body>(method: string, path: string): Promise<Body
   return mine.at(-1)?.body as Body | undefined;
 }
 
+/** A write of a configuration file that waits on this device. */
+export type HeldFileWrite = {
+  /** The file, without its extension. */
+  file: string;
+  /** The version it was made over. */
+  digest: string;
+  /** Each dotted key it carries, and its value. */
+  edits: Record<string, unknown>;
+};
+
+/**
+ * The writes of configuration files the outbox keeps for whoever is signed in.
+ *
+ * @returns Them, in the order they depart.
+ */
+export async function heldFileWrites(): Promise<HeldFileWrite[]> {
+  return (await matching((envelope) => ours(envelope) && fileWritten(envelope.path) !== undefined)).flatMap((envelope) => {
+    const { digest, edits } = envelope.body as FileBody;
+    return edits === undefined ? [] : [{ file: fileWritten(envelope.path)!, digest, edits }];
+  });
+}
+
+/**
+ * The number of writes that wait, as a component follows it.
+ *
+ * @returns The count.
+ */
+export function useHeldWrites(): number {
+  return useSyncExternalStore(subscribeToOutbox, outboxDepth, outboxDepth);
+}
+
 /**
  * What the last held write of a file, made over one version, puts under a key:
  * what a write of that whole value is composed over, or it undoes the held one.
@@ -477,7 +508,7 @@ export async function heldBody<Body>(method: string, path: string): Promise<Body
  * @returns The value, or undefined while no held write carries it.
  */
 export function useHeldEdit(name: string | undefined, key: string, over: string): unknown {
-  const waiting = useSyncExternalStore(subscribeToOutbox, outboxDepth, outboxDepth);
+  const waiting = useHeldWrites();
   const [held, setHeld] = useState<unknown>();
   useEffect(() => {
     let current = true;
