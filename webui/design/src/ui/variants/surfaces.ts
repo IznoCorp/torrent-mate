@@ -27,6 +27,8 @@ export const statusDot = cva("pip w-[8px] h-[8px] rounded-full flex-none", {
       success: "success bg-success",
       neutral: "neutral bg-neutral-signal",
       upcoming: "upcoming bg-upcoming",
+      // A STATE NOT YET KNOWN IS A DASHED GHOST, as the legend's swatch draws it (`legend.ts`).
+      unknown: "unknown [border:1px_dashed_var(--color-border)] [background:transparent]",
     },
   },
   // A DEFAULT, BECAUSE `VariantProps` MAKES THE PROP OPTIONAL. Without one,
