@@ -2755,6 +2755,8 @@ export interface components {
              */
             actor: "clean" | "cleanup" | "cli" | "crash-recovery" | "dispatch" | "disk-clean" | "maintenance" | "preprod-purge" | "reswitch" | "scrape" | "sort" | "web";
             runUid: string | null;
+            /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
+            rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
         };
         DeletionJournal: {
             total: number;
@@ -4216,6 +4218,8 @@ export interface components {
             winner: string | null;
             /** @description for `files_absent`, served when true: the medium's staging folder left the disk, which says nothing of the torrent's content in the client; absent when its content left the client's disk */
             folderGone?: boolean;
+            /** @description with `folderGone`, served when true: the folder that left was the library's, where the medium was filed, never the staging's. A DELETION of the library closes the identification that waits on the folder it deletes */
+            libraryFolder?: boolean;
         };
         /** @description A BLOCK THE ENGINE LIFTED on one rung (Q7, maquette-blocked § 1.4): its cause, when it stopped, when it resumed. A DEMAND (BK2) */
         LiftedBlock: {

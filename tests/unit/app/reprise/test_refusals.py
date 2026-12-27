@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
@@ -192,10 +193,10 @@ def test_less_than_99_percent_of_the_live_files_linked(ready: World) -> None:
     plan_reprise(ready.config, ready.v0.root)
 
 
-def test_a_scanned_index_is_refused_until_it_is_linked(
+def test_an_index_whose_files_no_title_owns_is_refused_until_it_is_linked(
     tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A full scan writes the files, not their link to the titles: the link makes them owned."""
+    """A full scan links what it stores; an index written before it did holds files no title owns, and is refused."""
     # A temporary folder is no volume: it has no identity to read, nor a root to write one on.
     monkeypatch.setattr("personalscraper.indexer.merkle.bootstrap_disk_identity", lambda path: f"uuid-{path.name}")
     monkeypatch.setattr(
@@ -219,6 +220,13 @@ def test_a_scanned_index_is_refused_until_it_is_linked(
 
     scan = runner.invoke(cli_app, ["library-index", "--mode", "full", "--no-budget"])
     assert scan.exit_code == 0, scan.output
+    assert [line.end for line in plan_reprise(test_config, v0.root).lines if line.table is Table.WANTED] == [End.LEFT]
+    index_db = test_config.indexer.db_path
+    assert index_db is not None
+    with sqlite3.connect(index_db) as conn:
+        conn.execute("UPDATE media_file SET release_id = NULL")
+        conn.execute("DELETE FROM media_release")
+    conn.close()
     assert _refusal(test_config, v0.root) is Refusal.INDEX_NOT_LINKED
 
     link = runner.invoke(cli_app, ["library-relink", "--apply"])

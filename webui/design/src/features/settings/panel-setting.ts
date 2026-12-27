@@ -24,6 +24,7 @@ import type { Secret, Setting, SettingsTopic } from "./types";
 import { panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
+import { followHeldSave, saveWaitsWith } from "./held-save";
 import { addListItem, fileDraft, sameValue } from "./pending-edits";
 import { SETTINGS_STATE, fileName } from "./state";
 import { fileTypedText } from "./typed-commit";
@@ -226,13 +227,21 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
 
    The panel closes, and the page is redrawn and the message said in the same
    tap: the layer's own exit animates while the page under it changes. */
-function cancelEdit(identifier: string): void {
+async function cancelEdit(identifier: string): Promise<void> {
   // THE REFUSAL OF THE VALUE CANCELLED GOES WITH IT, the one of its file as a whole too: the notice stood over a
   // page that held nothing refused any more (played on dev, 2026-12-26).
   SETTINGS_STATE.refused.delete(identifier);
   SETTINGS_STATE.refused.delete(`${identifier.split(":")[0]}:`);
-  // A VALUE WHOSE WRITE HAS LEFT, or waits to, is not cancelled: what was typed
-  // over it goes back to it, and it stays pending until the write is answered.
+  // A SAVE THAT WAITS FOR THE NETWORK has not left: the setting is taken out of it, and nothing of it is sent.
+  if (saveWaitsWith(identifier)) {
+    panel.close();
+    const taken = await followHeldSave(identifier);
+    redraw();
+    toast?.show({ message: i18next.t(taken ? "panels.setting.cancelledToast" : "panels.setting.cancelTooLate") });
+    return;
+  }
+  // A VALUE WHOSE WRITE HAS LEFT is not cancelled: what was typed over it goes back to it, and it stays pending
+  // until the write is answered.
   const sent = SETTINGS_STATE.sent.get(identifier.split(":")[0])?.values;
   const left = sent?.has(identifier) === true;
   if (!left) SETTINGS_STATE.modifs.delete(identifier);
@@ -248,7 +257,7 @@ function cancelEdit(identifier: string): void {
 
 /** The verbs the settings panels offer, called by the click delegation. */
 type SettingsVerbs = {
-  cancelEdit: (identifier: string) => void;
+  cancelEdit: (identifier: string) => Promise<void>;
   /** Writes every changed file and reads what came back (B-299). */
   save: () => Promise<void>;
   /** Throws the stale edits away and asks for the settings again. */

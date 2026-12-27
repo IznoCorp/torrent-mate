@@ -33,7 +33,7 @@ import sqlite3
 import time
 import unicodedata
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Final, Literal
@@ -878,6 +878,33 @@ class DecisionService:
             account_id=actor.account_id,
         )
         return Reopened(decision_id=decision_id, folder=_nfc(folder), candidates_count=len(candidates))
+
+    def library_folders_deleted(self, folders: Sequence[str]) -> None:
+        """Close what waits for the operator's word on library folders he just deleted: nothing is left to identify.
+
+        Called by the library's deletion, whatever the screen it came from. A failure is logged and never undoes the
+        deletion's answer: the lift watch closes the same tunnels and supersedes the same decisions on its next cycle.
+
+        Args:
+            folders: The folders deleted, as the index spells them.
+        """
+        gone = {unicodedata.normalize("NFC", folder) for folder in folders if not Path(folder).exists()}
+        if not gone:
+            return
+        try:
+            waiting = [row for row in self._records_read(lambda records: records.listed()) if row.status == "pending"]
+            for folder in folders:
+                self._tunnels.library_folder_deleted(folder)
+            settled = [row.id for row in waiting if unicodedata.normalize("NFC", row.staging_path) in gone]
+            if not settled or self._db_path is None:
+                return
+            DecisionWriter(self._db_path).mark_superseded_orphans()
+        except Exception:  # the folders are gone and answered for; the watch closes what this left
+            log.warning("app.tunnels.decisions.deleted_folders_not_followed", exc_info=True)
+            return
+        for decision_id in settled:
+            log.info("app.tunnels.decisions.folder_deleted", decision_id=decision_id)
+            self._announce(decision_id)
 
     def _announce(self, decision_id: int) -> None:
         """Publish that a committed act moved a decision.

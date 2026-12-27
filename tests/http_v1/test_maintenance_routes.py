@@ -234,6 +234,7 @@ def test_the_journal_is_paged_newest_first(index: Path, journal: Path, reader: T
                 "kind": None,
                 "actor": "web",
                 "runUid": None,
+                "rewritten": None,
             }
         ],
     }

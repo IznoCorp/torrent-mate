@@ -163,6 +163,20 @@ def test_the_folders_are_told_apart(same_id: SameIdFolders, shelf: Shelf) -> Non
     }
 
 
+def test_the_medium_has_the_title_its_tile_says(same_id: SameIdFolders, shelf: Shelf) -> None:
+    """The title its NFO names, which the folder cannot spell: one medium, one title on every screen."""
+    _friends(shelf)
+    item = _the_one(same_id, shelf)
+    assert item.title == "Friends"
+    with shelf.index.conn:
+        shelf.index.conn.execute(
+            "INSERT INTO item_attribute (item_id, key, value) SELECT id, 'display_title', 'Friends: the show'"
+            " FROM media_item WHERE title = 'Friends'"
+        )
+
+    assert _the_one(same_id, shelf).title == "Friends: the show"
+
+
 @pytest.mark.parametrize("rows", [1, 2])
 @pytest.mark.parametrize(("kept", "goes"), [(_PLAIN, _UNCUT), (_UNCUT, _PLAIN)])
 def test_the_folder_named_stays_and_the_other_goes(

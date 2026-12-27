@@ -16,6 +16,7 @@ from personalscraper.core.completeness import nfo_status as _core_nfo_status
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.indexer.mediainfo import MediaInfoUnavailableError, MediaInfoWrapper
 from personalscraper.indexer.release_linker import link_file_to_release
+from personalscraper.indexer.repos.item_repo import find_id_by_second_folder
 from personalscraper.indexer.scanner._walker import _list_dir_entries
 from personalscraper.indexer.schema import ArtworkInventory, DiskRow, MediaStreamRow
 from personalscraper.logger import get_logger
@@ -405,7 +406,8 @@ def _enrich_one_file(
     # AND the file lives in a directory that legitimately describes the item).
     # Sidecar folders (.actors/, Extras/, etc.) are skipped: their absence of
     # NFO/artwork must not overwrite the correct state set by sibling files. ---
-    if item_id is not None and parent_dir is not None:
+    # A second folder never describes the medium: its own folder does.
+    if item_id is not None and parent_dir is not None and find_id_by_second_folder(conn, str(parent_dir)) is None:
         # ``cache_miss`` is True whenever the NFO/artwork scan ran fresh for this
         # directory — i.e. once per item directory per pass (or every call when no
         # cache is supplied). The trailer-presence refresh piggybacks it so a

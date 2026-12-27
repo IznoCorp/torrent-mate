@@ -27,7 +27,7 @@ vi.mock("../../lib/verbs", () => ({
 vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state }), write: (patch: Record<string, unknown>) => void Object.assign(state, patch) },
 }));
-vi.mock("./delete-dialog", () => ({ mediaNamedBy: () => 1, openDeleteDialog: () => undefined }));
+vi.mock("./delete-dialog", () => ({ openDeleteDialog: () => undefined }));
 vi.mock("../../ui/pill-select", () => ({ closeThenApply: (apply: () => void) => apply() }));
 
 // THE DEVICE'S STORAGE AND THE PORT, as a browser holds them: the tests run without a document.

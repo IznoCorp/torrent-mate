@@ -7,6 +7,7 @@
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { sizeOf, written } from "../../lib/byte-size";
+import { timeOfDay } from "../../lib/clock";
 import type { FactLine, PanelDescriptor } from "../../ui/panel/contract";
 import { dayOf } from "./format";
 
@@ -57,7 +58,9 @@ export function countedBlocks(tracker: string, costs: RatioCosts | undefined): B
     if (period.days !== null && period.startsAt === since) return [];
     return [{
       c: period.days === null
-        ? i18next.t("screens.trackers.counted.since", { date: dayOf(since) })
+        // WITH ITS HOUR: the recording started in the course of a day, and « depuis le 26 » read as false of a torrent
+        // taken that morning, before it (replayed on dev, 2026-12-26).
+        ? i18next.t("screens.trackers.counted.since", { date: dayOf(since), time: timeOfDay(since) })
         : i18next.t("screens.trackers.counted.days", { count: period.days }),
       v: countedWords(period.trackers.find((one) => one.tracker === tracker)),
     }];

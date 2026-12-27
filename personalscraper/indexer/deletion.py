@@ -32,7 +32,7 @@ from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PR
 from personalscraper.indexer.drift import _soft_delete_file_row
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
-from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH
+from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_PATH, forget_second_folder
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -461,6 +461,8 @@ def forget_copy_files(
                 "UPDATE item_attribute SET value = ? WHERE item_id = ? AND key = ?",
                 [(kept_disk, item_id, _ATTR_DISPATCH_DISK), (str(kept_folder), item_id, _ATTR_DISPATCH_PATH)],
             )
+            # The folder kept is the medium's own from now on.
+            forget_second_folder(conn, str(kept_folder))
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")

@@ -9,6 +9,7 @@ import i18next from "i18next";
 import { onPanelLeft } from "../../lib/panel-opening";
 import { store } from "../../lib/store-access";
 import { settingIdentifier } from "./catalog";
+import { followHeldSave, saveWaitsWith } from "./held-save";
 import { heldDigest, heldSettings } from "./queries";
 import { dropRefusal, sayRefusal } from "./refusal-toast";
 import type { Setting } from "./types";
@@ -180,7 +181,10 @@ export function changeSetting(identifier: string, value: unknown, kept = false, 
   SETTINGS_STATE.refused.delete(`${setting.file}:`);
   // WHILE A WRITE CARRIES THIS SETTING, the file's value is a change: it undoes what is on its way.
   const underway = SETTINGS_STATE.sent.get(setting.file)?.values.has(identifier) === true;
-  if (!kept && !underway && sameValue(value, setting.raw)) pending.delete(identifier);
+  const undone = !kept && sameValue(value, setting.raw);
+  if (undone && !underway) pending.delete(identifier);
   else pending.set(identifier, value);
+  // THE SAVE THAT WAITS CARRIES WHAT THE SCREEN SHOWS: the new value, or nothing of a setting put back.
+  if (saveWaitsWith(identifier)) void followHeldSave(identifier, undone ? undefined : { value });
   store.touch();
 }

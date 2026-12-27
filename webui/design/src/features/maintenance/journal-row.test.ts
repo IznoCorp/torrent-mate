@@ -15,22 +15,32 @@ const row = (extra: object) => ({
 }) as unknown as Parameters<typeof journalRow>[0];
 
 describe("a journal row's sentence", () => {
+  // Replayed on dev, 2026-12-26: « métadonnées et visuels régénérés » was said of a rescrape that wrote the sheet alone.
+  it("names what was really written, and nothing else", () => {
+    expect(journalRow(row({ kind: "movie", rewritten: ["nfo"] })).secondaryLine)
+      // french-ok: the rendered line
+      .toBe("réécrit : fiche de métadonnées · depuis l'interface");
+    expect(journalRow(row({ kind: "show", actor: "dispatch", rewritten: ["nfo", "artwork", "trailer"] })).secondaryLine)
+      // french-ok: the rendered line
+      .toBe("réécrit : fiche de métadonnées, visuels, bande-annonce, aucun épisode écrasé · par le pipeline");
+  });
+
   it("names no episode under a film, and says the interface acted", () => {
     expect(journalRow(row({ kind: "movie" })).secondaryLine)
       // french-ok: the rendered line
-      .toBe("métadonnées et visuels régénérés · depuis l'interface");
+      .toBe("fichiers d'accompagnement réécrits · depuis l'interface");
   });
 
   it("keeps « aucun épisode écrasé » for a show", () => {
     expect(journalRow(row({ kind: "show", title: "Silo (2023)", actor: "dispatch" })).secondaryLine)
       // french-ok: the rendered line
-      .toBe("métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline");
+      .toBe("fichiers d'accompagnement réécrits, aucun épisode écrasé · par le pipeline");
   });
 
   it("claims no episode for a medium the index does not know", () => {
     expect(journalRow(row({ kind: null, title: null })).secondaryLine)
       // french-ok: the rendered line
-      .toBe("métadonnées et visuels régénérés · depuis l'interface");
+      .toBe("fichiers d'accompagnement réécrits · depuis l'interface");
   });
 
   it("words a deletion the same whatever the kind", () => {

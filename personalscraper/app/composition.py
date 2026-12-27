@@ -679,6 +679,8 @@ def build_app_services(
     acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus)
     trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
     tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
+    # A folder deleted closes the identification that waits on it, whichever screen deleted it.
+    deletion.on_deleted = tunnels.decisions.library_folders_deleted
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,

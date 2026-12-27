@@ -35,6 +35,7 @@ from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE
+from personalscraper.indexer.repos import item_repo
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import parse_title_year
@@ -177,8 +178,8 @@ def validate_from_index(
     conn.row_factory = sqlite3.Row
 
     rows = conn.execute(
-        """
-        SELECT mi.id, mi.kind, mi.title, mi.year, mi.category_id,
+        f"""
+        SELECT mi.id, mi.kind, {item_repo.shown_title_sql("mi")} AS title, mi.year, mi.category_id,
                mi.nfo_status, mi.artwork_json,
                ia_disk.value AS disk_label,
                ia_path.value AS dispatch_path
@@ -188,7 +189,7 @@ def validate_from_index(
      LEFT JOIN item_attribute ia_path
             ON ia_path.item_id = mi.id AND ia_path.key = 'dispatch_path'
       ORDER BY mi.title_sort, mi.id
-        """
+        """  # noqa: S608 — a fixed expression, no input in it
     ).fetchall()
 
     items: list[ValidationItem] = []

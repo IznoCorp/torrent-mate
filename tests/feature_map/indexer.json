@@ -36,6 +36,24 @@
       "tests": [
         "tests/integration/test_design_indexer.py::TestIndexerSchemaContract::test_each_migration_registers_in_schema_version_table"
       ]
+    },
+    "two-folders-holding-one-id": {
+      "tests": [
+        "tests/indexer/test_second_folder.py::test_a_copy_sorted_before_the_original_changes_nothing",
+        "tests/indexer/test_second_folder.py::test_a_corrected_copys_files_leave_even_when_the_walk_fails",
+        "tests/indexer/test_second_folder.py::test_a_corrected_copys_files_leave_the_first_medium",
+        "tests/indexer/test_second_folder.py::test_a_corrected_folder_is_found_in_either_spelling_of_its_accents",
+        "tests/indexer/test_second_folder.py::test_a_corrected_original_leaves_its_medium_to_the_copy",
+        "tests/indexer/test_second_folder.py::test_a_folder_given_to_another_medium_is_no_longer_a_second_one",
+        "tests/indexer/test_second_folder.py::test_a_folder_naming_no_id_never_takes_the_mediums_place",
+        "tests/indexer/test_second_folder.py::test_a_medium_leaves_a_disk_removed_from_the_configuration",
+        "tests/indexer/test_second_folder.py::test_a_rebuild_gives_the_medium_back_its_own_folder",
+        "tests/indexer/test_second_folder.py::test_a_renamed_original_is_followed",
+        "tests/indexer/test_second_folder.py::test_a_scan_leaves_the_medium_in_its_own_folder_and_says_the_double",
+        "tests/indexer/test_second_folder.py::test_a_second_folder_never_describes_the_medium",
+        "tests/indexer/test_second_folder.py::test_an_original_on_an_unplugged_disk_stays_the_mediums",
+        "tests/indexer/test_second_folder.py::test_once_the_original_is_gone_the_other_folder_is_the_mediums"
+      ]
     }
   },
   "skip_audit": [

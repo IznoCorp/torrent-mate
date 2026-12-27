@@ -511,6 +511,17 @@ export const dialogParagraph = cva(
 
 export const dialogManifest = cva(
   "manifest list-none mt-0 mx-0 mb-5 p-0 text-3",
+  {
+    // UNFOLDED, THE LIST SCROLLS IN ITS OWN ROOM: the confirmation is centred and has no scroll of its own, and forty
+    // names would push its heading and its buttons off the screen. Its lower edge is drawn: a list cut between two
+    // lines would read as ending there.
+    variants: { unfolded: { true: "max-h-[38dvh] overflow-y-auto overscroll-contain border-b-2 border-border", false: "" } },
+    defaultVariants: { unfolded: false },
+  },
+);
+
+export const dialogFold = cva(
+  "w-full min-h-[44px] py-2 px-0 bg-transparent border-0 text-left text-3 font-semibold text-primary",
 );
 
 export const dialogManifestEntry = cva(

@@ -277,12 +277,14 @@ class ClosureModel(ContractModel):
         winner: For ``superseded``, the release line in place.
         folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's
             content from the client's); served only when true.
+        library_folder: That folder was the library's, where the medium was filed; served only when true.
     """
 
     reason: Literal["torrent_removed", "files_absent", "superseded", "kept_for_seeding", "not_own"]
     at: float
     winner: str | None
     folder_gone: bool | None = None
+    library_folder: bool | None = None
 
     @classmethod
     def from_closure(cls, closure: Closure) -> ClosureModel:
@@ -295,6 +297,8 @@ class ClosureModel(ContractModel):
             The body.
         """
         extra = {"folder_gone": True} if closure.folder_gone else {}
+        if closure.library_folder:
+            extra["library_folder"] = True
         return cls(reason=closure.reason.value, at=closure.at, winner=closure.winner, **extra)
 
 

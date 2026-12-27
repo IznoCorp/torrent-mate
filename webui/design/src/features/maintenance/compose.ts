@@ -64,6 +64,9 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
 /**
  * What was done, in the words that fit what it was done to (row 536 D20).
  *
+ * WHAT WAS REALLY WRITTEN, as the row recorded it: one sentence said « métadonnées et visuels » of every refresh, over
+ * a rescrape that had written the sheet alone (replayed on dev, 2026-12-26). A row that does not say names no kind.
+ *
  * A SERIES' SENTENCE IS NOT A FILM'S: « aucun épisode écrasé » under a film claims episodes it never had. A film,
  * and a medium the index does not know (`kind` null), are worded without an episode; only a show, or a row from a
  * server that predates the field (`kind` absent), keeps the series' sentence.
@@ -72,10 +75,12 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
  * @returns The sentence.
  */
 function opWords(row: DeletionJournal["rows"][number]): string {
-  const known = row.kind === "movie" || row.kind === null;
-  return i18next.t(`screens.maintenance.${known ? "opWithoutEpisodes" : "op"}.${row.op}`, {
-    defaultValue: i18next.t(`screens.maintenance.op.${row.op}`),
-  });
+  const said = i18next.t(`screens.maintenance.op.${row.op}`);
+  if (row.op !== "metadata-refresh") return said;
+  const what = (row.rewritten ?? []).map((kind) => i18next.t(`screens.maintenance.rewritten.kind.${kind}`));
+  const sentence = what.length === 0 ? said : i18next.t("screens.maintenance.rewritten.named", { what: what.join(", ") });
+  return row.kind === "movie" || row.kind === null ? sentence
+    : i18next.t("screens.maintenance.rewritten.noEpisode", { sentence });
 }
 
 /**

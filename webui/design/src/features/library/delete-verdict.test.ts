@@ -162,6 +162,21 @@ describe("the delete dialog over the server's verdict", () => {
     expect(sent).toEqual([{ ...YANNICK, folders: 2 }]);
   });
 
+  // ONE MEDIUM IN TWO FOLDERS IS ONE (replayed on dev, 2026-12-26: « — 2 médias ? », « 2 entrées », « Entrée Plex : 2 »).
+  it("counts a medium filed in two folders as one, whatever the membership counts", async () => {
+    preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"] }), verdict(SAMBRE)];
+
+    await openDeleteDialog([YANNICK]);
+    const figures = opened[0].body.flatMap((block) => (block.type === "manifest" ? block.entries.map((one) => one.value) : []));
+    expect(opened[0].heading).toBe(i18next.t("verbs.library.delete.headingOne", { title: "Yannick" }));
+    expect(figures).toContain(i18next.t("verbs.library.delete.itemOne", { count: 1 }));
+    expect(figures).toContain(i18next.t("verbs.library.delete.plexEntryValue", { count: 1 }));
+
+    opened.length = 0;
+    await openDeleteDialog([YANNICK, SAMBRE]);
+    expect(opened[0].heading).toBe(i18next.t("verbs.library.delete.headingMany", { media: 2 }));
+  });
+
   it("says a medium whose folders left the disks loses its row alone, before and after the act", async () => {
     preview = [verdict(YANNICK, { folders: [], foldersGone: 1 })];
     deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 }];

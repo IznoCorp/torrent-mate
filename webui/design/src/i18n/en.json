@@ -674,7 +674,7 @@
         "lead": "Counted downloads of this environment only, computed when taken: each release's size × the share the tracker counts. This is not the account's volume.",
         "days_one": "Today",
         "days_other": "Last {{count}} days",
-        "since": "Since {{date}}",
+        "since": "Since {{date}} at {{time}}",
         "none": "nothing taken",
         "known_one": "{{size}} ({{count}} release)",
         "known_other": "{{size}} ({{count}} releases)",
@@ -2454,11 +2454,19 @@
       "op": {
         "overwrite": "content replaced by a new version",
         "delete": "deleted",
-        "metadata-refresh": "metadata and artwork regenerated, no episode overwritten",
+        "metadata-refresh": "companion files rewritten",
         "move": "renamed or moved"
       },
-      "opWithoutEpisodes": {
-        "metadata-refresh": "metadata and artwork regenerated"
+      "rewritten": {
+        "named": "rewritten: {{what}}",
+        "noEpisode": "{{sentence}}, no episode overwritten",
+        "kind": {
+          "nfo": "metadata sheet",
+          "artwork": "artwork",
+          "trailer": "trailer",
+          "subtitles": "subtitles",
+          "other": "other files"
+        }
       },
       "actor": {
         "dispatch": "by the pipeline",
@@ -3094,6 +3102,7 @@
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
         "folder_gone": "Its folder is no longer in the transit folder: this journey is closed.",
+        "library_folder_gone": "Its folder is no longer in the library: there is nothing left to identify, this journey is closed.",
         "superseded": "Replaced by a more recent choice: {{winner}} is in place.",
         "reopens": "If it comes back, a new journey will open.",
         "seeding": "Its torrent keeps seeding.",
@@ -3794,12 +3803,11 @@
       "delete": {
         "headingMany": "Delete {{media}} titles?",
         "headingSome": "Delete {{media}} of the {{asked}} selected titles?",
-        "headingOneTitleMany": "Delete “{{title}}” — {{media}} titles?",
         "headingOne": "Delete “{{title}}”?",
         "fileOne": "{{count}} file",
         "fileMany": "{{count}} files",
-        "otherOne": "and {{count}} other",
-        "otherMany": "and {{count}} others",
+        "others": "and {{count}} others: show them",
+        "othersFold": "Fold the list",
         "exactly": "Here is exactly what would be deleted:",
         "exactlyUnlessOwed": "Here is what the folders named hold; the server may keep those still owed seeding:",
         "verdictUnread": "What the server would do with this deletion could not be read. It keeps every folder still owed seeding, and then says what it kept.",

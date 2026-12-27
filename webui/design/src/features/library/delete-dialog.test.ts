@@ -188,6 +188,26 @@ describe("the library's delete flow", () => {
     expect(said.at(-1)).toContain("Les Animaniacs");
   });
 
+  // ONE MORE NAME TAKES THE ROOM OF « et 1 autre »: it is named, and from two hidden on they are a tap away
+  // (replayed on dev, 2026-12-26: the fifth medium going was named nowhere).
+  it("names every medium that goes, folding only from two hidden on", async () => {
+    const titled = (count: number) => Array.from({ length: count }, (_, at) => row(`Medium ${at + 1}`, String(900 + at), "tmdb"));
+    const list = () => {
+      const [first] = opened[0].body;
+      if (first.type !== "manifest") throw new Error("no list");
+      return { named: first.entries.map((one) => one.text), folded: first.folded };
+    };
+    await openDeleteDialog(titled(5));
+    expect(list().named).toHaveLength(5);
+    expect(list().folded).toBeUndefined();
+
+    opened.length = 0;
+    await openDeleteDialog(titled(7));
+    expect(list().named).toHaveLength(4);
+    expect(list().folded?.entries.map((one) => one.text)).toEqual(["Medium 5", "Medium 6", "Medium 7"]);
+    expect(list().folded?.open).toContain("3 ");
+  });
+
   // O-5 B: an identity two library rows hold is not deleted until the duplicate
   // is settled — the dialog names it and offers nothing but to close.
   it("refuses a duplicated identity before anything is offered", async () => {

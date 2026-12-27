@@ -7,7 +7,8 @@
       "path": "/medias/series/Star Trek Strange New Worlds (2022)",
       "title": "Star Trek Strange New Worlds (2022)",
       "actor": "dispatch",
-      "runUid": null
+      "runUid": null,
+      "rewritten": ["nfo", "artwork"]
     },
     {
       "at": 1786282260,

@@ -674,7 +674,7 @@
         "lead": "Téléchargements comptés de cet environnement seulement, calculés à la prise : taille de chaque release × part comptée par le tracker. Ce n'est pas le volume du compte.",
         "days_one": "Aujourd'hui",
         "days_other": "{{count}} derniers jours",
-        "since": "Depuis le {{date}}",
+        "since": "Depuis le {{date}} à {{time}}",
         "none": "aucune prise",
         "known_one": "{{size}} ({{count}} prise)",
         "known_other": "{{size}} ({{count}} prises)",
@@ -2454,11 +2454,19 @@
       "op": {
         "overwrite": "contenu remplacé par une nouvelle version",
         "delete": "supprimé",
-        "metadata-refresh": "métadonnées et visuels régénérés, aucun épisode écrasé",
+        "metadata-refresh": "fichiers d'accompagnement réécrits",
         "move": "renommé ou déplacé"
       },
-      "opWithoutEpisodes": {
-        "metadata-refresh": "métadonnées et visuels régénérés"
+      "rewritten": {
+        "named": "réécrit : {{what}}",
+        "noEpisode": "{{sentence}}, aucun épisode écrasé",
+        "kind": {
+          "nfo": "fiche de métadonnées",
+          "artwork": "visuels",
+          "trailer": "bande-annonce",
+          "subtitles": "sous-titres",
+          "other": "autres fichiers"
+        }
       },
       "actor": {
         "dispatch": "par le pipeline",
@@ -3094,6 +3102,7 @@
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
         "folder_gone": "Son dossier n'est plus dans le dossier de transit : ce parcours est clos.",
+        "library_folder_gone": "Son dossier n'est plus dans la médiathèque : il n'y a plus rien à identifier, ce parcours est clos.",
         "superseded": "Remplacé par un choix plus récent : {{winner}} est en place.",
         "reopens": "S'il revient, un nouveau parcours s'ouvrira.",
         "seeding": "Son torrent continue de semer.",
@@ -3794,12 +3803,11 @@
       "delete": {
         "headingMany": "Supprimer {{media}} médias ?",
         "headingSome": "Supprimer {{media}} des {{asked}} médias sélectionnés ?",
-        "headingOneTitleMany": "Supprimer « {{title}} » — {{media}} médias ?",
         "headingOne": "Supprimer « {{title}} » ?",
         "fileOne": "{{count}} fichier",
         "fileMany": "{{count}} fichiers",
-        "otherOne": "et {{count}} autre",
-        "otherMany": "et {{count}} autres",
+        "others": "et {{count}} autres : les voir",
+        "othersFold": "Replier la liste",
         "exactly": "Voici exactement ce qui serait supprimé :",
         "exactlyUnlessOwed": "Voici ce que contiennent les dossiers visés ; le serveur peut garder ceux dont le partage est encore dû :",
         "verdictUnread": "Ce que le serveur ferait de cette suppression n'a pas pu être lu. Il garde tout dossier dont le partage est encore dû, et dit ensuite ce qu'il a gardé.",

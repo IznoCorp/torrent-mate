@@ -264,16 +264,16 @@ function membershipOf(ref: MediaRef): Membership | undefined {
 }
 
 /**
- * How many library rows one identity names — the served membership, never a
- * count of rows that share a title.
+ * How many times the library holds one identity — the served membership: its entries, and the folders of one entry
+ * held in several. NOT A COUNT OF MEDIA: it tells an identity that may have to be settled first, and nothing else.
  *
  * Args:
  *     ref: The identity a removal names.
  *
  * Returns:
- *     The rows it names, never fewer than one.
+ *     The holdings, never fewer than one.
  */
-export function mediaNamedBy(ref: MediaRef): number {
+function holdingsOf(ref: MediaRef): number {
   return Math.max(1, membershipOf(ref)?.rows ?? 1);
 }
 
@@ -398,15 +398,8 @@ function verdictBlocks(doomed: Doomed[], verdicts: Verdicts): DialogBlock[] {
   });
 }
 
-/** How many media a removal names. */
-function mediaOf(one: Doomed): number {
-  return mediaNamedBy(one.ref);
-}
-
-/** The total of one figure over several media. */
-function totalOf(doomed: Doomed[], figure: (one: Doomed) => number): number {
-  return doomed.reduce((total, one) => total + figure(one), 0);
-}
+/** The media a selection's list names before it folds the others: one hidden alone would cost the line that hides it. */
+const NAMED = 4;
 
 /**
  * Opens the delete dialog for one medium or for a selection.
@@ -457,7 +450,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // server's when it was read — one row filed in several folders is NOT refused, it goes whole — and
   // the membership's row count stands in for it only when it was not.
   const blocked = doomed
-    .map((one) => ({ ...one, rows: mediaOf(one) }))
+    .map((one) => ({ ...one, rows: holdingsOf(one.ref) }))
     .filter((one) => (verdicts.read ? verdictOf(one)?.reason === "media.ambiguous" : one.rows > 1));
   if (blocked.length > 0) {
     openRefusedDialog(blocked, say("ambiguousText"));
@@ -501,7 +494,9 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   const followed = followedDoomed.map((one) => one.title);
   const counts = going.map((one) => filesOf(one, measured));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
-  const media = totalOf(going, mediaOf);
+  // ONE MEDIUM IS ONE, however many folders hold it: an id two library entries hold was refused above, so each one
+  // left is one entry and one Plex item, and its folders are listed under its own name.
+  const media = going.length;
   // THE FIGURES ARE TOTALS ONLY WHEN EVERY MEDIUM WAS MEASURED WHOLE. One whose read failed,
   // or whose folder could not be read, makes any sum a lower bound, and a destructive
   // confirmation states no figure it cannot stand behind: it says « non mesuré ».
@@ -510,31 +505,29 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   const measuredFiles = answered.filter((answer): answer is MediaFiles => answer !== undefined);
   const videoBytes = measuredFiles.reduce((sum, one) => sum + one.videos.reduce((bytes, video) => bytes + video.sizeBytes, 0), 0);
   const sideFiles = measuredFiles.reduce((sum, one) => sum + one.sideFiles, 0);
-  // What the four rows above the fold account for, so « et N autres » names
-  // media like every other figure in this dialog.
-  const shown = totalOf(going.slice(0, 4), mediaOf);
-  // A followed medium that names two rows is two media coming back at the next
-  // search.
-  const followedMedia = totalOf(followedDoomed, mediaOf);
   const titles = going.map((one) => one.title);
   const heading =
     keeping.length > 0
-      ? say("headingSome", { media, asked: totalOf(doomed, mediaOf) })
+      ? say("headingSome", { media, asked: doomed.length })
       : titles.length > 1
         ? say("headingMany", { media })
-        : media > 1
-          ? say("headingOneTitleMany", { title: titles[0], media })
-          : say("headingOne", { title: titles[0] });
+        : say("headingOne", { title: titles[0] });
 
   const body: DialogDescriptor["body"] = [];
   if (doomed.length > 1) {
-    const entries = going.slice(0, 4).map((one, index) => ({
+    const entries = going.map((one, index) => ({
       text: one.title,
       value: counts[index] === null ? say("unread") : counted(counts[index], "fileOne", "fileMany"),
     }));
-    if (titles.length > 4)
-      entries.push({ text: counted(media - shown, "otherOne", "otherMany"), value: "" });
-    body.push({ type: "manifest", entries });
+    const named = entries.length > NAMED + 1 ? NAMED : entries.length;
+    const hidden = entries.slice(named);
+    body.push({
+      type: "manifest",
+      entries: entries.slice(0, named),
+      // WHAT GOES IS READ WHOLE BEFORE IT IS CONFIRMED: the names left out are one tap away, never only counted.
+      ...(hidden.length === 0 ? {}
+        : { folded: { open: say("others", { count: hidden.length }), close: say("othersFold"), entries: hidden } }),
+    });
   }
   // THE FIGURES ARE THOSE OF WHAT GOES. A verdict that was not read promises nothing.
   body.push(...verdictBlocks(going, verdicts));
@@ -560,7 +553,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       strong:
         followed.length === 1
           ? say("followedOne", { title: followed[0] })
-          : say("followedMany", { count: followedMedia }),
+          : say("followedMany", { count: followed.length }),
       // NO « PROCHAINE RECHERCHE » IS PROMISED WHERE NONE IS SCHEDULED: the sentence says the search is stopped.
       text: say(searchScheduled?.() === false ? "followedTextStopped" : "followedText"),
     });

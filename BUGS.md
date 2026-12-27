@@ -28,7 +28,10 @@ A defect the operator or a tester reports enters here the same day, in their wor
 
 ## 1. Can lose a file
 
-Nothing known.
+- **A double folder corrected by hand stays its first medium's until the next full scan.** When two folders hold one id
+  and one's NFO is changed outside the app (MediaElch), the index still lists both under the first medium: deleting that
+  medium before « Indexer la médiathèque » has run takes the corrected folder too. The deletion says how many folders
+  go. A full scan settles it; the deletion does not read the NFO again. Code, 2026-12-27.
 
 ## 2. Can spend his ratio or lie about a seeding obligation
 
@@ -47,6 +50,12 @@ Nothing known.
 - « Retour » from the creation of a role or of an account drops what was typed without asking: the two forms do not hold
   their fields as a draft of the screen (`webui/design/src/lib/screen-draft.ts`), as a follow's quality and the ranking
   do. A provisional password is typed there, and a draft outlives its screen: it must not be kept so. Code, 2026-12-26.
+
+- **A page reloaded while a settings save waits for the network shows the file's value.** The write kept on the device
+  still carries what was typed and leaves with the network; only the setting's row reads the old value until then.
+  Code, 2026-12-26.
+- **A line of the journal written before the record names no kind.** A filing older than torrent-mate's
+  « rewritten » record reads « fichiers d'accompagnement réécrits »: what it wrote was never kept. Code, 2026-12-26.
 
 ## 5. Not defects: not built
 

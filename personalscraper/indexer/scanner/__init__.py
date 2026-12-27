@@ -36,6 +36,7 @@ from personalscraper.indexer.merkle import (
     guard_disk_mounted,
     verify_disk_mounted,
 )
+from personalscraper.indexer.release_linker import link_recorded_folders
 from personalscraper.indexer.scanner import _scan_orchestrator as _orch
 from personalscraper.indexer.scanner._checkpoint import _check_crash_resume
 from personalscraper.indexer.scanner._concurrency import (
@@ -510,6 +511,9 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
         from personalscraper.indexer.scanner._modes.full import stage_items_pass1  # noqa: PLC0415
 
         stage_items_pass1(conn, config, skipped=state.folders_without_identity)
+        # At once: a walk that freezes or fails would leave a corrected folder's files with the medium it had before,
+        # whose deletion would take the folder.
+        link_recorded_folders(conn)
 
     # Non-video category roots (audiobooks, …) are structurally unlinkable —
     # the item stage never creates a media_item for them, so indexing their
@@ -540,6 +544,11 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
                 ctx,
                 _orch._finalize_disk_after_walk,
             )
+
+        # The files the walk stored are attached to the medium whose folder the stage recorded: without it a
+        # new folder's files stayed no one's until an enrich pass, and an id held by two folders was not said.
+        if mode == ScanMode.full and config is not None:
+            link_recorded_folders(conn)
 
         # All disks processed (or budget exhausted) — mark scan_run ok and
         # build the result tuple.

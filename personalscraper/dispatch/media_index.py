@@ -24,6 +24,7 @@ from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS, NON_VIDEO_CATEGORY_ID
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.db import ensure_library_schema, open_db
+from personalscraper.indexer.own_folder import own_folder_keys
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_DISK,
@@ -687,18 +688,19 @@ class MediaIndex:
             Total number of entries indexed.
         """
         before = [(row, path) for row, _disk, path in item_repo.list_all_dispatch_items(self._conn)]
+        own = own_folder_keys(self._conn)
         # A row holding no provider id is never removed: the walk could not create it again.
         kept = {row.id for row, _path in before if not item_repo.holds_provider_id(row.external_ids_json)}
         while True:
             doomed = [(row, path) for row, path in before if row.id not in kept]
             if not doomed:
                 # Nothing to remove: no transaction, so no write lock held over the walk.
-                staged = self._stage_disks(disk_configs, categories)
+                staged = self._stage_disks(disk_configs, categories, own)
                 break
             self._conn.execute("SAVEPOINT media_index_rebuild")
             for item_row, _path in doomed:
                 item_repo.remove_by_id(self._conn, item_row.id)
-            staged = self._stage_disks(disk_configs, categories)
+            staged = self._stage_disks(disk_configs, categories, own)
             # A removed row whose folder is there but was not staged back (a missing
             # or half-written NFO, an I/O error) is restored and kept by a new pass.
             lost = {
@@ -720,12 +722,14 @@ class MediaIndex:
         self,
         disk_configs: list[DiskConfig],
         categories: dict[str, CategoryConfig] | None,
+        own: frozenset[str],
     ) -> list[str]:
         """Stage every media folder of the mounted disks into the index.
 
         Args:
             disk_configs: List of DiskConfig objects.
             categories: Categories dict used to resolve a folder name back to its id.
+            own: The key of every folder recorded as a medium's own before the rebuild.
 
         Returns:
             The :func:`item_repo.dispatch_path_key` of each folder staged.
@@ -738,6 +742,7 @@ class MediaIndex:
 
         now_ts = int(time.time())
         staged: list[str] = []
+        found: list[tuple[DiskConfig, str, MediaItemKind, Path]] = []
         for config in disk_configs:
             if not is_mounted(config.path):
                 log.info("disk_not_mounted", disk=config.id)
@@ -765,54 +770,63 @@ class MediaIndex:
 
                 kind: MediaItemKind = "show" if resolved_id in _SERIES_CATEGORY_IDS else "movie"
 
-                for media_dir in category_dir.iterdir():
-                    if not media_dir.is_dir() or media_dir.name.startswith("."):
-                        continue
+                found.extend(
+                    (config, resolved_id, kind, media_dir)
+                    for media_dir in category_dir.iterdir()
+                    if media_dir.is_dir() and not media_dir.name.startswith(".")
+                )
 
-                    # Per-directory OSError guard: a single unreadable dir
-                    # (documented macFUSE/NTFS ghost-inode hazard) must NOT
-                    # abort the whole dispatch index build. Mirrors the sibling
-                    # ``_item_stage.stage_library_items`` try/except → warn →
-                    # continue (lib-fold PR#31 review M1).
-                    try:
-                        # Delegate to the shared item stage — produces rich rows
-                        # (canonical_provider derived from the NFO, seasons,
-                        # issues and the three dispatch_* flex attributes)
-                        # identical to ``library-index --mode full`` (lib-fold
-                        # single-creator cutover). Prior to this, the
-                        # per-directory write went through ``add()`` and
-                        # persisted a NULL canonical provider.
-                        item_id = scan_and_stage_dir(
-                            self._conn,
-                            media_dir,
-                            disk_cfg=config,
-                            category_id=resolved_id,
-                            kind=kind,
-                            now_s=now_ts,
-                        )
-                        if item_id is None:
-                            continue
-                        # Dispatch rows key on the FULL folder name (incl. year)
-                        # so the dispatch exact-match lookup (``find`` →
-                        # ``_normalize_key``) and ``add()`` dedup find them.
-                        # ``scan_and_stage_dir`` stores the YEAR-STRIPPED indexer
-                        # norm_title (golden/library-index parity); dispatch
-                        # overrides it here to its own full-name convention so a
-                        # later ``add()`` of the same item dedups instead of
-                        # inserting a duplicate ``media_item`` (lib-fold PR#31
-                        # review M2).
-                        item_repo.upsert_attr(
-                            self._conn,
-                            ItemAttributeRow(
-                                item_id=item_id,
-                                key=_ATTR_DISPATCH_NORM_TITLE,
-                                value=_normalize_key(media_dir.name),
-                            ),
-                        )
-                        staged.append(item_repo.dispatch_path_key(str(media_dir)))
-                    except OSError:
-                        log.warning("dispatch_rebuild_item_error", media_dir=str(media_dir), exc_info=True)
-                        continue
+        # A medium's own folder is staged before any other folder naming its id: the rows went with the rebuild, and
+        # the folder they recorded must come back as theirs.
+        found.sort(key=lambda one: item_repo.dispatch_path_key(str(one[3])) not in own)
+        for config, resolved_id, kind, media_dir in found:
+            # Per-directory OSError guard: a single unreadable dir
+            # (documented macFUSE/NTFS ghost-inode hazard) must NOT
+            # abort the whole dispatch index build. Mirrors the sibling
+            # ``_item_stage.stage_library_items`` try/except → warn →
+            # continue (lib-fold PR#31 review M1).
+            try:
+                # Delegate to the shared item stage — produces rich rows
+                # (canonical_provider derived from the NFO, seasons,
+                # issues and the three dispatch_* flex attributes)
+                # identical to ``library-index --mode full`` (lib-fold
+                # single-creator cutover). Prior to this, the
+                # per-directory write went through ``add()`` and
+                # persisted a NULL canonical provider.
+                item_id = scan_and_stage_dir(
+                    self._conn,
+                    media_dir,
+                    disk_cfg=config,
+                    category_id=resolved_id,
+                    kind=kind,
+                    now_s=now_ts,
+                    disks=disk_configs,
+                )
+                if item_id is None:
+                    continue
+                staged.append(item_repo.dispatch_path_key(str(media_dir)))
+                if item_repo.find_id_by_second_folder(self._conn, str(media_dir)) == item_id:
+                    continue  # The medium is looked up by the name of its own folder.
+                # Dispatch rows key on the FULL folder name (incl. year)
+                # so the dispatch exact-match lookup (``find`` →
+                # ``_normalize_key``) and ``add()`` dedup find them.
+                # ``scan_and_stage_dir`` stores the YEAR-STRIPPED indexer
+                # norm_title (golden/library-index parity); dispatch
+                # overrides it here to its own full-name convention so a
+                # later ``add()`` of the same item dedups instead of
+                # inserting a duplicate ``media_item`` (lib-fold PR#31
+                # review M2).
+                item_repo.upsert_attr(
+                    self._conn,
+                    ItemAttributeRow(
+                        item_id=item_id,
+                        key=_ATTR_DISPATCH_NORM_TITLE,
+                        value=_normalize_key(media_dir.name),
+                    ),
+                )
+            except OSError:
+                log.warning("dispatch_rebuild_item_error", media_dir=str(media_dir), exc_info=True)
+                continue
 
         return staged
 

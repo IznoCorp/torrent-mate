@@ -67,7 +67,8 @@ _FIND_ITEM_BY_ABS_PATH = """
 SELECT mi.id, mi.kind
 FROM media_item mi
 JOIN item_attribute ia ON ia.item_id = mi.id
-WHERE ia.key = 'dispatch_path' AND ia.value = ? COLLATE NOCASE
+WHERE (ia.key = 'dispatch_path' OR ia.key LIKE 'second_folder:%') AND ia.value = ? COLLATE NOCASE
+ORDER BY ia.key = 'dispatch_path' DESC
 LIMIT 1
 """
 

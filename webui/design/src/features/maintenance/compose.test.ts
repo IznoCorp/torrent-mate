@@ -38,7 +38,8 @@ describe("a row of the deletion journal", () => {
         label: "Silo (2023)",
         labelWraps: true,
         value: dayStampOf(AT),
-        secondaryLine: "métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline", // french-ok: the rendered line
+        // french-ok: the rendered line
+        secondaryLine: "fichiers d'accompagnement réécrits, aucun épisode écrasé · par le pipeline",
       });
   });
 
@@ -64,7 +65,7 @@ describe("a row of the deletion journal", () => {
   it("is seeded as facts: no sentence in the seed", () => {
     expect(JOURNAL.rows.length).toBeGreaterThan(0);
     for (const row of JOURNAL.rows) {
-      expect(Object.keys(row).sort()).toEqual(["actor", "at", "op", "path", "runUid", "title"]);
+      expect(Object.keys(row).filter((key) => key !== "rewritten").sort()).toEqual(["actor", "at", "op", "path", "runUid", "title"]);
     }
   });
 });

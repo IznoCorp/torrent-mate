@@ -57,6 +57,7 @@ def library_remove_phantom_rows(
     from personalscraper.indexer.db import _apply_pragmas  # noqa: PLC0415
     from personalscraper.indexer.duplicates import find_provider_id_duplicates  # noqa: PLC0415
     from personalscraper.indexer.phantom_rows import phantom_rows, remove_phantom_rows  # noqa: PLC0415
+    from personalscraper.indexer.repos import item_repo  # noqa: PLC0415
 
     cfg = ctx.obj.config if ctx.obj is not None else load_config(config)
     if db is not None:
@@ -87,10 +88,9 @@ def library_remove_phantom_rows(
             dry_run=not apply,
             chosen=chosen,
         )
+        titled = f"SELECT {item_repo.shown_title_sql('media_item')} FROM media_item WHERE id = ?"  # noqa: S608
         trial = [
-            would_delete_row(item_id, title)
-            for item_id in chosen
-            for (title,) in conn.execute("SELECT title FROM media_item WHERE id = ?", (item_id,))
+            would_delete_row(item_id, title) for item_id in chosen for (title,) in conn.execute(titled, (item_id,))
         ]
     finally:
         conn.close()

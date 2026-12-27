@@ -94,10 +94,7 @@ _LISTED_SQL: Final[str] = f"{_LIVE_SQL} AND tm_has_ids(m.external_ids_json)"
 # The title every screen says: the one the NFO names (the folder cannot spell a colon), else the stored
 # one. Row 413: the library and the filed sheet said the folder's, the follow and the sheet before
 # filing the provider's.
-_TITLE_SQL: Final[str] = (
-    "COALESCE((SELECT NULLIF(a.value, '') FROM item_attribute a"
-    f" WHERE a.item_id = m.id AND a.key = '{item_repo._ATTR_DISPLAY_TITLE}'), m.title)"
-)
+_TITLE_SQL: Final[str] = item_repo.shown_title_sql("m")
 
 _COLUMNS: Final[str] = (
     f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title, m.year,"

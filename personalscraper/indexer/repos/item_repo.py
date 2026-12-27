@@ -13,6 +13,7 @@ import json
 import re
 import sqlite3
 import unicodedata
+from dataclasses import dataclass
 from typing import Literal
 
 from personalscraper._fs_utils import name_key, name_variants
@@ -500,6 +501,9 @@ def upsert_attr(conn: sqlite3.Connection, row: ItemAttributeRow) -> int:
         (row.item_id, row.key, row.value),
     )
     rowid: int = cursor.lastrowid  # type: ignore[assignment]
+    if row.key == _ATTR_DISPATCH_PATH and row.value:
+        # A folder is one item's own or another's second one, never both.
+        forget_second_folder(conn, row.value)
     log.info("indexer.item.upsert_attr", item_id=row.item_id, key=row.key, rowid=rowid)
     return rowid
 
@@ -550,6 +554,29 @@ _ATTR_DISPATCH_NORM_TITLE = "dispatch_normalized_title"
 #: screen says. ``media_item.title`` stays the folder's, which the filesystem forces to drop
 #: what it refuses (row 413). Read by ``library_view`` ahead of ``title``.
 _ATTR_DISPLAY_TITLE = "display_title"
+
+
+def shown_title_sql(item: str) -> str:
+    """Spell the title every screen says of an item: the one its NFO names, else the stored one.
+
+    A query whose title a person reads selects this, never ``media_item.title`` alone: one medium has one title,
+    whichever screen, report or journal names it.
+
+    Args:
+        item: The name ``media_item`` has in the query.
+
+    Returns:
+        The SQL expression.
+    """
+    return (
+        f"COALESCE((SELECT NULLIF(shown.value, '') FROM item_attribute shown"
+        f" WHERE shown.item_id = {item}.id AND shown.key = '{_ATTR_DISPLAY_TITLE}'), {item}.title)"
+    )
+
+
+#: Prefix of the attribute keys that record the OTHER folders of an item: the same provider id read from the
+#: NFO of a folder that is not the item's own (:data:`_ATTR_DISPATCH_PATH`). One key per folder, its value the path.
+_ATTR_SECOND_FOLDER_PREFIX = "second_folder:"
 
 
 def _merge_external_ids(existing_json: str | None, incoming_json: str | None) -> str:
@@ -628,8 +655,98 @@ def _same_work(owner: MediaItemRow, row: MediaItemRow) -> bool:
     return all(owner_ids.get(key, value) == value for key, value in _provider_ids(row.external_ids_json).items())
 
 
-def upsert(
+@dataclass(frozen=True)
+class ItemMatch:
+    """The row an incoming one updates, as :func:`match_existing` found it.
+
+    Attributes:
+        row: The stored row, ``None`` when the incoming one is a new medium.
+        matched_by: What found it: ``"provider_id"``, ``"dispatch_path"``, ``"folder_owner"`` or ``"title"``.
+    """
+
+    row: MediaItemRow | None
+    matched_by: str
+
+
+def match_existing(
     conn: sqlite3.Connection, row: MediaItemRow, *, existing_id: int | None = None, dispatch_path: str | None = None
+) -> ItemMatch:
+    """Find the stored row an incoming one names, writing nothing: the lookup of :func:`upsert`, whose rules it holds.
+
+    Args:
+        conn: Open SQLite connection.
+        row: The incoming row.
+        existing_id: PK of the row owning the caller's media folder, or ``None``.
+        dispatch_path: The media folder being written, or ``None``.
+
+    Returns:
+        The match.
+    """
+    canonical = _canonical_title(row.title)
+    by_id = get_by_canonical_id(conn, row)
+    if isinstance(by_id, MediaItemRow) and by_id.year is not None and row.year is not None and by_id.year != row.year:
+        # One id, two explicit years: two real folders (a misdated one beside
+        # the right one). Folding them would leave one row whose year and
+        # dispatch target contradict each other, so the title path keeps them
+        # apart as before — the same year-compatibility rule it applies.
+        log.warning(
+            "indexer.upsert.external_id_year_mismatch",
+            title=canonical,
+            kind=row.kind,
+            item_id=by_id.id,
+            stored_year=by_id.year,
+            incoming_year=row.year,
+        )
+        by_id = None
+    matched_by = "provider_id"
+    if by_id == "ambiguous":
+        by_id = _get_holder_at_dispatch_path(conn, row, dispatch_path) if dispatch_path else None
+        matched_by = "dispatch_path"
+    existing = by_id if isinstance(by_id, MediaItemRow) else None
+    if existing is None and existing_id is not None:
+        existing = get_by_id(conn, existing_id)
+        if existing is not None and not _same_work(existing, row):
+            # The folder's owner is another work (another kind, a remake with
+            # another explicit year, or another provider id sharing the path):
+            # updating it would overwrite that row with this one. The title
+            # lookup below decides instead.
+            log.info(
+                "indexer.item.folder_owner_mismatch",
+                owner_id=existing.id,
+                owner_kind=existing.kind,
+                owner_year=existing.year,
+                kind=row.kind,
+                year=row.year,
+            )
+            existing = None
+        if existing is not None:
+            matched_by = "folder_owner"
+    if existing is None:
+        matched_by = "title"
+        existing = get_by_title_kind_year(conn, canonical, row.kind, row.year)
+        if existing is not None and existing.id != existing_id and not _same_work(existing, row):
+            # The same title, kind and year, and a provider naming another id on each side, in another
+            # folder than the row's own: two films (a remake sharing its original's year, a homonym) that
+            # nothing but their ids tells apart (K2). The folder's own row is not concerned: one folder
+            # holds one film, so another id on it is the NFO's correction and updates that row.
+            log.info(
+                "indexer.item.title_match_id_conflict",
+                owner_id=existing.id,
+                title=canonical,
+                kind=row.kind,
+                year=row.year,
+            )
+            existing = None
+    return ItemMatch(existing, matched_by)
+
+
+def upsert(
+    conn: sqlite3.Connection,
+    row: MediaItemRow,
+    *,
+    existing_id: int | None = None,
+    dispatch_path: str | None = None,
+    match: ItemMatch | None = None,
 ) -> int:
     """Insert or update a :class:`MediaItemRow`, found by provider id, then by its folder's owner, then by title.
 
@@ -697,71 +814,21 @@ def upsert(
         dispatch_path: The media folder being written, as the caller stores it
             in ``item_attribute(dispatch_path)``; only consulted when the
             canonical id is ambiguous (compared on :func:`dispatch_path_key`). ``None`` when the caller has no folder.
+        match: What :func:`match_existing` already found for this very row; ``None`` looks it up here.
 
     Returns:
         The ``rowid`` (= ``id``) of the inserted or updated row.
     """
     canonical = _canonical_title(row.title)
-    by_id = get_by_canonical_id(conn, row)
-    if isinstance(by_id, MediaItemRow) and by_id.year is not None and row.year is not None and by_id.year != row.year:
-        # One id, two explicit years: two real folders (a misdated one beside
-        # the right one). Folding them would leave one row whose year and
-        # dispatch target contradict each other, so the title path keeps them
-        # apart as before — the same year-compatibility rule it applies.
-        log.warning(
-            "indexer.upsert.external_id_year_mismatch",
-            title=canonical,
-            kind=row.kind,
-            item_id=by_id.id,
-            stored_year=by_id.year,
-            incoming_year=row.year,
-        )
-        by_id = None
-    matched_by = "provider_id"
-    if by_id == "ambiguous":
-        by_id = _get_holder_at_dispatch_path(conn, row, dispatch_path) if dispatch_path else None
-        matched_by = "dispatch_path"
-    matched_by_id = isinstance(by_id, MediaItemRow)
-    existing = by_id if isinstance(by_id, MediaItemRow) else None
-    if existing is None and existing_id is not None:
-        existing = get_by_id(conn, existing_id)
-        if existing is not None and not _same_work(existing, row):
-            # The folder's owner is another work (another kind, a remake with
-            # another explicit year, or another provider id sharing the path):
-            # updating it would overwrite that row with this one. The title
-            # lookup below decides instead.
-            log.info(
-                "indexer.item.folder_owner_mismatch",
-                owner_id=existing.id,
-                owner_kind=existing.kind,
-                owner_year=existing.year,
-                kind=row.kind,
-                year=row.year,
-            )
-            existing = None
-        if existing is not None:
-            matched_by = "folder_owner"
+    if match is None:
+        match = match_existing(conn, row, existing_id=existing_id, dispatch_path=dispatch_path)
+    existing, matched_by = match.row, match.matched_by
+    matched_by_id = existing is not None and matched_by in ("provider_id", "dispatch_path")
     if existing is not None and existing.id == existing_id and existing.title != canonical:
         # The folder's own row is healed to the canonical title, whichever
         # lookup found it; a row found by id outside the folder keeps its
         # stored title.
         conn.execute("UPDATE media_item SET title = ? WHERE id = ?", (canonical, existing.id))
-    if existing is None:
-        matched_by = "title"
-        existing = get_by_title_kind_year(conn, canonical, row.kind, row.year)
-        if existing is not None and existing.id != existing_id and not _same_work(existing, row):
-            # The same title, kind and year, and a provider naming another id on each side, in another
-            # folder than the row's own: two films (a remake sharing its original's year, a homonym) that
-            # nothing but their ids tells apart (K2). The folder's own row is not concerned: one folder
-            # holds one film, so another id on it is the NFO's correction and updates that row.
-            log.info(
-                "indexer.item.title_match_id_conflict",
-                owner_id=existing.id,
-                title=canonical,
-                kind=row.kind,
-                year=row.year,
-            )
-            existing = None
     if existing is not None:
         # A year-less incoming item is ambiguous only when it matched an
         # *explicit*-year row (no year-less row existed to absorb it) while
@@ -981,6 +1048,130 @@ def _like_skeleton(path: str) -> str:
     return "".join(parts)
 
 
+def _second_folder_attr(path: str) -> str:
+    """Return the attribute key that records *path* as a medium's second folder.
+
+    Args:
+        path: The media folder, in any spelling.
+
+    Returns:
+        The key, one per folder (:func:`dispatch_path_key`).
+    """
+    return f"{_ATTR_SECOND_FOLDER_PREFIX}{dispatch_path_key(path)}"
+
+
+def record_second_folder(conn: sqlite3.Connection, item_id: int, path: str) -> None:
+    """Record that a folder holds the medium of an item whose own folder is another one.
+
+    Args:
+        conn: Open SQLite connection.
+        item_id: The item.
+        path: The second folder.
+    """
+    key = _second_folder_attr(path)
+    conn.execute("DELETE FROM item_attribute WHERE key = ? AND item_id <> ?", (key, item_id))
+    upsert_attr(conn, ItemAttributeRow(item_id=item_id, key=key, value=path))
+
+
+def forget_second_folder(conn: sqlite3.Connection, path: str) -> None:
+    """Drop what :func:`record_second_folder` wrote of a folder, whichever item holds it.
+
+    Args:
+        conn: Open SQLite connection.
+        path: The folder.
+    """
+    conn.execute("DELETE FROM item_attribute WHERE key = ?", (_second_folder_attr(path),))
+
+
+def second_folders(conn: sqlite3.Connection) -> list[tuple[int, str]]:
+    """List every second folder recorded.
+
+    Args:
+        conn: Open SQLite connection.
+
+    Returns:
+        ``(item_id, folder)`` pairs.
+    """
+    rows = conn.execute(
+        "SELECT item_id, value FROM item_attribute WHERE key >= ? AND key < ? AND value IS NOT NULL",
+        (_ATTR_SECOND_FOLDER_PREFIX, _ATTR_SECOND_FOLDER_PREFIX[:-1] + chr(ord(_ATTR_SECOND_FOLDER_PREFIX[-1]) + 1)),
+    )
+    return [(int(row[0]), str(row[1])) for row in rows]
+
+
+def find_id_by_second_folder(conn: sqlite3.Connection, path: str) -> int | None:
+    """Return the item a folder is recorded as a second folder of.
+
+    Args:
+        conn: Open SQLite connection.
+        path: The folder, in any spelling.
+
+    Returns:
+        The ``media_item.id``, or ``None``.
+    """
+    row = conn.execute("SELECT item_id FROM item_attribute WHERE key = ?", (_second_folder_attr(path),)).fetchone()
+    return int(row[0]) if row is not None else None
+
+
+def hold_one_id(first: str | None, second: str | None) -> bool:
+    """Say whether two ``external_ids_json`` name one same provider id.
+
+    Args:
+        first: The one.
+        second: The other.
+
+    Returns:
+        ``True`` when a provider gives the same id on both sides.
+    """
+    ours, theirs = _provider_ids(first), _provider_ids(second)
+    return any(theirs.get(provider) == value for provider, value in ours.items())
+
+
+def _ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[int]:
+    """Return every item recording a media folder as its own.
+
+    Args:
+        conn: Open SQLite connection.
+        dispatch_path: The folder, in any spelling.
+
+    Returns:
+        Their ids.
+    """
+    key = dispatch_path_key(dispatch_path)
+    rows = conn.execute(
+        "SELECT item_id, value FROM item_attribute WHERE key = ? AND value LIKE ? ESCAPE '\\'",
+        (_ATTR_DISPATCH_PATH, _like_skeleton(dispatch_path)),
+    ).fetchall()
+    return [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
+
+
+def withdraw_folder(conn: sqlite3.Connection, path: str, item_id: int, external_ids_json: str | None) -> None:
+    """Take a folder back from the other items recording it as their own, when its NFO names another medium than them.
+
+    A folder is one medium's. An item still recording it would keep its files, and deleting that item would delete
+    the folder. The next folder scanned that names the item's id becomes its own. An item whose ids do not contradict
+    the folder's is left as it is.
+
+    Args:
+        conn: Open SQLite connection.
+        path: The folder, in any spelling.
+        item_id: The item the folder is recorded for.
+        external_ids_json: The ids its NFO names.
+    """
+    named = _provider_ids(external_ids_json)
+    for other in _ids_by_dispatch_path(conn, path):
+        row = get_by_id(conn, other) if other != item_id else None
+        if row is None or hold_one_id(row.external_ids_json, external_ids_json):
+            continue
+        if named.keys().isdisjoint(_provider_ids(row.external_ids_json)):
+            continue
+        conn.execute(
+            "DELETE FROM item_attribute WHERE item_id = ? AND key IN (?, ?, ?)",
+            (other, _ATTR_DISPATCH_PATH, _ATTR_DISPATCH_DISK, _ATTR_DISPATCH_NORM_TITLE),
+        )
+        log.info("indexer.item.folder_withdrawn", item_id=other, folder=path, given_to=item_id)
+
+
 def find_id_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> int | None:
     """Return the id of the item that owns a media folder, by its ``dispatch_path``.
 
@@ -997,13 +1188,7 @@ def find_id_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> in
     Returns:
         The owning ``media_item.id``, or ``None`` when no item carries the path.
     """
-    key = dispatch_path_key(dispatch_path)
-    rows = conn.execute(
-        "SELECT item_id, value FROM item_attribute WHERE key = ? AND value LIKE ? ESCAPE '\\'",
-        (_ATTR_DISPATCH_PATH, _like_skeleton(dispatch_path)),
-    ).fetchall()
-    owners = [int(row[0]) for row in rows if dispatch_path_key(str(row[1])) == key]
-    return min(owners) if owners else None
+    return min(_ids_by_dispatch_path(conn, dispatch_path), default=None)
 
 
 def find_by_normalized_name(

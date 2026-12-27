@@ -23,6 +23,7 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree as ET
@@ -31,6 +32,12 @@ from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.conf.ids import AUDIOBOOKS, NON_VIDEO_CATEGORY_IDS, TV_CATEGORY_IDS
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.indexer.own_folder import (
+    forget_gone_second_folders,
+    own_folder_elsewhere,
+    own_folder_keys,
+    same_medium,
+)
 from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.indexer.repos import disk_repo, item_repo, tv_repo
 from personalscraper.indexer.scanner._modes._canonical import derive_canonical_provider
@@ -209,6 +216,7 @@ def upsert_item_with_attrs(
     issues: list[dict[str, Any]] | None = None,
     *,
     now_s: int | None = None,
+    disks: Sequence[DiskConfig] | None = None,
 ) -> int:
     """Write a media_item row plus its flex attributes and issue set.
 
@@ -224,6 +232,10 @@ def upsert_item_with_attrs(
     item_id=?`` followed by ``INSERT OR IGNORE`` of each issue (parity with
     ``library.scanner._upsert_media_item`` lines 716-721).
 
+    A folder naming the id of a medium whose own folder is another one, still there, writes nothing of the medium:
+    it is recorded as its second folder (:mod:`~personalscraper.indexer.own_folder`). One that names no id in common
+    with the row its title found is not that medium: it takes a row of its own, or none when it names no id at all.
+
     Args:
         conn: Open SQLite connection.
         row: Column dict produced by :func:`build_item_row`.
@@ -233,9 +245,13 @@ def upsert_item_with_attrs(
             to write into ``item_issue``. ``None`` replaces with the empty set.
         now_s: Unix epoch seconds stamped on the row + issue rows; defaults to
             ``int(time.time())``.
+        disks: The configured disks, for :func:`~personalscraper.indexer.own_folder.own_folder_elsewhere`.
 
     Returns:
-        PK of the inserted-or-updated ``media_item`` row.
+        PK of the inserted-or-updated ``media_item`` row, or of the medium the folder is a second folder of.
+
+    Raises:
+        MissingProviderIdError: When the folder names no id and has no row to update.
     """
     stamp = int(time.time()) if now_s is None else now_s
 
@@ -249,13 +265,24 @@ def upsert_item_with_attrs(
     # alone split a folder in two.
     dispatch_path = attrs.get(item_repo._ATTR_DISPATCH_PATH)
     owner_id = item_repo.find_id_by_dispatch_path(conn, dispatch_path) if dispatch_path else None
-    item_id = item_repo.upsert(conn, MediaItemRow(**write_row), existing_id=owner_id, dispatch_path=dispatch_path)
+    incoming = MediaItemRow(**write_row)
+    match = item_repo.match_existing(conn, incoming, existing_id=owner_id, dispatch_path=dispatch_path)
+    if match.row is not None and dispatch_path and own_folder_elsewhere(conn, match.row.id, Path(dispatch_path), disks):
+        if same_medium(match.row, incoming):
+            item_repo.record_second_folder(conn, match.row.id, dispatch_path)
+            item_repo.withdraw_folder(conn, dispatch_path, match.row.id, incoming.external_ids_json)
+            log.info("indexer.item.second_folder", item_id=match.row.id, folder=dispatch_path)
+            return match.row.id
+        match = item_repo.ItemMatch(None, "none")
+    item_id = item_repo.upsert(conn, incoming, existing_id=owner_id, dispatch_path=dispatch_path, match=match)
 
     # Persist flex attributes (dispatch path/disk/normalized-title, ...) so
     # consumers that INNER JOIN on them (trailers cross-disk index, dispatch
     # media-index, release_linker) can locate the on-disk media directory.
     for key, value in attrs.items():
         item_repo.upsert_attr(conn, ItemAttributeRow(item_id=item_id, key=key, value=value))
+    if dispatch_path:
+        item_repo.withdraw_folder(conn, dispatch_path, item_id, incoming.external_ids_json)
 
     # Replace the row's whole issue set on every scan: a previously-flagged
     # issue that has since been cleaned up (e.g. .actors/ removed) must drop
@@ -619,6 +646,42 @@ def _upsert_seasons_and_episodes(
         )
 
 
+def _complete_seasons(conn: sqlite3.Connection, item_id: int, seasons: list[tuple[Path, SeasonRow]]) -> None:
+    """Add what a second folder of a show holds beyond the show's own folder: its seasons, episodes and titles.
+
+    Nothing is removed and nothing already said is replaced: the show's own folder speaks first.
+
+    Args:
+        conn: Open SQLite connection.
+        item_id: PK of the show.
+        seasons: ``(season_dir, SeasonRow)`` pairs of the second folder.
+    """
+    for season_dir, season in seasons:
+        known = conn.execute(
+            "SELECT id FROM season WHERE item_id = ? AND number = ?", (item_id, season.number)
+        ).fetchone()
+        season_id = (
+            int(known[0])
+            if known is not None
+            else tv_repo.upsert_season(
+                conn,
+                SeasonRow(
+                    id=0,
+                    item_id=item_id,
+                    number=season.number,
+                    episode_count=season.episode_count,
+                    has_poster=season.has_poster,
+                    episodes_with_nfo=season.episodes_with_nfo,
+                ),
+            )
+        )
+        conn.executemany(
+            "INSERT INTO episode (season_id, number, title) VALUES (?, ?, ?)"
+            " ON CONFLICT(season_id, number) DO UPDATE SET title = COALESCE(episode.title, excluded.title)",
+            [(season_id, number, title) for number, title in sorted(_read_episode_titles(season_dir).items())],
+        )
+
+
 # ---------------------------------------------------------------------------
 # Disk-row guarantee (port of scanner.py:_build_disk_row / _ensure_disk_row)
 # ---------------------------------------------------------------------------
@@ -914,6 +977,7 @@ def scan_and_stage_dir(
     kind: MediaItemKind,
     now_s: int | None = None,
     skipped: dict[str, int] | None = None,
+    disks: Sequence[DiskConfig] | None = None,
 ) -> int | None:
     """Scan a single media directory and stage its full DB end-state.
 
@@ -944,10 +1008,12 @@ def scan_and_stage_dir(
             ``int(time.time())``.
         skipped: When given, receives ``+1`` under the reason (:func:`idless_reason`) of a directory
             skipped for holding no provider id: the scan's counts say what it could not identify.
+        disks: The configured disks: a medium recorded on none of them follows the folder scanned. ``None`` when
+            the caller does not know them.
 
     Returns:
-        PK of the inserted-or-updated ``media_item`` row, or ``None`` when the
-        directory is skipped for holding no provider id.
+        PK of the inserted-or-updated ``media_item`` row (of the medium it is a second folder of, when it is
+        one), or ``None`` when the directory is skipped for holding no provider id.
     """
     stamp = int(time.time()) if now_s is None else now_s
     is_tvshow = kind == "show"
@@ -1005,7 +1071,7 @@ def scan_and_stage_dir(
         attrs[item_repo._ATTR_DISPLAY_TITLE] = _nfo_title(media_dir, is_tvshow, title)
 
     try:
-        item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
+        item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp, disks=disks)
     except item_repo.MissingProviderIdError:
         reason = idless_reason(nfo_status, meta["legacy_ids_conflict"], meta["nfo_unreadable"])
         log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
@@ -1016,7 +1082,10 @@ def scan_and_stage_dir(
     if is_tvshow:
         seasons = _scan_seasons(media_dir)
         if seasons:
-            _upsert_seasons_and_episodes(conn, item_id, seasons)
+            if item_repo.find_id_by_second_folder(conn, str(media_dir)) == item_id:
+                _complete_seasons(conn, item_id, seasons)
+            else:
+                _upsert_seasons_and_episodes(conn, item_id, seasons)
 
     return item_id
 
@@ -1125,7 +1194,10 @@ def stage_library_items(
     purged = _purge_non_video_items(conn)
     if purged:
         log.info("item_stage_non_video_purged", removed=purged)
-    staged = 0
+    forget_gone_second_folders(conn)
+    # EVERY MEDIUM'S OWN FOLDER IS READ BEFORE ITS SECOND ONES, whatever their names and disks.
+    own = own_folder_keys(conn)
+    found: list[tuple[DiskConfig, str, MediaItemKind, Path]] = []
     for disk_cfg in config.disks:
         if not is_mounted(disk_cfg.path):
             log.warning("item_stage_disk_not_mounted", disk=disk_cfg.id, path=str(disk_cfg.path))
@@ -1133,17 +1205,17 @@ def stage_library_items(
         _ensure_disk_row(conn, disk_cfg, now_s)
         for category_id, category_dir in _category_dirs_on_disk(config, disk_cfg):
             kind: MediaItemKind = "show" if category_id in TV_CATEGORY_IDS else "movie"
-            for media_dir in sorted(category_dir.iterdir()):
-                if not media_dir.is_dir() or media_dir.name.startswith("."):
-                    continue
-                try:
-                    if scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s, skipped) is not None:
-                        staged += 1
-                except OSError as exc:
-                    log.warning(
-                        "item_stage_item_error",
-                        media_dir=str(media_dir),
-                        error=str(exc),
-                        exc_info=True,
-                    )
+            found.extend(
+                (disk_cfg, category_id, kind, media_dir)
+                for media_dir in sorted(category_dir.iterdir())
+                if media_dir.is_dir() and not media_dir.name.startswith(".")
+            )
+    found.sort(key=lambda one: item_repo.dispatch_path_key(str(one[3])) not in own)
+    staged = 0
+    for disk_cfg, category_id, kind, media_dir in found:
+        try:
+            item_id = scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s, skipped, config.disks)
+            staged += item_id is not None
+        except OSError as exc:
+            log.warning("item_stage_item_error", media_dir=str(media_dir), error=str(exc), exc_info=True)
     return staged

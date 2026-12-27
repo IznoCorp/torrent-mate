@@ -1107,6 +1107,7 @@ def test_a_journal_row_says_the_kind_of_the_medium_it_names(config: Config, stor
     rows = _reads(config, store, clock).deletion_journal().rows
 
     assert [row.kind for row in rows] == ["movie", "show", None]
+    assert [row.rewritten for row in rows] == [("nfo",)] * 3
 
 
 def test_an_index_row_of_the_journal_is_titled_by_the_tombstone_of_its_medium(

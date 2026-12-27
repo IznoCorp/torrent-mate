@@ -512,12 +512,14 @@ class Closure:
         folder_gone: ``files_absent`` because the medium's staging folder left the disk (a rung past the
             ingest found it gone), not because the torrent's content left the client's disk (the ingest's):
             the two read differently, and the second is the only one that names qBittorrent.
+        library_folder: That folder was the library's, where the medium was filed, never the staging's.
     """
 
     reason: ClosureReason
     at: int
     winner: str | None
     folder_gone: bool = False
+    library_folder: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1859,6 +1861,7 @@ class CardReads:
                 tunnel.closure_winner,
                 # The ingest closes before any staging folder exists: a tunnel that has one was closed past it.
                 folder_gone=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.staging_path is not None,
+                library_folder=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.filed_path is not None,
             )
         return Card(
             journey_id=tunnel.id,

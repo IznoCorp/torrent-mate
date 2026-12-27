@@ -37,6 +37,12 @@ describe("the closure of a vanished folder", () => {
     expect(words).not.toContain("qBittorrent");
   });
 
+  it("says the library's folder left the library, and promises no journey back", () => {
+    const words = closureMarkup({ ...GONE, libraryFolder: true });
+    expect(words).toBe(i18next.t("surfaces.card.closure.library_folder_gone"));
+    expect(words).not.toContain(i18next.t("surfaces.card.closure.reopens"));
+  });
+
   it("keeps the client's sentence for a closure that is the torrent's content leaving", () => {
     expect(closureMarkup(CLIENT)).toContain(i18next.t("surfaces.card.closure.files_absent"));
   });

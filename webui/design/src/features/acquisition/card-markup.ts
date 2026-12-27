@@ -123,7 +123,7 @@ export type MediumCard = {
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
   searchStopped?: boolean;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
-  closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean } | null;
+  closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean; libraryFolder?: boolean } | null;
 };
 
 /** The foot a section offers for its own action. */

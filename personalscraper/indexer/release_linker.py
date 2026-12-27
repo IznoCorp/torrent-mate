@@ -24,7 +24,14 @@ import re
 import sqlite3
 from pathlib import Path
 
-from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH, _canonical_title
+from personalscraper.indexer.repos.item_repo import (
+    _ATTR_DISPATCH_PATH,
+    _canonical_title,
+    dispatch_path_key,
+    find_id_by_dispatch_path,
+    find_id_by_second_folder,
+    second_folders,
+)
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.release_linker")
@@ -134,6 +141,11 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
        from the folder name — catches items registered via the
        library scanner (``parse_title_year`` strips the year suffix).
 
+    A folder recorded as a second folder of an item
+    (:func:`~personalscraper.indexer.repos.item_repo.record_second_folder`)
+    is that item's as surely as its ``dispatch_path``: it is read right after
+    the first strategy, before any title.
+
     Args:
         conn: Open SQLite connection.
         abs_dir: Absolute path of the directory containing the file.
@@ -167,8 +179,17 @@ def find_item_for_path(conn: sqlite3.Connection, abs_dir: str) -> tuple[int, str
             "WHERE ia.key = ? AND ia.value = ? COLLATE NOCASE",
             (_ATTR_DISPATCH_PATH, str(current)),
         ).fetchone()
+        if row is None and not str(current).isascii():
+            # The walk may spell an accented folder otherwise than the row that records it (NFD against NFC).
+            owner = find_id_by_dispatch_path(conn, str(current))
+            row = conn.execute("SELECT id, kind FROM media_item WHERE id = ?", (owner,)).fetchone()
         if row is not None:
             return int(row[0]), str(row[1]), season_num
+
+        second = find_id_by_second_folder(conn, str(current))
+        if second is not None:
+            kind_row = conn.execute("SELECT kind FROM media_item WHERE id = ?", (second,)).fetchone()
+            return second, str(kind_row[0]), season_num
 
         # Strategy 2: title equals the folder name (dispatch-style title).
         # Case-insensitive: a re-scrape may have rewritten the canonical
@@ -404,6 +425,64 @@ def link_file_to_release(conn: sqlite3.Connection, file_id: int, abs_path: str) 
         (release_id, file_id),
     )
     return release_id
+
+
+# How many files are linked before the write lock is given back.
+_LINK_BATCH = 500
+
+
+def link_recorded_folders(conn: sqlite3.Connection) -> int:
+    """Attach the live files of every recorded folder to the medium the folder is recorded for.
+
+    The full scan runs it after its item stage and after its walk. It reads the index alone (no disk is touched, no
+    stream is read): the walk stored the files, the item stage recorded whose folder each is. Only a folder an item
+    records, as its own or as a second one, is attached here; a title never decides. The enrich pass still reads the
+    files' streams afterwards.
+
+    A file another medium holds follows its folder: once a folder's NFO names another id, files left with the first
+    medium would let a deletion of that one take the folder of the other.
+
+    Args:
+        conn: Open SQLite connection.
+
+    Returns:
+        How many files were attached, those taken from another medium included.
+    """
+    owners: dict[str, set[int]] = {}
+    own = conn.execute("SELECT item_id, value FROM item_attribute WHERE key = ?", (_ATTR_DISPATCH_PATH,)).fetchall()
+    for item_id, folder in (*own, *second_folders(conn)):
+        if folder:
+            owners.setdefault(dispatch_path_key(str(folder)), set()).add(int(item_id))
+    live = conn.execute(
+        "SELECT f.id, f.filename, d.mount_path, p.rel_path, f.release_id, COALESCE(mr.item_id, s.item_id)"
+        " FROM media_file f JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+        " LEFT JOIN media_release mr ON mr.id = f.release_id"
+        " LEFT JOIN episode e ON e.id = mr.episode_id LEFT JOIN season s ON s.id = e.season_id"
+        " WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL ORDER BY p.id"
+    ).fetchall()
+    known: dict[Path, set[int]] = {}
+    files: list[tuple[int, str, bool]] = []
+    for file_id, filename, mount, rel_path, release_id, holder in live:
+        directory = Path(mount) / rel_path
+        if directory not in known:
+            keys = (dispatch_path_key(str(one)) for one in (directory, *directory.parents))
+            known[directory] = next((owners[key] for key in keys if key in owners), set())
+        if known[directory] and (release_id is None or holder not in known[directory]):
+            files.append((int(file_id), str(directory / filename), release_id is not None))
+    linked = moved = 0
+    for start in range(0, len(files), _LINK_BATCH):
+        conn.execute("SAVEPOINT link_recorded_folders")
+        for file_id, abs_path, held in files[start : start + _LINK_BATCH]:
+            try:
+                if held:
+                    moved += relink_after_rename(conn, file_id, abs_path)
+                else:
+                    linked += link_file_to_release(conn, file_id, abs_path) is not None
+            except sqlite3.IntegrityError as exc:
+                log.warning("indexer.release_linker.link_refused", file_id=file_id, path=abs_path, error=str(exc))
+        conn.execute("RELEASE SAVEPOINT link_recorded_folders")
+    log.info("indexer.release_linker.recorded_folders_linked", linked=linked, moved=moved)
+    return linked + moved
 
 
 _Identity = tuple[int, int | None, int | None, int | None]

@@ -96,6 +96,24 @@ let pendingCount = 0;
 let stoppedBy: unknown;
 const listeners = new Set<() => void>();
 
+// THE ENVELOPE BEING SENT: what it carries has left, so nothing may be changed in it any more.
+let leaving: string | null = null;
+// WHAT READS THE STORE AND THEN WRITES IT runs one at a time: an envelope picked to leave while a later write is
+// being put in its place would depart and be replaced both.
+let turn: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one step over the store once the steps before it are done.
+ *
+ * @param step What reads the store and then writes it.
+ * @returns What the step answered.
+ */
+function inTurn<Result>(step: () => Promise<Result>): Promise<Result> {
+  const mine = turn.then(step);
+  turn = mine.catch(() => undefined);
+  return mine;
+}
+
 /** Tells every subscriber that what is waiting has changed. */
 function announce(): void {
   for (const listener of listeners) listener();
@@ -153,16 +171,102 @@ export async function matching(matches: (envelope: Envelope) => boolean): Promis
 }
 
 /**
+ * What a later write does to one that waits: undefined leaves it as it is, null drops it, a body replaces its own.
+ */
+export type Rewritten = undefined | null | { body: unknown };
+
+/**
+ * A key for an envelope whose body changes: under its first one, a server that did take the first body would answer
+ * that one's answer, or refuse the second as another request.
+ *
+ * @param key The envelope's key.
+ * @returns A new one.
+ */
+function keyAfter(key: string): string {
+  return `${key.split("~")[0]}~${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Puts one envelope in the place of another, or of none. THE NEW ONE IS KEPT BEFORE THE OLD ONE IS FORGOTTEN: a page
+ * closed between the two sends both, in order, and loses neither.
+ *
+ * @param old The envelope replaced.
+ * @param body The body that takes its place, or null for none.
+ * @returns True once done; false when the new one could not be kept, and the old one stays.
+ */
+async function replace(old: Envelope, body: { body: unknown } | null): Promise<boolean> {
+  if (body !== null && !await keep({ ...old, key: keyAfter(old.key), body: body.body })) return false;
+  await forget(old.key);
+  if (body === null) pendingCount = Math.max(0, pendingCount - 1);
+  return true;
+}
+
+/**
+ * Changes what waits because the reader changed it, or drops it because he took it back.
+ *
+ * @param change What becomes of each envelope still waiting; the one being sent is never asked about.
+ * @returns How many were changed or dropped.
+ */
+export function rewriteWaiting(change: (envelope: Envelope) => Rewritten): Promise<number> {
+  return inTurn(async () => {
+    let changed = 0;
+    for (const envelope of await waiting()) {
+      const wanted = envelope.key === leaving ? undefined : change(envelope);
+      if (wanted !== undefined && await replace(envelope, wanted)) changed += 1;
+    }
+    // A RUN UNDER WAY listed the envelopes it sends before these took their place.
+    if (changed > 0 && running !== null) departureWanted = true;
+    if (changed > 0) announce();
+    return changed;
+  });
+}
+
+/**
+ * Queues a write behind those that wait about the same thing, and takes over what it replaces in them: sent before
+ * them, it would be undone by them once they left.
+ *
+ * @param later The write.
+ * @param concerns Whether a waiting envelope is about the same thing.
+ * @param meet What becomes of a waiting envelope, and of the later write's body.
+ * @returns False when nothing waits about the same thing, or the write could not be kept.
+ */
+export function queueBehind(
+  later: Envelope, concerns: (envelope: Envelope) => boolean,
+  meet: (earlier: Envelope, body: unknown) => { earlier: Rewritten; body: unknown },
+): Promise<boolean> {
+  return inTurn(async () => {
+    const before = (await waiting()).filter(concerns);
+    if (before.length === 0) return false;
+    let { body } = later;
+    const changes: [Envelope, { body: unknown } | null][] = [];
+    for (const earlier of before) {
+      if (earlier.key === leaving) continue;
+      const met = meet(earlier, body);
+      body = met.body;
+      if (met.earlier !== undefined) changes.push([earlier, met.earlier]);
+    }
+    if (!await keep({ ...later, body })) return false;
+    pendingCount += 1;
+    for (const [earlier, wanted] of changes) await replace(earlier, wanted);
+    if (running !== null) departureWanted = true;
+    announce();
+    return true;
+  });
+}
+
+/**
  * Rewrites what envelopes still waiting carry — kept on disk, so a reload sends
  * the same.
  *
  * @param change The new body of an envelope, or undefined to leave it as it is.
  */
-export async function amend(change: (envelope: Envelope) => unknown): Promise<void> {
-  for (const envelope of await waiting()) {
-    const body = change(envelope);
-    if (body !== undefined) await keep({ ...envelope, body });
-  }
+export function amend(change: (envelope: Envelope) => unknown): Promise<void> {
+  return inTurn(async () => {
+    for (const envelope of await waiting()) {
+      const body = change(envelope);
+      if (body !== undefined) await keep({ ...envelope, body });
+    }
+  });
 }
 
 /**
@@ -297,6 +401,7 @@ export function departAll(): Promise<void> {
   }
   running = sendWaiting(depart).finally(() => {
     running = null;
+    leaving = null;
     announce();
   });
   announce();
@@ -338,7 +443,11 @@ async function sendWaiting(send: Departure): Promise<void> {
     }
     for (const { key } of await waiting()) {
       // READ AGAIN: a departure before this one may have amended what it carries.
-      const envelope = (await waiting()).find((one) => one.key === key);
+      const envelope = await inTurn(async () => {
+        const found = (await waiting()).find((one) => one.key === key);
+        leaving = found?.key ?? null;
+        return found;
+      });
       if (envelope === undefined) continue;
       // A DESTROYING WRITE LEAVES NOW OR NOT AT ALL, and this one did not: it is dropped, never
       // sent, and REMEMBERED, because a delete that silently vanished is the same defect, seen

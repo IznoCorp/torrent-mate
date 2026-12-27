@@ -2,7 +2,7 @@
 //
 // ONE SAVE IN FLIGHT: a second press joins the one under way. A file whose write
 // the outbox holds is sent again only with an edit that write does not carry: the
-// new one is queued behind it.
+// two become one write, the last value of each setting kept.
 // ONLY WHAT WAS SENT AND WRITTEN LEAVES the pending edits: a value retyped since
 // waits for the next save. THE VERSION AN EDIT IS PINNED ON is renewed only by a
 // write this interface made over that same version (`renewPins`), so another
@@ -23,6 +23,7 @@ import {
 import { failureWords, writeRefusalWords } from "../../lib/refusal";
 import { redraw, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
+import { heldSaveFollowed } from "./held-save";
 import { settingLabel } from "./labels";
 import { sameValue } from "./pending-edits";
 import {
@@ -236,6 +237,8 @@ async function writePending(): Promise<void> {
   let waiting: string[] = [];
   const failures = new Map<string, RequestFailure>();
   let restart = false;
+  // AN EDIT JUST MADE IN THE SAVE THAT WAITS is in it before anything is asked.
+  await heldSaveFollowed();
   // WHAT AN EARLIER SAVE LEFT WAITING is sent by this one: « Enregistrer » tapped again asks the server again.
   const kept = heldWrites() > 0;
   for (const file of changedFiles()) {
@@ -319,8 +322,9 @@ async function settle({ key, path, body, answer, failure }: Replayed): Promise<v
   const left = failure === undefined && !conflicted ? await digestOnServer(name) : undefined;
   // THE SAVE'S OWN HELD WRITE, if it is the one: a switch or the ranking editor holds writes too.
   const held = SETTINGS_STATE.sent.get(file);
-  const write = held !== undefined && held.digest === digest
-    && JSON.stringify(editsOf(file, held)) === JSON.stringify(edits) ? held : undefined;
+  // The one write may carry a switch's setting beside the save's.
+  const write = held !== undefined && held.digest === digest && Object.entries(editsOf(file, held))
+    .every(([key, value]) => key in edits && sameValue(edits[key], value)) ? held : undefined;
   if (write !== undefined) SETTINGS_STATE.sent.delete(file);
   if (failure !== undefined) {
     if (write !== undefined) refuse(file, write, failure);

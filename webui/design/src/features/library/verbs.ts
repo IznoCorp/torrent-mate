@@ -23,7 +23,7 @@ import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
-import { mediaNamedBy, openDeleteDialog, type Doomed } from "./delete-dialog";
+import { openDeleteDialog, type Doomed } from "./delete-dialog";
 import { refOfKey } from "../../lib/membership";
 import { asMediaKind } from "../../lib/held-identity";
 import { rememberSort } from "./sorting";
@@ -98,10 +98,8 @@ registerVerb("selmode", (value) => {
 // media may share.
 registerVerb("delsel", (_value, element) => void openDeleteDialog([...ticked().values()], element));
 
-/* THE BAR COUNTS MEDIA, not ticks. One press on an identity this library holds
-   twice lights both rows and the dialog says « 2 médias »; a caption counting
-   ticks beside them would be the only figure in the flow counting something
-   else. Written rather than touched: a write bumps the store too, which is what
+/* THE BAR COUNTS MEDIA, as the dialog does: one identity is one medium, however
+   many folders hold it. Written rather than touched: a write bumps the store too, which is what
    tells the components the selection changed. */
 registerVerb("selected-title", (title, element) => {
   if (!store.read().state.selMode) return;
@@ -111,9 +109,7 @@ registerVerb("selected-title", (title, element) => {
   const selection = ticked();
   if (selection.has(key)) selection.delete(key);
   else selection.set(key, { title, ref });
-  store.write({
-    selectedMedia: [...selection.values()].reduce((total, one) => total + mediaNamedBy(one.ref), 0),
-  });
+  store.write({ selectedMedia: selection.size });
   element.setAttribute("aria-pressed", String(selection.has(key)));
 });
 

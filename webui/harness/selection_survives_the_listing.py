@@ -35,8 +35,8 @@ And once, under « Films », which hides the documentary and the series:
 
   d1. THE DELETE DIALOG NAMES EVERY TICKED TITLE, the hidden ones included,
       read off the dialog's manifest. THREE titles are ticked: the dialog names
-      the first four and counts the rest as « et N autres » in media — that fold
-      is the drawn dialog, and a selection of five or more is not this rule's.
+      up to five, and beyond folds the others behind « et N autres : les voir »
+      — that fold is the drawn dialog, and it is not this rule's.
 
 THE CLEAR CROSS IS DRAWN ONLY OVER A QUERY, so its walk types one first and
 then writes the named state's titles back through the store before tapping:
