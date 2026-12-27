@@ -13,7 +13,7 @@
 // possible shape for a verb whose body never belonged to the engine.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { dismissSug } from "./discover-feed";
+import { dismissSug, retryMoreSug } from "./discover-feed";
 import { loadMoreSuggestions, suggestions } from "./queries";
 import { store } from "../../lib/store-access";
 import { panel, toast } from "../../lib/shell-doors";
@@ -69,3 +69,6 @@ registerVerb("sugmore", () => {
       toast?.show({ message: i18next.t("verbs.deck.refused") });
     });
 });
+
+// « Réessayer » at the foot of the list and of the posters: the next page, asked again.
+registerVerb("sugretry", () => retryMoreSug());

@@ -14,6 +14,10 @@
 // `data-profile` (open the quality profile) carry NO onClick: the
 // document-level click delegation the legacy engine still runs is the seam
 // this screen leans on, exactly as `media.tsx` and `profile.tsx`.
+import type { TFunction } from "i18next";
+import { awaitsRelease } from "../../lib/arrival-slots";
+import { dateLabel } from "../../lib/clock";
+import { SurfaceError } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Fragment } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
@@ -35,7 +39,7 @@ import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, heldPickSentence, nothingSought, refusalSentence } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, nothingSought, refusalSentence, unconcludedSentence } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -67,6 +71,29 @@ function pastGrab(card: { ladder?: readonly { rung: string; state: string }[] | 
   return (card.ladder ?? []).some((rung) => rung.rung === "grabbed" && rung.state === "done");
 }
 
+/**
+ * What the picker says of a medium nothing was searched for, or whose last search concluded nothing.
+ *
+ * @param awaited The follow, or the card of a request with no follow, which carry the release date still ahead.
+ * @param searches How many searches ran for the follow; undefined where none stands.
+ * @param t The translation function.
+ * @param unconcluded What the follow says of a last search that concluded nothing (`unconcludedSentence`), which no
+ *   count of concluded searches tells.
+ * @returns The sentence, or null where a search has concluded or nothing says otherwise.
+ */
+export function unsearchedSentence(
+  awaited: { releaseDate?: string; releaseUndated?: boolean } | null, searches: number | undefined, t: TFunction,
+  unconcluded: string | null = null,
+): string | null {
+  if (awaited !== null && awaitsRelease(awaited)) {
+    return awaited.releaseDate === undefined
+      ? t("screens.releases.notReleasedUndated")
+      : t("screens.releases.notReleased", { date: dateLabel(awaited.releaseDate) ?? awaited.releaseDate });
+  }
+  if (unconcluded !== null) return unconcluded;
+  return searches === 0 ? t("screens.releases.neverSearched") : null;
+}
+
 export function ReleasesScreen() {
   const { title: raw } = useParams({ from: "/releases/$title" });
   // Defensive: `__screens.releases` already normalises on write, but an entry
@@ -78,12 +105,12 @@ export function ReleasesScreen() {
   const { t } = useTranslation();
   // FROM THE CACHE (invariant 4). A SERIES IS ASKED BY THE ITEMS ITS LIVE CARDS SERVE (row 836, L11).
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
-  const { data: queue, isError: queueFailed } = useAcquisitionQueue(scenario);
+  const { data: queue, isError: queueFailed, error: queueError, refetch: readQueue } = useAcquisitionQueue(scenario);
   // THE MEDIUM IS THE KEY ITS ADDRESS CARRIES (rows 736, 643): the cards, the follow and the search are read by
   // it, so two media of one title never share a picker. An address with no key reads by the title, as before.
   const { key: followKey = "" } = useSearch({ from: "/releases/$title" });
   const items = openItemsOf(queue, baseTitle(title), followKey);
-  const { data: answered, isError: releasesFailed } = useReleases(baseTitle(title), items, followKey);
+  const { data: answered, isError: releasesFailed, error: releasesError, refetch: readReleases } = useReleases(baseTitle(title), items, followKey);
   // THE SEARCH WAITS ON THE QUEUE'S READ: it is not asked until the queue answers, so a failed queue read leaves it
   // unasked for good, and « Recherche des releases… » would be said for ever. Either read failing is the search failing.
   const searchFailed = releasesFailed || queueFailed;
@@ -107,7 +134,9 @@ export function ReleasesScreen() {
   // AN EMPTY LIST SAYS WHY AS « SUIVIS » DOES (row 857): nothing on the trackers, or every release refused for its
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
   const follow = useFollowOf(baseTitle(title), followKey);
-  const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
+  // A SEARCH THAT CONCLUDED NOTHING SAYS SO, in the card's words: it is neither « never searched » nor the profile's doing.
+  const unconcluded = answered?.length === 0 && follow !== undefined ? unconcludedSentence(follow, t) : null;
+  const refused = answered?.length === 0 && follow !== undefined && unconcluded === null ? refusalSentence(follow, t) : null;
   // A COST LIMIT REFUSED THEM ALL: the setting is the way out, never the profile.
   const cost = refused === null ? null : costDoor(follow?.searchRefusals, t);
   // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
@@ -127,6 +156,12 @@ export function ReleasesScreen() {
   const acquiring = cards.length > 0 && !taken;
   const quiet = answered?.length === 0 && refused === null && followsRead && !sought;
   const idle = quiet && !acquiring;
+  // NEVER SEARCHED IS NOT « NOTHING FOUND »: a film not out yet, or a follow no search has run for, has no candidate
+  // for the profile to keep, and « Élargir le profil » would bring none. The screen says what it waits on, no more.
+  // A PAUSED FILM NOT OUT YET says its date too; « no search has run » is said only where one is owed.
+  const unsearched = answered?.length === 0 && refused === null
+    ? unsearchedSentence(follow ?? cards.find(awaitsRelease) ?? null, idle ? undefined : follow?.searches, t, unconcluded)
+    : null;
 
   return (
     <section
@@ -157,13 +192,24 @@ export function ReleasesScreen() {
           {held === null ? null : (
             <p className={resultCount({ flush: true })} role="status" data-part="result/held">{held}</p>
           )}
-          {landed ? null : (
-            <p className={resultCount({ flush: true })} role="status" data-part="result/pending"
-              data-state={searchFailed ? "failed" : "searching"}>
-              {t(searchFailed ? "screens.releases.searchFailed" : "screens.releases.searching")}
+          {landed ? null : searchFailed ? (
+            <div data-part="result/pending" data-state="failed">
+              <SurfaceError
+                subject={t("screens.releases.subject")}
+                failure={releasesError ?? queueError ?? undefined}
+                onRetry={() => void (queueFailed ? readQueue() : readReleases())}
+              />
+            </div>
+          ) : (
+            <p className={resultCount({ flush: true })} role="status" data-part="result/pending" data-state="searching">
+              {t("screens.releases.searching")}
             </p>
           )}
-          {!landed ? null : idle ? (
+          {!landed ? null : unsearched !== null ? (
+            <p className={resultCount({ flush: true })} data-part="result/count" data-unsearched="">
+              {unsearched}
+            </p>
+          ) : idle ? (
             <p className={resultCount({ flush: true })} data-part="result/count" data-idle="">
               {t(taken ? "screens.releases.alreadyTaken" : "screens.releases.nothingSought")}
             </p>
@@ -273,7 +319,7 @@ export function ReleasesScreen() {
             </article>
             </Fragment>
           ))}
-          {landed && !idle ? <div className={emptyNote()} data-part="empty-state">
+          {landed && !idle && unsearched === null ? <div className={emptyNote()} data-part="empty-state">
             {/* « None of them » needs some: an answer with no candidate says there is none. */}
             {/* The count line already said why the list is empty: the note does not say it twice. */}
             {refused !== null ? null : (

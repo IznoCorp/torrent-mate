@@ -128,6 +128,20 @@ export function subscribeToMessage(onChange: () => void): () => void {
 }
 
 /**
+ * Calls back each time a message appears: one shown where none was, or another in its place.
+ *
+ * @param appeared What to call.
+ */
+export function onMessageShown(appeared: () => void): void {
+  let before: Message | null = null;
+  subscribeToMessage(() => {
+    const now = layer.shown ? layer.message : null;
+    if (now !== null && now !== before) appeared();
+    before = now;
+  });
+}
+
+/**
  * Shows a message, replacing whatever was up.
  *
  * Args:

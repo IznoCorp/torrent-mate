@@ -794,6 +794,9 @@ async def main():
             not refused and paused["pipe"] == "paused"
             and paused["controls"] == ["levers/resume"],
             str(paused) if not refused else f"data-pipeline-pause {refused}")
+        # A FINGER THAT RESTED: « Reprendre » took the place of the lever just pressed, and a tap that goes on at one
+        # place never acts on what has come under it (`lib/tap-guard.ts`).
+        await page.wait_for_timeout(1100)
         refused = await tap("#view [data-pipeline-resume]")
         await page.wait_for_timeout(320)
         resumed = await page.evaluate(levers)

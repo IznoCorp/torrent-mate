@@ -43,6 +43,11 @@ describe("an identifier field's example", () => {
     expect(new Set(PROVIDERS.map((provider) => ID_EXAMPLES[provider])).size).toBe(PROVIDERS.length);
   });
 
+  it("finds the film AND the series a TMDB number names", () => {
+    const found = search(idQuery("TMDB", "12180")).results;
+    expect(found.map((result) => result.kind)).toEqual(["show", "movie"]);
+  });
+
   it("finds nothing for an identifier no medium carries", () => {
     expect(search(idQuery("TMDB", "1234")).results).toEqual([]);
   });

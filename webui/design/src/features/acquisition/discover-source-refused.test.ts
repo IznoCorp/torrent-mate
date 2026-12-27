@@ -87,7 +87,7 @@ describe("the outcome landing on the loading face", () => {
     ui.sugMode = "deck";
     const body = { innerHTML: "<div data-skeleton></div>" };
     vi.stubGlobal("fetch", () => new Promise(() => undefined));
-    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === ".deckbody" ? body : null) });
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === "#deckpile" ? body : null) });
     installSuggestionsLookup(client);
     installSharedQueryClient(client);
 

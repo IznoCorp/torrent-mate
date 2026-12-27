@@ -9,7 +9,6 @@ import { isOwn } from "../../lib/rights";
 import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
-import { sayWriteHeld } from "../../lib/say-write-failure";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
@@ -39,7 +38,7 @@ import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, typ
  */
 export const suggestionsQuery = {
   queryKey: ["/api/v1/acquisition/suggestions"],
-  queryFn: async () =>
+  queryFn: async () => {
     // ONE BATCH, and the rest is asked for. This drained the layer — twenty
     // pages in a loop — so that the deck, which indexes into a list it holds,
     // would never run out. The cost was that « Charger 30 de plus » had
@@ -52,8 +51,55 @@ export const suggestionsQuery = {
     // stays dismissed because `sugGone` holds positions into this same list.
     // A RE-READ of this one query moves them, and `reserve-positions.ts` carries
     // them onto the cards they named.
-    read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", new URLSearchParams()),
+    //
+    // AND A RE-READ GIVES BACK AS FAR AS THE READER HAD COME. A medium followed has the deck read again: answered
+    // with the first page alone, a list read down to its third page closed up under the finger, back to twenty.
+    const reached = suggestionsCache?.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions.length ?? 0;
+    let whole = await suggestionPage(null);
+    while (whole.nextCursor !== null && whole.suggestions.length < reached) {
+      const next = await suggestionPage(whole.nextCursor);
+      if (next.suggestions.length === 0) break;
+      whole = joined(whole, next);
+    }
+    return whole;
+  },
 };
+
+/**
+ * Reads one page of the deck.
+ *
+ * @param cursor The cursor the page before gave, sent back as it came; null for the first page.
+ * @returns The page.
+ */
+function suggestionPage(cursor: string | null): Promise<Schemas["SuggestionPage"]> {
+  const parameters = new URLSearchParams();
+  if (cursor !== null) parameters.set("cursor", cursor);
+  return read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", parameters);
+}
+
+/**
+ * The deck held, with its next page at its end.
+ *
+ * A CARD ALREADY HELD IS NOT TAKEN TWICE: the positions name cards, and the deck may have moved between two pages.
+ *
+ * @param held What is held.
+ * @param page The page that continues it.
+ * @returns Both, as one page.
+ */
+function joined(held: Schemas["SuggestionPage"], page: Schemas["SuggestionPage"]): Schemas["SuggestionPage"] {
+  const known = new Set(held.suggestions.map((one) => one.id));
+  return {
+    suggestions: [...held.suggestions, ...page.suggestions.filter((one) => !known.has(one.id))],
+    nextCursor: page.nextCursor,
+    // THE SOURCE THAT FED THE DECK (row 924) is the last page's: every page of one deck says the same.
+    source: page.source,
+    // WHAT THE DECK'S FIRST PAGE SAID OF ITSELF stays said: only that page carries it, and an append must not drop it.
+    ...(held.unavailable ? { unavailable: held.unavailable } : {}),
+    // THE TOTALS ARE THE FIRST PAGE'S (row 939): a later page carries none, and the header takes this reading's
+    // rejections off them.
+    ...(held.totals ? { totals: held.totals } : {}),
+  };
+}
 
 // The cache the deck's paging reads, captured where it is already handed over.
 // A module-level hold rather than another `window.__` seam: the verb that asks
@@ -83,6 +129,12 @@ export function reserveUnavailable(): Schemas["SuggestionsUnavailable"] | undefi
   return suggestionsCache?.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.unavailable ?? undefined;
 }
 
+/** Whether the layer holds more cards than the ones read: the last page gave a cursor, and no load answered nothing. */
+export function hasMoreSuggestions(): boolean {
+  const held = suggestionsCache?.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey);
+  return held !== undefined && held.nextCursor !== null && !reserveExhausted;
+}
+
 /** Whether the last load of suggestions answered nothing. */
 export function isReserveExhausted(): boolean {
   return reserveExhausted;
@@ -110,22 +162,13 @@ export async function loadMoreSuggestions(): Promise<number> {
     reserveExhausted = true;
     return 0;
   }
-  const parameters = new URLSearchParams();
-  // THE CURSOR GOES BACK AS IT CAME: the layer issues it and nobody here reads it.
-  if (held?.nextCursor) parameters.set("cursor", held.nextCursor);
-  const page = await read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", parameters);
+  const page = await suggestionPage(held?.nextCursor ?? null);
+  // THE DECK MAY HAVE BEEN READ AGAIN MEANWHILE: a page that continues what is no longer held is not appended.
+  const now = suggestionsCache.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey);
+  if (now?.nextCursor !== held?.nextCursor) return 0;
   reserveExhausted = page.suggestions.length === 0;
-  suggestionsCache.setQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey, {
-    suggestions: [...(held?.suggestions ?? []), ...page.suggestions],
-    nextCursor: page.nextCursor,
-    // THE SOURCE THAT FED THE DECK (row 924) is the last page's: every page of one deck says the same.
-    source: page.source,
-    // WHAT THE DECK'S FIRST PAGE SAID OF ITSELF stays said: only that page carries it, and an append must not drop it.
-    ...(held?.unavailable ? { unavailable: held.unavailable } : {}),
-    // THE TOTALS ARE THE FIRST PAGE'S (row 939): a later page carries none, and the header takes this reading's
-    // rejections off them.
-    ...(held?.totals ? { totals: held.totals } : !held && page.totals ? { totals: page.totals } : {}),
-  });
+  suggestionsCache.setQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey,
+    now === undefined ? page : joined(now, page));
   return page.suggestions.length;
 }
 
@@ -411,7 +454,7 @@ export function installFollowActions(queryClient: QueryClient): void {
       const before = held();
       if (!before.some(isFollowOf(key))) return Promise.resolve("refused" as const);
       write(before.map((follow) =>
-        isFollowOf(key)(follow) ? { ...follow, st: status } : follow));
+        isFollowOf(key)(follow) ? { ...follow, status: status as Follow["status"] } : follow));
       return settle(send("PATCH", `/api/v1/acquisition/followed/${followSegment(key)}`,
                          { status }), before);
     },
@@ -434,14 +477,11 @@ export function installFollowActions(queryClient: QueryClient): void {
       // A FOLLOW WITH NO IDENTITY CANNOT BE ADDRESSED, and none is ever served
       // (B-366): nothing is written for one that somehow arrives.
       const key = followKeyOf(follow);
-      if (key === null) return;
+      if (key === null) return Promise.resolve("refused" as const);
       const before = held();
-      write([follow as Follow, ...before]);
-      void send("POST", `/api/v1/acquisition/followed/${followSegment(key)}/restore`)
-        .catch((refusal) => { write(before); throw refusal; })
-        // KEPT BY THE OUTBOX ([850]): the row is back in the list, and the words say it has not left yet.
-        .then((outcome) => { if (outcome === HELD) sayWriteHeld(); else refresh(); },
-              () => { refresh(); });
+      write([follow as Follow, ...before.filter((one) => !isFollowOf(key)(one))]);
+      // ITS CALLER SAYS WHAT CAME OF IT, as for the two others: a refusal took the row away again without a word.
+      return settle(send("POST", `/api/v1/acquisition/followed/${followSegment(key)}/restore`), before);
     },
     // AND THIS ONE ANSWERS ITS CALLER, alone among the four. Every act here
     // writes the cache first and asks the layer after, and a refusal put back
@@ -498,7 +538,7 @@ declare global {
       add: (follow: Partial<Follow> & Pick<Follow, "title" | "kind" | "status">)
         => Promise<FollowOutcome>;
       /** Puts a removed follow back as it was — never a create (B-353). */
-      restore: (follow: Follow) => void;
+      restore: (follow: Follow) => Promise<ActOutcome>;
       all: () => Follow[];
     };
     /** The discover deck's cards, read synchronously by the dying engine. */

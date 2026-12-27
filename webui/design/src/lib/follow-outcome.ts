@@ -369,6 +369,29 @@ export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolea
 }
 
 /**
+ * What a follow says when its last search concluded nothing: the trackers refused the identifier, or did not answer.
+ *
+ * SAID APART because `searches` counts concluded searches alone: a follow whose every search met an outage serves 0,
+ * and is not a follow nobody searched for.
+ *
+ * A REFUSED IDENTIFIER IS NOT AN OUTAGE ([888]): « n'a rien conclu » sent its reader to wait for what only the
+ * trackers' settings repair. The server names it beside the inconclusive search, and it speaks first.
+ *
+ * @param follow The follow.
+ * @param t The translation function.
+ * @returns The sentence; null where the profile refused every release, where a stored refusal says more, or where the
+ *   last search concluded.
+ */
+export function unconcludedSentence(
+  follow: Pick<Follow, "allFiltered" | "searchKeyRefused" | "searchInconclusive" | "searchRefusals">, t: TFunction,
+): string | null {
+  if (follow.allFiltered === true) return null;
+  if (follow.searchKeyRefused === true) return t("screens.acquisition.searchKeyRefused");
+  return follow.searchInconclusive === true && refusalSentence(follow, t) === null
+    ? t("screens.acquisition.searchInconclusive") : null;
+}
+
+/**
  * What a pending follow says of its last search, from what the server serves — never one sentence for all.
  *
  * Releases exist and the profile rejects them all (`allFiltered`) wins; then a search that concluded nothing about
@@ -387,11 +410,9 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   const verdict = refusalSentence(follow, t);
   const refused = verdict === null ? null : t("screens.acquisition.verdictSentence", { verdict });
   if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
-  // A REFUSED IDENTIFIER IS NOT AN OUTAGE ([888]): « n'a rien conclu » sent its reader to wait for what only
-  // the trackers' settings repair. The server names it beside the inconclusive search, and it speaks first.
-  if (follow.searchKeyRefused === true) return t("screens.acquisition.searchKeyRefused");
-  if (follow.searchInconclusive === true) return refused ?? t("screens.acquisition.searchInconclusive");
-  if (follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
+  const unconcluded = unconcludedSentence(follow, t);
+  if (unconcluded !== null) return unconcluded;
+  if (follow.searchInconclusive === true || follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
   return t("screens.acquisition.notSearchedYet");
 }
 

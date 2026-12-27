@@ -1,4 +1,5 @@
 // One title, and what we hold of it.
+import HOMONYMS_BY_IDENTIFIER from "../seeds/by-identifier-homonyms.json" with { type: "json" };
 import CAST_PORTRAITS from "../seeds/cast-portraits.json" with { type: "json" };
 import HERO_IMAGES from "../seeds/hero-images.json" with { type: "json" };
 import OWNED_EPISODES from "../seeds/owned-episodes.json" with { type: "json" };
@@ -7,6 +8,7 @@ import POSTERS from "../seeds/posters.json" with { type: "json" };
 import POSTERS_HIGH_DEFINITION from "../seeds/posters-high-definition.json" with { type: "json" };
 import SEASONS from "../seeds/seasons.json" with { type: "json" };
 import MEDIA_SHEETS from "../seeds/media-sheets.json" with { type: "json" };
+import SEARCH_RESULTS from "../seeds/search-results.json" with { type: "json" };
 import TRAILERS from "../seeds/trailers.json" with { type: "json" };
 import { mockState } from "../state.ts";
 import { scenario } from "../scenario.ts";
@@ -147,6 +149,61 @@ function castAsPosed(cast: unknown, titles: string[]): unknown {
   return [...named.values()];
 }
 
+/** What a provider's list says of a medium: a resolution candidate or a search result. */
+type Listed = {
+  title: string; kind: string; year: unknown; overview?: string | null; poster?: string | null; ids: Record<string, unknown>;
+};
+
+/**
+ * The sheet of a medium known by a provider's list alone: what the list says, and everything else unknown.
+ *
+ * @param listed What the list says of it.
+ * @returns The composed sheet.
+ */
+function listedSheet(listed: Listed): Record<string, unknown> {
+  return {
+    title: listed.title,
+    kind: listed.kind,
+    year: yearOf(listed.year),
+    rating: null,
+    genres: [],
+    runtime: null,
+    overview: listed.overview ?? null,
+    director: null,
+    creator: null,
+    cast: [],
+    trailer: null,
+    ids: listed.ids,
+    status: null,
+    owned: false,
+    poster: listed.poster ?? null,
+    posterHighDefinition: null,
+    hero: null,
+    trailerVideo: null,
+    castPortraits: {},
+    metadataRefreshedAt: null,
+  };
+}
+
+/**
+ * The sheet of a medium no sheet is seeded for, by its identity: a resolution candidate's, or a search result's.
+ *
+ * TWO MEDIA CAN SHARE A TITLE — « The Clone Wars » is a film and a series — and the sheets are seeded by title, so one
+ * of the two has none: the search that lists it is what is known of it.
+ *
+ * @param provider The provider, `tmdb`, `tvdb` or `imdb`.
+ * @param identifier The identifier at that provider.
+ * @param kind `movie` or `show` when the request names one.
+ * @returns The composed sheet, or null when no list carries the identity.
+ */
+export function composedSheet(provider: string, identifier: string, kind?: string | null): unknown {
+  const candidate = candidateSheet(provider, identifier, kind);
+  if (candidate !== null) return candidate;
+  const listed = ([...SEARCH_RESULTS.results, ...HOMONYMS_BY_IDENTIFIER] as Listed[]).find((one) =>
+    (!kind || one.kind === kind) && String(one.ids?.[provider] ?? "") === identifier);
+  return listed === undefined ? null : listedSheet(listed);
+}
+
 /**
  * The sheet of a medium the library does not hold, composed from a resolution
  * candidate carrying that identity (B-578).
@@ -168,28 +225,10 @@ export function candidateSheet(provider: string, identifier: string, kind?: stri
     const candidate = decision.candidates.find(
       (one) => one.provider === provider && String(one.id) === identifier);
     if (candidate === undefined) continue;
-    return {
-      title: candidate.title,
-      kind: decision.kind,
-      year: yearOf(candidate.year),
-      rating: null,
-      genres: [],
-      runtime: null,
-      overview: candidate.overview ?? null,
-      director: null,
-      creator: null,
-      cast: [],
-      trailer: null,
-      ids: { [provider]: candidate.id },
-      status: null,
-      owned: false,
-      poster: candidate.poster ?? null,
-      posterHighDefinition: null,
-      hero: null,
-      trailerVideo: null,
-      castPortraits: {},
-      metadataRefreshedAt: null,
-    };
+    return listedSheet({
+      title: candidate.title, kind: decision.kind, year: candidate.year, overview: candidate.overview,
+      poster: candidate.poster, ids: { [provider]: candidate.id },
+    });
   }
   return null;
 }
@@ -256,7 +295,7 @@ function sheet(request: MockRequest): unknown {
   const found = underAnyTitle({ ...(MEDIA_SHEETS as ByTitle), ...(mockState().inventedSheets as ByTitle) }, titles) as
     | Record<string, unknown>
     | undefined;
-  if (found === undefined) return candidateSheet(request.parameters.provider, request.parameters.providerId, kind);
+  if (found === undefined) return composedSheet(request.parameters.provider, request.parameters.providerId, kind);
   // The posters and the wide visual live in families of their own, keyed by the
   // same titles. Composing them here is what the demand register asks the
   // backend to do once, in one payload.

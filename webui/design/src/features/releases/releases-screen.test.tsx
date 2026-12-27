@@ -8,10 +8,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Release } from "./types";
+import type { Schemas } from "../../lib/contract-schemas";
+import { dateLabel } from "../../lib/clock";
+import { outcomeSentence } from "../../lib/follow-outcome";
 import {
   REFUSED_FOLLOWS,
   refusedFollow,
 } from "../../mocks/handlers/posed-refusals";
+
+type Follow = Schemas["Follow"];
 
 // The candidates the read answers with, set per test.
 const reads = vi.hoisted(() => ({
@@ -125,6 +130,8 @@ describe("the release list of a follow whose last search kept nothing", () => {
 describe("the release list before its answer lands", () => {
   const COUNT = () => i18next.t("screens.releases.rescount", { count: 0 });
 
+  const FAILED = () => i18next.t("surfaces.error.lead", { subject: i18next.t("screens.releases.subject") });
+
   it("says it is searching, and nothing of the profile, while the answer is out", async () => {
     reads.releases = undefined;
     reads.failed = false;
@@ -138,7 +145,9 @@ describe("the release list before its answer lands", () => {
     reads.releases = undefined;
     reads.failed = true;
     const text = await screenText();
-    expect(text).toContain(i18next.t("screens.releases.searchFailed"));
+    expect(text).toContain(FAILED());
+    // A FAILED READ OFFERS A WAY TO ASK IT AGAIN.
+    expect(text).toContain(i18next.t("surfaces.error.retry"));
     expect(text).not.toContain(i18next.t("screens.releases.searching"));
     expect(text).not.toContain(COUNT());
   });
@@ -151,7 +160,7 @@ describe("the release list before its answer lands", () => {
     reads.queueFailed = true;
     try {
       const text = await screenText();
-      expect(text).toContain(i18next.t("screens.releases.searchFailed"));
+      expect(text).toContain(FAILED());
       expect(text).not.toContain(i18next.t("screens.releases.searching"));
     } finally {
       reads.queueFailed = false;
@@ -287,5 +296,63 @@ describe("the release list of a title whose release was already taken, its follo
     const text = await screenText();
     expect(text).not.toContain(i18next.t("screens.releases.alreadyTaken"));
     expect(text).toContain(i18next.t("screens.acquisition.noConformRelease"));
+  });
+});
+
+// A film never searched has no candidate for the profile to keep: the screen says what it waits on, and advises
+// nothing about the profile.
+describe("the release list of a medium nothing was searched for yet", () => {
+  const nothingOfTheProfile = (text: string) => {
+    expect(text).not.toContain(i18next.t("screens.releases.rescount", { count: 0 }));
+    expect(text).not.toContain(i18next.t("screens.releases.widenProfile"));
+  };
+
+  beforeEach(() => {
+    reads.releases = [];
+    reads.failed = false;
+    reads.title = "Secret";
+  });
+
+  it("says the date of a film that is not out", async () => {
+    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 0, releaseDate: "2027-12-17" }];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.notReleased", { date: dateLabel("2027-12-17") }));
+    nothingOfTheProfile(text);
+  });
+
+  it("says a film announced with no date", async () => {
+    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 0, releaseUndated: true }];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.notReleasedUndated"));
+    nothingOfTheProfile(text);
+  });
+
+  it("says that no search has run", async () => {
+    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 0 }];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.neverSearched"));
+    nothingOfTheProfile(text);
+  });
+
+  // `searches` COUNTS CONCLUDED SEARCHES ALONE: one that met an outage or a refused key is refunded, and the picker said
+  // « no search has run » where the follow's own card said the last search concluded nothing.
+  it.each([
+    ["searchInconclusive", { searchInconclusive: true }],
+    ["searchKeyRefused", { searchInconclusive: true, searchKeyRefused: true }],
+  ])("says what the card says of a follow searched with no conclusion (%s)", async (key, served) => {
+    for (const searches of [0, 2]) {
+      const follow = { title: "Secret", kind: "movie", status: "pending", searches, ...served };
+      reads.follows = [follow];
+      const text = await screenText();
+      expect(text).toContain(i18next.t(`screens.acquisition.${key}`));
+      expect(outcomeSentence(follow as unknown as Follow, i18next.t)).toBe(i18next.t(`screens.acquisition.${key}`));
+      expect(text).not.toContain(i18next.t("screens.releases.neverSearched"));
+      nothingOfTheProfile(text);
+    }
+  });
+
+  it("goes on counting the candidates of a search that ran", async () => {
+    reads.follows = [{ title: "Secret", kind: "movie", status: "pending", searches: 2 }];
+    expect(await screenText()).toContain(i18next.t("screens.releases.rescount", { count: 0 }));
   });
 });

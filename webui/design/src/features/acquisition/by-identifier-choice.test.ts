@@ -1,0 +1,135 @@
+// An identifier names media, and follows none by itself: the person chooses the one they see.
+//
+// WHAT MAKES THIS NON-VACUOUS. TMDB 603 is a film and a series; the series came first and was followed at the tap.
+// The real `askById` and the real `add` verb run here, over a layer that answers both: what is read is what each left
+// asks to follow, and the card each medium gets.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import type { Follow, SearchResult } from "./types";
+
+const followed: [string, string, unknown][] = [];
+const said: string[] = [];
+const verbs = new Map<string, (value: string) => unknown>();
+let follows: Follow[] = [];
+
+const SERIES = { title: "Veronica's Closet", year: 1997, kind: "show", owned: false, followed: false, ids: { tmdb: 603 } };
+const FILM = { title: "Matrix", year: 1999, kind: "movie", owned: false, followed: false, ids: { tmdb: 603 } };
+
+vi.mock("../../lib/query-client", async (original) => ({
+  ...(await original<typeof import("../../lib/query-client")>()),
+  read: async () => ({ results: [SERIES, FILM] }),
+}));
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, run: (value: string) => unknown) => void verbs.set(name, run),
+}));
+vi.mock("../../lib/shell-doors", async (original) => ({
+  ...(await original<typeof import("../../lib/shell-doors")>()),
+  toast: { show: ({ message }: { message: string }) => void said.push(message) },
+  panel: { close: () => undefined },
+  redraw: () => undefined,
+}));
+vi.mock("../../lib/store-access", () => ({
+  store: { read: () => ({ state: {} }), touch: () => undefined, write: () => undefined },
+  useUiState: () => ({}),
+}));
+vi.mock("./follow-verbs", () => ({
+  followVerbs: {
+    follow: async (title: string, kind: string, ids: unknown) => {
+      followed.push([title, kind, ids]);
+      return true;
+    },
+  },
+  sayFollowed: (title: string) => void said.push(`already:${title}`),
+}));
+vi.mock("./queries", () => ({ followActions: { all: () => follows } }));
+
+await import("./add-verbs");
+await import("./panel-add");
+const { askById, askedIdRead, askedIdWritten, byIdKey, installByIdLookup } = await import("./by-id-search");
+const { ByIdentifier } = await import("./by-identifier");
+const { forgetAdded } = await import("./add-visit");
+const { producerFor } = await import("../../ui/panel/contract");
+const { positionById } = await import("./result-at");
+const { resultCard } = await import("./result-card");
+
+const ASKED = { provider: "TMDB", id: "603" } as const;
+const cache = new QueryClient();
+installByIdLookup(cache);
+
+describe("« ou ajouter par identifiant »", () => {
+  beforeEach(async () => {
+    followed.length = 0;
+    said.length = 0;
+    follows = [];
+    forgetAdded(FILM as unknown as SearchResult);
+    await i18next.changeLanguage("fr");
+    // THE IDENTIFIER ASKED IS THE ADDRESS'S, its answer the cache's: the acts read both.
+    vi.stubGlobal("window", { location: { search: `?by=${encodeURIComponent(askedIdWritten(ASKED))}` } });
+    cache.setQueryData(byIdKey(ASKED), await askById(ASKED));
+  });
+
+  it("follows nothing for having been asked, however many media the number names", () => {
+    expect(followed).toEqual([]);
+    expect(said).toEqual([]);
+  });
+
+  it("shows each medium by its title and its year, with its own act", () => {
+    const cards = [SERIES, FILM].map((one, at) => resultCard(one as unknown as SearchResult, positionById(at), [], true));
+    expect(cards[0]).toContain("1997");
+    expect(cards[1]).toContain("Matrix");
+    expect(cards[1]).toContain(`data-add="${positionById(1)}"`);
+  });
+
+  it("follows the one chosen, and that one alone", async () => {
+    await verbs.get("add")!(positionById(1));
+    expect(followed).toEqual([["Matrix", "movie", { tmdb: 603 }]]);
+  });
+
+  it("says a medium already followed, offers no act on it and asks nothing", async () => {
+    follows = [{ title: "Matrix", kind: "movie", status: "pending", ids: { tmdb: 603 } } as unknown as Follow];
+    const card = resultCard(FILM as unknown as SearchResult, positionById(1), follows, true);
+    expect(card).toContain(i18next.t("screens.add.alreadyFollowed"));
+    expect(card).not.toContain("data-add=");
+    await verbs.get("add")!(positionById(1));
+    expect(followed).toEqual([]);
+    expect(said).toEqual(["already:Matrix"]);
+  });
+
+  it("goes on offering the series that shares the number of a film already followed", () => {
+    follows = [{ title: "Matrix", kind: "movie", status: "pending", ids: { tmdb: 603 } } as unknown as Follow];
+    expect(resultCard(SERIES as unknown as SearchResult, positionById(0), follows, true)).toContain("data-add=");
+  });
+
+  // PLAYED on the « + » screen: « Voir la fiche » of the series opened a film of its title the cache held, or nothing.
+  it.each([[0, SERIES, "show"], [1, FILM, "movie"]] as const)(
+    "opens the sheet of the very medium the number named, from its panel and from its poster (%i)",
+    (at, medium, kind) => {
+      const panel = producerFor("add")?.(positionById(at), { held: () => undefined });
+      const targets = (panel?.blocs ?? []).flatMap((bloc) => (bloc && bloc.type === "actions" ? bloc.actions : []))
+        .map((action) => action?.target);
+      expect(targets.find((target) => target?.mediasheet !== undefined))
+        .toEqual({ mediasheet: medium.title, provider: "tmdb", "provider-id": "603", kind });
+      expect(resultCard(medium as unknown as SearchResult, positionById(at), [], true))
+        .toMatch(new RegExp(`data-mediasheet="[^"]+" data-provider="tmdb" data-provider-id="603" data-kind="${kind}"`));
+    },
+  );
+
+  // PLAYED: the sheet opened, then Retour — an empty field, no card, and a panel that could not reopen.
+  it("comes back from a sheet with the field, the cards and the fold as they were left", () => {
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: cache },
+      createElement(ByIdentifier, { identify: false, follows: [], asked: ASKED, onAsk: () => undefined })));
+    expect(html).toContain(" open=\"\"");
+    expect(html).toMatch(/<input[^>]*value="603"/);
+    expect(html).toContain("1997");
+    expect(html).toContain("1999");
+  });
+
+  it("asks nothing of an address that names no identifier in its source's format", () => {
+    expect(askedIdRead("tmdb:603")).toEqual(ASKED);
+    expect(askedIdRead("imdb:tt0133093")).toEqual({ provider: "IMDB", id: "tt0133093" });
+    for (const written of ["tmdb:tt0133093", "imdb:603", "other:603", "603", "", undefined]) expect(askedIdRead(written)).toBeNull();
+  });
+});

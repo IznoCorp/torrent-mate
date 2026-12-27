@@ -24,8 +24,13 @@ import { NAVIGATION, opensFor, rowFor } from "./navigation";
 import { NotFoundPage } from "./not-found";
 import { ReservedPlace } from "./reserved-place";
 import { CeilingNotice } from "./ceiling-notice";
-import { useRights } from "../lib/account";
+import { useAccount, useRights } from "../lib/account";
+import { isRequestFailure } from "../lib/query-client";
 import { body } from "../ui/variants";
+import { Reading, SurfaceError } from "../ui/state-surfaces";
+
+/** The status of a read made with no session, or with one that has ended. */
+const SIGNED_OUT = 401;
 
 // THE TABLE IS `app/navigation.ts`'s, and this file no longer keeps one.
 // `PAGES` lived here — id → component, root and oracle region — beside three
@@ -81,6 +86,8 @@ export function PageHost(): ReactElement | null {
   const phase = useUiState().phase as string | undefined;
   const migrated = rowFor(page);
   const rights = useRights();
+  const account = useAccount();
+  const { t } = useTranslation();
 
   // `aria-busy` ON THE MAIN REGION, from the ONE place that knows every page's
   // phase. Marked on each page instead, it would be eight call sites and the
@@ -101,7 +108,21 @@ export function PageHost(): ReactElement | null {
   // drawn to an account that will turn out not to hold it. Held, it draws; not
   // held, a reserved page explains itself in its place and an absent one is an
   // address this account does not have (DESIGN maquette-l18 § 3.3, § 3.4).
-  if (migrated.opens && !rights.known) return null;
+  // MEANWHILE THE PAGE SAYS SO: on a slow network it was blank under its header, with nothing to tell a page that
+  // comes from one that never will. And an account that could not be read says why, with « Réessayer ». A session
+  // that is over (401) is the sign-in's to say, over the whole page.
+  if (migrated.opens && !rights.known) {
+    if (account.isError && isRequestFailure(account.error) && account.error.status === SIGNED_OUT) return null;
+    return createPortal(
+      <div className={body()} data-part="page/opening" aria-busy={account.isError ? undefined : "true"}>
+        {account.isError ? (
+          <SurfaceError subject={t("navigation.accountSubject")} failure={account.error}
+            onRetry={() => void account.refetch()} />
+        ) : <Reading count={4} />}
+      </div>,
+      view,
+    );
+  }
   const held = opensFor(migrated, rights);
   const { root, region } = migrated;
   const Body = held

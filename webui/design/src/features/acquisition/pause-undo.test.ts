@@ -5,8 +5,10 @@
 // the layer answered 400 and the undo did nothing. Each case RUNS the pause as the tap runs it, takes
 // the undo off the toast it offers and reads every status that was written.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
 
 const written: string[] = [];
+let answers: string[] = [];
 const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
 const toasts: { message: string; undo?: () => void }[] = [];
 // A row that sits in no swipe container: `settleSwipeRow` finds no card and leaves it alone.
@@ -32,7 +34,7 @@ vi.mock("./queries", () => ({
     all: () => held,
     setStatus: async (_title: string, status: string) => {
       written.push(status);
-      return "done";
+      return answers.shift() ?? "done";
     },
   },
 }));
@@ -52,6 +54,7 @@ describe("the undo of a pause", () => {
   beforeEach(() => {
     written.length = 0;
     toasts.length = 0;
+    answers = [];
   });
 
   it("resumes a show with the status a lifted pause goes back to, not the one it was read at", async () => {
@@ -70,5 +73,23 @@ describe("the undo of a pause", () => {
     held = [{ title: "Silo", kind: "show", status: "disabled", ids: { tvdb: 1 } }];
     await pauseThenUndo("Silo", "tvdb:1");
     expect(written).toEqual(["up_to_date", "disabled"]);
+  });
+
+  it("says the undo taken, then done", async () => {
+    held = [{ title: "Kyma", kind: "movie", status: "to_grab", ids: { tmdb: 2 } }];
+    await pauseThenUndo("Kyma", "tmdb:2");
+    expect(toasts).toHaveLength(3);
+    expect(toasts[1].message).toBe(i18next.t("message.undoUnderWay"));
+    expect(toasts[2].undo).toBeUndefined();
+  });
+
+  it("says an undo refused, and offers it again", async () => {
+    held = [{ title: "Kyma", kind: "movie", status: "to_grab", ids: { tmdb: 2 } }];
+    answers = ["done", "refused"];
+    await pauseThenUndo("Kyma", "tmdb:2");
+    expect(toasts.at(-1)?.message).toBe(i18next.t("verbs.follows.undoRefused", { title: "Kyma" }));
+    toasts.at(-1)?.undo?.();
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(written).toEqual(["disabled", "pending", "pending"]);
   });
 });

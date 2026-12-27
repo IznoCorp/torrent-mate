@@ -66,6 +66,9 @@ export const providerSwitchPlace = cva("self-start");
 /** The disclosure's contents. */
 export const byIdentifierBody = cva("byidin mt-2 mb-4 flex flex-col gap-4");
 
+/** The media an identifier names, one card each. */
+export const byIdentifierFound = cva("flex flex-col gap-4");
+
 /** Why an action is refused. */
 export const refusalReason = cva("whyoff text-2 text-danger-text");
 

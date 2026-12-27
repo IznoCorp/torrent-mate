@@ -19,6 +19,7 @@ import { CancelledError } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { refusalWords } from "../../lib/refusal";
+import { undoable } from "../../lib/undo";
 import { sendVerb, type VerbOutcome } from "./verb-outcome";
 import { bridge, icons, panel, toast } from "../../lib/shell-doors";
 import { STAGED_MEDIUM, carriedMedium, heldMediaIdOf, stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
@@ -112,18 +113,21 @@ async function reclassify(folder: string, destination: string, mediaId: string):
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   await readAgain();
-  toast?.show({
-    message: i18next.t("verbs.acquisition.reclassified", { title: folder, destination: sent.answer?.destination ?? destination }),
+  toast?.show(undoable({
+    said: i18next.t("verbs.acquisition.reclassified", { title: folder, destination: sent.answer?.destination ?? destination }),
     // THE UNDO IS ADDRESSED BY THE ID THE FILING ANSWERED (row 106): the medium is no longer at
     // the folder's old address, and its id where it was filed hashes a path the client cannot compose.
     // An answer that names none leaves nothing to address, and the undo says it failed.
-    undo: () => void undoAt(sent.answer?.mediaId).then(async (undone) => {
-      if (undone.kind === "held") toast?.show({ message: i18next.t("verbs.acquisition.held") });
-      else if (undone.kind === "refused") toast?.show({ message: refusalWords(undone.failure, "verbs.acquisition.refused") });
-      else if (undone.kind === "failed") toast?.show({ message: i18next.t("verbs.acquisition.failed") });
-      else await readAgain();
-    }),
-  });
+    undo: async () => {
+      const undone = await undoAt(sent.answer?.mediaId);
+      if (undone.kind === "held") return "held";
+      if (undone.kind === "refused") return { refused: refusalWords(undone.failure, "verbs.acquisition.refused") };
+      if (undone.kind === "failed") return { refused: i18next.t("verbs.acquisition.failed") };
+      await readAgain();
+      return "done";
+    },
+    undone: i18next.t("verbs.acquisition.reclassifyUndone", { title: folder }),
+  }));
 }
 
 /**

@@ -25,8 +25,11 @@ WHAT IT READS, and each fails differently:
   4. THE MESSAGE IS TRUE OF WHAT HAPPENED — the number it names is the number
      that arrived, not the number on the button. A page at the end of the
      reserve is smaller than a full one.
-  5. AND PRESSING IT ON A SPENT RESERVE SAYS SO, rather than announcing a
-     count of nothing.
+  0. THE LIST AND THE POSTERS GO ON BY THEMSELVES, page after page, to the count
+     the header announces — and only as the reader comes to the end (played on
+     dev, 2026-12-26: both ended at the twentieth title of 270).
+  5. AND A SPENT RESERVE OFFERS NO LOAD: the button stood over a reserve that
+     had ended, to announce a count of nothing.
 
 THE SPENT PILE IS BUILT BY THIS RULE, not navigated to: no named state reaches
 the end mark, and the named-state table was grandfathered when this rule was
@@ -50,6 +53,13 @@ DISCOVER_STATE = "discover-full"
 # disagree about how big the reserve is.
 RESERVE = "()=>(window.__suggestions?.() || []).length"
 GONE = "()=>[...(window.__store.read().state.sugGone || [])].sort((a,b)=>a-b)"
+
+# WHAT THE FEED DRAWS, and what the deck's own reading announces.
+FEED = """()=>{
+  const page = window.__queries.getQueryCache().getAll()
+    .find((query) => query.queryKey[0] === '/api/v1/acquisition/suggestions')?.state.data;
+  return {announced: (page?.totals?.movies ?? 0) + (page?.totals?.shows ?? 0),
+          drawn: document.querySelector('#sugitems')?.childElementCount ?? 0};}"""
 
 # SPENDING THE PILE, without navigating anywhere. Every position but the last
 # few is thrown away, which is what a reader who has worked through the deck
@@ -161,6 +171,25 @@ async def main():
         await page.evaluate("(id)=>window.__go(id)", DISCOVER_STATE)
         await page.wait_for_timeout(SETTLED)
 
+        # ── THE LIST AND THE POSTERS, scrolled to their end ─────────────────
+        for mode in ("list", "poster"):
+            await page.evaluate("(id)=>window.__go(id)", DISCOVER_STATE)
+            await page.evaluate("(mode)=>window.__store.write({sugMode: mode})", mode)
+            await page.wait_for_timeout(SETTLED)
+            at_first = await page.evaluate(RESERVE)
+            for _ in range(20):
+                await page.evaluate("()=>{const port=document.querySelector('#port');port.scrollTop=port.scrollHeight;}")
+                await page.wait_for_timeout(500)
+                if not await page.evaluate("()=>!!document.querySelector('#sugload [data-skeleton]')"):
+                    break
+            read = await page.evaluate(FEED)
+            journal.check(
+                f"{mode}: the first page alone is read at once, and scrolling goes on to the count announced",
+                at_first < read["announced"] and read["drawn"] == read["announced"], f"{at_first} first, then {read}")
+        await page.evaluate("()=>window.__reset()")
+        await page.evaluate("(id)=>window.__go(id)", DISCOVER_STATE)
+        await page.wait_for_timeout(SETTLED)
+
         await page.evaluate(LEAVE_DECK)
         await page.wait_for_timeout(SETTLED)
         spent = await page.evaluate(SPEND)
@@ -212,30 +241,18 @@ async def main():
             names_the_number(message, arrived),
             f"{arrived} arrived, message « {message} »")
 
-        # ── THE SECOND PRESS: the reserve is spent, and it says so ─────────
+        # ── THE RESERVE SPENT: nothing more is offered ──────────────────
         await page.evaluate(LEAVE_DECK)
         await page.wait_for_timeout(SETTLED)
         spent_again = await page.evaluate(SPEND)
         await page.wait_for_timeout(SETTLED)
         journal.check("the grown reserve can be spent in turn",
                       spent_again["total"] == after_reserve, str(spent_again))
-        aim = await press(page, journal, "spent again")
-        if aim is None:
-            await context.close()
-            await browser.close()
-            journal.summary()
-            return
-
-        exhausted_reserve = await page.evaluate(RESERVE)
-        exhausted_message = await page.evaluate(
-            "()=>window.__toast?.read()?.message?.message || ''")
+        again = await page.evaluate(THE_BUTTON)
         journal.check(
-            "pressing it on a SPENT reserve adds nothing and SAYS so, rather "
-            "than announcing a count of nothing",
-            exhausted_reserve == after_reserve
-            and names_the_number(exhausted_message, after_reserve),
-            f"{after_reserve} → {exhausted_reserve}, "
-            f"message « {exhausted_message} »")
+            "and with no page left the pile offers no load: it went on offering "
+            "« Charger 30 de plus » over a reserve that had ended",
+            not again["found"], str(again))
 
         journal.check("and no press raised an error", not errors, str(errors))
 

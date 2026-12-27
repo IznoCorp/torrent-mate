@@ -21,6 +21,7 @@
 // let this move onto the registry at all: the registry holds one handler per
 // name, and a name two features claimed could never have had one.
 import i18next from "i18next";
+import { takeWaiting } from "./take-waiting";
 import { registerVerb } from "../../lib/verbs";
 import { queueNow, queueActions, stagedMediumOf, type Identity } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
@@ -50,13 +51,7 @@ registerVerb("take", (value, element) => {
   if (key === null || acquisitionId === null) return;
   if (!queueNow().takeable.some((one) => one.acquisitionId === acquisitionId)) return;
   panel.close();
-  queueActions?.take({ followKey: key, acquisitionId });
-  redraw();
-  toast?.show({
-    message: i18next.t("verbs.acquisition.taken", {
-      title: baseTitle(value),
-    }),
-  });
+  return takeWaiting({ followKey: key, acquisitionId }, value);
 });
 
 /* THE ARBITRATION'S VERBS. The folder answered is the one the screen was opened
@@ -122,7 +117,12 @@ registerVerb("resolve", (choice, element) => {
   const undo = queueActions?.pick(target, choice, resolveMedium(), ...(identity ? [identity] : []));
   store.touch();
   const message = i18next.t("verbs.acquisition.resolved", { choice: choice || target });
-  toast?.show(typeof undo === "function" ? { message, undo } : { message });
+  toast?.show(typeof undo === "function"
+    ? { message, undo: () => {
+        undo();
+        toast?.show({ message: i18next.t("verbs.acquisition.choiceUndone", { title: baseTitle(target) }) });
+      } }
+    : { message });
 });
 
 // Agreeing with the machine: the automatic result stands and the folder leaves

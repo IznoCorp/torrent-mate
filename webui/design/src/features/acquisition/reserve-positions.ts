@@ -65,6 +65,11 @@ export function onReserveReplaced(draw: () => void): void {
   redraw = draw;
 }
 
+/** Draws the feed again: a card a refused act had taken out is back, or a pile lost its top one. */
+export function redrawReserve(): void {
+  redraw();
+}
+
 // The ids the positions held are written against. THEY OUTLIVE THE QUERY: the cache lets an
 // unobserved reserve go, and the page read after it is carried by id like any other.
 let held: string[] = [];

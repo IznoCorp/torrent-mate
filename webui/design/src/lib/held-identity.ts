@@ -134,6 +134,26 @@ export function providerAddress(
 }
 
 /**
+ * The identity an act carries beside its verb, as a poster carries it (`data-provider`, `data-provider-id`,
+ * `data-kind`): the medium is addressed by it, never by a title two media may share.
+ *
+ * Args:
+ *     ids: The provider identifiers, when there are any.
+ *     kind: What the medium is, when the record the ids came from says it.
+ *
+ * Returns:
+ *     The attributes without their `data-`, or none where the medium names no provider.
+ */
+export function identityTarget(
+  ids: Record<string, number | string> | null | undefined,
+  kind?: unknown,
+): Record<string, string> {
+  const address = providerAddress(ids, kind);
+  if (address === null) return {};
+  return { provider: address.provider, "provider-id": address.id, ...(address.kind === undefined ? {} : { kind: address.kind }) };
+}
+
+/**
  * The search the media route carries for one address: `?kind=`, or nothing.
  *
  * Args:

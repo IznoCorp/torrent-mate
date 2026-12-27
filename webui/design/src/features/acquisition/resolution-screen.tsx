@@ -53,6 +53,7 @@ import { plexFoundNothing } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
+import { SurfaceError } from "../../ui/state-surfaces";
 import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
@@ -68,7 +69,7 @@ export function ResolutionScreen() {
   // THE DECISIONS COME FROM THE CACHE (invariant 4). `decisionPending` and
   // `DECISIONS_REGLEES` were the engine's, read straight off the fixture; the
   // same two answers are derived here from `/api/v1/decisions/`.
-  const { data: decisions } = useDecisions();
+  const { data: decisions, isError: decisionsFailed, error: decisionsError, refetch: readDecisions } = useDecisions();
   // THE SCREEN HOLDS THE QUEUE IN THE CACHE, and draws nothing from it. Its
   // exits act on the queue — a pick and « Laisser tel quel » take the folder out
   // of BOTH lists it appears on, read from the cache — and a screen opened on
@@ -142,6 +143,11 @@ export function ResolutionScreen() {
           <h2 className={sectionHeading()} data-part="heading">
             <code>{folder}</code>
           </h2>
+          {/* DECISIONS THAT COULD NOT BE READ are not « aucun média identifié »: the read says so, and is asked again. */}
+          {decisions === undefined && decisionsFailed ? (
+            <SurfaceError subject={t("screens.resolution.subject")} failure={decisionsError ?? undefined}
+              onRetry={() => void readDecisions()} />
+          ) : null}
           <p className={qualityHint()}>
             {decision
               ? reasonDetail(decision.reason)
