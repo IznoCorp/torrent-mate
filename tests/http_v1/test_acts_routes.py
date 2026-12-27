@@ -341,17 +341,21 @@ class TestAQueuedDeletion:
             [answer] = _delete(client, _FILM)
         real_unlink = os.unlink
 
-        def ghost_unlink(path: str | Path) -> None:
-            """One file that does not go."""
-            if str(path).endswith("movie.mkv"):
+        gone: list[str] = []
+
+        def first_unlink_alone(path: str | Path) -> None:
+            """The first file goes, whichever the disk lists first; the next does not."""
+            if gone:
                 raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            gone.append(Path(path).name)
             real_unlink(path)
 
-        monkeypatch.setattr(primitive.os, "unlink", ghost_unlink)
+        monkeypatch.setattr(primitive.os, "unlink", first_unlink_alone)
 
         assert _run(client, test_config, answer["act"]) == FAILED_EXIT
 
-        assert [one.name for one in shelf.folder.iterdir()] == ["movie.mkv"]
+        assert len(gone) == 1
+        assert {one.name for one in shelf.folder.iterdir()} == {"movie.mkv", "movie.nfo"} - set(gone)
         [act] = _acts(client)
         assert (act["outcome"], act["reason"]) == ("kept", "failed")
         assert (act["foldersDeleted"], act["foldersPartlyDeleted"]) == (0, 1)
