@@ -16748,7 +16748,7 @@
       },
       "QueuedAct": {
         "type": "object",
-        "description": "One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium are one.",
+        "description": "One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one.",
         "properties": {
           "uid": {
             "type": "string",
@@ -16818,14 +16818,14 @@
               "interrupted",
               null
             ],
-            "description": "what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, and it is never run again; null before it ended"
+            "description": "what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, or it failed on the way with part of it maybe done, and it is never run again; null before it ended"
           },
           "reason": {
             "type": [
               "string",
               "null"
             ],
-            "description": "on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
+            "description": "on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
           },
           "owedUntil": {
             "type": [
@@ -16845,6 +16845,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "on `kept`: how many of its folders went all the same"
+          },
+          "foldersPartlyDeleted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "on `kept`: how many of its folders are still on the disks with part of their files gone, their removal having failed on the way"
           },
           "ref": {
             "oneOf": [
@@ -16900,6 +16905,7 @@
           "owedUntil",
           "tracker",
           "foldersDeleted",
+          "foldersPartlyDeleted",
           "ref",
           "mediaId",
           "journeyId",

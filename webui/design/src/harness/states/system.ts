@@ -334,7 +334,7 @@ export function systemStates(): NamedState[] {
     /* WHAT WAS ASKED BY HAND and could not be done at once: waiting, running, and every way it ends. */
     [
       "system-queued-acts",
-      "Système — demandes en file : en attente, en cours, faites, gardées, refusées",
+      "Système — demandes en file : en attente, en cours, faites, gardées, interrompues, refusées",
       () => {
         applyState({ page: "sys", phase: "ready", fault: false });
         window.__mocks?.poseQueuedActs([
@@ -343,6 +343,10 @@ export function systemStates(): NamedState[] {
           { uid: "act-runs", verb: "delete_library", title: "Earl", state: "running" },
           { uid: "act-done", verb: "abandon_journey", title: "RoboCop", state: "settled", outcome: "done" },
           { uid: "act-kept", verb: "delete_library", title: "Ninja Turtles", state: "settled", outcome: "kept", reason: "disk_unreachable" },
+          { uid: "act-partly", verb: "delete_library", title: "Le Phare des Sables", state: "settled", outcome: "kept",
+            reason: "failed", foldersPartlyDeleted: 1 },
+          { uid: "act-broken", verb: "delete_staged", title: "Les Grues de Marbre", state: "settled", outcome: "interrupted",
+            reason: "internal" },
           { uid: "act-refused", verb: "delete_library", title: "La cour de récré", state: "settled", outcome: "refused",
             reason: "library.folders_changed" },
         ]);

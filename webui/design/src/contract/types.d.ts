@@ -4455,7 +4455,7 @@ export interface components {
             /** @description the act, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back */
             act: string;
         };
-        /** @description One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium are one. */
+        /** @description One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one. */
         QueuedAct: {
             /** @description what names it */
             uid: string;
@@ -4481,11 +4481,11 @@ export interface components {
              */
             waitReason: "behind_run" | "items_held" | "paused" | "worker_start_failed" | "quota_spent" | "supervisor_absent" | null;
             /**
-             * @description what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, and it is never run again; null before it ended
+             * @description what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, or it failed on the way with part of it maybe done, and it is never run again; null before it ended
              * @enum {string|null}
              */
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
-            /** @description on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
+            /** @description on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
@@ -4493,6 +4493,8 @@ export interface components {
             tracker: string | null;
             /** @description on `kept`: how many of its folders went all the same */
             foldersDeleted: number;
+            /** @description on `kept`: how many of its folders are still on the disks with part of their files gone, their removal having failed on the way */
+            foldersPartlyDeleted: number;
             /** @description the library medium it acts on; null for any other act */
             ref: components["schemas"]["MediaRef"] | null;
             /** @description the staged medium it acts on, as it was when asked; null for any other act */

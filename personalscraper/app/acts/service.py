@@ -8,10 +8,13 @@ holds it. Any other refusal is answered at once: waiting would change nothing.
 
 AT ITS TURN AN ACT IS JUDGED AGAIN (:meth:`HandActs.perform`), as the account that asked it stands then: its rights,
 the medium, its folders, what they hold, what they owe. Anything that is not what was confirmed refuses it, touches
-nothing and says so. Several asks of one act on one medium are one request.
+nothing and says so. One that fails once begun is said interrupted, never refused: part of it may be done. Several
+asks of one act on one medium by one account are one request; another account's is its own, seen, taken back and ended
+for it: whichever comes second finds nothing left to do.
 
 A STAGED MEDIUM ITS TUNNEL CARRIES: the ask stops that tunnel at its next step, or the medium would be filed into the
-library while its « Abandonner » waited. The tunnel is set going again when the act is taken back or refused.
+library while its « Abandonner » waited. The tunnel is set going again when the last act that waits on it is taken back
+or refused.
 """
 
 from __future__ import annotations
@@ -87,7 +90,7 @@ class QueuedAct:
 
     Attributes:
         uid: Its request: what is read, or taken back.
-        joined: Whether the same act already waited or ran.
+        joined: Whether the account's same act already waited or ran.
     """
 
     uid: RunUid
@@ -384,7 +387,7 @@ class HandActs:
             AppConflict: ``act.started``.
         """
         request = self._runs.cancel_act(actor, RunUid(uid))
-        self._let_go(actor, request.hand_act)
+        self._let_go(actor, request)
         self._bus.emit(RunSettled(uid=request.uid, kind=RunKind.ACT, settlement=Settlement.ABANDONED))
 
     def perform(self, request: RunRequest, begin: Callable[[], None]) -> ActEnd:
@@ -418,9 +421,11 @@ class HandActs:
             if exc.code is RefusalCode.JOURNEY_ENDED:
                 return ActEnd(ActResult.DONE, RefusalCode.JOURNEY_ENDED.value)
             log.warning("app.acts.refused_at_its_turn", uid=request.uid, verb=act.verb, code=exc.code)
-            self._let_go(actor, act)
+            self._let_go(actor, request)
             code = exc.code or RefusalCode.INTERNAL
-            return ActEnd(ActResult.REFUSED, code.value)
+            # A BREAKDOWN REFUSED NOTHING: it comes once the act began, maybe after files went.
+            result = ActResult.INTERRUPTED if code is RefusalCode.INTERNAL else ActResult.REFUSED
+            return ActEnd(result, code.value)
 
     def _perform(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
         """Do one act, whatever refuses it raised.
@@ -434,7 +439,7 @@ class HandActs:
             What became of it.
 
         Raises:
-            AppRefusal: Whatever refuses it now; nothing was touched.
+            AppRefusal: Whatever refuses it now; nothing was touched, save under ``internal``: it failed on the way.
         """
         said = act.confirmed
         if act.verb is ActVerb.DELETE_LIBRARY:
@@ -480,7 +485,7 @@ class HandActs:
             What became of it.
 
         Raises:
-            AppRefusal: Whatever refuses it now; nothing was touched.
+            AppRefusal: Whatever refuses it now; nothing was touched, save under ``internal``: it failed on the way.
         """
         said = act.confirmed
         tunnel_id = None if act.tunnel_id is None else TunnelId(act.tunnel_id)
@@ -525,7 +530,6 @@ class HandActs:
         with staged_answers():
             shown = self._staged.shown(media_id)
         carrier = shown.tunnel_id
-        waiting = self._store.runs.open_act(verb.value, carrier or media_id)
         act = HandAct(
             verb=verb,
             # A tunnel renames the folder it carries: the medium is the tunnel's, whatever its folder is called.
@@ -535,9 +539,10 @@ class HandActs:
                 **said,
                 "media_id": media_id,
                 "videos": None if shown.videos is None else list(shown.videos),
-                # Whether the ask is what stops the tunnel: only then does taking it back set it going again.
+                # Whether an act asked by hand is what stops the tunnel, this one or one that waits on it already:
+                # only then does taking the last of them back set it going again.
                 "stopped": self._would_stop(carrier)
-                or (waiting is not None and bool(waiting.hand_act.confirmed.get("stopped"))),
+                or any(one.hand_act.confirmed.get("stopped") for one in self._waiting_on(carrier)),
             },
             paths=(str(shown.folder),),
             tunnel_id=carrier,
@@ -575,6 +580,24 @@ class HandActs:
             one.uid for one in self._store.runs.open_for_tunnel(tunnel_id) if one.state is RequestState.RUNNING
         )
 
+    def _waiting_on(self, tunnel_id: str | None, *, but: RunUid | None = None) -> tuple[RunRequest, ...]:
+        """The open acts that need a tunnel stopped: those on the staged medium it carries.
+
+        Args:
+            tunnel_id: The tunnel, if any.
+            but: An act left out.
+
+        Returns:
+            Their requests.
+        """
+        if tunnel_id is None:
+            return ()
+        return tuple(
+            one
+            for one in self._store.runs.open_acts_on(tunnel_id)
+            if one.uid != but and one.hand_act.verb is not ActVerb.ABANDON_JOURNEY
+        )
+
     def _would_stop(self, tunnel_id: str | None) -> bool:
         """Whether stopping a tunnel now changes anything: it runs, and nobody stopped it already.
 
@@ -596,14 +619,20 @@ class HandActs:
             mark_killed(self._data_dir, uid)
             log.info("app.acts.tunnel_stops_at_its_next_step", tunnel_id=tunnel_id, uid=uid)
 
-    def _let_go(self, actor: Actor, act: HandAct) -> None:
+    def _let_go(self, actor: Actor, request: RunRequest) -> None:
         """Set going again the tunnel an act had stopped: the act does not take its medium after all.
+
+        ANOTHER ACT THAT WAITS ON IT KEEPS IT STOPPED, or the tunnel would file the medium before that one's turn:
+        the last of them lets it go.
 
         Args:
             actor: Who took the act back, or asked the one refused.
-            act: The act.
+            request: The act's request.
         """
+        act = request.hand_act
         if act.tunnel_id is None or not act.confirmed.get("stopped"):
+            return
+        if self._waiting_on(act.tunnel_id, but=request.uid):
             return
         for uid in self._running_uids(act.tunnel_id):
             # A stop not read yet: the tunnel never knows of it.

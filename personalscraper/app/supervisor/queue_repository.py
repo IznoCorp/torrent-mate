@@ -349,10 +349,11 @@ class QueueRepository:
         return cursor.rowcount == 1
 
     @serialised
-    def open_act(self, verb: str, target: str) -> RunRequest | None:
-        """The act of this verb on this target still queued or running, the oldest first.
+    def open_act(self, asked_by: str, verb: str, target: str) -> RunRequest | None:
+        """The act of this account, verb and target still queued or running, the oldest first.
 
         Args:
+            asked_by: The account.
             verb: The act.
             target: What it acts on.
 
@@ -360,12 +361,29 @@ class QueueRepository:
             The request, or ``None``.
         """
         row = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND state IN (?, ?)"  # noqa: S608 — fixed columns
+            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND state IN (?, ?) AND asked_by = ?"  # noqa: S608 — fixed columns
             f" AND json_extract(options_json, '$.verb') = ? AND json_extract(options_json, '$.target') = ?"
             f" {_FIFO} LIMIT 1",
-            (RunKind.ACT.value, RequestState.QUEUED.value, RequestState.RUNNING.value, verb, target),
+            (RunKind.ACT.value, RequestState.QUEUED.value, RequestState.RUNNING.value, asked_by, verb, target),
         ).fetchone()
         return None if row is None else _request(row)
+
+    @serialised
+    def open_acts_on(self, tunnel_id: str) -> tuple[RunRequest, ...]:
+        """The acts still queued or running on what a tunnel carries, whoever asked them, the oldest first.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            The requests.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM run_request WHERE kind = ? AND state IN (?, ?)"  # noqa: S608 — fixed columns
+            f" AND json_extract(options_json, '$.tunnel_id') = ? {_FIFO}",
+            (RunKind.ACT.value, RequestState.QUEUED.value, RequestState.RUNNING.value, tunnel_id),
+        ).fetchall()
+        return tuple(_request(row) for row in rows)
 
     @serialised
     def acts(self, settled_since: float) -> tuple[RunRequest, ...]:

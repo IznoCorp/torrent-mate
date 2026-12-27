@@ -25,7 +25,7 @@ vi.mock("./query-client", async (original) => ({
 
 const ACT: QueuedAct = {
   uid: "a1", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "behind_run",
-  outcome: null, reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, ref: { provider: "tmdb", providerId: "7" },
+  outcome: null, reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, ref: { provider: "tmdb", providerId: "7" },
   mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "settled", settledAt: 2, outcome: "done", cancellable: false, ...more });
@@ -69,6 +69,8 @@ describe("the end of an act", () => {
     ["interrupted", ended({ outcome: "interrupted" }), () => say("end.interrupted", { title: "Voyage" })],
     ["kept", ended({ outcome: "kept", reason: "disk_unreachable" }),
       () => say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptDiskUnreachable") })],
+    ["kept with a folder half gone", ended({ outcome: "kept", reason: "failed", foldersPartlyDeleted: 1 }),
+      () => `${say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptFailed") })} ${i18next.t("screens.library.sameId.keptPartly")}`],
   ])("has its own words: %s", (_, act, words) => {
     expect(endWords(act)).toBe(words());
   });

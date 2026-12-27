@@ -7,6 +7,7 @@ started. What the lane admits is proved in ``tests/unit/app/supervisor/test_acts
 
 from __future__ import annotations
 
+import errno
 import os
 import time
 from collections.abc import Callable, Iterator
@@ -38,15 +39,19 @@ from personalscraper.app.supervisor.model import (
     WaitReason,
 )
 from personalscraper.app.supervisor.worker import FAILED_EXIT, act_body
+from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.indexer import deletion as primitive
 from personalscraper.lock import library_folder_lock
 from tests.unit.app.library.world import FixtureIndex
 
+#: The role ``v1_client(rights=...)`` made: a second account signs in on it.
+LISTED_ROLE_ID = "role-listed"
 _CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
 _DELETE = frozenset({Right.LIBRARY_DELETE})
 _FILM = {"provider": "tmdb", "providerId": "949"}
@@ -322,6 +327,70 @@ class TestAQueuedDeletion:
         [act] = _acts(client)
         assert (act["outcome"], act["reason"], act["owedUntil"]) == ("kept", "seed_owed", added_at + 86_400)
 
+    def test_a_folder_half_gone_is_said(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        shelf: _Shelf,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A removal that fails on the way keeps the medium, and says that part of its files went."""
+        client = v1_client(rights=_DELETE)
+        (shelf.folder / "movie.nfo").write_bytes(b"")
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+        real_unlink = os.unlink
+
+        def ghost_unlink(path: str | Path) -> None:
+            """One file that does not go."""
+            if str(path).endswith("movie.mkv"):
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            real_unlink(path)
+
+        monkeypatch.setattr(primitive.os, "unlink", ghost_unlink)
+
+        assert _run(client, test_config, answer["act"]) == FAILED_EXIT
+
+        assert [one.name for one in shelf.folder.iterdir()] == ["movie.mkv"]
+        [act] = _acts(client)
+        assert (act["outcome"], act["reason"]) == ("kept", "failed")
+        assert (act["foldersDeleted"], act["foldersPartlyDeleted"]) == (0, 1)
+
+    def test_two_accounts_each_have_their_own_act(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """The second account sees its request, learns its end, and keeps it when the first takes its own back."""
+        first = v1_client(rights=_DELETE)
+        second = v1_client(role=LISTED_ROLE_ID)
+        with shelf.held():
+            [asked_first] = _delete(first, _FILM)
+            [asked_second] = _delete(second, _FILM)
+
+        assert [(act["uid"], act["mine"], act["cancellable"]) for act in _acts(second)] == [
+            (asked_second["act"], True, True)
+        ]
+        assert [act["uid"] for act in _acts(first)] == [asked_first["act"]] != [asked_second["act"]]
+        assert first.delete(f"/acts/{asked_first['act']}").status_code == 200
+        assert _run(second, test_config, asked_second["act"]) == 0
+
+        assert not shelf.folder.exists()
+        assert [act["outcome"] for act in _acts(second)] == ["done"]
+
+    def test_the_second_of_two_accounts_finds_nothing_left_to_do(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """Both turns come: the first deletes, the second ends done, saying so."""
+        first = v1_client(rights=_DELETE)
+        second = v1_client(role=LISTED_ROLE_ID)
+        with shelf.held():
+            [asked_first] = _delete(first, _FILM)
+            [asked_second] = _delete(second, _FILM)
+
+        assert _run(first, test_config, asked_first["act"]) == 0
+        assert _run(second, test_config, asked_second["act"]) == 0
+
+        assert [(act["outcome"], act["reason"]) for act in _acts(second)] == [("done", "media.not_found")]
+
     def test_held_again_at_its_turn_it_goes_back_to_the_queue(
         self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
     ) -> None:
@@ -562,6 +631,55 @@ class TestAStagedMediumItsTunnelCarries:
         assert (ended["outcome"], ended["reason"]) == ("refused", "library.folders_changed")
         tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+    def test_a_removal_that_failed_part_way_is_never_said_refused(
+        self, v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its video went before the disk refused the rest: « refused » would say that nothing was touched."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        (carried.folder / "locked.txt").write_bytes(b"x")
+        act = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        carried.stops(client, staging)
+
+        def fails_part_way(folder: Path) -> None:
+            """The video goes, then the disk refuses the rest."""
+            (folder / "video.mkv").unlink()
+            raise PermissionError(errno.EACCES, "Permission denied", str(folder / "locked.txt"))
+
+        monkeypatch.setattr(staging_module.shutil, "rmtree", fails_part_way)
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        assert [one.name for one in carried.folder.iterdir()] == ["locked.txt"]
+        [ended] = _acts(client)
+        assert (ended["state"], ended["outcome"], ended["reason"]) == ("settled", "interrupted", "internal")
+
+    @pytest.mark.parametrize("stop_read", [False, True])
+    def test_one_of_two_acts_taken_back_leaves_the_stop_the_other_needs(
+        self, v1_client: Callable[..., TestClient], staging: Config, stop_read: bool
+    ) -> None:
+        """The tunnel goes on once the last act that waits on it is taken back, never before."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        discard = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        delete = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        mark = kill_mark(staging.paths.data_dir, carried.uid)
+        tunnels = _services(client).app_store.tunnels
+        if stop_read:
+            carried.stops(client, staging)
+
+        assert client.delete(f"/acts/{discard}").status_code == 200
+
+        tunnel = tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None
+        assert (mark.exists(), tunnel.state is TunnelState.BLOCKED) == (True, stop_read)
+
+        assert client.delete(f"/acts/{delete}").status_code == 200
+
+        tunnel = tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+        assert stop_read or not mark.exists()
 
 
 def test_an_act_whose_worker_died_midway_is_said_interrupted(

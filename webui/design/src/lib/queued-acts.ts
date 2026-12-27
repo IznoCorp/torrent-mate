@@ -129,7 +129,9 @@ export function endWords(act: QueuedAct): string {
     const gone = act.foldersDeleted;
     const some = gone > 0
       ? i18next.t(`verbs.library.delete.${gone > 1 ? "keptAfterSomeMany" : "keptAfterSomeOne"}`, { count: gone }) : "";
-    return say("end.kept", { title, reason: `${kept}${some}` });
+    // A FOLDER HALF GONE IS SAID TOO, as the deletion done at once says it: the medium is no longer whole.
+    const part = act.foldersPartlyDeleted > 0 ? ` ${i18next.t("screens.library.sameId.keptPartly")}` : "";
+    return say("end.kept", { title, reason: `${kept}${some}${part}` });
   }
   if (state === "refused") {
     // THESE SAY THEMSELVES THAT NOTHING WAS DONE; the changed one has its own words, which do not.

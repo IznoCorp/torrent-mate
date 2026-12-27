@@ -61,12 +61,15 @@ class QueuedActModel(ContractModel):
         settled_at: When it ended; ``None`` before.
         wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.
         outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what
-            was confirmed, nothing was touched; ``interrupted``, it began and its end is not known. ``None`` before.
-        reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``done``, a code when
-            there was nothing left to do. ``None`` otherwise.
+            was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on
+            the way. ``None`` before.
+        reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,
+            ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``
+            otherwise.
         owed_until: On ``seed_owed``, when the seeding is met.
         tracker: On ``seed_rules_unwritten``, the tracker.
         folders_deleted: On ``kept``, how many of its folders went all the same.
+        folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.
         ref: The library medium it acts on; ``None`` for any other act.
         media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.
         journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.
@@ -87,6 +90,7 @@ class QueuedActModel(ContractModel):
     owed_until: _Epoch | None
     tracker: str | None
     folders_deleted: int
+    folders_partly_deleted: int
     ref: MediaRefModel | None
     media_id: str | None
     journey_id: str | None
@@ -128,6 +132,7 @@ class QueuedActModel(ContractModel):
             owed_until=params.get("owedUntil"),
             tracker=params.get("tracker"),
             folders_deleted=params.get("foldersDeleted", 0),
+            folders_partly_deleted=params.get("foldersPartlyDeleted", 0),
             ref=ref,
             media_id=said.get("media_id"),
             journey_id=act.tunnel_id,
@@ -144,11 +149,11 @@ def _outcome(end: ActEnd | None) -> _Outcome:
         end: What its worker said last; ``None`` when it said nothing.
 
     Returns:
-        The outcome: an act that began and never said how it ended is interrupted.
+        The outcome: an act that began and never said how it ended is interrupted, as is one that failed on the way.
     """
     if end is None or end.result is ActResult.REFUSED:
         return "refused"
-    if end.result is ActResult.STARTED:
+    if end.result in (ActResult.STARTED, ActResult.INTERRUPTED):
         return "interrupted"
     return "done" if end.result is ActResult.DONE else "kept"
 

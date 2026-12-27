@@ -6957,7 +6957,7 @@
       },
       "QueuedActModel": {
         "additionalProperties": false,
-        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``done``, a code when\n        there was nothing left to do. ``None`` otherwise.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
         "properties": {
           "askedAt": {
             "description": "epoch seconds",
@@ -6981,6 +6981,10 @@
           },
           "foldersDeleted": {
             "title": "Foldersdeleted",
+            "type": "integer"
+          },
+          "foldersPartlyDeleted": {
+            "title": "Folderspartlydeleted",
             "type": "integer"
           },
           "journeyId": {
@@ -7122,6 +7126,7 @@
           "owedUntil",
           "tracker",
           "foldersDeleted",
+          "foldersPartlyDeleted",
           "ref",
           "mediaId",
           "journeyId",

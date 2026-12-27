@@ -412,10 +412,10 @@ class RunService:
     # ``readQueuedActs`` stands only for « signed in »: the act's own rights are checked in the body.
     @requires("readQueuedActs")
     def ask_act(self, actor: Actor, act: HandAct) -> RunAsked:
-        """Queue one act something holds: join the open one of that verb on that target, else queue it.
+        """Queue one act something holds: join the account's open one of that verb on that target, else queue it.
 
-        Several asks of one act are one. The last confirmation of its own asker is the one its turn is judged
-        against; another account's changes nothing.
+        Several asks of one act by one account are one, judged at its turn against its last confirmation. Another
+        account's ask is an act of its own: it sees it, takes it back and learns its end.
 
         Args:
             actor: Who asks; needs the right of the operation the act is.
@@ -585,7 +585,7 @@ class RunService:
             if promised:
                 joinable = runs.get(asked.uid)
             elif asked.kind is RunKind.ACT:
-                joinable = runs.open_act(asked.hand_act.verb.value, asked.hand_act.target)
+                joinable = runs.open_act(asked.asked_by, asked.hand_act.verb.value, asked.hand_act.target)
             else:
                 # Only a pipeline run or a rescrape carries options; every other ask joins on its job.
                 item_id = asked.options.item_id if asked.kind in (RunKind.PIPELINE, RunKind.RESCRAPE) else None

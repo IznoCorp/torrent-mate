@@ -251,7 +251,7 @@ class HandAct:
 
     Attributes:
         verb: The act.
-        target: What it acts on, one text per thing: two asks of one verb on one target are one act.
+        target: What it acts on, one text per thing: two asks of one verb on one target by one account are one act.
         title: The medium, for the screens.
         confirmed: What was confirmed, which the act's turn is judged against; plain JSON values.
         paths: The folders whose locks keep it from running, as the lock files are keyed.
@@ -652,8 +652,9 @@ class RunRequest:
         cross-seed search or follow-up joins a queued request of the same act, hash and tracker,
         whoever asked either (:meth:`promote` keeps the higher rank); an ask for every tracker is not
         an ask for one. An upload or a draft joins nothing: its asker's service refuses a second one.
-        An act joins a queued or a running one of the same verb on the same target: several deletions of one
-        medium are one (:meth:`confirm_again` gives the queued one what its asker confirmed last).
+        An act joins a queued or a running one of the same account, verb and target: several deletions of one
+        medium are one (:meth:`confirm_again` gives the queued one what was confirmed last). Another account's is
+        an act of its own, or it could neither see, take back nor learn the end of what it asked.
         Never a refusal: an ask that does not join is queued.
 
         Args:
@@ -687,7 +688,8 @@ class RunRequest:
             )
         if self.kind is RunKind.ACT:
             mine_act, their_act = self.hand_act, other.hand_act
-            same = (their_act.verb, their_act.target) == (mine_act.verb, mine_act.target)
+            theirs_said = (other.asked_by, their_act.verb, their_act.target)
+            same = theirs_said == (self.asked_by, mine_act.verb, mine_act.target)
             return same and other.state in (RequestState.QUEUED, RequestState.RUNNING)
         joinable = (RequestState.QUEUED, RequestState.RUNNING) if self.is_check else (RequestState.QUEUED,)
         return other.state in joinable and other.options_json == self.options_json
@@ -715,9 +717,7 @@ class RunRequest:
         return True
 
     def confirm_again(self, asked: RunRequest) -> bool:
-        """Give a queued act what its own asker confirmed again: the last confirmation is the one it is judged by.
-
-        Another account's confirmation changes nothing: the act stays its first asker's, on what that one saw.
+        """Give a queued act what its asker confirmed again: the last confirmation is the one it is judged by.
 
         Args:
             asked: The ask that joins this act.
@@ -729,7 +729,7 @@ class RunRequest:
             RunRequestStateError: If this act is not queued.
         """
         self._require(RequestState.QUEUED, "confirm again")
-        if asked.asked_by != self.asked_by or asked.options_json == self.options_json:
+        if asked.options_json == self.options_json:
             return False
         self.options_json = asked.options_json
         return True

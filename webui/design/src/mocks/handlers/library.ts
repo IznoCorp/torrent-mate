@@ -200,8 +200,8 @@ function queuedDeletion(ref: MediaRef, title: string): Schemas["LibraryDeletion"
     verb: "delete_library", title, ref, subject: keyOf(ref), waitReason: "behind_run", held: runHoldsIt,
     // JUDGED AGAIN AT ITS TURN: what is owed by then keeps it.
     run: () => {
-      const { outcome, reason, owedUntil, tracker, foldersDeleted } = deleteOne(ref);
-      return outcome === "kept" ? { outcome, reason, owedUntil, tracker, foldersDeleted } : {};
+      const { outcome, reason, owedUntil, tracker, foldersDeleted, foldersPartlyDeleted } = deleteOne(ref);
+      return outcome === "kept" ? { outcome, reason, owedUntil, tracker, foldersDeleted, foldersPartlyDeleted } : {};
     },
   });
   return {

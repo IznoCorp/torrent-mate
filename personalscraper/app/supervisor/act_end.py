@@ -25,6 +25,8 @@ class ActResult(StrEnum):
     KEPT = "kept"
     #: Judged again at its turn and refused: nothing was touched.
     REFUSED = "refused"
+    #: Begun, then failed on the way: part of it may be done, and it is never run a second time.
+    INTERRUPTED = "interrupted"
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class ActEnd:
 
     Attributes:
         result: Where it stands.
-        code: Why it was kept (a ``KeptReason``) or refused (a refusal code); ``None`` when it is done.
+        code: Why it was kept (a ``KeptReason``), refused or interrupted (a refusal code); ``None`` when it is done.
         params: The facts its words name.
     """
 

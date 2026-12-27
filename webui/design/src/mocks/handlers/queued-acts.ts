@@ -11,7 +11,7 @@ import type { components } from "../../contract/types";
 /** One act on the wire. */
 export type QueuedAct = components["schemas"]["QueuedAct"];
 /** How an act ended, or nothing beside « done ». */
-type End = Partial<Pick<QueuedAct, "outcome" | "reason" | "owedUntil" | "tracker" | "foldersDeleted" | "decisionId">>;
+type End = Partial<Pick<QueuedAct, "outcome" | "reason" | "owedUntil" | "tracker" | "foldersDeleted" | "foldersPartlyDeleted" | "decisionId">>;
 /** What a handler queues. */
 export type Asked = Pick<QueuedAct, "verb" | "title"> & Partial<Pick<QueuedAct, "ref" | "mediaId" | "journeyId">> & {
   /** What the act is about: a second ask on it joins the first. */
@@ -48,7 +48,7 @@ const now = () => pageNow().getTime() / 1000;
 /** What an act says before anything is known of it. */
 const BLANK = {
   state: "queued", settledAt: null, waitReason: null, outcome: null, reason: null, owedUntil: null, tracker: null,
-  foldersDeleted: 0, ref: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
+  foldersDeleted: 0, foldersPartlyDeleted: 0, ref: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 } as const;
 
 /** Runs every act nothing holds any more. */

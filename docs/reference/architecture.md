@@ -192,8 +192,9 @@ the rows of vanished files and never creates or mutates a file from a row.
   around it through the folder locks. Its worker judges it
   again as its asker's account stands: anything that changed refuses it and nothing is touched. `started` is recorded
   before the first touch, so an act whose worker died before is queued again and one whose worker died after is
-  `interrupted`, never run twice. An act on a medium its tunnel carries stops that tunnel at its next step; taken back or
-  refused, it sets it going again.
+  `interrupted`, never run twice; so is one that fails on the way, since part of it may be done. Several asks of one act
+  by one account are one request, another account's is its own. An act on a medium its tunnel carries stops that tunnel at
+  its next step; the last one waiting on it, taken back or refused, sets it going again.
 - **The global PID file `pipeline.lock` is gone.** The exclusion of the staging and the library is the store's, read by
   `app/supervisor/hold.py`; the narrow locks of `lock.py` stay beside it (the item locks of `scrape-resolve` and the
   tunnels, the per-disk lock, one folder per library deletion).
