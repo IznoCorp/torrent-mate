@@ -65,6 +65,7 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.filing_progress import FilingProgress, FilingState, reporting_filings
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import (
@@ -78,7 +79,7 @@ from personalscraper.indexer.destructive_journal import (
     list_recent,
     read_page,
 )
-from personalscraper.lock import library_folder_lock
+from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
@@ -1650,6 +1651,69 @@ def test_dispatch_one_files_the_medium_under_its_disk_lock_with_its_events(
     assert held == [True]
     assert [(e.item, e.status) for e in progress] == [(source.name, "started"), (source.name, "moved")]
     assert _disk_is_held(data_dir, "disk2") is False
+
+
+class _Board:
+    """A board that keeps every report.
+
+    Attributes:
+        written: The reports, oldest first.
+        wrote: Set once the first one is kept.
+    """
+
+    def __init__(self) -> None:
+        """Hold nothing."""
+        self.written: list[FilingProgress] = []
+        self.wrote = threading.Event()
+
+    def write(self, progress: FilingProgress) -> None:
+        """Keep a report."""
+        self.written.append(progress)
+        self.wrote.set()
+
+    def clear(self) -> None:
+        """Forget nothing: the test reads them all."""
+
+
+def test_a_film_says_its_disk_before_its_copy_and_waits_its_turn_there(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The disk held by another filing: the film reads waiting with its destination known, then copies and finishes."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    size = 2 * 1024**2
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": bytes(size)})
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+    board = _Board()
+    results: list[DispatchResult] = []
+
+    def _file() -> None:
+        with reporting_filings(board):
+            results.append(dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True))
+
+    filing = threading.Thread(target=_file)
+    with dispatch_disk_lock("disk2", char_config.paths.data_dir):
+        filing.start()
+        assert board.wrote.wait(20)
+        ((waiting,)) = board.written
+    filing.join(60)
+
+    assert [one.action for one in results] == ["moved"]
+    assert (waiting.state, waiting.disk, waiting.bytes_done, waiting.bytes_total) == (
+        FilingState.WAITING,
+        "disk2",
+        0,
+        size,
+    )
+    assert (char_disks[1] / waiting.folder).is_dir()
+    assert [one.state for one in board.written[1:]] == [FilingState.COPYING, FilingState.FINISHING]
 
 
 def test_dispatch_one_skips_a_medium_with_no_category(

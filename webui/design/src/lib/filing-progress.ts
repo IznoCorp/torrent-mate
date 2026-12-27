@@ -21,19 +21,29 @@ const MINUTE_S = 60;
 const HOUR_MINUTES = 60;
 
 /**
- * A length of time as a filing's line says it: « 12 min », « 1 h 05 », « moins d'une minute ».
+ * A length of time as a filing's line says it: « 12 min », « 1 h 05 ».
  *
  * @param seconds The length.
  * @returns The words.
  */
 function lengthOf(seconds: number): string {
   const minutes = Math.round(Math.max(0, seconds) / MINUTE_S);
-  if (minutes === 0) return i18next.t("surfaces.filing.underAMinute");
   if (minutes < HOUR_MINUTES) return i18next.t("surfaces.filing.minutes", { minutes });
   return i18next.t("surfaces.filing.hours", {
     hours: Math.floor(minutes / HOUR_MINUTES),
     minutes: String(minutes % HOUR_MINUTES).padStart(2, "0"),
   });
+}
+
+/**
+ * The time a copy still takes, as its sentence ends on it.
+ *
+ * @param seconds The server's estimate.
+ * @returns The words.
+ */
+function timeLeft(seconds: number): string {
+  if (Math.round(seconds / MINUTE_S) === 0) return i18next.t("surfaces.filing.leftUnderAMinute");
+  return i18next.t("surfaces.filing.leftAbout", { length: lengthOf(seconds) });
 }
 
 /**
@@ -82,7 +92,7 @@ export function filingLine(filing: FilingProgress, now: number = Date.now()): st
   }
   return etaSeconds == null
     ? i18next.t("surfaces.filing.copyingUnfounded", figures)
-    : i18next.t("surfaces.filing.copying", { ...figures, left: lengthOf(etaSeconds) });
+    : i18next.t("surfaces.filing.copying", { ...figures, left: timeLeft(etaSeconds) });
 }
 
 /**

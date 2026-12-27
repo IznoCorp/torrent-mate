@@ -70,7 +70,8 @@ Producers, by module:
   step's per-item lifecycle (`ItemProgressed`: ingest, sort, enforce, clean, scrape, verify, trailers, dispatch; the
   scrape also from a tunnel's staging).
 - `personalscraper.dispatch.events`: the dispatcher, once per folder moved (`ItemDispatched`, with the action `moved`,
-  `merged` or `replaced`), and while it copies (`FilingProgressed`, « The copy of a dispatch » below).
+  `merged` or `replaced`), and while it copies (`FilingProgressed`, at
+  most one every ten seconds for a copy that only moves on: [the progress of a copy](pipeline-internals.md#the-progress-of-a-copy)).
 - `personalscraper.verify.events`: `verify.run.run_verify`, once per media item (`VerifyItemDone`, with the error codes).
 - `personalscraper.trailers.events`: the trailers orchestrator, on a download (`TrailerDownloaded`).
 - `personalscraper.indexer.events`: the scanner (`LibraryScanCompleted`, `LibraryScanSkipped`), the free-space guard

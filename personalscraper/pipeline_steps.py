@@ -347,6 +347,8 @@ class DispatchStep:
         from personalscraper.app.store.filing_board import RUN_OWNER, AppFilingBoard
         from personalscraper.dispatch.filing_progress import reporting_filings
 
+        if ctx.dry_run:
+            return self._dispatch(ctx)
         # The run's page and Système read what is being copied, and how far it is.
         with reporting_filings(AppFilingBoard(ctx.app.config.app_db_path, RUN_OWNER)):
             return self._dispatch(ctx)
