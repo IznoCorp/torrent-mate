@@ -226,6 +226,8 @@ describe("the delete dialog over the server's verdict", () => {
     expect(opened[0].heading).toBe(WOULD_BE_KEPT);
     expect(body()).toContain("contient un autre média"); // french-ok: the kept reason, as rendered
     expect(body()).toContain(INDEX);
+    // INDEXING READS A FILM'S NFO UNDER ONE OF TWO NAMES: without this, a `movie.nfo` is kept at every attempt.
+    expect(body()).toContain("renommez-le d'abord"); // french-ok: the kept reason, as rendered
     expect(buttons()).not.toContain(DELETE);
   });
 

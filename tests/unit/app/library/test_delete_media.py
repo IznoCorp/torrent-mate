@@ -1896,3 +1896,65 @@ def test_another_provider_than_the_one_asked_contradicts_too(shelf: Shelf) -> No
 
     assert (season / "s1e1.mkv").is_file()
     assert report.media[0].kept_reason is KeptReason.ANOTHER_MEDIUM
+
+
+def test_a_folder_spared_when_planned_stays_whatever_its_nfo_says_later(shelf: Shelf) -> None:
+    """The corrected NFO is being written while the deletion waits for the folder: it names nothing, the folder stays.
+
+    Killed by: judging the folders by the reading under the locks alone, with a count that never covered this one.
+    """
+    _item, first, corrected = _two_folders(shelf)
+    _nfo(first, ("tmdb", "5"))
+    _nfo(corrected, ("tmdb", "77"))
+    with ExitStack() as held:
+        held.enter_context(library_folder_lock(first, shelf.data_dir, timeout=0))
+
+        def let_go() -> None:
+            """Truncate the NFO, then give the folder back."""
+            (corrected / f"{corrected.name}.nfo").write_text("<movie><uniqueid")
+            held.close()
+
+        shelf.time.on_sleep.append(let_go)  # type: ignore[attr-defined]
+        report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)])
+
+    assert (corrected / "uncut.mkv").is_file()
+    assert not first.exists()
+    [one] = report.media
+    assert (one.folders_deleted, one.folders_of_another) == (1, ("films/Friends [UNCUT]",))
+
+
+def test_a_copy_whose_other_id_is_stale_is_the_same_medium(shelf: Shelf) -> None:
+    """Two folders of one TMDB id, an IMDB id wrong in one NFO: the index never parts them, both go.
+
+    Killed by: asking every provider the two sides share to agree, where the index asks for the canonical id alone.
+    """
+    item, first, copy = _two_folders(shelf)
+    shelf.index.conn.execute(
+        "UPDATE media_item SET external_ids_json = ? WHERE id = ?",
+        ('{"tmdb": {"series_id": "5"}, "imdb": {"series_id": "tt0000001"}}', item),
+    )
+    shelf.index.conn.commit()
+    _nfo(first, ("tmdb", "5"), ("imdb", "tt0000001"))
+    _nfo(copy, ("tmdb", "5"), ("imdb", "tt0000002"))
+
+    [preview] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=5)])
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders=_told(preview))
+
+    assert not first.exists() and not copy.exists()
+    assert (report.media[0].folders_deleted, report.media[0].folders_of_another) == (2, ())
+
+
+def test_another_canonical_id_beside_a_shared_one_is_another_medium(shelf: Shelf) -> None:
+    """The TMDB id corrected, the IMDB id left as it was: the index files the folder apart, so it stays."""
+    item, folder = shelf.movie("Film (2020)", "11")
+    shelf.index.conn.execute(
+        "UPDATE media_item SET external_ids_json = ? WHERE id = ?",
+        ('{"tmdb": {"series_id": "11"}, "imdb": {"series_id": "tt0000001"}}', item),
+    )
+    shelf.index.conn.commit()
+    _nfo(folder, ("tmdb", "12"), ("imdb", "tt0000001"))
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert report.media[0].kept_reason is KeptReason.ANOTHER_MEDIUM

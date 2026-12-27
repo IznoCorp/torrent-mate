@@ -14,7 +14,9 @@ same guards and the same steps, and the row stays.
 
 A folder whose NFO names another medium than the one deleted is never taken: the index files it there because it was
 corrected outside the application and not indexed since. Each medium's folders are read on the disk as its deletion
-begins (:func:`_sparing`), whoever asked it; that folder stays, the medium's others go, and the report names it.
+begins (:func:`_sparing`), whoever asked it; that folder stays, the medium's others go, and the report names it. One
+found so when the deletion was planned stays too, whatever its NFO says once the locks are taken: the request was
+judged without it.
 
 A deletion takes no global lock. It holds the library folder lock of every folder it deletes
 (:func:`~personalscraper.lock.library_folders_lock`), waiting up to :data:`LIBRARY_FOLDER_WAIT_S` for a
@@ -659,7 +661,6 @@ class LibraryDeletion:
         """
         try:
             [plan] = self._deletion_plans([ref], None)
-            plan = _sparing(plan)
             decided = _Decided.read(permit, [plan])
         except (AppNotFound, AppConflict) as refusal:
             if refusal.code is None:
@@ -783,7 +784,7 @@ class LibraryDeletion:
 
         Returns:
             One plan per distinct medium (one index row, whichever of its ids named it), in
-            request order.
+            request order, without the folders whose NFO names another medium.
 
         Raises:
             AppNotFound: ``media.not_found`` when no row holds an id.
@@ -863,11 +864,14 @@ class LibraryDeletion:
                     kind=row.kind,
                     ids=row.ids,
                 )
+                # A FOLDER SPARED HERE STAYS SPARED: read again under the locks, a NFO being written at that moment
+                # contradicts nothing, and the folder would go with a count that never covered it.
+                plan = _sparing(plan)
                 if len(targets) > 1 and known_folders is not None:
                     # A folder that names another medium stays: the preview counted the others alone. A caller
                     # told of them all, before that folder's NFO changed, was told of every folder that goes.
                     told = known_folders.get((provider.value, provider_id))
-                    going = len(_sparing(plan).targets)
+                    going = len(plan.targets)
                     if going > 1 and told not in (going, len(targets)):
                         raise AppConflict(
                             "Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
@@ -1145,7 +1149,7 @@ class LibraryDeletion:
             What was done, its deleted folders and the parents their deletion removed (for
             Plex).
         """
-        # READ NOW, under the folder's lock, just before it would go: never what a plan read earlier.
+        # READ AGAIN, under the folder's lock, just before it would go: a plan's reading spares, it never condemns.
         plan = _sparing(plan)
         who = f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)

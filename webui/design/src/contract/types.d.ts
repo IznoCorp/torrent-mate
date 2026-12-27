@@ -4384,7 +4384,7 @@ export interface components {
             foldersDeleted: number;
             /** @description how many of its media folders are still on the disks with part of their files gone, their removal having failed on the way: 0 on `deleted` */
             foldersPartlyDeleted: number;
-            /** @description its media folders left on the disks, whole, because the NFO in them, read as they were about to go, names another medium (a provider both name with two different ids), each `<category>/<media folder>`. On `deleted`, the medium's own folders went and these stay, in no library row until the library is indexed; on `kept` with `another_medium`, nothing went */
+            /** @description its media folders left on the disks, whole, because the NFO in them, read as they were about to go, names another medium (another canonical id, TVDB for a show and TMDB for a film, or without one in common another id of a provider both name), each `<category>/<media folder>`. On `deleted`, the medium's own folders went and these stay, in no library row until the library is indexed, which reads a film's NFO only under the film's name or its folder's; on `kept` with `another_medium`, nothing went */
             foldersOfAnotherMedium: string[];
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */

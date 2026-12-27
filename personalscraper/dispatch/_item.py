@@ -41,13 +41,14 @@ import math
 import re
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
@@ -860,6 +861,33 @@ def _is_another_medium(result: DispatchResult, src: Path, dest: Path, spec: Disp
     return True
 
 
+def _filed_as_new(dispatcher: Dispatcher, spec: DispatchSpec) -> DispatchSpec:
+    """Give a family the transfer of a new medium: its folder in place was deleted while the dispatch waited for it.
+
+    Args:
+        dispatcher: The dispatcher, whose staged move files a new medium.
+        spec: The family.
+
+    Returns:
+        The family, whose transfer destroys nothing and makes the category folder again when it went too.
+    """
+
+    def move(source: Path, dest: Path, capability: FilesystemCapability) -> TransferOutcome:
+        """Move the staged medium as a new one.
+
+        Args:
+            source: The staged folder.
+            dest: Its folder in the library, gone.
+            capability: The destination volume's.
+
+        Returns:
+            Whether it landed; nothing is ever destroyed.
+        """
+        return TransferOutcome(success=dispatcher._move_new(source, dest, capability=capability), destroyed=False)
+
+    return replace(spec, transfer_fn=move)
+
+
 def _apply_precedence(
     result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort
 ) -> frozenset[EpisodeKey] | None:
@@ -1224,13 +1252,19 @@ def _dispatch_item_holding(
             result.reason = f"[DRY RUN] Would {verb} on {existing.disk}"
             return result
 
+        gone = False
         if hold_disk is not None:
             hold_disk(existing.disk)
             if hold_folder is not None:
                 hold_folder(dest)
-            # The wait for the locks is not bounded, and the folder's NFO may have been corrected meanwhile: the
-            # folder about to be superseded is asked what it is again.
-            if _is_another_medium(result, src, dest, spec):
+            # The wait for the locks is not bounded. A deletion may have held the folder: gone, it is no other medium
+            # and nothing is superseded, the staged medium is filed as a new one. Still there, its NFO may have been
+            # corrected meanwhile: the folder about to be superseded is asked what it is again.
+            gone = listed_absent(dest, _disk_root_for(dispatcher, existing.disk))
+            if gone:
+                log.info("dispatch.folder_gone_while_waiting", item=src.name, destination=str(dest))
+                spec = _filed_as_new(dispatcher, spec)
+            elif _is_another_medium(result, src, dest, spec):
                 return result
             if precedence is not None:
                 # A later choice of the same medium may have filed while this one waited: ask again
@@ -1270,7 +1304,7 @@ def _dispatch_item_holding(
         # obligations are neither consulted nor breached (row 528). The breach names what the filing
         # destroys: only a torrent whose content lies there is stamped (row 1013).
         decision: PermitDecision = ALLOW
-        destroyed = _destroyed_payload(spec, src, dest)
+        destroyed = () if gone else _destroyed_payload(spec, src, dest)
         supersedes = bool(destroyed)
         if supersedes:
             try:
@@ -1302,7 +1336,7 @@ def _dispatch_item_holding(
         acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
-        adds_media = _adds_media(spec, src, dest, kept_newer)
+        adds_media = gone or _adds_media(spec, src, dest, kept_newer)
         # §7 / row 645 — the intent row BEFORE the destructive call: a stop mid-transfer leaves it open,
         # the trace of an act begun. The act's own row (below), or a row saying it destroyed nothing, closes it.
         journal = dispatcher._destruction
@@ -1319,7 +1353,8 @@ def _dispatch_item_holding(
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
         else:
             outcome = spec.transfer_fn(src, dest, cap)
-        result.action = spec.existing_action if outcome.success else "error"
+        filed_as = "moved" if gone else spec.existing_action
+        result.action = filed_as if outcome.success else "error"
         if outcome.success:
             # D2-A — announce the media retired at dispatch on the live feed once
             # it has actually landed. The events are opaque here (the recorder

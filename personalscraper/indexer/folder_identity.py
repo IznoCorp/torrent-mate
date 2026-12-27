@@ -3,6 +3,10 @@
 The index says which folders a medium has; the NFO in a folder says which medium it is. The two part when a NFO is
 corrected outside the application (MediaElch) and the library has not been indexed since. A deletion believes the
 index: before it takes a folder it asks here, and the folder is read at that moment, never from the index.
+
+« Another medium » is what the indexer would say of the folder: it finds a medium by its canonical id (TVDB for a show,
+TMDB for a film or a show with no TVDB id), so a folder giving the same canonical id stays the medium's at every
+indexing, whatever its other ids say. Refused here, it would be refused for good.
 """
 
 from __future__ import annotations
@@ -11,6 +15,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Final
 
+from personalscraper.indexer.scanner._modes._canonical import derive_canonical_provider
 from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates, is_nfo_complete, parse_title_year
@@ -69,8 +74,9 @@ def _named_by(folder: Path, kind: str) -> Iterator[dict[str, str]]:
 def names_another_medium(folder: Path, kind: str, held: Mapping[str, int | str]) -> bool:
     """Read a folder's NFO and say whether it names another medium than the one the index files it under.
 
-    Ids are compared provider by provider. One provider both sides name with two different ids is a contradiction. No
-    NFO, one that cannot be read or parsed, or no provider in common contradicts nothing.
+    A same canonical id is the same medium, a stale id beside it included. Else ids are compared provider by provider,
+    and one both sides name with two different ids is a contradiction. No NFO, one that cannot be read or parsed, or
+    no provider in common contradicts nothing.
 
     Args:
         folder: The media folder, on the disk.
@@ -87,7 +93,9 @@ def names_another_medium(folder: Path, kind: str, held: Mapping[str, int | str])
             shared = [provider for provider in ids if provider in mine]
             if not shared:
                 continue
-            if all(ids[provider] == mine[provider] for provider in shared):
+            canonical = derive_canonical_provider(kind, ids.get("tvdb"), ids.get("tmdb"), None)
+            decisive = [canonical] if canonical is not None and canonical in shared else shared
+            if all(ids[provider] == mine[provider] for provider in decisive):
                 return False
             contradicted = ids
     except OSError as exc:

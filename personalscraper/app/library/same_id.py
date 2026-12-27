@@ -10,7 +10,8 @@ them apart; the operator then says which of the two it is:
 * « this one is another medium » (:meth:`SameIdFolders.reidentify`): the folder's identity awaits a decision, whose
   choice scrapes it in place. No file is deleted.
 
-BOTH ACTS CARRY THE STATE THEY WERE DECIDED ON (``seen``): a fingerprint of the folders and of every video in them.
+BOTH ACTS CARRY THE STATE THEY WERE DECIDED ON (``seen``): a fingerprint of the folders, of every video in them and of
+whether each names another medium.
 Folders that changed since refuse the act, before the locks and again under them: a confirmation covers what was
 shown, never what came after.
 
@@ -157,6 +158,7 @@ class _Held:
         target: ``(mount point, folder)`` resolved, ``None`` when it does not resolve.
         content: What it holds on disk, ``None`` when it cannot be read.
         block: Why it cannot be acted on.
+        another: Its NFO, read with the rest, names another medium than its entry: it is never deleted.
     """
 
     item_id: int
@@ -164,6 +166,7 @@ class _Held:
     target: tuple[Path, Path] | None
     content: FolderContent | None
     block: FolderBlock | None
+    another: bool = False
 
     @property
     def id(self) -> str:
@@ -202,24 +205,12 @@ def _ids(group: DuplicateGroup, item_id: int) -> dict[str, int | str]:
     return parse_ids(next((row.external_ids_json for row in group.rows if row.item_id == item_id), None))
 
 
-def _of_another(group: DuplicateGroup, one: _Held) -> bool:
-    """Whether a folder's NFO, read now, names another medium than its entry.
-
-    Args:
-        group: The group.
-        one: The folder.
-
-    Returns:
-        ``True`` when it does; ``False`` for a folder that does not resolve.
-    """
-    return one.target is not None and names_another_medium(one.target[1], group.kind, _ids(group, one.item_id))
-
-
-def _block(reader: LibraryReader, item_id: int, copy: IndexCopy) -> _Held:
-    """Read one folder, and why it cannot be acted on.
+def _block(reader: LibraryReader, group: DuplicateGroup, item_id: int, copy: IndexCopy) -> _Held:
+    """Read one folder, why it cannot be acted on, and whether its NFO names another medium.
 
     Args:
         reader: The open index.
+        group: The group.
         item_id: The entry holding it.
         copy: Its index copy.
 
@@ -232,15 +223,16 @@ def _block(reader: LibraryReader, item_id: int, copy: IndexCopy) -> _Held:
     content = read_folder(target[1]) if target is not None else None
     if target is None or content is None:
         return _Held(item_id, copy, target, content, FolderBlock.UNREADABLE)
+    another = names_another_medium(target[1], group.kind, _ids(group, item_id))
     holders = reader.folder_holders({f"{copy.disk_id}:{copy.folder}"})
     if any(held - {ItemId(item_id)} for held in holders.values()):
-        return _Held(item_id, copy, target, content, FolderBlock.SHARED)
+        return _Held(item_id, copy, target, content, FolderBlock.SHARED, another)
     differs = content.videos != indexed_videos(copy) or not content.videos
-    return _Held(item_id, copy, target, content, FolderBlock.FILES_DIFFER if differs else None)
+    return _Held(item_id, copy, target, content, FolderBlock.FILES_DIFFER if differs else None, another)
 
 
 def _fingerprint(group: DuplicateGroup, held: Sequence[_Held]) -> str:
-    """Name the state of a medium's folders: which there are, and every video of each as the disk and the index hold it.
+    """Name the state of a medium's folders: which there are, every video of each, and which are another medium.
 
     Args:
         group: The group.
@@ -256,6 +248,7 @@ def _fingerprint(group: DuplicateGroup, held: Sequence[_Held]) -> str:
                 one.id,
                 one.item_id,
                 one.block or "",
+                one.another,
                 sorted(indexed_videos(one.copy).items()),
                 sorted(one.content.videos.items()) if one.content is not None else [],
                 list(one.content.others) if one.content is not None else [],
@@ -386,9 +379,10 @@ class SameIdFolders:
         plans = self._plans(group, held, kept)
         with ExitStack() as locks:
             self._deletion._hold(locks, plans)
-            # THE FOLDERS ARE HELD NOW: what was filed into them while the locks were awaited refuses the act.
+            # THE FOLDERS ARE HELD NOW: what was filed into them, or a NFO that no longer says the same, while the
+            # locks were awaited refuses the act.
             self._as_seen(provider, provider_id, kind, seen)
-            if _of_another(group, kept):
+            if kept.another:
                 # What stays is another medium: the others are no copies of it, and may be the only ones of theirs.
                 log.warning("app.library.same_id_kept_is_another", provider=provider, kept=keep)
                 return MediaDeletion(
@@ -469,7 +463,7 @@ class SameIdFolders:
         found: dict[str, _Held] = {}
         for row in group.rows:
             for copy in reader.item_copies(ItemId(row.item_id)):
-                one = _block(reader, row.item_id, copy)
+                one = _block(reader, group, row.item_id, copy)
                 found.setdefault(one.id, one)
         # Two spellings or two mounts of one directory are one folder: deleting « the other » would delete it.
         identities = [_folder_identity(one.target[1]) for one in found.values() if one.target is not None]
@@ -552,6 +546,8 @@ class SameIdFolders:
     def _plans(self, group: DuplicateGroup, held: Sequence[_Held], kept: _Held) -> list[_DeletionPlan]:
         """What keeping one folder deletes: its entry's other folders, and every other entry whole.
 
+        A folder that names another medium is among no plan's targets, only named: it was shown as staying.
+
         Args:
             group: The group.
             held: Its folders, each one that can be acted on.
@@ -563,7 +559,9 @@ class SameIdFolders:
         ref = _ref(group)
         plans: list[_DeletionPlan] = []
         for row in sorted(group.rows, key=lambda row: row.item_id != kept.item_id):
-            going = [one for one in held if one.item_id == row.item_id and one is not kept]
+            others = [one for one in held if one.item_id == row.item_id and one is not kept]
+            going = [one for one in others if not one.another]
+            of_another = tuple(one.copy.folder for one in others if one.another)
             targets = tuple(one.target for one in going if one.target is not None)
             spelled = tuple(
                 Path(one.copy.mount_path) / spelling
@@ -576,9 +574,20 @@ class SameIdFolders:
             ids = _ids(group, row.item_id)
             if row.item_id != kept.item_id:
                 plans.append(
-                    _DeletionPlan(ref, item_id, targets, 0, 0, spelled=spelled, named=named, kind=group.kind, ids=ids)
+                    _DeletionPlan(
+                        ref,
+                        item_id,
+                        targets,
+                        0,
+                        0,
+                        spelled=spelled,
+                        named=named,
+                        kind=group.kind,
+                        ids=ids,
+                        of_another=of_another,
+                    )
                 )
-            elif targets:
+            elif others:
                 assert kept.copy.mount_path is not None  # it can be acted on
                 plans.append(
                     _CopyPlan(
@@ -599,6 +608,7 @@ class SameIdFolders:
                         origin="web",
                         kind=group.kind,
                         ids=ids,
+                        of_another=of_another,
                     )
                 )
         return plans
@@ -656,7 +666,7 @@ class SameIdFolders:
         """
         if self._deletion.permit is None or one.target is None:
             return replace(shown, kept=KeptReason.FAILED)
-        if _of_another(group, one):
+        if one.another:
             return replace(shown, kept=KeptReason.ANOTHER_MEDIUM)
         plan = _DeletionPlan(
             _ref(group), ItemId(one.item_id), (one.target,), 0, 0, kind=group.kind, ids=_ids(group, one.item_id)

@@ -483,3 +483,29 @@ def test_a_folder_that_names_another_medium_is_not_kept_in_place_of_the_others(
 
     assert _keep(same_id, shelf, _UNCUT, seen) is KeptReason.ANOTHER_MEDIUM
     assert (shelf.root / _PLAIN / "Saison 01" / "s1e2.mkv").is_file()
+
+
+@pytest.mark.parametrize("now", ["79168", None])
+def test_a_folder_shown_as_staying_is_never_taken_by_the_act(
+    same_id: SameIdFolders, shelf: Shelf, now: str | None
+) -> None:
+    """The folder said to stay no longer names another medium when the act runs: the act is refused, nothing goes.
+
+    Killed by: a fingerprint of the folders and their videos that leaves out what each folder was said to be.
+    """
+    _friends(shelf)
+    shelf.index.episodes(shelf.rows()[0], 2, [1], folder="series/Friends 3/Saison 02")
+    _on_disk(shelf)
+    _corrected(shelf, _UNCUT, "4242")
+    seen = _the_one(same_id, shelf).seen
+    if now is None:
+        (shelf.root / _UNCUT / "tvshow.nfo").unlink()
+    else:
+        _corrected(shelf, _UNCUT, now)
+
+    with pytest.raises(AppConflict) as refused:
+        same_id.keep(shelf.actor, "tvdb", "79168", "show", keep=f"Disk1:{_PLAIN}", seen=seen)
+
+    assert refused.value.code is RefusalCode.LIBRARY_FOLDERS_CHANGED
+    assert (shelf.root / _UNCUT / "Saison 01" / "s1e3.mkv").is_file()
+    assert (shelf.root / "series/Friends 3/Saison 02/s2e1.mkv").is_file()

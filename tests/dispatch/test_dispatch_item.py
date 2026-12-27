@@ -33,6 +33,7 @@ Coverage:
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import threading
 from collections.abc import Sequence
@@ -58,6 +59,8 @@ from personalscraper.dispatch._item import (
     _merge_impact,
     canonical_name_from_destination,
 )
+from personalscraper.dispatch._movie import dispatch_movie
+from personalscraper.dispatch._tv import dispatch_tvshow
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
@@ -2144,3 +2147,55 @@ def test_a_folder_corrected_while_the_dispatch_waits_for_it_is_not_replaced(
     assert asked == [False, True]
     assert (result.action, transfer.calls) == ("skipped", [])
     assert existing.is_dir()
+
+
+@pytest.mark.parametrize("category_too", [False, True])
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_a_folder_deleted_while_the_dispatch_waits_for_it_is_filed_as_new(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    kind: str,
+    category_too: bool,
+) -> None:
+    """A deletion held the folder and took it, the category folder it emptied included: the staged medium is filed.
+
+    Killed by: asking the identity guard about a folder that is gone, which it reads as one it cannot tell.
+    """
+    film = kind == "movie"
+    category = CID.MOVIES if film else CID.TV_SHOWS
+    name = "Dune (2021)"
+    nfo = "Dune.nfo" if film else "tvshow.nfo"
+    ids = b'<x><uniqueid type="tmdb">438631</uniqueid></x>'
+    video = "new.mkv" if film else "Saison 01/S01E02 - New.mkv"
+    existing = _make_media_dir(char_disks[0] / char_config.category(category).folder_name, name, {nfo: ids})
+    _seed_index(
+        char_db_path,
+        IndexEntry(name=name, disk="disk1", category=category, path=str(existing), media_type=kind),
+    )
+    source = _make_media_dir(tmp_path / "staging_src", name, {nfo: ids, video: b"y" * 4096})
+
+    def after_a_deletion(folder: Path, *args: Any, **named: Any) -> Any:
+        """The folder's lock, given once the deletion that held it is over."""
+        shutil.rmtree(existing.parent if category_too else existing)
+        return library_folder_lock(folder, *args, **named)
+
+    monkeypatch.setattr("personalscraper.dispatch._item.library_folder_lock", after_a_deletion)
+    seen: list[ItemDispatched] = []
+    bus = EventBus()
+    bus.subscribe(ItemDispatched, seen.append)
+    index = MediaIndex(char_db_path, event_bus=bus)
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=bus)
+    file_it = dispatch_movie if film else dispatch_tvshow
+    try:
+        result = file_it(dispatcher, source, category, disk_lock=True)
+    finally:
+        index.close()
+
+    assert (result.action, result.step_reason) == ("moved", None)
+    assert (existing / video).is_file()
+    assert not source.exists()
+    assert [(one.action, one.adds_media) for one in seen] == [("moved", True)]
