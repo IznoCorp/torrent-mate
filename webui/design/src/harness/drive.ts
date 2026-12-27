@@ -279,7 +279,7 @@ function sheetOf(title: string, provider?: string, identifier?: string): Record<
   const held = sheets.find((sheet) =>
     String((sheet.ids as Record<string, unknown> | undefined)?.[address.provider] ?? "") === address.id);
   if (held !== undefined) return held;
-  return provider && identifier ? window.__mocks?.candidateSheet(provider, identifier) ?? null : null;
+  return provider && identifier ? window.__mocks?.composedSheet(provider, identifier) ?? null : null;
 }
 
 /**
