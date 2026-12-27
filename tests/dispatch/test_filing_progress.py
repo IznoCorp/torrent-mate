@@ -298,7 +298,11 @@ def _filed(
 
 @pytest.mark.usefixtures("needs_rsync")
 def test_a_copy_says_its_bytes_while_it_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The figures grow between nothing and the total while rsync writes, each kept before its event goes out."""
+    """The figures grow between nothing and the total while rsync writes, each kept before its event goes out.
+
+    Design: docs/reference/pipeline-internals.md#the-progress-of-a-copy
+    Contract: The bytes copied are read from rsync while it runs.
+    """
     _slowed(monkeypatch)
     source = _tree(tmp_path / "src", {"film.mkv": 8 * _MIB, "Subs/fr.srt": 1000})
     total = 8 * _MIB + 1000
@@ -375,7 +379,11 @@ def test_a_copy_that_only_moves_on_is_reported_at_a_bounded_rate(
 
 @pytest.mark.usefixtures("needs_rsync")
 def test_a_board_that_fails_costs_the_copy_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every report refused, the clear too: the medium is copied whole, and no event speaks of a report not kept."""
+    """Every report refused, the clear too: the medium is copied whole, and no event speaks of a report not kept.
+
+    Design: docs/reference/pipeline-internals.md#the-progress-of-a-copy
+    Contract: A report that cannot be kept never costs the copy.
+    """
 
     class _Broken(_Board):
         def write(self, progress: FilingProgress) -> None:
@@ -448,7 +456,11 @@ def _command(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], object]]:
 
 
 def test_a_copy_nobody_follows_runs_the_command_it_always_did(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No board: rsync is asked for nothing more, and its output is captured as before."""
+    """No board: rsync is asked for nothing more, and its output is captured as before.
+
+    Design: docs/reference/pipeline-internals.md#the-progress-of-a-copy
+    Contract: A copy nobody follows runs the same command.
+    """
     seen = _command(monkeypatch)
     source = _tree(tmp_path / "src", {"film.mkv": 10})
 
