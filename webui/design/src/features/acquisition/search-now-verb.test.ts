@@ -56,7 +56,7 @@ async function search(): Promise<void> {
   await vi.advanceTimersByTimeAsync(20);
 }
 
-describe("« chercher maintenant »", () => {
+describe("« chercher maintenant »", () => {
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
@@ -102,9 +102,9 @@ describe("« chercher maintenant »", () => {
   // paused follow, or one holding no open ask, and the idle pass told nobody.
   it.each([
     // french-ok: the rendered words
-    ["follow.paused", "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher."],
+    ["follow.paused", "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher."],
     // french-ok: the rendered words
-    ["acquisition.nothing_sought", "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée."],
+    ["acquisition.nothing_sought", "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée."],
   ])("says why the server refused the search: %s", async (code, words) => {
     refusal = { status: 409, title: "no", code };
     await search();
@@ -118,7 +118,7 @@ describe("« chercher maintenant »", () => {
   });
 });
 
-describe("« Compléter → Acquisitions » (row 836, L1)", () => {
+describe("« Compléter → Acquisitions » (row 836, L1)", () => {
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
@@ -132,7 +132,7 @@ describe("« Compléter → Acquisitions » (row 836, L1)", () => {
     answer = { queued: true, runUid: "run-2" };
   });
 
-  it("searches a followed series as « Chercher maintenant » does, and says what the server answered", async () => {
+  it("searches a followed series as « Chercher maintenant » does, and says what the server answered", async () => {
     verbs.get("complete")?.("Lucky", { dataset: { followKey: "tvdb:1" } });
     await vi.advanceTimersByTimeAsync(20);
     expect(sent).toEqual(["POST /api/v1/acquisition/followed/tvdb%3A1/search"]);
@@ -157,7 +157,7 @@ describe("« Compléter → Acquisitions » (row 836, L1)", () => {
 });
 
 describe("the words of a series nobody follows (row 836, L1)", () => {
-  it("name the panel's own « Suivre », read from the catalogue", () => {
+  it("name the panel's own « Suivre », read from the catalogue", () => {
     const said = i18next.t("verbs.acquisition.completionUnfollowed", { title: "Lucky", follow: i18next.t("panels.follow.offerFollow") });
     expect(said).toContain(i18next.t("panels.follow.offerFollow"));
     expect(said).not.toContain("{{");

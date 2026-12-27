@@ -30,7 +30,8 @@ class SettingModel(ContractModel):
         integer: Whether it takes whole numbers only; left out when it does not.
         required: Whether it cannot be emptied; left out when it can.
         absolute: Whether its path must be absolute; left out when it need not.
-        choices: The only values its items may take; left out when any value is taken.
+        choices: The only values it, or each item of a list, may take; left out when any value is taken.
+        fallback: The schedule that applies when it is emptied; left out for every other setting.
         written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.
     """
 
@@ -47,6 +48,7 @@ class SettingModel(ContractModel):
     required: bool = False
     absolute: bool = False
     choices: list[str] = []
+    fallback: str = ""
     written: bool = True
 
     @classmethod
@@ -67,22 +69,12 @@ class SettingModel(ContractModel):
             "raw": setting.raw,
             "written": setting.written,
         }
-        if setting.precision is not None:
-            fields["precision"] = setting.precision
-        if setting.minimum is not None:
-            fields["minimum"] = setting.minimum
-        if setting.maximum is not None:
-            fields["maximum"] = setting.maximum
-        if setting.exclusive_minimum is not None:
-            fields["exclusive_minimum"] = setting.exclusive_minimum
-        if setting.exclusive_maximum is not None:
-            fields["exclusive_maximum"] = setting.exclusive_maximum
-        if setting.whole:
-            fields["integer"] = True
-        if setting.required:
-            fields["required"] = True
-        if setting.absolute:
-            fields["absolute"] = True
+        for name in ("precision", "minimum", "maximum", "exclusive_minimum", "exclusive_maximum", "fallback"):
+            if (stated := getattr(setting, name)) is not None:
+                fields[name] = stated
+        for name, holds in (("integer", setting.whole), ("required", setting.required), ("absolute", setting.absolute)):
+            if holds:
+                fields[name] = True
         if setting.choices is not None:
             fields["choices"] = list(setting.choices)
         return cls(**fields)

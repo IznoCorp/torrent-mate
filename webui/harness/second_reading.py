@@ -65,7 +65,7 @@ SHEET_CATALOGUE = """() => {
   const screen = document.querySelector('[data-part="screen"][data-open]');
   return {
     line: screen?.querySelector('[data-line="catalogue"]')?.textContent.trim() ?? null,
-    seasons: [...(screen?.querySelectorAll('[data-part="season"]') ?? [])].map(one => one.innerText.replace(/\\s+/g, ' ').trim()),
+    seasons: [...(screen?.querySelectorAll('[data-part="season"]') ?? [])].map(one => one.innerText.replace(/[ \\n\\t]+/g, ' ').trim()),
   };
 }"""
 # The pause action of every follow's row: its words, and whether the row stands under « En pause ».

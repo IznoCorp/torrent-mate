@@ -75,35 +75,52 @@ describe("the delete confirmation's figures", () => {
   it("states the size and the side files the server measured, not a multiple of the count", async () => {
     answers["tmdb:653"] = {
       videos: [{ name: "Nosferatu.mkv", sizeBytes: 9_523_537_062 }],
-      sideFiles: 5,
+      trailerFiles: 0, trailerBytes: 0, sideFiles: 5,
       sideBytes: 12_345_678,
       unread: 0,
     };
     await openDeleteDialog([NOSFERATU]);
     expect(valueOf(say("videoFiles"))).toContain("8,9 Gio");
     expect(valueOf(say("videoFiles"))).not.toContain("0,4");
-    expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 5 }));
+    expect(valueOf(say("metadata"))).toBe("5 fichiers · 12 Mio"); // french-ok: the rendered figure
+  });
+
+  // The preprod reading of 2026-12-27: « 5 fichiers » hid a trailer of 160 Mio, and no figure said the whole.
+  it("names the trailer, gives every group its size, and says what they weigh together", async () => {
+    answers["tmdb:653"] = {
+      videos: [{ name: "Nosferatu.mkv", sizeBytes: 2 * 1024 ** 3 }],
+      trailerFiles: 1, trailerBytes: 1024 ** 3, sideFiles: 4, sideBytes: 1024 ** 3, unread: 0,
+    };
+    await openDeleteDialog([NOSFERATU]);
+    expect(valueOf("Bande-annonce")).toBe("1 fichier · 1,0 Gio"); // french-ok: the rendered row
+    expect(valueOf(say("metadata"))).toBe("4 fichiers · 1,0 Gio"); // french-ok: the rendered row
+    expect(valueOf("Total supprimé des disques")).toBe("4,0 Gio"); // french-ok: the rendered row
+  });
+
+  it("draws no trailer where there is none", async () => {
+    answers["tmdb:653"] = { videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 1, sideBytes: 1, unread: 0 };
+    await openDeleteDialog([NOSFERATU]);
+    expect(JSON.stringify(opened[0].body)).not.toContain(say("trailer"));
   });
 
   it("states one side file in the singular", async () => {
-    answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 100 }], sideFiles: 1, sideBytes: 1, unread: 0 };
+    answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 100 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 1, sideBytes: 1, unread: 0 };
     await openDeleteDialog([NOSFERATU]);
-    expect(valueOf(say("metadata"))).toMatch(/^1 \S+$/);
-    expect(valueOf(say("metadata"))).not.toMatch(/s$/);
+    expect(valueOf(say("metadata"))).toMatch(/^1 fichier · /);
   });
 
   it("adds the media of a selection together", async () => {
-    answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 9_000_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
-    answers["tmdb:53565"] = { videos: [{ name: "W.mkv", sizeBytes: 336_000_000 }], sideFiles: 5, sideBytes: 1, unread: 0 };
+    answers["tmdb:653"] = { videos: [{ name: "N.mkv", sizeBytes: 9_000_000_000 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 5, sideBytes: 1, unread: 0 };
+    answers["tmdb:53565"] = { videos: [{ name: "W.mkv", sizeBytes: 336_000_000 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 5, sideBytes: 1, unread: 0 };
     await openDeleteDialog([NOSFERATU, WILLIE]);
     expect(valueOf(say("videoFiles"))).toContain("8,7 Gio");
-    expect(valueOf(say("metadata"))).toBe(i18next.t("verbs.library.delete.metadataValue", { count: 10 }));
+    expect(valueOf(say("metadata"))).toMatch(/^10 fichiers · /);
   });
 
   it("counts an episode a video each", async () => {
     answers["tmdb:653"] = {
       videos: [{ name: "a.mkv", sizeBytes: 100 }, { name: "b.mkv", sizeBytes: 100 }, { name: "c.mkv", sizeBytes: 100 }],
-      sideFiles: 0,
+      trailerFiles: 0, trailerBytes: 0, sideFiles: 0,
       sideBytes: 0,
       unread: 0,
     };
@@ -112,7 +129,7 @@ describe("the delete confirmation's figures", () => {
   });
 
   it("says unread — no figure — when a folder could not be measured", async () => {
-    answers["tmdb:653"] = { videos: [], sideFiles: 0, sideBytes: 0, unread: 1 };
+    answers["tmdb:653"] = { videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 1 };
     await openDeleteDialog([NOSFERATU]);
     expect(valueOf(say("videoFiles"))).toBe(say("unread"));
     expect(valueOf(say("metadata"))).toBe(say("unread"));
@@ -131,7 +148,7 @@ describe("the delete confirmation's figures", () => {
       return Object.fromEntries((first?.type === "manifest" ? first.entries : []).map((entry) => [entry.text, entry.value ?? ""]));
     }
 
-    const WHOLE = { videos: [{ name: "N.mkv", sizeBytes: 9 }, { name: "M.mkv", sizeBytes: 9 }], sideFiles: 1, sideBytes: 1, unread: 0 };
+    const WHOLE = { videos: [{ name: "N.mkv", sizeBytes: 9 }, { name: "M.mkv", sizeBytes: 9 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 1, sideBytes: 1, unread: 0 };
 
     it("counts the files of a medium measured whole", async () => {
       answers["tmdb:653"] = WHOLE;

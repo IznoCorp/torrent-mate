@@ -70,7 +70,7 @@ ROWS = f"""(scope) => {{
     if (!node) return null;
     const box = node.getBoundingClientRect();
     return {{
-      text: node.textContent.replace(/\\s+/g, ' ').trim(),
+      text: node.textContent.replace(/[ \\n\\t]+/g, ' ').trim(),
       shown: box.width > 0 && box.height > 0,
       muted: getComputedStyle(node).color === muted,
       presses: node.querySelectorAll('button, a, [role="button"]').length,
@@ -79,7 +79,7 @@ ROWS = f"""(scope) => {{
   }};
   return [...(root?.querySelectorAll('[data-part="season"]') ?? [])].map((season) => {{
     const summary = season.querySelector('summary');
-    const text = (summary?.textContent ?? '').replace(/\\s+/g, ' ').trim();
+    const text = (summary?.textContent ?? '').replace(/[ \\n\\t]+/g, ' ').trim();
     return {{
       number: Number((text.match(/(\\d+)/) ?? [])[1]),
       fraction: (summary?.querySelector('.sfr')?.textContent ?? '').trim(),
@@ -96,12 +96,12 @@ FACTS = f"""() => {{
   const root = ({ROOT})('screen');
   return [...(root?.querySelectorAll('[data-part="key-value"]') ?? [])].map((row) => {{
     const cells = row.querySelectorAll(':scope > span');
-    return [cells[0]?.textContent.trim() ?? '', (cells[1]?.textContent ?? '').replace(/\\s+/g, ' ').trim()];
+    return [cells[0]?.textContent.trim() ?? '', (cells[1]?.textContent ?? '').replace(/[ \\n\\t]+/g, ' ').trim()];
   }});
 }}"""
 
 # The panel's text, its notes and its meta line.
-PANEL_TEXT = f"""() => (({ROOT})('panel')?.textContent ?? '').replace(/\\s+/g, ' ').trim()"""
+PANEL_TEXT = f"""() => (({ROOT})('panel')?.textContent ?? '').replace(/[ \\n\\t]+/g, ' ').trim()"""
 
 
 def said(template, count):

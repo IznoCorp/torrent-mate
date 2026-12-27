@@ -46,8 +46,8 @@ describe("MediaScreen in its error phase", () => {
         createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null }),
       ),
     );
-    const text = html.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+    const text = html.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ");
     expect(text).toContain(fr.refusals.library.unavailable);
-    expect(text).not.toContain(fr.surfaces.error.body.replace(/\s+/g, " ").trim());
+    expect(text).not.toContain(fr.surfaces.error.body.replace(/[ \n]+/g, " ").trim());
   });
 });

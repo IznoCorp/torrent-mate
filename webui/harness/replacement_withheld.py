@@ -72,7 +72,7 @@ SHEET = """() => {
   };
 }"""
 REASONS = """() => [...document.querySelectorAll('#view [data-part="card/reason"]')].map(node => ({
-  text: node.textContent.trim(), card: node.closest('[data-part="card"]')?.textContent.replace(/\\s+/g, ' ').trim() ?? ''}))"""
+  text: node.textContent.trim(), card: node.closest('[data-part="card"]')?.textContent.replace(/[ \\n\\t]+/g, ' ').trim() ?? ''}))"""
 
 
 async def go(page, journal, state):

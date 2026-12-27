@@ -76,6 +76,9 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
  * @returns The sentence.
  */
 function opWords(row: DeletionJournal["rows"][number]): string {
+  // A DELETION SAYS WHAT WAS DELETED: « supprimé » under a film's file name read as the film lost, when only its
+  // download had gone with its torrent (preprod reading, 2026-12-27).
+  if (row.op === "delete" && row.removed) return i18next.t(`screens.maintenance.removed.${row.removed}`);
   const said = i18next.t(`screens.maintenance.op.${row.op}`);
   if (row.op !== "metadata-refresh") return said;
   const what = (row.rewritten ?? []).map((kind) => i18next.t(`screens.maintenance.rewritten.kind.${kind}`));

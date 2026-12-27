@@ -63,7 +63,7 @@ DELETE = '[data-part="sheet/action"][data-del]'
 
 
 def size_word(bytes_):
-    """Writes a byte count as the interface does, in binary gigabytes (« Gio », on 1024).
+    """Writes a byte count as the interface does, in binary gigabytes or, under one, megabytes (on 1024).
 
     Args:
         bytes_: The byte count.
@@ -71,7 +71,8 @@ def size_word(bytes_):
     Returns:
         The figure and its unit, with a decimal comma.
     """
-    return f"{bytes_ / 1024**3:.1f}".replace(".", ",") + f" {WORDS['screens']['torrents']['units']['gib']}"
+    unit, step = ("gib", 1024**3) if bytes_ >= 1024**3 else ("mib", 1024**2)
+    return f"{bytes_ / step:.1f}".replace(".", ",") + f" {WORDS['screens']['torrents']['units'][unit]}"
 
 
 async def read_sheet(page, errors, journal, where):
@@ -121,11 +122,13 @@ async def read_delete(page, journal, where):
     """
     await page.click(DELETE)
     await page.wait_for_timeout(ACTED)
-    text = " ".join((await page.inner_text(DIALOG)).split())
+    # Its no-break spaces are the catalogue's own: only the line ends are folded.
+    text = (await page.inner_text(DIALOG)).replace("\n", " ")
     verb = WORDS["verbs"]["library"]["delete"]
     figures = verb["videoFilesValue"].replace("{{files}}", "1").replace("{{size}}", size_word(FILES["movie"]["videoBytes"]))
-    sides = verb["metadataValue"].replace("{{count}}", str(FILES["movie"]["sideFiles"]))
-    invented = verb["metadataValue"].replace("{{count}}", "3")
+    weight = verb["metadataValue"].replace("{{size}}", size_word(FILES["movie"]["sideBytes"]))
+    sides = weight.replace("{{count}}", str(FILES["movie"]["sideFiles"]))
+    invented = weight.replace("{{count}}", "3")
 
     journal.check(f"{where}: the confirmation states the size the read measured", figures in text, figures)
     journal.check(f"{where}: the confirmation states the side files the read counted", sides in text, sides)

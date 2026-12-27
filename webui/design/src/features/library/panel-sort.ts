@@ -5,9 +5,9 @@
 // the only one of the ten producers in that shape, and moving it is what gives
 // it a name.
 //
-// NO ADDRESS, and that is not an omission: the panel's own note says the sort
-// « is a preference, not a location: it stays on this device and does not enter
-// the URL ». D1's third tier — Back still closes it, it simply has no URL.
+// NO ADDRESS, and that is not an omission: the sort is a preference, not a
+// location, kept on this device, as the panel's own note says. D1's third tier
+// — Back still closes it, it simply has no URL.
 //
 // A PRODUCER IS NOT A HOOK: it is called from the click delegation, and it
 // reads the sort in force from the store, which is where invariant 4 puts

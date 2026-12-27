@@ -68,6 +68,8 @@ const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   /* « COMPTES »' TWO PANELS, an account's and a role's: each by the id the roster serves. */
   roster: servedId("roster"),
   role: servedId("role"),
+  /* A TRACKER by its configured name: that name is its id, the roster serves no other. */
+  tracker: servedId("tracker"),
   setting: {
     /* The feature produces the panel and answers whether it holds the subject. */
     open: (subject) => panel.produce("setting", subject),

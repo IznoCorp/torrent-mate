@@ -214,6 +214,11 @@ describe("the removal's confirmation names the obligations it would end", () => 
   };
   const body = i18next.t("verbs.trackers.remove.obligationBody");
 
+  // « La retirer » could be the obligation or the torrent. The sentence names what is removed.
+  it.each(["obligationBody", "obligationReachedBody"])("names the torrent it removes, never a bare « la » (%s)", (key) => {
+    expect(i18next.t(`verbs.trackers.remove.${key}`)).toMatch(/retirer le torrent maintenant la clôt/i); // french-ok: rendered
+  });
+
   // THE CASES, BEFORE ROW 1005 → AFTER: running named → named; met by the seed time with no
   // `satisfiedAt` named (« en cours », false) → silent; met earlier named → named. Never « libre », and never
   // silent for an obligation the server judges unmet.

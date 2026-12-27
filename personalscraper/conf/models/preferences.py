@@ -1,8 +1,17 @@
 """Library preference models (video, audio, subtitles, encoding rules)."""
 
+from typing import Final
+
 from pydantic import Field, model_validator
 
 from personalscraper.conf.models._base import _StrictModel
+
+#: The video codecs the media reading names (``scraper/mediainfo.py``): what the settings screen offers. A file
+#: naming another still loads; it matches no video.
+VIDEO_CODECS: Final[tuple[str, ...]] = ("hevc", "av1", "h264", "vp9", "vp8", "vc1", "mpeg4", "mpeg2")
+
+#: The resolutions the settings screen offers.
+RESOLUTIONS: Final[tuple[str, ...]] = ("2160p", "1080p", "720p", "480p")
 
 
 class VideoPrefs(_StrictModel):
@@ -17,10 +26,12 @@ class VideoPrefs(_StrictModel):
         max_size_episode_gb: Maximum episode file size in GB.
     """
 
-    preferred_codec: str = Field(default="hevc")
-    fallback_codecs: list[str] = Field(default_factory=lambda: ["av1"])
-    rejected_codecs: list[str] = Field(default_factory=lambda: ["mpeg2", "mpeg4"])
-    preferred_resolution: str = Field(default="1080p")
+    preferred_codec: str = Field(default="hevc", json_schema_extra={"choices": [*VIDEO_CODECS]})
+    fallback_codecs: list[str] = Field(default_factory=lambda: ["av1"], json_schema_extra={"choices": [*VIDEO_CODECS]})
+    rejected_codecs: list[str] = Field(
+        default_factory=lambda: ["mpeg2", "mpeg4"], json_schema_extra={"choices": [*VIDEO_CODECS]}
+    )
+    preferred_resolution: str = Field(default="1080p", json_schema_extra={"choices": [*RESOLUTIONS]})
     max_size_movie_gb: float = Field(default=4.0, gt=0)
     max_size_episode_gb: float = Field(default=2.0, gt=0)
 

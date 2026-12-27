@@ -67,7 +67,7 @@ LANDED = """(before) => {
           kept: screen ? [...screen.querySelectorAll('[data-kept]')].map((card) =>
             card.querySelector('[data-provider-id]')?.dataset.providerId ?? '') : [],
           manual: screen?.querySelector('[data-manual]')?.dataset.manual ?? null,
-          text: screen?.textContent.replace(/\\s+/g, ' ') ?? '',
+          text: screen?.textContent.replace(/[ \\n\\t]+/g, ' ') ?? '',
           toast: document.querySelector('#toastmsg')?.textContent.trim() ?? '',
           calls};
 }"""

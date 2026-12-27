@@ -55,7 +55,7 @@ async def main():
             await pg.click(step); await pg.wait_for_timeout(420)
         r = await pg.evaluate("""()=>{
           const v=document.querySelector('#view');
-          return {content: v.textContent.replace(/\\s+/g,' ').trim().length,
+          return {content: v.textContent.replace(/[ \\n\\t]+/g,' ').trim().length,
                   nodes: v.querySelectorAll('*').length,
                   // The shapes a view can be MADE of: a card, a gallery tile,
                   // a key/value row, a fact row. `flux/row` joined the list when

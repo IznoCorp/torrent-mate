@@ -12,9 +12,16 @@ import { breakableMarkup } from "./breakable";
 import { CardTitle } from "./card";
 import { cardMarkup } from "./card-markup";
 import { selectionRowMarkup } from "./rows";
+import { optionKind } from "./variants";
 
 const RELEASE = "Show.Name.S01E01.1080p.WEB-FW";
 const BROKEN = "Show.<wbr>Name.<wbr>S01E01.<wbr>1080p.<wbr>WEB-<wbr>FW";
+
+// The release a cross-seed copy came from ran off a phone's edge, its last letters out of reach (preprod reading,
+// 2026-12-27).
+describe("the line that names a release on a sheet", () => {
+  it("breaks inside a name that holds no space", () => expect(optionKind()).toContain("[overflow-wrap:anywhere]"));
+});
 
 describe("a release-name card title", () => {
   it("breaks after each separator in the string card", () => {

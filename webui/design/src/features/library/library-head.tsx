@@ -19,7 +19,7 @@ import { filterZone, pillBar, pillScroll, searchClear, searchField, searchInput,
 import { Tabs } from "../../ui/tabs";
 import { PillSelect } from "../../ui/pill-select";
 import { categoryCount } from "./category-filter";
-import { SORT_KEYS, sortWays } from "./sorting";
+import { listingOrder, SORT_KEYS, sortWays } from "./sorting";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 
 // The three lenses, in the order the tab bar draws them.
@@ -80,12 +80,8 @@ function FilterPill({ category, count }: { category: LibraryCategory | undefined
  */
 function RecentFilterPill({ category }: { category: LibraryCategory | undefined }): ReactElement {
   const state = useUiState();
-  const recent = useLibraryListing(
-    String(state.q ?? ""),
-    "",
-    String(state.sortKey ?? ""),
-    Boolean(state.sortReversed),
-  );
+  const order = listingOrder(state);
+  const recent = useLibraryListing(String(state.q ?? ""), "", order.sort, order.reversed);
   // NO COUNT BEFORE THE LENS IS READ: a zero there says the library holds nothing.
   const rows = recent.data?.pages.flatMap((page) => page.items);
   return <FilterPill category={category} count={category && rows && categoryCount(category, "rec", [], rows, String(state.q ?? ""))} />;

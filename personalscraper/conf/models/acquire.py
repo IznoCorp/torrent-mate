@@ -118,10 +118,11 @@ class BandwidthConfig(_StrictModel):
             ``None`` = leave the current qBittorrent setting alone.
     """
 
-    per_torrent_down: int | None = None
-    per_torrent_up: int | None = None
-    global_down: int | None = None
-    global_up: int | None = None
+    # The floor is the field's own, so the settings screen refuses 0 and a negative where they are typed.
+    per_torrent_down: int | None = Field(default=None, gt=0)
+    per_torrent_up: int | None = Field(default=None, gt=0)
+    global_down: int | None = Field(default=None, gt=0)
+    global_up: int | None = Field(default=None, gt=0)
 
     @field_validator(
         "per_torrent_down",
@@ -145,31 +146,6 @@ class BandwidthConfig(_StrictModel):
         """
         if isinstance(v, str):
             return ByteSize.parse(v).bytes
-        return v
-
-    @field_validator("per_torrent_down", "per_torrent_up", "global_down", "global_up")
-    @classmethod
-    def _reject_zero(cls, v: int | None) -> int | None:
-        """Reject zero and negative values.
-
-        Zero is NOT the unlimited sentinel — unlimited is expressed by omitting
-        the key (D2).  The qBittorrent wire value 0 is produced only by the
-        mapper, never written by the operator.
-
-        Args:
-            v: The value after coercion.
-
-        Returns:
-            The value unchanged if valid.
-
-        Raises:
-            ValueError: If the value is ``<= 0``.
-        """
-        if v is not None and v <= 0:
-            raise ValueError(
-                f"Bandwidth cap must be > 0 (None = no cap); got {v}. "
-                "Use None or omit the key to leave the client setting untouched."
-            )
         return v
 
 

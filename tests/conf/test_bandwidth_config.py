@@ -69,12 +69,12 @@ class TestZeroRejection:
 
     def test_zero_rejected(self) -> None:
         """Zero is rejected — it is NOT the unlimited sentinel."""
-        with pytest.raises(ValidationError, match="must be > 0"):
+        with pytest.raises(ValidationError, match="greater than 0"):
             BandwidthConfig(per_torrent_down=0)
 
     def test_negative_rejected(self) -> None:
         """Negative values are rejected."""
-        with pytest.raises(ValidationError, match="must be > 0"):
+        with pytest.raises(ValidationError, match="greater than 0"):
             BandwidthConfig(per_torrent_down=-1)
 
     def test_garbage_string_rejected(self) -> None:

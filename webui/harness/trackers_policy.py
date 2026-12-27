@@ -108,7 +108,7 @@ OPEN = """(name) => {
   return {
     open: !!mine,
     rows: mine ? [...sheet.querySelectorAll('[data-part="sheet/action"][data-setting]')]
-      .map(row => ({setting: row.dataset.setting, text: row.textContent.replace(/\\s+/g, ' ').trim()})) : [],
+      .map(row => ({setting: row.dataset.setting, text: row.textContent.replace(/[ \\n\\t]+/g, ' ').trim()})) : [],
     guidance: notes.includes(GUIDANCE) ? GUIDANCE : null,
     unset: notes.includes(UNSET) ? UNSET : null,
     see: mine && [...sheet.querySelectorAll('[data-part="sheet/action"]')].some(action => action.textContent.trim() === SEE),
@@ -142,7 +142,7 @@ CATALOGUE = """(id) => {
 }"""
 # The value lines of the setting's panel, label and value.
 LINES = """() => [...document.querySelectorAll('#sheetin [data-part="key-value"]')]
-  .map((line) => line.textContent.replace(/\\s+/g, ' ').trim())"""
+  .map((line) => line.textContent.replace(/[ \\n\\t]+/g, ' ').trim())"""
 
 
 async def tapped(page, selector):

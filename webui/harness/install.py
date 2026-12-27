@@ -60,7 +60,7 @@ BANNER = """() => {
     button: !document.querySelector('#installgo').hidden,
     steps: !document.querySelector('#installsteps').hidden,
     sub: !document.querySelector('#installsub').hidden,
-    text: (b.textContent || '').replace(/\\s+/g, ' ').trim(),
+    text: (b.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim(),
   };
 }"""
 

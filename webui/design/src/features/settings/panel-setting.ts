@@ -22,8 +22,7 @@ import { restartService } from "./restart";
 import { saveEdits } from "./save-edits";
 import type { Secret, Setting, SettingsTopic } from "./types";
 import { panel, toast, redraw, icons } from "../../lib/shell-doors";
-import { settingLabels, settingNote } from "./labels";
-import { settingInWords } from "../../lib/setting-words";
+import { settingLabels, settingNote, settingSaid } from "./labels";
 import { followHeldSave, saveWaitsWith } from "./held-save";
 import { addListItem, fileDraft, sameValue } from "./pending-edits";
 import { SETTINGS_STATE, fileName } from "./state";
@@ -44,6 +43,9 @@ import { fileTypedText } from "./typed-commit";
 // `<input>`. Kept as the set of what IS typed rather than as the set of what is
 // not, so a kind added to the schema has to be named before it gains a control.
 const TYPED_FIELDS = new Set(["text", "path", "number", "duration", "schedule"]);
+
+// The ranking's criteria, edited on a screen of their own (`ranking-screen.tsx`).
+const RANKING_CRITERIA = "ranking.criteria";
 
 /**
  * Finds one setting among those the layer answered.
@@ -100,7 +102,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   const shown = valueShown(setting, pending);
   const changed = pending.has(identifier);
   // THE WHOLE LIST, as the field just above names it: « x265, x264, av1 +1 » under four listed members was a cut.
-  const words = (value: unknown): string => settingInWords(setting.type, value, setting.precision, true);
+  const words = (value: unknown): string => settingSaid(setting, value, true);
   const note = settingNote(setting.key);
   // DOIT-2: an enabled provider that lacks its key says it cannot run, here as on the row.
   const lacks = missingKeyOf(
@@ -111,6 +113,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   );
   // THE MASTER AND THE LOCAL OVERRIDE are no file a save writes: no field is offered.
   const byHand = !savedFile(setting.file);
+  const ranking = setting.key === RANKING_CRITERIA;
   return {
     address: "setting:" + identifier,
     title: settingLabels.label(setting),
@@ -125,15 +128,19 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
         spacedAbove: changed || note !== undefined,
       },
       byHand ? { type: "note", text: translate("panels.setting.notSavedHere", { file: fileName(setting.file) }), spacedAbove: true } : null,
-      // THE NAMES A LIST CAN HOLD, said before one is typed: the catalogue serves them, and another is refused.
-      setting.choices === undefined || readOnly || byHand ? null : {
+      // THE NAMES A LIST CAN HOLD, said before one is typed: the catalogue serves them, and another is refused. A
+      // text chooses among them in its field.
+      setting.choices === undefined || setting.type !== "list" || readOnly || byHand ? null : {
         type: "note",
         text: setting.choices.length === 0
           ? translate("panels.setting.noChoices")
           : translate("panels.setting.choices", { names: setting.choices.join(", ") }),
         spacedAbove: true,
       },
-      readOnly || byHand ? null : { type: "field", setting },
+      // THE CRITERIA HAVE A SCREEN that names and weighs them: the panel sends there, never to the file, whose raw
+      // code it drew (preprod reading, 2026-12-27).
+      ranking ? { type: "note", text: translate("panels.setting.rankingElsewhere"), spacedAbove: true } : null,
+      readOnly || byHand || ranking ? null : { type: "field", setting },
       {
         type: "faits",
         // A read-only instance draws no field, and with no note the chip is just above and carries no
@@ -168,7 +175,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
       {
         type: "actions",
         actions: [
-          readOnly
+          ranking ? { text: translate("screens.ranking.title"), icone: icons.right, ton: "primary", target: { "ranking-editor": "" } } : null,
+          readOnly && !ranking
             ? {
                 text: translate("panels.setting.readOnly"),
                 icone: icons.x,
@@ -305,7 +313,7 @@ function commitEdit(identifier: string): void {
     closeOntoSaveBar();
     return;
   }
-  const field = document.querySelector<HTMLInputElement>(
+  const field = document.querySelector<HTMLInputElement | HTMLSelectElement>(
     `#sheetin [data-part="field/input"][data-field="${CSS.escape(identifier)}"]`);
   // NO FIELD HOLDS A TEXT: a switch or a list, changed in this panel or already waiting.
   if (field === null) {

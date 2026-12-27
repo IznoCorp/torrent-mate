@@ -63,13 +63,13 @@ ROWS = """(scope) => {
     const line = season.querySelector('[data-part="season/off-catalogue"]');
     const box = line?.getBoundingClientRect();
     const head = fraction?.getBoundingClientRect();
-    const text = (summary?.textContent ?? '').replace(/\\s+/g, ' ').trim();
+    const text = (summary?.textContent ?? '').replace(/[ \\n\\t]+/g, ' ').trim();
     return {
       number: Number((text.match(/(\\d+)/) ?? [])[1]),
       fraction: (fraction?.textContent ?? '').trim(),
       open: season.open,
       line: line ? {
-        text: line.textContent.replace(/\\s+/g, ' ').trim(),
+        text: line.textContent.replace(/[ \\n\\t]+/g, ' ').trim(),
         shown: box.width > 0 && box.height > 0,
         under: head ? box.top >= head.bottom - 1 : false,
         muted: getComputedStyle(line).color === muted,

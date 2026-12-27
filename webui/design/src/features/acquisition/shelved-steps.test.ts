@@ -180,7 +180,7 @@ function sheetLines(metadata: State, posters: State, withReason = true): { c: st
   return facts?.lignes ?? [];
 }
 
-describe("the journey sheet under « rangé dans la médiathèque »", () => {
+describe("the journey sheet under « rangé dans la médiathèque »", () => {
   it("draws the operator's four lines right under it, in his words", async () => {
     await i18next.changeLanguage("fr");
     const names = sheetLines("done", "done").map((line) => line.c);
@@ -196,7 +196,7 @@ describe("the journey sheet under « rangé dans la médiathèque »", () => {
 
   it("names a failed poster fetch, with its cause", () => {
     const line = sheetLines("done", "blocked").find((candidate) => candidate.c === "· métadonnées écrites"); // french-ok: the rendered words
-    expect(line?.v).toBe("en échec — affiches : fournisseur injoignable"); // french-ok: the rendered words
+    expect(line?.v).toBe("en échec — affiches : fournisseur injoignable"); // french-ok: the rendered words
   });
 
   it("names a failed part with no reason, and no cause after it", () => {
@@ -206,6 +206,6 @@ describe("the journey sheet under « rangé dans la médiathèque »", () => {
 
   it("names both parts when both failed", () => {
     const line = sheetLines("blocked", "blocked").find((candidate) => candidate.c === "· métadonnées écrites"); // french-ok: the rendered words
-    expect(line?.v).toBe("en échec — métadonnées et affiches : fournisseur injoignable"); // french-ok: the rendered words
+    expect(line?.v).toBe("en échec — métadonnées et affiches : fournisseur injoignable"); // french-ok: the rendered words
   });
 });

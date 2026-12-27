@@ -57,11 +57,11 @@ CARD = """(title) => {
     releases: foot?.getAttribute('data-releases') ?? null,
     profile: foot?.getAttribute('data-profile') ?? null,
     resolution: foot?.getAttribute('data-resolution') ?? null,
-    text: card.textContent.replace(/\\s+/g, ' ').trim(),
+    text: card.textContent.replace(/[ \\n\\t]+/g, ' ').trim(),
   };
 }"""
 HEADER = "()=>document.querySelector('#view [data-part=\"cadence\"]')?.textContent.trim() ?? null"
-EVERY_CARD = "()=>[...document.querySelectorAll('#view [data-part=\"card\"]')].map(c=>c.textContent.replace(/\\s+/g,' '))"
+EVERY_CARD = "()=>[...document.querySelectorAll('#view [data-part=\"card\"]')].map(c=>c.textContent.replace(/[ \\n\\t]+/g,' '))"
 
 
 async def read_todo(page, journal, width):
@@ -134,7 +134,7 @@ async def read_header_with_a_fire(page, journal, width):
     """Holds the header where a next search is scheduled: the hours, never « arrêtée »."""
     header = await page.evaluate(HEADER) or ""
     journal.check(f"{width}: with a next search scheduled, the header says the hours",
-                  header.startswith("Recherche automatique :") and SCREENS["acquisition"]["cadenceStopped"] not in header, header)
+                  header.startswith("Recherche automatique :") and SCREENS["acquisition"]["cadenceStopped"] not in header, header)
 
 
 async def main():

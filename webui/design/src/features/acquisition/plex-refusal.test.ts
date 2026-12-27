@@ -32,17 +32,17 @@ async function refusedCorrection(match: unknown, failure: object): Promise<strin
 
 const NOTHING_FOUND = { title: HELD, found: false, ids: null };
 const ANOTHER_ITEM = { title: "Star Trek: Discovery", found: true, ids: { tvdb: 328711 } };
-const GENERIC = "Le serveur a refusé : l'action n'a pas été faite."; // french-ok: the rendered copy the test asserts, fr.json's words
+const GENERIC = "Le serveur a refusé : l'action n'a pas été faite."; // french-ok: the rendered copy the test asserts, fr.json's words
 
 beforeEach(async () => {
   world.said = [];
   await i18next.changeLanguage("fr");
 });
 
-describe("a refused « Corriger »", () => {
+describe("a refused « Corriger »", () => {
   it("on a folder Plex shows no item for, with no code, says the refusal and asserts no cause", async () => {
     expect(await refusedCorrection(NOTHING_FOUND, { status: 409 }))
-      .toEqual(["La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi."]); // french-ok: the rendered copy the test asserts, fr.json's words
+      .toEqual(["La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi."]); // french-ok: the rendered copy the test asserts, fr.json's words
   });
 
   it("keeps a code's own words, on that folder too", async () => {
@@ -71,31 +71,31 @@ async function refusedConfirmation(match: unknown, failure: object): Promise<str
 const WORDS_BY_CODE = [
   ["plex_correction.no_match",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
+    "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
     "The correction was not made: Plex shows no item for this folder."],
   ["plex_correction.plex_unreachable",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
+    "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
     "The correction was not made: Plex is not answering. Try again later."],
   ["plex_correction.identity_not_held",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
+    "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
     "The correction was not made: the choice sent is not the identity held for this title."],
   ["plex_correction.ambiguous",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
+    "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
     "The correction was not made: Plex offers several matches for this identity, and none is picked for you."],
   ["plex_correction.no_candidate",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : Plex ne propose aucun match pour cette identité.",
+    "La correction n'a pas été faite : Plex ne propose aucun match pour cette identité.",
     "The correction was not made: Plex offers no match for this identity."],
   ["plex_correction.match_refused",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : Plex a refusé le nouveau match.",
+    "La correction n'a pas été faite : Plex a refusé le nouveau match.",
     "The correction was not made: Plex refused the new match."],
 ] as const;
 
-describe("a refused « Corriger » that names its cause", () => {
+describe("a refused « Corriger » that names its cause", () => {
   it.each(WORDS_BY_CODE)("says %s in French", async (code, french) => {
     expect(await refusedCorrection(ANOTHER_ITEM, { status: 409, code })).toEqual([french]);
   });

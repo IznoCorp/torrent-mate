@@ -39,7 +39,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import ensure_library_schema
+from personalscraper.indexer.destructive_journal import DOWNLOAD_DETAIL, AppDestructionJournal, record_destruction
 from personalscraper.lock import dispatch_disk_lock
+from personalscraper.maintenance.disk_cleaner import CleanResult, _clean_media_dir
 
 _GIB = 1024**3
 
@@ -1129,6 +1131,76 @@ def test_an_index_row_of_the_journal_is_titled_by_the_tombstone_of_its_medium(
     rows = _reads(config, store, clock).deletion_journal().rows
 
     assert [(row.title, row.kind) for row in rows] == [("Metropolis", "movie"), (None, None)]
+
+
+def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A download gone with its torrent read as the film gone: each deletion says what it removed, and where."""
+    disk = config.disks[0].path
+    for path, actor, detail in (
+        ("/downloads/complete/Film.2020.1080p-GRP.mkv", "web:account-1", f"{DOWNLOAD_DETAIL}Film.2020.1080p-GRP.mkv"),
+        ("/downloads/complete/Purged", "preprod-purge", None),
+        (str(disk / "films" / "Dr. Some Film (2020)"), "web:account-1", "x"),
+        (str(disk / "films" / "Other (2021)" / "Other.nfo"), "maintenance", "x"),
+        ("index:media_item/9", "repair", None),
+        ("/staging/leftover", "clean", "x"),
+    ):
+        record_destruction(config.app_db_path, op="delete", path=path, actor=actor, detail=detail)
+    record_destruction(config.app_db_path, op="move", path=str(disk / "films" / "A"), actor="maintenance")
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.removed for row in reversed(rows)] == [
+        "download",
+        "download",
+        "library-folder",
+        "library-file",
+        "index",
+        "work",
+        None,
+    ]
+
+
+def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A « .DS_Store » cleaned away read as the loss of a library folder; an emptied folder stays one."""
+    film = config.disks[0].path / "films" / "Dune (2021)"
+    (film / "Extras").mkdir(parents=True)
+    names = (".DS_Store", "Thumbs.db", "._Dune.mkv")
+    for name in names:
+        (film / name).write_bytes(b"x")
+    _clean_media_dir(
+        film,
+        CleanResult(dry_run=False),
+        dry_run=False,
+        clean_actors=True,
+        clean_empty=True,
+        clean_junk=True,
+        clean_release=True,
+        db_path=config.indexer.db_path,
+        journal=AppDestructionJournal(config.app_db_path),
+    )
+    # The words this line carried in an older journal, which the reprise carries as they are.
+    older = "Nettoyage disque — junk file"  # french-ok: the stored words of an older journal
+    record_destruction(config.app_db_path, op="delete", path=film / "desktop.ini", actor="disk-clean", detail=older)
+
+    said = {Path(row.path).name: row.removed for row in _reads(config, store, clock).deletion_journal().rows}
+
+    assert said == {**dict.fromkeys((*names, "desktop.ini"), "library-file"), "Extras": "library-folder"}
+
+
+def test_what_an_interrupted_filing_left_is_working_matter_even_on_a_disk(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """The stage of a stopped filing sits on the library's disk: sweeping it loses no folder of the library."""
+    stage = config.disks[0].path / ".tmp_dispatch_5_films_Dune (2021)"
+    record_destruction(
+        config.app_db_path, op="delete", path=stage, actor="crash-recovery", detail="orphan tmp_dispatch swept"
+    )
+
+    (row,) = _reads(config, store, clock).deletion_journal().rows
+
+    assert row.removed == "work"
 
 
 def _file(config: Config, release: int, folder: int, name: str, *, deleted_at: int | None = None) -> None:

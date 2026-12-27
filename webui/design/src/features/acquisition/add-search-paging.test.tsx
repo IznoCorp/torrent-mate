@@ -46,7 +46,7 @@ async function screenOver(pages: SearchResults[] | null): Promise<string> {
 }
 
 /** The text of a markup, tags gone. */
-const words = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const words = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ");
 
 describe("the typed search", () => {
   beforeEach(() => void vi.useFakeTimers());

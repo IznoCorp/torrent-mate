@@ -36,7 +36,7 @@ async def main():
             await pg.evaluate("(s)=>{window.__store.write({scen: s}); window.__store.touch();}", scen)
             await pg.wait_for_timeout(320)
             r = await pg.evaluate("""()=>{const v=document.querySelector('#view');
-              return {txt:v.textContent.replace(/\\s+/g,' ').trim().length,
+              return {txt:v.textContent.replace(/[ \\n\\t]+/g,' ').trim().length,
                       // The shapes a view can be MADE of. `flux/row` joined the list
                       // when Système stopped being a wall of `key-value`: it is
                       // the same kind of object, so what this counts is

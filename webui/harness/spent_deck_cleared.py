@@ -102,7 +102,7 @@ EMPTY_THE_LIST = """()=>{
   return total;}"""
 
 THE_END = """()=>{
-  const text = (node) => node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+  const text = (node) => node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : '';
   return {mark: text(document.querySelector('#sugitems [data-part="empty-state"]')),
           footer: text(document.querySelector('#sugload')),
           offer: !!document.querySelector('#sugitems [data-sugmore]'),
@@ -112,7 +112,7 @@ THE_END = """()=>{
 # THE PILE'S OWN END MARK — the empty state drawn outside the list — and whether
 # any offer to load is drawn on screen.
 THE_PILE_END = """()=>{
-  const text = (node) => node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+  const text = (node) => node ? (node.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : '';
   const drawn = (node) => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
   const mark = [...document.querySelectorAll('[data-part="empty-state"]')]
     .find((one) => !one.closest('#sugitems') && drawn(one));

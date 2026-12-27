@@ -55,7 +55,8 @@ async def check_at(journal, page, label, name):
         name: The captures' file stem.
     """
     seen = await read_at(page, STATE, READ)
-    words = await page.evaluate(WORDS)
+    # Read with its no-break spaces as ordinary ones, as the notice is.
+    words = {key: word.replace("\xa0", " ") for key, word in (await page.evaluate(WORDS)).items()}
     on_disk = await page.evaluate(ON_DISK)
     notice = (seen["notice"] or "").replace("\xa0", " ")
     journal.check(f"{label}: the notice says the delete was not sent, once, naming the gesture",

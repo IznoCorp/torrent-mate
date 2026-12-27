@@ -40,7 +40,7 @@ const MEDIUM = { provider: "tmdb", providerId: "775" } as const;
 async function mountedSheet() {
   const client = new QueryClient();
   library.installLibraryDelete(client);
-  const asked = vi.fn(async () => ({ videos: [], sideFiles: 0, sideBytes: 0, unread: 0 }));
+  const asked = vi.fn(async () => ({ videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 0 }));
   // A sheet opened afresh releases what a past deletion held, as `useMediaFiles` does on mount.
   releaseFilesRead(mediaFilesQuery(MEDIUM).queryKey);
   const observer = new QueryObserver(client, { ...mediaFilesObserved(MEDIUM, true), queryFn: asked });
@@ -99,7 +99,7 @@ describe("the files read of a medium the deletion left", () => {
     library.installLibraryDelete(client);
     const reads = refs.map((ref) => {
       releaseFilesRead(mediaFilesQuery(ref as never).queryKey);
-      const asked = vi.fn(async () => ({ videos: [], sideFiles: 0, sideBytes: 0, unread: 0 }));
+      const asked = vi.fn(async () => ({ videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 0 }));
       const observer = new QueryObserver(client, { ...mediaFilesObserved(ref as never, true), queryFn: asked });
       return { ref, asked, unsubscribe: observer.subscribe(() => undefined) };
     });
@@ -156,7 +156,7 @@ describe("the files read of a medium the deletion left", () => {
 
   it("is asked again by a sheet opened afresh on its address", async () => {
     const client = new QueryClient();
-    const asked = vi.fn(async () => ({ videos: [], sideFiles: 0, sideBytes: 0, unread: 0 }));
+    const asked = vi.fn(async () => ({ videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 0 }));
     // A deletion of the medium took a hold; the medium came back (or the answer never did).
     const { holdFilesRead } = await import("../../lib/media-files");
     holdFilesRead(mediaFilesQuery(MEDIUM as never).queryKey);

@@ -76,7 +76,7 @@ READ = """() => {
   out['__words'] = ['[data-part="brand/large"]', '[data-part="login/plex-submit"]',
                     '[data-part="login/password-disclosure"]', '[data-part="login/doors"]', '[data-part="login/form"]']
     .map((part) => document.querySelector('[data-part="login"] ' + part).textContent)
-    .join(' ').replace(/\\s+/g, ' ').trim();
+    .join(' ').replace(/[ \\n\\t]+/g, ' ').trim();
   return out;
 }"""
 

@@ -47,21 +47,22 @@ NON_VIDEO_CATEGORY_IDS: Final[frozenset[str]] = frozenset({AUDIOBOOKS})
 folders). The movie/show library + dispatch index skip these during a full scan:
 they are not movies/shows and must never be indexed as ``kind=movie`` rows."""
 
-BUILTIN_CATEGORY_IDS: Final[frozenset[str]] = frozenset(
-    {
-        MOVIES,
-        MOVIES_ANIMATION,
-        MOVIES_DOCUMENTARY,
-        TV_SHOWS,
-        TV_SHOWS_ANIMATION,
-        TV_SHOWS_DOCUMENTARY,
-        ANIME,
-        AUDIOBOOKS,
-        STANDUP,
-        THEATER,
-        TV_PROGRAMS,
-    }
+CATEGORY_IDS_IN_ORDER: Final[tuple[str, ...]] = (
+    MOVIES,
+    MOVIES_ANIMATION,
+    MOVIES_DOCUMENTARY,
+    TV_SHOWS,
+    TV_SHOWS_ANIMATION,
+    TV_SHOWS_DOCUMENTARY,
+    ANIME,
+    TV_PROGRAMS,
+    STANDUP,
+    THEATER,
+    AUDIOBOOKS,
 )
+"""The built-in category IDs, in the order a list offers them."""
+
+BUILTIN_CATEGORY_IDS: Final[frozenset[str]] = frozenset(CATEGORY_IDS_IN_ORDER)
 
 
 def default_label(category_id: str) -> str:

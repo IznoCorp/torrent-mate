@@ -37,7 +37,7 @@ FOLLOWS = """()=>(window.__followActions?.all() || []).map((one) => ({title: one
 ROW_OF = """(title)=>{
   const card = [...document.querySelectorAll('#view [data-part="card"]')].find(
     (one) => (one.querySelector('[data-part="card/title"]')?.textContent || '').trim() === title);
-  return card ? (card.textContent || '').replace(/\\s+/g, ' ').trim() : null;}"""
+  return card ? (card.textContent || '').replace(/[ \\n\\t]+/g, ' ').trim() : null;}"""
 
 # A DESKTOP WINDOW, OUT OF THE FRAME the phone mock-up draws on a wide window (as `desktop_library.py` reads it).
 OUT_OF_FRAME = "try{localStorage.setItem('tm-desktop-switch','out-of-the-frame')}catch(e){}"

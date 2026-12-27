@@ -50,7 +50,7 @@ const SHEET = { seasons: [{ number: 0, episodes: 1, airDate: null }, { number: 1
   { number: 2, episodes: 8, airDate: null }] };
 const SHEET_KEY = mediaSheetQuery("tvdb", TVDB, "show").queryKey;
 
-const KNOWN = "Catalogue connu : 2 saisons · 16 épisodes. Le nombre d'épisodes diffusés n'est pas connu."; // french-ok: the rendered note
+const KNOWN = "Catalogue connu : 2 saisons · 16 épisodes. Le nombre d'épisodes diffusés n'est pas connu."; // french-ok: the rendered note
 const RETIRED = "pas encore été récupéré"; // french-ok: the words the panel must not say
 
 /** The cache as the layer left it: the follow, and the two season reads listing no season. */

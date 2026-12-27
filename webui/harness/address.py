@@ -48,7 +48,7 @@ WEB_MODEL = pathlib.Path(__file__).resolve().parents[2] / "personalscraper/conf/
 READ = """() => ({
   overflow: document.querySelector('#port').scrollWidth - document.querySelector('#port').clientWidth,
   page: state.page,
-  text: document.querySelector('#view').innerText.replace(/\\s+/g, ' ').trim(),
+  text: document.querySelector('#view').innerText.replace(/[ \\n\\t]+/g, ' ').trim(),
   empty: (document.querySelector('#view [data-part="empty-state"] b') || {}).textContent || '',
   exits: [...document.querySelectorAll('#view button')].map((b) => ({
     text: b.textContent.trim(),

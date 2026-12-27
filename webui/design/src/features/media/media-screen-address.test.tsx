@@ -35,7 +35,7 @@ vi.mock("./queries", async (importOriginal) => ({
     seasonsAsked.push(asked);
     return landed({ seasons: [], owned: {}, aired: {} });
   },
-  useMediaFiles: () => landed({ videos: [], sideFiles: 0, sideBytes: 0, unread: 0 }),
+  useMediaFiles: () => landed({ videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 0 }),
   useFollowCompleteness: () => landed(undefined),
 }));
 

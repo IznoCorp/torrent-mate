@@ -44,7 +44,7 @@ beforeEach(() => {
   said.length = 0;
 });
 
-describe("« Vu » on a broken obligation", () => {
+describe("« Vu » on a broken obligation", () => {
   it("says the write is held when the outbox keeps it, never that it is seen (row 850)", async () => {
     const { HELD } = await import("../../lib/query-client");
     held.answer = HELD;
@@ -53,7 +53,7 @@ describe("« Vu » on a broken obligation", () => {
     await new Promise((done) => setTimeout(done, 0));
 
     // french-ok: the rendered toast
-    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]);
+    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]);
   });
 
   it("says the refusal by its code when the server refuses the write", async () => {

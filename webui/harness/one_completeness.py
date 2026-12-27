@@ -29,7 +29,7 @@ READ = """(args) => {
   const root = scope === 'sheet' ? document.querySelector('#sheet[data-open]')
                                  : document.querySelector('[data-part="screen"][data-open][data-key^="mediaSheet:"]');
   const seasons = [...(root?.querySelectorAll('[data-part="season"] summary') ?? [])]
-    .map((summary) => summary.textContent.replace(/\\s+/g, ' ').trim());
+    .map((summary) => summary.textContent.replace(/[ \\n\\t]+/g, ' ').trim());
   // THE READ OF THAT TITLE, whichever follow's key it is held under.
   const answer = follow ? window.__queries.getQueriesData({queryKey: ['/api/v1/acquisition/followed', follow, 'completeness']})
     .map(([, held]) => held).find((held) => held) : null;

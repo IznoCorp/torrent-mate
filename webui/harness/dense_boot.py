@@ -192,7 +192,7 @@ async def boot_cold(browser, base_url: str, queue: dict | None = None) -> dict:
         tab: window.__store.read().state.acqTab,
         cards: v ? v.querySelectorAll('[data-part="card"],[data-part="tile"]').length : 0,
         empty: !!(v && v.querySelector('[data-part="empty-state"]')),
-        text: v ? v.textContent.replace(/\\s+/g, ' ').trim().length : 0,
+        text: v ? v.textContent.replace(/[ \\n\\t]+/g, ' ').trim().length : 0,
         controls: document.querySelectorAll('#notesBtn,#scenarioBtn').length,
         toast: !!window.__toast?.read()?.shown,
       };

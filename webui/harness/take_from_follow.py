@@ -56,7 +56,7 @@ SHEET = """() => {
   const sheet = document.querySelector('#sheetin');
   const take = [...document.querySelectorAll('#sheetin [data-part="sheet/action"]')]
     .find((one) => 'take' in one.dataset);
-  return { text: sheet ? sheet.innerText.replace(/\\s+/g, ' ') : '', take: take ? take.dataset.take : null };
+  return { text: sheet ? sheet.innerText.replace(/[ \\n\\t]+/g, ' ') : '', take: take ? take.dataset.take : null };
 }"""
 
 # THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), read off the follows' own answer.

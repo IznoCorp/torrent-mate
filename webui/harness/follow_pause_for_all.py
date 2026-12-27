@@ -54,7 +54,7 @@ JOINED = """(names) => new Intl.ListFormat('fr', { type: 'conjunction' }).format
 SHEET = """() => {
   const sheet = document.querySelector('#sheet[data-open] #sheetin');
   if (!sheet) return null;
-  const text = (node) => node ? node.textContent.replace(/\\s+/g, ' ').trim() : null;
+  const text = (node) => node ? node.textContent.replace(/[ \\n\\t]+/g, ' ').trim() : null;
   return {
     title: sheet.querySelector('[data-part="sheet/title"]')?.textContent.trim() ?? '',
     notes: [...sheet.querySelectorAll('p')].map(text),

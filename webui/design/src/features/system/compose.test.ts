@@ -57,7 +57,7 @@ describe("a service and a dependency", () => {
     expect(row.secondaryLine).not.toContain("ne répond pas"); // french-ok: the rendered words
   });
 
-  it("says « connexion uniquement » for a Plex that serves the sign-in alone, never a state", () => {
+  it("says « connexion uniquement » for a Plex that serves the sign-in alone, never a state", () => {
     const row = dependencyRow({ id: "plex", state: "unknown", since: null, checkedAt: null, restriction: "sign_in_only" });
     expect(row).toEqual({ label: "Plex", value: "connexion uniquement", tone: "neutral" }); // french-ok: the rendered words
     // The same fact in English: the word is the interface's, in both resources.
@@ -84,7 +84,7 @@ describe("a service and a dependency", () => {
   it("never calls what was not looked at « joignable »", () => {
     const row = serviceRow({ id: "web", state: "unknown", since: null, checkedAt: SINCE });
     expect(row).toMatchObject({ value: "inconnu", tone: "neutral" }); // french-ok: the rendered words
-    expect(row.secondaryLine).toBe(`dernière vérification : ${momentOf(SINCE)}`); // french-ok: the rendered words
+    expect(row.secondaryLine).toBe(`dernière vérification : ${momentOf(SINCE)}`); // french-ok: the rendered words
   });
 });
 
@@ -184,27 +184,27 @@ describe("a scheduled job", () => {
     const row = schedulerRow(job({}));
     // french-ok: the rendered words
     expect(row).toMatchObject({ label: "Récupération des releases", value: "à l'heure", tone: "success" });
-    expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage entier : ${momentOf(SINCE)}`); // french-ok: the rendered line
+    expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage entier : ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
 
   it("says how long ago a late job last ran, and that a failed pass failed", () => {
     const now = (SINCE + AGO_3_DAYS) * 1000;
     expect(schedulerRow(job({ state: "late" }), now).secondaryLine)
-      .toBe("à 03 h 20 et 15 h 20 · dernier passage entier : il y a 3 jours"); // french-ok: the rendered line
+      .toBe("à 03 h 20 et 15 h 20 · dernier passage entier : il y a 3 jours"); // french-ok: the rendered line
     expect(schedulerRow(job({ lastOutcome: "error" })).secondaryLine)
-      .toContain("dernier passage en échec : "); // french-ok: the rendered words
+      .toContain("dernier passage en échec : "); // french-ok: the rendered words
     // A PASS THAT ONLY DEFERRED did not fail, and is not a whole pass either.
     expect(schedulerRow(job({ lastOutcome: "incomplete" })).secondaryLine)
-      .toContain("dernier passage incomplet : "); // french-ok: the rendered words
+      .toContain("dernier passage incomplet : "); // french-ok: the rendered words
   });
 
   it("says a job switched off is disabled, with the switch that did it and no hours", () => {
     const off = { enabled: false, lastAt: null, lastOutcome: null, lastRunUid: null, nextAt: null } as const;
     const own = schedulerRow(job({ ...off, offBy: "job" }));
     expect(own).toMatchObject({ value: "désactivé", tone: "neutral" }); // french-ok: the rendered words
-    expect(own.secondaryLine).toBe("arrêté par la configuration · dernier passage : aucun"); // french-ok: the rendered line
+    expect(own.secondaryLine).toBe("arrêté par la configuration · dernier passage : aucun"); // french-ok: the rendered line
     expect(schedulerRow(job({ ...off, offBy: "scheduler" })).secondaryLine)
-      .toBe("tous les planificateurs sont arrêtés par la configuration · dernier passage : aucun"); // french-ok: the rendered line
+      .toBe("tous les planificateurs sont arrêtés par la configuration · dernier passage : aucun"); // french-ok: the rendered line
     expect(own.secondaryLine).not.toContain("03 h"); // french-ok: the hours a stopped job does not promise
   });
 
@@ -228,8 +228,8 @@ describe("the errors", () => {
     // health checks. It says failed runs, whatever failed them.
     expect(rows[0]).toMatchObject({ label: "Des exécutions ont", value: "échoué", tone: "alert" }); // french-ok: the rendered words
     expect(rows[0].secondaryLine).toBe(
-      `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
-      + "étape « Récupération », une étape a échoué"); // french-ok: the rendered line
+      `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
+      + "étape « Récupération », une étape a échoué"); // french-ok: the rendered line
   });
 
   // Dev, 2026-12-26: the row counted the failures and led nowhere.
@@ -278,7 +278,7 @@ describe("who holds the lock", () => {
   it("names the holder, and the command of a maintenance run", () => {
     expect(lockHolderLine(lock({}))).toBe("tenu par un passage du pipeline"); // french-ok: the rendered words
     expect(lockHolderLine(lock({ holder: "maintenance", command: "library-clean" })))
-      .toBe("tenu par la commande « Supprimer les restes des disques »"); // french-ok: the rendered words
+      .toBe("tenu par la commande « Supprimer les restes des disques »"); // french-ok: the rendered words
   });
 
   it("says nothing of a free lock", () => {
@@ -289,24 +289,24 @@ describe("who holds the lock", () => {
 describe("a step's reason", () => {
   it("words the code with its facts, the checks named", () => {
     expect(reasonInWords({ code: "step.verify.blocked", params: { name: "Silo", checks: ["video_present", "nfo_valid"] } }))
-      .toBe("Silo : bloqué par la vérification — vidéo présente, fiche valide"); // french-ok: the rendered line
+      .toBe("Silo : bloqué par la vérification — vidéo présente, fiche valide"); // french-ok: the rendered line
   });
 
   it("counts what was scraped", () => {
     expect(reasonInWords({ code: "step.scrape.scraped", params: { name: "Silo", nfo: 1, artwork: 3, episodes: 1 } }))
-      .toBe("Silo : identifié — fiche écrite, 3 visuels, 1 épisode"); // french-ok: the rendered line
+      .toBe("Silo : identifié — fiche écrite, 3 visuels, 1 épisode"); // french-ok: the rendered line
   });
 
   it("says why a details read failed when the cause is a provider's corrupted title", () => {
     expect(reasonInWords({ code: "step.scrape.details_failed", params: { name: "Silo", errorClass: "ProviderTitleUnreadableError" } }))
       .toBe(
-        "Silo : le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.", // french-ok: the rendered line
+        "Silo : le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.", // french-ok: the rendered line
       );
   });
 
   it("names the class of any other failed details read", () => {
     expect(reasonInWords({ code: "step.scrape.details_failed", params: { name: "Silo", errorClass: "ReadTimeout" } }))
-      .toMatch(/^Silo : .+ \(ReadTimeout\)$/);
+      .toMatch(/^Silo : .+ \(ReadTimeout\)$/);
   });
 
   it("draws a code it has no word for as itself, never an empty line", () => {
@@ -329,7 +329,7 @@ describe("a passage's row", () => {
   it("names the step a failed run stopped on", () => {
     expect(whatItDid(run({ outcome: "error", failedStep: "verify", steps: [] }), say))
       // french-ok: the rendered line
-      .toBe("arrêté à l'étape « Vérification » · 1 min 44");
+      .toBe("arrêté à l'étape « Vérification » · 1 min 44");
   });
 });
 
@@ -343,7 +343,7 @@ describe("one medium's passage", () => {
   it("names the step it stayed blocked at, its one medium counted by the row's word", () => {
     expect(whatItDid(passage({}), say))
       // french-ok: the rendered line
-      .toBe("arrêté à l'étape « Vérification dans Plex » · 1 min 44");
+      .toBe("arrêté à l'étape « Vérification dans Plex » · 1 min 44");
     expect(passageOutcome(passage({}))).toEqual({ word: "screens.run.outcome.blocked", tone: "warning" });
     expect(say("screens.run.outcome.blocked")).toBe("bloqué"); // french-ok: the rendered word
   });
@@ -375,14 +375,14 @@ describe("what the review asked of the system page's lines", () => {
 
   it("words the command a job holds the lock with", () => {
     expect(lockHolderLine({ held: true, ageS: 1, stale: false, pid: null, holder: "maintenance", command: "follow-detect", runUid: null }))
-      .toBe("tenu par la commande « Détection des suivis »"); // french-ok: the rendered words
+      .toBe("tenu par la commande « Détection des suivis »"); // french-ok: the rendered words
   });
 
   it("words the command of the errors row and of a passage", () => {
     const rows = errorRows({ total: 2, outOf: 3, latest: { at: SINCE, runUid: "a", command: "library-clean", step: null, code: null } });
-    expect(rows[0].secondaryLine).toContain("commande « Supprimer les restes des disques »"); // french-ok: the rendered words
+    expect(rows[0].secondaryLine).toContain("commande « Supprimer les restes des disques »"); // french-ok: the rendered words
     expect(whatRan({ subject: null, kind: "maintenance", command: "prime", trigger: "web" }, say as never))
-      .toBe("commande « Amorce d'un suivi »"); // french-ok: the rendered words
+      .toBe("commande « Amorce d'un suivi »"); // french-ok: the rendered words
   });
 
   it("keeps a command's closing mark on its word in the history's row name", () => {
@@ -513,7 +513,7 @@ describe("what the preprod reading asked of the system page's rows", () => {
     expect(row.tone).toBe("alert");
     // ITS PUNCTUALITY IS STILL SAID, on the second line.
     expect(row.secondaryLine).toContain(i18next.t("states.on_time"));
-    expect(row.secondaryLine).toContain("dernier passage en échec : "); // french-ok: the rendered words
+    expect(row.secondaryLine).toContain("dernier passage en échec : "); // french-ok: the rendered words
   });
 
   it("a job whose last pass stayed incomplete warns, and one that went well keeps its punctuality", () => {

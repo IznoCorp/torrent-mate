@@ -44,7 +44,7 @@ GONE = ("À récupérer", "Rangé aujourd'hui", "Cherché, rien trouvé")  # fre
 IN_FLIGHT = "En vol"  # french-ok: the one section title, asserted present
 NOTE = json.loads((pathlib.Path(__file__).resolve().parents[1] / "design/src/i18n/fr.json")
                   .read_text(encoding="utf-8"))["screens"]["acquisition"]["nowNoteRest"]
-BLOCKED_WORDS = "ce qui est bloqué est « À traiter »"  # french-ok: the note's new words (Q7), asserted present
+BLOCKED_WORDS = "ce qui est bloqué est « À traiter »"  # french-ok: the note's new words (Q7), asserted present
 EMPTY = "rien en cours"  # french-ok: the empty tab's own words, asserted present
 
 BODY = """() => {
