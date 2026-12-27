@@ -214,6 +214,22 @@ describe("what the panel prints of a run's output", () => {
     expect(html).not.toContain('open=""');
   });
 
+  // Reading of 2026-12-27: a run that ended well over a logged error folded it as one more « alerte ».
+  it("says a logged error in the open, before the command's text, and folds the warnings alone", () => {
+    const failed = "2026-12-27T09:45:08.607815 [error    ] library_clean.journal_store_unavailable error='disk I/O error'";
+    const html = drawn(run({ outcome: "success", outputTail: `${WARNING}\n12 indexed\n${failed}` }));
+    const [before, folded] = html.split('data-part="maintenance/raw-log"');
+    expect(before).toContain("library_clean.journal_store_unavailable error='disk I/O error'");
+    expect(before).toContain(i18next.t("panels.maintenance.outcome.loggedErrors", { count: 1 }));
+    expect(before.indexOf("disk I/O error")).toBeLessThan(before.indexOf("12 indexed"));
+    expect(folded).toContain(i18next.t("panels.maintenance.outcome.rawLog", { count: 1 }));
+
+    const alone = drawn(run({ outcome: "success", outputTail: failed }));
+    expect(alone).toContain("disk I/O error");
+    expect(alone).not.toContain("maintenance/raw-log");
+    expect(alone).not.toContain(i18next.t("panels.maintenance.outcome.wroteNothing"));
+  });
+
   it("says the command wrote nothing when only info lines were left", () => {
     expect(drawn(run({ outcome: "success", outputTail: LOG }))).toContain(i18next.t("panels.maintenance.outcome.wroteNothing"));
   });

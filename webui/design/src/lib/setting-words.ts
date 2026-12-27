@@ -322,8 +322,9 @@ export function settingInWords(
   precision?: number,
   whole = false,
 ): string {
-  // AN EMPTY TEXT IS NOT SET: said as one, never drawn as nothing.
-  if (value === null || value === undefined || value === "") return say("undefined");
+  // AN EMPTY TEXT IS NOT SET: said as one, never drawn as nothing. A job with no schedule of its own still runs, at
+  // the default one (`app/schedulers/jobs.py`).
+  if (value === null || value === undefined || value === "") return say(kind === "schedule" ? "defaultSchedule" : "undefined");
   // A SWITCH'S VALUE IS SAID IN THE SWITCH'S WORD: the field says « actif »,
   // and a saved value saying « oui » for it gave one value two words.
   if (typeof value === "boolean") return i18next.t(value ? "states.active" : "states.inactive");
