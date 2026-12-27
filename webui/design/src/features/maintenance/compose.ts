@@ -76,6 +76,23 @@ function subjectOf(row: DeletionJournal["rows"][number]): string {
  * @returns The sentence.
  */
 function opWords(row: DeletionJournal["rows"][number]): string {
+  // AN ACT THAT STOPPED PART-WAY SAYS SO: « dossier supprimé » of a folder half of which is still on the disk told
+  // the reader that nothing was left to look at.
+  if (row.partial) {
+    return row.op === "delete" && row.removed === "library-folder"
+      ? i18next.t("screens.maintenance.partial.library-folder")
+      : i18next.t("screens.maintenance.partial.other", { sentence: wholeWords(row) });
+  }
+  return wholeWords(row);
+}
+
+/**
+ * What was done, as an act done whole is worded.
+ *
+ * @param row The entry.
+ * @returns The sentence.
+ */
+function wholeWords(row: DeletionJournal["rows"][number]): string {
   // A DELETION SAYS WHAT WAS DELETED: « supprimé » under a film's file name read as the film lost, when only its
   // download had gone with its torrent (preprod reading, 2026-12-27).
   if (row.op === "delete" && row.removed) return i18next.t(`screens.maintenance.removed.${row.removed}`);

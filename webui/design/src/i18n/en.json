@@ -2676,6 +2676,10 @@
         "index": "record removed from the index, its folder was already gone",
         "index-duplicate": "duplicate record removed from the index, no file deleted",
         "work": "working file deleted, outside the library"
+      },
+      "partial": {
+        "library-folder": "the folder's deletion stopped before the end: part of it is gone, the rest is still on the disk",
+        "other": "{{sentence}}, in part only: the operation stopped before the end"
       }
     },
     "settings": {

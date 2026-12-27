@@ -2764,6 +2764,8 @@ export interface components {
              * @enum {string|null}
              */
             removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | null;
+            /** @description the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole */
+            partial?: boolean;
         };
         DeletionJournal: {
             total: number;

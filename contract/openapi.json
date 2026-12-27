@@ -11174,6 +11174,10 @@
               null
             ],
             "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation"
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole"
           }
         },
         "required": [

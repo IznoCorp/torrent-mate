@@ -74,7 +74,8 @@
       "title": "Dune (2021)",
       "actor": "disk-clean",
       "runUid": null,
-      "removed": "library-folder"
+      "removed": "library-folder",
+      "partial": true
     },
     {
       "at": 1785981720,

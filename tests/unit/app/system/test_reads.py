@@ -38,8 +38,14 @@ from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.http_v1.models.maintenance import DeletionJournal
 from personalscraper.indexer.db import ensure_library_schema
-from personalscraper.indexer.destructive_journal import DOWNLOAD_DETAIL, AppDestructionJournal, record_destruction
+from personalscraper.indexer.destructive_journal import (
+    DOWNLOAD_DETAIL,
+    PARTIAL_PREFIX,
+    AppDestructionJournal,
+    record_destruction,
+)
 from personalscraper.lock import dispatch_disk_lock
 from personalscraper.maintenance.disk_cleaner import CleanResult, _clean_media_dir
 
@@ -1158,6 +1164,27 @@ def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, cl
         "work",
         None,
     ]
+
+
+def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A folder half of which is still on the disk read as deleted: its row says the act did not end."""
+    films = config.disks[0].path / "films"
+    for name, detail in (
+        ("Half (2020)", f"{PARTIAL_PREFIX}web: library delete — 1 gone, 2 left: a.mkv, b.nfo"),
+        ("Whole (2021)", "web: library delete"),
+    ):
+        record_destruction(config.app_db_path, op="delete", path=films / name, actor="web:account-1", detail=detail)
+    client = f"{PARTIAL_PREFIX}{DOWNLOAD_DETAIL}Pack"
+    record_destruction(config.app_db_path, op="delete", path="/downloads/Pack", actor="web", detail=client)
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [(Path(row.path).name, row.removed, row.partial) for row in reversed(rows)] == [
+        ("Half (2020)", "library-folder", True),
+        ("Whole (2021)", "library-folder", False),
+        ("Pack", "download", True),
+    ]
+    assert [row.partial for row in DeletionJournal.from_page(reads.DeletionJournal(3, rows)).rows] == [True, False, True]
 
 
 def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(
