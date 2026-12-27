@@ -80,9 +80,9 @@ the reasons are in [`storage.md`](storage.md#capability-table).
 A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reporting_filings`, a context); the
 `personalscraper dispatch` command alone is not, and its rsync command is then exactly the one above.
 
-- **Read from the copy itself.** rsync is given `--info=progress2 --outbuf=N` and writes its figures on a pipe one thread reads, about
+- **Read from the copy itself.** rsync is given `--info=progress2` and writes its figures on a pipe one thread reads, about
   one line a second; neither disk is read again. The figures are grouped by the locale (`5.341.184`), so only their digits
-  count. rsync never counts the files a resumed copy skips: those already whole in the stage are added. macOS's own
+  count; rsync 3.5 ends them with a `B`. rsync never counts the files a resumed copy skips: those already whole in the stage are added. macOS's own
   `openrsync`, and an rsync older than 3.1, refuse the option: the version is asked once per process, and without it the
   copy runs as before, its bytes said unknown.
 - **The transfer is untouched**: the same `subprocess.run`, its 3600 s limit, its kill and its exit code; the stage, the

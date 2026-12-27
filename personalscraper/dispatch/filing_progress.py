@@ -70,7 +70,8 @@ _JOIN_S: Final = 5.0
 _TAIL_CHARS: Final = 256
 
 #: The first figure of an ``--info=progress2`` line, grouped by the locale: ``  5.341.184  28%  4,61MB/s``.
-_PROGRESS: Final = re.compile(r"^[ \t]*(\d[\d.,'   ]*?)[ \t]+\d{1,3}%[ \t]", re.MULTILINE)
+#: rsync 3.5 writes its unit after it: ``  5,341,184B  28%   4.61MB/s``.
+_PROGRESS: Final = re.compile(r"^[ \t]*(\d[\d.,'   ]*?)B?[ \t]+\d{1,3}%[ \t]", re.MULTILINE)
 #: The first line of the rsync that knows ``--info``; macOS's own is « openrsync ».
 _VERSION: Final = re.compile(r"^rsync\s+version\s+v?(\d+)\.(\d+)")
 #: The first rsync with ``--info=progress2``.
@@ -571,7 +572,6 @@ def reading_copy(cmd: list[str], source: Path, dest: Path, *, resume: bool = Fal
         yield cmd, subprocess.PIPE
         return
     try:
-        # Unbuffered: into a pipe, rsync may hold its figures back until it ends.
-        yield [cmd[0], "--info=progress2", "--outbuf=N", *cmd[1:]], reader.write_end
+        yield [cmd[0], "--info=progress2", *cmd[1:]], reader.write_end
     finally:
         reader.close()

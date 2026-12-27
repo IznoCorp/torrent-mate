@@ -1,6 +1,6 @@
 """The progress of a filing: what one rsync says turned into facts, and a copy that never pays for being read.
 
-The meter is read against the very lines rsync 3.4.1 writes on this machine (its figures grouped by the locale). The
+The meter is read against the lines rsync 3.4.1 and 3.5 write (their figures grouped by the locale). The
 copies below are real rsyncs over small trees on ``tmp_path``.
 """
 
@@ -117,10 +117,11 @@ def _forget_the_rsync() -> Iterator[None]:
         "\r      5341184  28%    4.61MB/s    0:00:02 ",
         "\r      5 341 184  28%    4,61MB/s    0:00:02 ",
         "\r      5'341'184  28%    4.61MB/s    0:00:02 (xfr#1, to-chk=0/2)\n",
+        "\r      5,341,184B  28%   4.61MB/s    0:00:02 ",
     ],
 )
 def test_the_bytes_are_read_whatever_the_locale_groups_them_by(clock: _Clock, line: str) -> None:
-    """The digits alone are the figure: a French rsync writes ``5.341.184``."""
+    """The digits alone are the figure: a French rsync writes ``5.341.184``, rsync 3.5 ``5,341,184B``."""
     meter = CopyMeter(18 * _MIB, clock=clock)
 
     meter.hear(line)
