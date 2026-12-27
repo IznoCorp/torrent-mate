@@ -13,7 +13,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 vi.mock("./layers", () => ({ announceEntries: vi.fn() }));
 vi.mock("../lib/navigate", () => ({ go: vi.fn() }));
 
-const { history, installHistoryBridge } = await import("./history-bridge");
+const { installHistoryBridge } = await import("./history-bridge");
 const doors = await import("../lib/shell-doors");
 
 describe("a move of the history", () => {
@@ -24,11 +24,11 @@ describe("a move of the history", () => {
 
     doors.bridge.record({}, "/acquisition?tab=all");
     doors.bridge.record({}, "/quality/tvdb:42");
-    history.back();
+    doors.bridge.back();
     doors.bridge.record({}, "/quality/tvdb:42");
-    history.go(-2);
+    doors.bridge.rewind(2);
     doors.bridge.record({}, "/library");
-    history.back();
+    doors.bridge.back();
 
     expect(told).toEqual([["BACK", "/quality/tvdb:42"], ["GO", "/quality/tvdb:42"], ["BACK", "/library"]]);
   });
