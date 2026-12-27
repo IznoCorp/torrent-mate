@@ -504,7 +504,8 @@ class Supervisor:
             system_actor=services.credentials.system_actor,
             schedules=LiveSchedules(resolve_config_path(), config.schedules),
             environment=current_environment(),
-            # The library's lists read English until the job has run once: a first deployment asks it at its start.
+            # The library's lists read English until the job has run once, and a card whose title waits names its
+            # medium otherwise than its sheet: a deployment asks the job at its start.
             first_fills={JobId.SUGGESTIONS_REFRESH: partial(lacks_first_fill, config)},
         )
         return cls(

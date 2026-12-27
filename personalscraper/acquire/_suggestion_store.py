@@ -25,6 +25,21 @@ _COLUMNS = (
 )
 
 
+def undetailed_rows(conn: sqlite3.Connection) -> list[SuggestionRow]:
+    """Return the deck's rows whose title and poster TMDB has not answered for yet (migration 045).
+
+    Args:
+        conn: A connection to ``acquire.db``, read-only or not.
+
+    Returns:
+        The rows with no ``details_at``, in deck order (``id`` populated).
+    """
+    rows = conn.execute(
+        f"SELECT {_COLUMNS} FROM suggestion WHERE details_at IS NULL ORDER BY id"  # noqa: S608 — constant columns
+    ).fetchall()
+    return [_to_row(r) for r in rows]
+
+
 class _SuggestionSubStore:
     """Writer + reader for the ``suggestion`` table."""
 
@@ -163,10 +178,7 @@ class _SuggestionSubStore:
         Returns:
             The rows with no ``details_at``, in deck order (``id`` populated).
         """
-        rows = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM suggestion WHERE details_at IS NULL ORDER BY id"  # noqa: S608 — constant columns
-        ).fetchall()
-        return [_to_row(r) for r in rows]
+        return undetailed_rows(self._conn)
 
     def set_details(
         self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int

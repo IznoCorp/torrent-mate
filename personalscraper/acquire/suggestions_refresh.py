@@ -35,16 +35,20 @@ derived here and only here, written before the run returns whatever the deck bec
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import closing
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 import requests
 
+from personalscraper.acquire._suggestion_store import undetailed_rows
 from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import MediaDetails, Recommendation, TitleCard
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -62,6 +66,7 @@ __all__ = [
     "Recommender",
     "SheetTitleReader",
     "SuggestionsRefreshReport",
+    "awaits_card_titles",
     "refresh_suggestions",
 ]
 
@@ -762,6 +767,30 @@ def _sheet_title(titles: SheetTitleReader | None, tvdb_id: str | None, budget: _
         if exc.http_status == _NOT_FOUND:
             return None
         raise
+
+
+def awaits_card_titles(db_path: Path) -> bool:
+    """Say whether a card of the deck still waits for its title, read-only.
+
+    Migration 056 left the shows stored before it to be read again, under the title their sheet does not carry; an
+    outage leaves cards waiting the same way.
+
+    Args:
+        db_path: ``acquire.db``.
+
+    Returns:
+        ``True`` when :func:`refresh_suggestions` would ask for one of them, a client given; ``False`` where the
+        store is absent or older than the deck's titles (migration 045).
+
+    Raises:
+        sqlite3.Error: The store cannot be read: nothing is known.
+    """
+    if not db_path.exists():
+        return False
+    with closing(connect_read_only(db_path)) as conn:
+        if "details_at" not in {column[1] for column in conn.execute("PRAGMA table_info(suggestion)")}:
+            return False
+        return any(_tmdb_id(row) is not None for row in undetailed_rows(conn))
 
 
 def _complete_details(
