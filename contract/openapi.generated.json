@@ -1568,7 +1568,7 @@
       },
       "DecisionChoiceModel": {
         "additionalProperties": false,
-        "description": "The contract's ``DecisionChoice``: the identity a decision was settled with, or kept.\n\nAttributes:\n    title: The chosen medium's title.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    via: ``pick`` or ``search_override``.\n    poster: The chosen medium's poster, or ``None``.",
+        "description": "The contract's ``DecisionChoice``: the identity a decision was settled with, or kept.\n\nAttributes:\n    title: The chosen medium's title.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    via: ``pick`` or ``search_override`` for a person's choice, ``auto_match`` for the engine's own.\n    poster: The chosen medium's poster, or ``None``.",
         "properties": {
           "id": {
             "title": "Id",
@@ -1596,7 +1596,8 @@
           "via": {
             "enum": [
               "pick",
-              "search_override"
+              "search_override",
+              "auto_match"
             ],
             "title": "Via",
             "type": "string"

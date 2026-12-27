@@ -1243,6 +1243,9 @@
       "notMedia": "This is not a title",
       "note2Title": "Leaving as is does not mean ignoring.",
       "note2Body": "It means “later”: the folder stays on the machine, set aside, folded at the end of “To handle” — out of its count, never forgotten. You pick it up from there whenever you want.",
+      "settledHere": "This folder is already settled: it is no longer waiting for an answer.",
+      "settledCorrect": "The medium is reached through its sheet: that is where its identity is corrected.",
+      "settledSheet": "See the sheet",
       "settledHeading": "Recently settled",
       "settledHint": "What has already been decided, so you do not answer twice — and so you can find what you chose.",
       "reason": {

@@ -200,6 +200,50 @@ describe("« Réglées récemment »", () => {
   });
 });
 
+// THE MATTER: « /resolution/Metropolis (1927) » said no medium was identified, no provider had a candidate, and
+// offered to leave the folder as it is, on the screen that listed it « Réglée ».
+describe("the screen of a folder already settled", () => {
+  const FOLDER = "Metropolis (1927)";
+  const metropolis = (extra: Record<string, unknown> = {}) => ({
+    ...settledDecision(`/Volumes/Staging/001-MOVIES/${FOLDER}`, "Metropolis"),
+    reason: "clean_match",
+    choice: { title: "Metropolis", provider: "tmdb", id: 19, via: "auto_match", poster: null },
+    ...extra,
+  });
+  const drawn = () => renderToStaticMarkup(createElement(ResolutionScreen));
+
+  it("says it is settled, by whom, and offers no act that no longer applies", () => {
+    held.param = FOLDER;
+    held.settled = [metropolis()];
+    const markup = drawn();
+    const text = screenText();
+    expect(text).toContain(i18next.t("screens.resolution.settledHere"));
+    expect(text).toContain(i18next.t("screens.resolution.via.auto_match"));
+    expect(text).not.toContain(i18next.t("screens.resolution.via.pick"));
+    expect(text).not.toContain(i18next.t("screens.resolution.noMediaIdentified"));
+    expect(text).not.toContain(i18next.t("screens.resolution.noCandidates"));
+    for (const act of ["data-leave", "data-not-media", "data-manual"]) expect(markup).not.toContain(act);
+    // THE MEDIUM IT NAMED IS ONE TAP AWAY, by its identity.
+    expect(markup).toMatch(/data-mediasheet="Metropolis"[^>]*data-provider="tmdb"[^>]*data-provider-id="19"/);
+    // AND THE DECISION IS DRAWN ONCE.
+    expect(markup.split(`<code>${FOLDER}</code>`).length - 1).toBe(2);
+  });
+
+  it("still takes up a folder left as it was", () => {
+    held.param = FOLDER;
+    held.settled = [metropolis({ state: "dismissed", choice: undefined, settledBy: "operator" })];
+    expect(drawn()).toContain("data-manual");
+    expect(screenText()).not.toContain(i18next.t("screens.resolution.settledHere"));
+  });
+
+  it("keeps the arbitration of a folder that waits again", () => {
+    held.param = FOLDER;
+    held.settled = [metropolis()];
+    held.pending = [{ ...pendingDecision(), folder: FOLDER }];
+    expect(drawn()).toContain("data-leave");
+  });
+});
+
 describe("the name « Chercher manuellement » searches", () => {
   it.each([
     ["Pluto.FRENCH.DVDRip.XviD-TMDEV", "Pluto"],

@@ -11562,7 +11562,7 @@
             "type": "integer"
           },
           "via": {
-            "$ref": "#/components/schemas/DecisionRoute"
+            "$ref": "#/components/schemas/DecisionOrigin"
           },
           "poster": {
             "type": [
@@ -12359,6 +12359,15 @@
           "superseded"
         ],
         "description": "Where a decision has got to. The engine keys its French labels by these same tokens (`DECISION_STATE`, classified `interface` — the labels belong to the interface, the tokens to this contract)."
+      },
+      "DecisionOrigin": {
+        "type": "string",
+        "enum": [
+          "pick",
+          "search_override",
+          "auto_match"
+        ],
+        "description": "how a decision's choice was reached: one of a person's two routes (`DecisionRoute`), or the engine's own clean match, which nobody picked"
       },
       "DecisionRoute": {
         "type": "string",

@@ -1243,6 +1243,9 @@
       "notMedia": "Ce n'est pas un média",
       "note2Title": "Laisser tel quel n'est pas ignorer.",
       "note2Body": "C'est « plus tard » : le dossier reste sur la machine, mis de côté, replié en fin d'« À traiter » — hors de son compte, jamais oublié. Vous le reprenez de là quand vous voulez.",
+      "settledHere": "Ce dossier est déjà réglé : il n'attend plus de réponse.",
+      "settledCorrect": "Le média se retrouve par sa fiche : c'est de là que l'identité se corrige.",
+      "settledSheet": "Voir la fiche",
       "settledHeading": "Réglées récemment",
       "settledHint": "Ce qui a déjà été tranché, pour ne pas répondre deux fois — et pour retrouver ce qu'on avait choisi.",
       "reason": {

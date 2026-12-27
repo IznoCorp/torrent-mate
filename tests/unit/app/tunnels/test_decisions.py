@@ -625,7 +625,7 @@ class TestRead:
     """Both lists, who settled each, the kept choice of a re-opened decision."""
 
     def test_the_lists_say_who_settled_each(self, service: DecisionService, db_path: Path, staging: Path) -> None:
-        """The operator's resolve and dismiss, the engine's match (its route answered ``pick``), a pending one."""
+        """The operator's resolve and dismiss, the engine's match (nobody picked it), a pending one."""
         writer = DecisionWriter(db_path)
         resolved = _pending(db_path, staging / "A")
         writer.resolve(resolved, "tmdb", 27205)
@@ -645,7 +645,7 @@ class TestRead:
         assert by_id[dismissed].choice is None
         assert engine is not None
         assert by_id[engine].settled_by == "engine"
-        assert by_id[engine].choice is not None and by_id[engine].choice.via == "pick"
+        assert by_id[engine].choice is not None and by_id[engine].choice.via == "auto_match"
 
     def test_a_reopened_decision_marks_its_kept_choice(
         self, service: DecisionService, db_path: Path, staging: Path

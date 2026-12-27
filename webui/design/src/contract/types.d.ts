@@ -2889,7 +2889,7 @@ export interface components {
             title: string;
             provider: string;
             id: number;
-            via: components["schemas"]["DecisionRoute"];
+            via: components["schemas"]["DecisionOrigin"];
             /** @description the chosen medium's poster's address, or null when none is known */
             poster: string | null;
         };
@@ -3132,6 +3132,11 @@ export interface components {
          * @enum {string}
          */
         DecisionState: "resolved" | "dismissed" | "superseded";
+        /**
+         * @description how a decision's choice was reached: one of a person's two routes (`DecisionRoute`), or the engine's own clean match, which nobody picked
+         * @enum {string}
+         */
+        DecisionOrigin: "pick" | "search_override" | "auto_match";
         /**
          * @description how a candidate was reached: picked from the list the decision offered, or found by a manual search that bypassed it. The engine keys its French wording by these tokens (`VIA_LABEL`, classified `interface`).
          * @enum {string}
