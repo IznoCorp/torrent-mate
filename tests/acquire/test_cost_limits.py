@@ -333,9 +333,9 @@ def test_another_episode_in_the_results_is_not_counted_against_this_one() -> Non
     accounted for every release, and the card read « hors profil » and opened the profile.
     """
     offered = [
-        _release("Quiet.Harbour.S01E02.1080p.WEB.x264-AAA", size_gb=8.0),
-        _release("Quiet.Harbour.S01E02.720p.WEB.x264-BBB", size_gb=2.4),
-        _release("Quiet.Harbour.S01E05.1080p.WEB.x264-AAA", size_gb=1.0),
+        _release("Quiet.Harbour.S01E02.MULTi.1080p.WEB.x264-AAA", size_gb=8.0),
+        _release("Quiet.Harbour.S01E02.MULTi.720p.WEB.x264-BBB", size_gb=2.4),
+        _release("Quiet.Harbour.S01E05.MULTi.1080p.WEB.x264-AAA", size_gb=1.0),
     ]
     episode = replace(_item(), media_ref=MediaRef(tvdb_id=9), kind="episode", season=1, episode=2)
 

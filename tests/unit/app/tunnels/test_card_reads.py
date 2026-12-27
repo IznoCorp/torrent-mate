@@ -458,6 +458,42 @@ def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     assert (moving.state, moving.reason) == (StageState.NOW, None)
 
 
+@pytest.mark.parametrize(
+    ("paused", "state", "expected"),
+    [
+        (True, TunnelState.QUEUED, (StageState.WAITING, StageWait.PIPELINE_PAUSED)),
+        (True, TunnelState.RUNNING, (StageState.PENDING, None)),
+        (False, TunnelState.QUEUED, (StageState.PENDING, None)),
+    ],
+)
+def test_a_journey_the_pause_stopped_says_so(
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    downloads: FakeDownloads,
+    folders: FakeFolders,
+    paused: bool,
+    state: TunnelState,
+    expected: tuple[StageState, StageWait | None],
+) -> None:
+    """The rung a journey stands on between two rungs says the pause; a worker ending its step is not paused yet."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_tunnel("t-paused", rung=Rung.SORT, state=state, rungs=_passed(Rung.INGEST, Rung.SORT)))
+    reads = CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        paused=lambda: paused,
+    )
+
+    card = next(card for card in reads.queue(_actor(ALICE)).arrivals if card.journey_id == TunnelId("t-paused"))
+
+    standing = next(stage for stage in card.ladder if stage.state is not StageState.DONE)
+    assert (standing.state, standing.reason) == expected
+
+
 def test_a_lifted_block_is_in_its_rungs_blocks(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

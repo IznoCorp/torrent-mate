@@ -1387,7 +1387,9 @@
       "boundEdit": "Adjust",
       "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
-      "pauseAll": "Pause everything",
+      "pauseAll": "Pause shelving",
+      "pauseScope": "The pause stops sorting, identification, shelving and maintenance writes. Searches and downloads go on.",
+      "pausedScope": "Sorting, identification, shelving and maintenance writes are paused. Searches and downloads go on.",
       "leverAsked": {
         "pause": "Pause asked…",
         "resume": "Resume asked…",
@@ -3241,6 +3243,7 @@
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
+        "pipeline_paused": "Paused: shelving is stopped. This journey goes on by itself once it resumes.",
         "plex_match": "The Plex match is waiting for your confirmation.",
         "ratio_below_threshold": "Deferred: this torrent's ratio on {{tracker}} is below {{minimum}}.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
@@ -3286,6 +3289,7 @@
         "step_error": "step failed",
         "queued": "waiting its turn",
         "medium_held": "media folder held by another season",
+        "pipeline_paused": "shelving paused",
         "kept_for_seeding": "torrent kept for seeding only",
         "already_taken": "torrent already taken once",
         "superseded": "release replaced by another",

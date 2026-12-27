@@ -39,7 +39,7 @@ button, which died with the bar.
 THE SCREEN HALF IS SYSTÈME'S LEVERS (B-514). The hold « the interface agrees
 the machine is busy » read the layer twice once the arrivals bar's own `pipe`
 key was deleted. It now reads what a person sees: Système's levers offer
-« Mettre tout en pause » only while something runs.
+« Mettre le rangement en pause » only while something runs.
 
 NO NAMED STATE, and it was B-352: the named-state table was grandfathered AT its
 record when this rule was written, so the pastille got no state and the oracle

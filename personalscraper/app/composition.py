@@ -990,6 +990,7 @@ def _build_tunnel_services(
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
@@ -1068,6 +1069,7 @@ def _build_tunnel_services(
                 names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
             ),
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
+            paused=lambda: pipeline_paused(config.paths.data_dir),
             show_dirs=folder_names_of(config, FileType.TVSHOW),
             film_dirs=folder_names_of(config, FileType.MOVIE),
             # The arrival watch's own record: a complete download it lists is never taken again, and its card

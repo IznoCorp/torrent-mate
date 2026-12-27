@@ -765,7 +765,7 @@ async def main():
         # `data-*` and the delegation does the writing. RE-AIMED OUT LOUD (OPEN
         # 6, ruled A): the first such control was Arrivées' bar, « Lancer » and
         # « Arrêter », which died with the bar; its holds now read Système's
-        # levers, « Mettre tout en pause » and « Reprendre », the same
+        # levers, « Mettre le rangement en pause » and « Reprendre », the same
         # delegation on a page that stays. The bar's third hold, a pass queued
         # behind a maintenance run, was its own operation's, which no surface
         # sends any more — Système's `levers-queued` is the queued pass, which no
@@ -791,7 +791,7 @@ async def main():
         await page.wait_for_timeout(320)
         paused = await page.evaluate(levers)
         journal.check(
-            "a real tap on « Mettre tout en pause » pauses the pipeline, and the lever says so",
+            "a real tap on « Mettre le rangement en pause » pauses the pipeline, and the lever says so",
             not refused and paused["pipe"] == "paused"
             and paused["controls"] == ["levers/resume"],
             str(paused) if not refused else f"data-pipeline-pause {refused}")

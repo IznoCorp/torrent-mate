@@ -143,6 +143,8 @@ class StageWait(StrEnum):
     ``medium_held``: the tunnel was refused at its media folder's lock, which a sibling tunnel holds while
     it files the same medium (a season of the same show); it climbs again once that filing ends.
 
+    ``pipeline_paused``: the pipeline is paused and the tunnel waits in the queue; it climbs on at the resume.
+
     ``kept_for_seeding`` and ``not_own`` are the triage's (``triage_skip_reason``), on « arrivé » of an
     acquisition no tunnel carries: its download is complete and the arrival watch will never take it, its
     torrent marked for seeding only (``seed_only``, ``seed_pure``) or not this instance's (``not_own``). A
@@ -156,6 +158,7 @@ class StageWait(StrEnum):
     """
 
     MEDIUM_HELD = "medium_held"
+    PIPELINE_PAUSED = "pipeline_paused"
     KEPT_FOR_SEEDING = "kept_for_seeding"
     NOT_OWN = "not_own"
     ALREADY_TAKEN = "already_taken"
@@ -1192,17 +1195,18 @@ def _not_coming(stage: Stage) -> Stage:
     return replace(stage, state=state, steps=steps)
 
 
-def _waiting_on_medium(stage: Stage) -> Stage:
-    """Lay a rung, and the step it stands on, waiting for the media folder a sibling tunnel holds.
+def _waiting_on(stage: Stage, reason: StageWait) -> Stage:
+    """Lay a rung, and the step it stands on, waiting for what *reason* names.
 
     Args:
-        stage: The rung the tunnel stands on, running or waiting.
+        stage: The rung the tunnel stands on.
+        reason: What it waits on: the media folder a sibling tunnel holds, or the pipeline's pause.
 
     Returns:
-        It waiting, its reason ``medium_held``; its steps done or not reached kept as they are.
+        It waiting, its reason said; its steps done or not reached kept as they are.
     """
-    steps = tuple(_waiting_on_medium(step) if step.state in _MOVING else step for step in stage.steps)
-    return replace(stage, state=StageState.WAITING, reason=StageWait.MEDIUM_HELD, steps=steps)
+    steps = tuple(_waiting_on(step, reason) if step.state in _MOVING else step for step in stage.steps)
+    return replace(stage, state=StageState.WAITING, reason=reason, steps=steps)
 
 
 def _arrived(tunnel: Tunnel) -> Stage:
@@ -1466,6 +1470,7 @@ class CardReads:
         staging_root: str | PathLike[str],
         trackers: TrackerFacts | None = None,
         medium_waits: Callable[[TunnelId], bool] | None = None,
+        paused: Callable[[], bool] | None = None,
         show_dirs: Collection[str] = (),
         film_dirs: Collection[str] = (),
         ingested: Callable[[str], bool] | None = None,
@@ -1485,6 +1490,7 @@ class CardReads:
                 outage is then read.
             medium_waits: Whether a tunnel's last execution was refused at a media folder's lock still
                 held (``tunnel_waits_on_held``); ``None`` when none is wired, and no such wait is read.
+            paused: Whether the pipeline is paused (``hold.pipeline_paused``); ``None`` when no pause is wired.
             show_dirs: The staging's show directories, by name under the root: a tunnel whose folder left
                 the staging is still read as a series by the directory it was opened in.
             film_dirs: The staging's film directories, likewise: a film.
@@ -1500,6 +1506,7 @@ class CardReads:
         self._tunnels = tunnels
         self._trackers = trackers
         self._medium_waits = medium_waits
+        self._paused = paused
         self._acquisitions = acquisitions
         self._downloads = downloads
         self._folders = folders
@@ -2180,13 +2187,20 @@ class CardReads:
             stop = next((at for at, stage in enumerate(ladder) if stage.state not in _PASSED_OR_NEVER), None)
             kept = stop if tunnel.state is TunnelState.CLOSED else None
             return tuple(stage if at == kept else _not_coming(stage) for at, stage in enumerate(ladder))
-        if not self._waits_on_medium(tunnel):
+        # A PAUSED PIPELINE STARTS NO TUNNEL: one stopped at a rung boundary stands on the rung it has not
+        # entered, and « copie dans la zone de tri » over it promised a move nothing was making.
+        paused = tunnel.state is TunnelState.QUEUED and self._paused is not None and self._paused()
+        if paused:
+            reason, stands = StageWait.PIPELINE_PAUSED, _MOVING | {StageState.PENDING}
+        elif self._waits_on_medium(tunnel):
+            # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.
+            reason, stands = StageWait.MEDIUM_HELD, _MOVING
+        else:
             return ladder
-        # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.
-        standing = next((index for index, stage in enumerate(ladder) if stage.state in _MOVING), None)
+        standing = next((index for index, stage in enumerate(ladder) if stage.state in stands), None)
         if standing is None:
             return ladder
-        return (*ladder[:standing], _waiting_on_medium(ladder[standing]), *ladder[standing + 1 :])
+        return (*ladder[:standing], _waiting_on(ladder[standing], reason), *ladder[standing + 1 :])
 
     def _waits_on_medium(self, tunnel: Tunnel) -> bool:
         """Whether a tunnel on its way waits for the lock of a media folder another tunnel holds.
