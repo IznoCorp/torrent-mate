@@ -29,7 +29,8 @@ export type Message = {
   undo?: () => void;
   /**
    * True for a message about the screen it was said on (a list sorted): it leaves when a layer
-   * opens over that screen, where any other message follows the layer to the top edge.
+   * opens over that screen, where any other message follows the layer to the top edge, and when the
+   * reader goes to another tab, lens or page.
    */
   passing?: boolean;
   /**

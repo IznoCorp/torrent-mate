@@ -29,7 +29,6 @@ import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } fro
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
 import { settleSwipeRow } from "./follow-verbs";
-import { SEARCH_NOT_OFFERED } from "./follow-actions";
 
 /* THE PAGE'S SELECTORS. A TAB IS A SETTING OF THE PAGE, so its address
    REPLACES the entry it is on and the list starts again from the top; a
@@ -116,18 +115,14 @@ async function readResultsOnceSettled(runUid: string): Promise<void> {
 // one (§ 16, Q12): it stacks on the panel, whose entry is kept, so Retour gives
 // the page and the panel back.
 // A FOLLOWED SERIES IS SEARCHED FOR (row 836, L1): the act carries the follow's key and sends what « Chercher
-// maintenant » sends, saying what the server answered. A series NOBODY follows has no search to ask — the
-// contract searches a follow — so it is never said to be searched: its panel's « Suivre » is what starts one.
+// maintenant » sends, saying what the server answered. A series NOBODY follows is never offered this act: its panel
+// leads with « Suivre », which is what searches (`primaryAction`).
 registerVerb("complete", (title, element) => {
   followLink?.("acq", "now");
   const key = idOn(element, "followKey");
   if (key !== null) return searchNow(title, key);
   // FOLLOWED, BUT ITS SEARCH IS NOT THIS ACCOUNT'S (another member's follow, or no pilot right): said, nothing sent.
-  if (element?.dataset.completeSearch === SEARCH_NOT_OFFERED)
-    return void toast?.show({ message: i18next.t("verbs.acquisition.completionNotOffered", { title: baseTitle(title) }) });
-  toast?.show({
-    message: i18next.t("verbs.acquisition.completionUnfollowed", { title: baseTitle(title), follow: i18next.t("panels.follow.offerFollow") }),
-  });
+  toast?.show({ message: i18next.t("verbs.acquisition.completionNotOffered", { title: baseTitle(title) }) });
 });
 // The journey is a panel of its own, opened OVER the one it was asked from:
 // that panel keeps its entry, so a Back from the journey puts it back.

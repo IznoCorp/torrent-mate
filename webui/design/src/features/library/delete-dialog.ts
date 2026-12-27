@@ -374,6 +374,32 @@ function filesOf(one: Doomed, measured: Measured): number | null {
   return wholly(files) ? files.videos.length : null;
 }
 
+/**
+ * What one medium gives back, in one figure: every file that goes with it — videos, trailers, side files — and their size.
+ *
+ * ALL OF THEM, as the figures under the list add up to: a film read « 1 fichier » beside its title while its
+ * trailer, its artwork and its sheet went with it (preprod reading, 2026-12-27).
+ *
+ * @param files The medium's files, measured whole.
+ * @returns The figure.
+ */
+function goesWith(files: MediaFiles): string {
+  const count = files.videos.length + files.trailerFiles + files.sideFiles;
+  const bytes = files.videos.reduce((total, video) => total + video.sizeBytes, files.trailerBytes + files.sideBytes);
+  return filesAndSize(count, bytes);
+}
+
+/**
+ * A number of files and what they weigh: « 5 fichiers · 12 Mio ».
+ *
+ * @param count How many.
+ * @param bytes Their size.
+ * @returns The figure.
+ */
+function filesAndSize(count: number, bytes: number): string {
+  return say(count > 1 ? "metadataValue" : "metadataValueOne", { count, size: sizeOf(bytes) });
+}
+
 /** The read that says what the deletion would do, before it is asked. */
 const PREVIEW = "/api/v1/library/deletion-preview";
 
@@ -563,7 +589,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // EVERY GROUP SAYS ITS SIZE, and their total is what the disk gives back (preprod reading, 2026-12-27): a trailer
   // can weigh more than its film, and it was one of « 5 fichiers » with no size.
   const group = (count: number, bytes: number): string =>
-    wholeRead ? say(count > 1 ? "metadataValue" : "metadataValueOne", { count, size: sizeOf(bytes) }) : say("unread");
+    wholeRead ? filesAndSize(count, bytes) : say("unread");
   const titles = going.map((one) => one.title);
   const heading =
     keeping.length > 0
@@ -574,10 +600,10 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
 
   const body: DialogDescriptor["body"] = [];
   if (doomed.length > 1) {
-    const entries = going.map((one, index) => ({
-      text: one.title,
-      value: counts[index] === null ? say("unread") : counted(counts[index], "fileOne", "fileMany"),
-    }));
+    const entries = going.map((one, index) => {
+      const own = answered[index];
+      return { text: one.title, value: counts[index] === null || own === undefined ? say("unread") : goesWith(own) };
+    });
     const named = entries.length > NAMED + 1 ? NAMED : entries.length;
     const hidden = entries.slice(named);
     body.push({

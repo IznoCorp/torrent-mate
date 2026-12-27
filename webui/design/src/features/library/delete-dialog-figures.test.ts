@@ -150,17 +150,20 @@ describe("the delete confirmation's figures", () => {
 
     const WHOLE = { videos: [{ name: "N.mkv", sizeBytes: 9 }, { name: "M.mkv", sizeBytes: 9 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 1, sideBytes: 1, unread: 0 };
 
-    it("counts the files of a medium measured whole", async () => {
+    // Two videos of 9 bytes and one side file of 1: everything the removal takes, never the videos alone.
+    const ALL_THAT_GOES = "3 fichiers · 19 o"; // french-ok: the rendered figure
+
+    it("counts every file that goes with a medium, side files and trailers included", async () => {
       answers["tmdb:653"] = WHOLE;
       answers["tmdb:53565"] = WHOLE;
       await openDeleteDialog([NOSFERATU, WILLIE]);
-      expect(listed()[NOSFERATU.title]).toBe(i18next.t("verbs.library.delete.fileMany", { count: 2 }));
+      expect(listed()[NOSFERATU.title]).toBe(ALL_THAT_GOES);
     });
 
     it("says « non mesuré » for a medium whose read failed, never a guessed count", async () => {
       answers["tmdb:653"] = WHOLE;
       await openDeleteDialog([NOSFERATU, WILLIE]);
-      expect(listed()[NOSFERATU.title]).toBe(i18next.t("verbs.library.delete.fileMany", { count: 2 }));
+      expect(listed()[NOSFERATU.title]).toBe(ALL_THAT_GOES);
       expect(listed()[WILLIE.title]).toBe(say("unread"));
     });
 
@@ -176,7 +179,7 @@ describe("the delete confirmation's figures", () => {
       answers["tmdb:53565"] = WHOLE;
       await openDeleteDialog([NOSFERATU, WILLIE]);
       expect(listed()[NOSFERATU.title]).toBe(say("unread"));
-      expect(listed()[WILLIE.title]).toBe(i18next.t("verbs.library.delete.fileMany", { count: 2 }));
+      expect(listed()[WILLIE.title]).toBe(ALL_THAT_GOES);
     });
   });
 });

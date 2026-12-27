@@ -138,6 +138,15 @@ export function MediaDetails({
           inFlight ? <SkeletonLine width="half" /> : null
         ) : owns ? (
           <>
+            {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
+                miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
+            {isFilm === false && !followed && request && Object.keys(prov).length > 0 ? (
+            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
+              data-follow-ids={JSON.stringify(prov)}>
+              <Icon paths={icons.plus} />
+              {t("screens.media.followVerb")}
+            </button>
+            ) : null}{" "}
             {/* IT SAID A SENTENCE AND SENT NOTHING (B-383). `data-toast` draws a
                 message and does nothing else, so the operator was told the
                 metadata would be re-fetched over a world in which nothing had

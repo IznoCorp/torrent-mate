@@ -1072,7 +1072,8 @@
         "kept": "Gardé pour le partage seul",
         "pending": "En attente de torrent",
         "announced": "Annoncé",
-        "unverified": "Non vérifié"
+        "unverified": "Non vérifié",
+        "not_held": "Hors médiathèque"
       },
       "genreNames": {
         "action": "Action",
@@ -3473,7 +3474,8 @@
       "light": "Clair",
       "dark": "Sombre"
     },
-    "accountSubject": "votre compte"
+    "accountSubject": "votre compte",
+    "followEndedIncomplete": "Ce média n’est plus suivi. Votre médiathèque en a une partie : il y manque des épisodes diffusés."
   },
   "message": {
     "underWay": "{{act}} : en cours…",
@@ -3895,8 +3897,6 @@
         "headingMany": "Supprimer {{media}} médias ?",
         "headingSome": "Supprimer {{media}} des {{asked}} médias sélectionnés ?",
         "headingOne": "Supprimer « {{title}} » ?",
-        "fileOne": "{{count}} fichier",
-        "fileMany": "{{count}} fichiers",
         "others": "et {{count}} autres : les voir",
         "othersFold": "Replier la liste",
         "exactly": "Voici exactement ce qui serait supprimé :",
@@ -3981,7 +3981,6 @@
       "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
       "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
-      "completionUnfollowed": "« {{title}} » : personne ne suit cette série, rien n'est cherché — « {{follow}} » sur son panneau lance la recherche de ses épisodes manquants.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",

@@ -1072,7 +1072,8 @@
         "kept": "Kept for seeding only",
         "pending": "Waiting for a torrent",
         "announced": "Announced",
-        "unverified": "Not verified"
+        "unverified": "Not verified",
+        "not_held": "Not in the library"
       },
       "genreNames": {
         "action": "Action",
@@ -3473,7 +3474,8 @@
       "light": "Light",
       "dark": "Dark"
     },
-    "accountSubject": "your account"
+    "accountSubject": "your account",
+    "followEndedIncomplete": "This medium is no longer followed. Your library holds part of it: aired episodes are missing."
   },
   "message": {
     "underWay": "{{act}}: in progress…",
@@ -3895,8 +3897,6 @@
         "headingMany": "Delete {{media}} titles?",
         "headingSome": "Delete {{media}} of the {{asked}} selected titles?",
         "headingOne": "Delete “{{title}}”?",
-        "fileOne": "{{count}} file",
-        "fileMany": "{{count}} files",
         "others": "and {{count}} others: show them",
         "othersFold": "Fold the list",
         "exactly": "Here is exactly what would be deleted:",
@@ -3981,7 +3981,6 @@
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",
       "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
-      "completionUnfollowed": "“{{title}}”: nobody follows this series, nothing is searched — “{{follow}}” on its panel starts the search for its missing episodes.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",

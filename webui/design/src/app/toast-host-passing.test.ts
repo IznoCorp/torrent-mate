@@ -19,6 +19,20 @@ vi.stubGlobal("document", {
   documentElement: { style: { getPropertyValue: () => "0px", setProperty: () => undefined } },
 });
 
+// THE STORE AS THE HOST READS IT: where the reader is, and who hears a write.
+const reader = { state: { page: "lib", libLens: "med" } as Record<string, unknown>, heard: [] as (() => void)[] };
+/** Writes where the reader is, as a tab tapped does. */
+function goes(patch: Record<string, unknown>): void {
+  Object.assign(reader.state, patch);
+  for (const listener of reader.heard) listener();
+}
+vi.mock("../lib/store-access", () => ({
+  store: {
+    read: () => ({ state: reader.state }),
+    store: { subscribe: (listener: () => void) => (reader.heard.push(listener), { unsubscribe: () => undefined }) },
+  },
+}));
+
 const { readMessage, showMessage, installToastHost } = await import("./toast-host");
 const { setLayerOpen } = await import("./layer-presence");
 
@@ -51,5 +65,30 @@ describe("a message and a layer opened over it", () => {
     showMessage({ message: "sorted", passing: true });
 
     expect(readMessage()).toMatchObject({ shown: true, edge: "top" });
+  });
+});
+
+describe("a message and the reader gone elsewhere", () => {
+  beforeEach(() => {
+    setLayerOpen(null);
+    goes({ page: "lib", libLens: "med", version: 0 });
+  });
+
+  it.each([["another lens", { libLens: "inc" }], ["another page", { page: "acq" }]])("takes a passing message off on %s", (_where, patch) => {
+    showMessage({ message: "sorted", passing: true });
+
+    goes({ version: 1 });
+    expect(readMessage().shown).toBe(true);
+    goes(patch);
+
+    expect(readMessage().shown).toBe(false);
+  });
+
+  it("keeps any other message: an outcome is read wherever the reader goes", () => {
+    showMessage({ message: "deleted" });
+
+    goes({ page: "acq" });
+
+    expect(readMessage().shown).toBe(true);
   });
 });

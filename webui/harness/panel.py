@@ -825,15 +825,13 @@ async def main():
         await acquisition_page.evaluate("()=>window.__go('acq-now-loaded')")
         await acquisition_page.wait_for_timeout(400)
         found = await acquisition_page.evaluate("""async ()=>{
-          const found = {primary: null, complete: null};
+          const found = {primary: null};
           for (const follow of (window.__followActions?.all() || [])) {
             window.__panel.produce('media', follow.title);
             await new Promise((resolve) => setTimeout(resolve, 200));
             const primary = document.querySelector('#sheet [data-sheetprim]');
-            const complete = document.querySelector('#sheet [data-complete]');
             if (primary && found.primary === null) found.primary = primary.getAttribute('data-sheetprim');
-            if (complete && found.complete === null) found.complete = complete.getAttribute('data-complete');
-            if (found.primary !== null && found.complete !== null) break;
+            if (found.primary !== null) break;
           }
           window.__panel.close();
           return found;}""")
@@ -842,9 +840,10 @@ async def main():
         # follows list carries no incomplete series in this scenario.
         await acquisition_page.evaluate("()=>window.__go('followsheet-gaps')")
         await acquisition_page.wait_for_timeout(500)
+        # NOBODY FOLLOWS IT: the panel leads with the follow, which is what searches for its missing episodes.
         found["complete"] = await acquisition_page.evaluate(
-            """()=>{const one = document.querySelector('#sheet [data-complete]');
-                    return one ? one.getAttribute('data-complete') : null;}""")
+            """()=>{const one = document.querySelector('#sheet [data-follow]');
+                    return one ? one.getAttribute('data-follow') : null;}""")
 
         if check("a followed medium's panel offers its primary act",
                  found["primary"] is not None, str(found)):
@@ -863,9 +862,17 @@ async def main():
                   closed and expected in message,
                   f"{found['primary']}: closed={closed} said={message!r}")
 
-        if check("an incomplete series' panel offers its completion",
+        if check("an incomplete series nobody follows is offered « Suivre » on its panel",
                  found["complete"] is not None, str(found)):
-            await acquisition_page.evaluate("()=>window.__go('acq-follows-list')")
+            await acquisition_page.click("#sheet [data-follow]")
+            await acquisition_page.wait_for_timeout(700)
+            closed = not await acquisition_page.evaluate(panel_open)
+            message = await acquisition_page.evaluate(said)
+            follows = await acquisition_page.evaluate("()=>(window.__followActions?.all() || []).map((one) => one.title)")
+            check("and its tap follows it, closes the panel and says so",
+                  closed and found["complete"] in follows and found["complete"] in message,
+                  f"{found['complete']}: closed={closed} said={message!r} follows={follows}")
+            # FOLLOWED NOW, it offers « Compléter », which searches it.
             await acquisition_page.wait_for_timeout(400)
             await acquisition_page.evaluate("(t)=>window.__panel.produce('media', t)", found["complete"])
             await acquisition_page.wait_for_timeout(400)
@@ -876,7 +883,7 @@ async def main():
             closed = not await acquisition_page.evaluate(panel_open)
             message = await acquisition_page.evaluate(said)
             check("and its tap lands on « Maintenant », closes the panel and says the search",
-                  landed == ["acq", "now"] and closed and "épisodes manquants" in message,
+                  landed == ["acq", "now"] and closed and "en file" in message,
                   f"{found['complete']}: {landed} closed={closed} said={message!r}")
 
         await acquisition_page.evaluate("()=>window.__go('acq-now-loaded')")

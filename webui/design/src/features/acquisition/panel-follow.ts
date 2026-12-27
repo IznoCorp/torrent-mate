@@ -304,6 +304,9 @@ function followPanel(
       }]),
       ...facts.failures.map((text) => ({ type: "note" as const, text })),
       primary.length ? { type: "actions", actions: primary } : null,
+      // WHAT « SUIVRE » BRINGS TO A SERIES HELD IN PART, in the words of the search result's own panel.
+      primary[0]?.target?.follow !== undefined && facts.inLibrary && !isFilm
+        ? { type: "note", text: translate("panels.add.ownedShow") } : null,
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,
       facts.isFollowed && pause.note ? { type: "note", text: pause.note } : null,
       taken ? { type: "note", text: taken } : null,
