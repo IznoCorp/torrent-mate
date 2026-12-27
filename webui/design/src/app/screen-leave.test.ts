@@ -140,7 +140,7 @@ describe("the way back off a creation half filled", () => {
     expect(question().actions.map((action) => action.text))
       .toEqual(["Abandonner la saisie", "Rester sur Nouveau compte"]); // french-ok: the rendered copy
     await choose(0);
-    expect(doors.steps).toEqual(["forward", "back"]);
+    expect(doors.steps).toEqual(["pass over", "forward", "back"]);
     expect(heldScreen("/accounts/new")).toBe(false);
   });
 });
