@@ -193,7 +193,7 @@ function aSourceFailed(): boolean {
   return sourcesFailedAlone(heldRecommendationSources());
 }
 
-export function nothingLeftHTML(inList = false): string {
+export function nothingLeftHTML(): string {
   // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded. And one
   // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
@@ -203,9 +203,10 @@ export function nothingLeftHTML(inList = false): string {
     if (aSourceFailed()) return "";
     return noSourceHTML() ?? `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
   }
-  // THE LIST READS ON BY ITSELF: where it says all was seen, no page is left to load.
-  const exhausted = isReserveExhausted() || (inList && !hasMoreSuggestions());
-  const restKey = exhausted ? "allSeenRestExhausted" : inList ? "allSeenRestList" : "allSeenRest";
+  // AN OFFER TO LOAD STANDS ONLY WHERE A PAGE IS LEFT. The list and the posters read on by themselves, so they say
+  // « all seen » at the true end alone; the pile, which waits to be asked, says which of the two it is.
+  const exhausted = isReserveExhausted() || !hasMoreSuggestions();
+  const restKey = exhausted ? "allSeenRestExhausted" : "allSeenRest";
   const offer = exhausted
     ? ""
     : `<button class="${cx(actionButton({ size: "footer" }), loadFooterAction())}" data-sugmore="1">${svgIcon(icons.refresh)}${say("loadThirtyMore")}</button>`;
@@ -357,7 +358,7 @@ export function fillSug(): void {
   // surface that has broken rather than one that has run out. It gets the
   // pile's end mark, with the list's own sentence.
   // AND ONE WITH A PAGE TO COME SAYS NOTHING YET: the foot under it is reading that page, or says why it cannot.
-  const drawn = markup === "" && !hasMoreSuggestions() ? nothingLeftHTML(true) : markup;
+  const drawn = markup === "" && !hasMoreSuggestions() ? nothingLeftHTML() : markup;
   // ONLY WHEN IT CHANGES. See `lastList` above: rewriting identical markup
   // replaces every node, and a tap between press and click is then lost. The
   // MARK is compared too, or it went on offering a load after « Réserve épuisée ».

@@ -4095,7 +4095,6 @@
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",
     "allSeenRest": "The {{count}} suggestions of the batch have been seen. The reserve holds more.",
-    "allSeenRestList": "The {{count}} loaded suggestions have been seen — more are waiting to be loaded.",
     "allSeenRestExhausted": "All {{count}} loaded suggestions have been seen — the reserve is exhausted.",
     "loadThirtyMore": "Load 30 more",
     "endOfReserve": "End of the reserve loaded in this mockup — {{loaded}} of the 503 suggestions actually computed for you. The background pass computes more after each new TMDB rating.",

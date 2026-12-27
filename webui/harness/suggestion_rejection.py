@@ -172,6 +172,9 @@ async def walk(page, cdp, journal, shape, door):
                   f"{len(before)} → {len(rejected)}, still held: {card in rejected}, "
                   f"gone: {[one for one in before if one not in rejected]}")
 
+    # A FINGER THAT RESTED: the message rises where the panel's button was, and a tap that goes on at one place never
+    # acts on what has come under it (`one_tap_one_act.py` holds that side).
+    await page.wait_for_timeout(1100)
     journal.check(f"[{name}] the notification's « Annuler » is reached by a finger",
                   await tap(page, await page.evaluate(AIM, "#toastundo")))
     await page.wait_for_timeout(ACTED + SETTLED)

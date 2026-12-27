@@ -52,6 +52,10 @@ Nothing known.
 - **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
   page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
   which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
+- « Retirer de la liste » seen once to do nothing: the button dimmed under two taps 200 ms apart, no request left, the
+  panel stayed open (played on dev, 2026-12-26, right after another act and the panel opened; nine more tries removed
+  the follow). Not reproduced. What the code can do there: `lib/tap-guard.ts` refuses a tap while the panel slides, and
+  one at the place of an act less than a second old, and a refused tap still dims the button. No proof it was that.
 
 ## 5. Not defects: not built
 

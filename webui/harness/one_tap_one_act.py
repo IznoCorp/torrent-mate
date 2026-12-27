@@ -238,7 +238,11 @@ async def main():
         for count, gap in ((2, 250), (2, 500), (3, 500), (3, 800)):
             await page.evaluate("(id)=>window.__go(id)", TODO)
             await page.wait_for_timeout(900)
-            offered = await page.evaluate("(selector)=>document.querySelectorAll(selector).length", SEEN_BUTTON)
+            offered = await page.evaluate("""(selector)=>{
+              const all = document.querySelectorAll(selector);
+              all[0]?.scrollIntoView({block: 'center', behavior: 'instant'});
+              return all.length;}""", SEEN_BUTTON)
+            await page.wait_for_timeout(300)
             act = await page.evaluate(AIM, [SEEN_BUTTON, None])
             if act is None or offered < 2:
                 journal.check("two cards offer « Marquer comme vu »", False,  # french-ok: the button's words

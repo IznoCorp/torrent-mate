@@ -32,22 +32,18 @@ WHAT THIS RULE READS, and each says something different:
 IT MEASURES BOTH MODES the surface can leave the deck for, because the sweep is
 one line and a repair that covered one of them would look complete.
 
-AND THE LIST'S END MARK SAYS WHAT IS TRUE, in its words (review round two, B7).
-The emptied list drew the deck's own « … La réserve en garde d'autres » under a
-footer saying the loaded reserve had ended, and went on saying it after the
-load had answered « Réserve épuisée ». Three states, three chosen sentences:
+AND THE END MARK SAYS WHAT IS TRUE, in its words (review round two, B7). The
+emptied list said « … d'autres attendent d'être chargées » and went on saying it
+after the load had answered « Réserve épuisée ». It reads on by itself now, so:
 
-  4. THE LIST EMPTIED under « Fin de la réserve chargée … » — its mark is the
-     list's sentence, which does not contradict the footer, with its offer.
-  5. THE RESERVE EXHAUSTED — the load pressed until it answered nothing and
-     said so — the mark is the exhausted sentence, with nothing to load.
-  6. THE PILE after that exhaustion — its own mark, drawn by the same function
-     through its own branch — says the exhausted sentence too, with nothing to
-     load. Only the list was read, and a pile that went on offering to load
-     after « Réserve épuisée » left this rule green (review round three).
+  4. THE LIST EMPTIED while a page is left offers nothing and says nothing: it
+     goes on to that page, whose cards are drawn.
+  5. THE RESERVE EXHAUSTED — every page read, every card dismissed — the mark is
+     the exhausted sentence, with nothing to load, over the footer's own end.
+  6. THE PILE after that — its own mark, drawn by the same function through its
+     own branch — says the exhausted sentence too, with nothing to load.
 
-Both are read in the resource the interface reads. The load is pressed with
-`element.click()`: what is held is the words after the press, not the press.
+The words are read in the resource the interface reads.
 """
 import asyncio
 import json
@@ -96,10 +92,8 @@ RESOURCE = json.loads(
     (pathlib.Path(__file__).resolve().parent.parent / "design" / "src" / "i18n"
      / "fr.json").read_text(encoding="utf-8"))
 DISCOVER = RESOURCE["discover"]
-DECK = RESOURCE["verbs"]["deck"]
 
-# EVERY LOADED SUGGESTION DISMISSED, IN THE LIST, and every loaded one listed —
-# so the footer below the list is the one that says the loaded reserve ended.
+# EVERY LOADED SUGGESTION DISMISSED, IN THE LIST, and every loaded one listed.
 EMPTY_THE_LIST = """()=>{
   const total = (window.__suggestions?.() || []).length;
   const gone = new Set();
@@ -109,12 +103,11 @@ EMPTY_THE_LIST = """()=>{
 
 THE_END = """()=>{
   const text = (node) => node ? (node.textContent || '').replace(/\\s+/g, ' ').trim() : '';
-  const held = window.__toast?.read?.();
   return {mark: text(document.querySelector('#sugitems [data-part="empty-state"]')),
           footer: text(document.querySelector('#sugload')),
           offer: !!document.querySelector('#sugitems [data-sugmore]'),
-          total: (window.__suggestions?.() || []).length,
-          said: held && held.message ? held.message.message || '' : ''};}"""
+          drawn: document.querySelectorAll('#sugitems [data-part="suggestion/wrap"]').length,
+          total: (window.__suggestions?.() || []).length};}"""
 
 # THE PILE'S OWN END MARK — the empty state drawn outside the list — and whether
 # any offer to load is drawn on screen.
@@ -125,15 +118,6 @@ THE_PILE_END = """()=>{
     .find((one) => !one.closest('#sugitems') && drawn(one));
   return {mode: window.__store.read().state.sugMode, mark: text(mark),
           offer: [...document.querySelectorAll('[data-sugmore]')].some(drawn)};}"""
-
-PRESS_THE_OFFER = """()=>{
-  const offer = document.querySelector('#sugitems [data-sugmore]');
-  if (!offer) return false;
-  offer.click();
-  return true;}"""
-
-# At most this many loads to exhaust the fixture's reserve.
-LOADS = 6
 
 
 async def hold_the_end_mark(page, journal):
@@ -147,42 +131,29 @@ async def hold_the_end_mark(page, journal):
     await page.wait_for_timeout(SETTLED)
     await page.evaluate(SET_MODE, "list")
     await page.wait_for_timeout(SETTLED)
+    loaded = await page.evaluate(EMPTY_THE_LIST)
+    await page.evaluate("()=>window.__store.touch()")
+    await page.wait_for_timeout(SETTLED + ACTED)
+    going_on = await page.evaluate(THE_END)
+    journal.check(
+        "the emptied list goes on to the next page by itself, with no mark and "
+        "no offer over the cards that came",
+        going_on["total"] > loaded and going_on["drawn"] == going_on["total"] - loaded
+        and going_on["mark"] == "" and not going_on["offer"], f"{loaded} loaded, then {going_on}")
+
     await page.evaluate(EMPTY_THE_LIST)
     await page.wait_for_timeout(SETTLED)
     end = await page.evaluate(THE_END)
     footer = DISCOVER["endOfReserve"].replace("{{loaded}}", str(end["total"]))
     journal.check(
-        "the emptied list sits under the footer saying the loaded reserve ended "
-        "— else the next hold reads nothing",
+        "emptied with every page read, it sits over the footer saying the "
+        "reserve ended — else the next hold reads nothing",
         end["footer"] == footer, repr(end["footer"]))
-    listed = DISCOVER["allSeenRestList"].replace("{{count}}", str(end["total"])) \
-        if "allSeenRestList" in DISCOVER else None
-    journal.check(
-        "and its mark does not contradict that footer: the LIST's sentence, not "
-        "the deck's « … La réserve en garde d'autres », with its offer to load",
-        listed is not None and listed in end["mark"] and end["offer"],
-        f"mark {end['mark']!r}, offer {end['offer']}")
-
-    for _ in range(LOADS):
-        if end["said"] == DECK["spent"].replace("{{total}}", str(end["total"])):
-            break
-        if not await page.evaluate(PRESS_THE_OFFER):
-            break
-        await page.wait_for_timeout(ACTED)
-        await page.evaluate(EMPTY_THE_LIST)
-        await page.wait_for_timeout(SETTLED)
-        end = await page.evaluate(THE_END)
-    spent = DECK["spent"].replace("{{total}}", str(end["total"]))
-    journal.check(
-        "the load was pressed until it answered nothing and said « Réserve "
-        "épuisée » — else the next hold reads nothing",
-        end["said"] == spent, repr(end["said"]))
     exhausted = DISCOVER["allSeenRestExhausted"].replace("{{count}}", str(end["total"])) \
         if "allSeenRestExhausted" in DISCOVER else None
     journal.check(
-        "and the emptied list's mark now says the reserve is EXHAUSTED, and "
-        "offers nothing to load — it used to go on saying « La réserve en garde "
-        "d'autres » with « Charger 30 de plus »",
+        "and the emptied list's mark says the reserve is EXHAUSTED, and offers "
+        "nothing to load",
         exhausted is not None and exhausted in end["mark"] and not end["offer"],
         f"mark {end['mark']!r}, offer {end['offer']}")
 

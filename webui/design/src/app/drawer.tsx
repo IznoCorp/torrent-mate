@@ -194,7 +194,8 @@ export function NavigationDrawer(): ReactElement {
             {group.rows.map((row) => {
               // A MARKED ROW CARRIES NO COUNT (F29): it would be a live number
               // the account cannot open the page to explain.
-              const reserved = !opensFor(row, rights);
+              // NOR IS ONE RESERVED BEFORE THE ACCOUNT HAS ANSWERED: on a slow opening every page read « Réservé ».
+              const reserved = rights.known && !opensFor(row, rights);
               const badge = !reserved && row.badge ? row.badge() : 0;
               return (
                 <a
