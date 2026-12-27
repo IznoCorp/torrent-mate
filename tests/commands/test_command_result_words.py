@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +43,17 @@ PRINTED = [
     INDEXER / "repair.py",
     INDEXER / "scan.py",
     INDEXER / "query.py",
+    LIBRARY / "analyze.py",
+    LIBRARY / "audit.py",
+    LIBRARY / "maintenance.py",
+    LIBRARY / "keep_best_copy.py",
+    LIBRARY / "doctor.py",
+    ROOT / "personalscraper" / "commands" / "follow_duplicates.py",
+    ROOT / "personalscraper" / "commands" / "follows_reproject.py",
 ]
-PRINTERS = {"emit", "emit_with_trial", "dumps"}
+PRINTERS = {"emit", "emit_with_trial", "dumps", "print_payload"}
+#: The functions that build a result for the interface and return it.
+BUILDERS = {"_report_facts", "_reconcile_counts", "for_interface"}
 
 
 def _keys(node: ast.Dict) -> set[str]:
@@ -80,6 +90,10 @@ def printed_keys(source: Path) -> set[str]:
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
                 for target in node.targets:
                     named.setdefault(getattr(target, "id", ""), []).append(node.value)
+        if scope.name in BUILDERS:
+            for node in ast.walk(scope):
+                if isinstance(node, ast.Return) and isinstance(node.value, ast.Dict):
+                    found |= _keys(node.value)
         for call in ast.walk(scope):
             if not isinstance(call, ast.Call) or not call.args:
                 continue
@@ -119,6 +133,8 @@ def every_field() -> set[str]:
 
 #: The fields the interface reads and never prints: the outcome, or the run's page, already says them.
 UNSAID = {"dry_run", "apply", "status", "mode", "scan_run_id", "rebuild", "no_enqueue"}
+#: The one field drawn as a list of its own, each check by its name.
+UNSAID |= {"checks"}
 
 
 @pytest.mark.parametrize("language", ["fr", "en"])
@@ -127,6 +143,7 @@ def test_every_field_a_command_prints_has_words(language: str) -> None:
     resource = json.loads((ROOT / f"webui/design/src/i18n/{language}.json").read_text(encoding="utf-8"))
     words = resource["panels"]["maintenance"]["result"]["fields"]
     fields = every_field()
+    assert {"checks", "recommendations", "files_not_found", "problems", "would_link", "largest"} <= fields
     assert {"rows_to_delete", "repair_would_drain", "ghost_items", "would_retire", "nfo_unreadable"} <= fields
     assert fields - UNSAID - set(words) == set()
     trial = resource["panels"]["maintenance"]["result"]["trial"]
@@ -159,3 +176,14 @@ def test_the_interface_receives_the_result_on_one_line(
     monkeypatch.delenv("PERSONALSCRAPER_RUN_UID")
     printer(PAYLOAD)
     assert len(capsys.readouterr().out.splitlines()) > 1
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_every_check_of_the_diagnosis_has_words(language: str) -> None:
+    """A check is named and its finding said, never its code nor the server's own sentence."""
+    source = (LIBRARY / "doctor.py").read_text(encoding="utf-8")
+    checks = set(re.findall(r'name="(\w+)"', source))
+    resource = json.loads((ROOT / f"webui/design/src/i18n/{language}.json").read_text(encoding="utf-8"))
+    words = resource["panels"]["maintenance"]["result"]["check"]
+    assert len(checks) == 13
+    assert set(words) == checks

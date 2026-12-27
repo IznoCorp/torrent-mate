@@ -350,7 +350,7 @@ function lastPass(fact: SchedulerFact, now: number): string {
     ? "screens.system.lastPassFailed"
     : fact.lastOutcome === "incomplete"
       ? "screens.system.lastPassIncomplete"
-      : "screens.system.lastPass";
+      : fact.lastOutcome === "warned" ? "screens.system.lastPassWarned" : "screens.system.lastPass";
   return i18next.t(key, { when });
 }
 
@@ -372,6 +372,7 @@ const LAST_PASS_PILL: Readonly<Record<string, { words: string; tone: string }>> 
   error: { words: "screens.system.schedulerFailed", tone: "alert" },
   killed: { words: "screens.system.schedulerFailed", tone: "alert" },
   incomplete: { words: "screens.system.schedulerIncomplete", tone: "warning" },
+  warned: { words: "screens.system.schedulerWarned", tone: "warning" },
 };
 
 /**

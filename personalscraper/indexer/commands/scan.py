@@ -496,8 +496,9 @@ def library_index_command(
                 # verify mode (which by contract does NOT soft-delete),
                 # and on quick mode (no strikes accumulated this walk).
                 soft_deleted = 0
+                files_not_found: dict[str, object] = {"count": 0, "first": []}
                 if not dry_run and scan_mode in (ScanMode.full, ScanMode.incremental):
-                    from personalscraper.indexer.drift import apply_soft_deletes  # noqa: PLC0415
+                    from personalscraper.indexer.drift import apply_soft_deletes, pending_misses  # noqa: PLC0415
 
                     n_strikes = int(cfg.indexer.scan.n_strikes_for_softdelete)
                     for d in filtered_disks:
@@ -512,6 +513,9 @@ def library_index_command(
                             )
                     if soft_deleted:
                         conn.commit()
+                    # A FILE NOT FOUND IS STILL OWNED until the threshold: the run says how many are in that wait,
+                    # where it used to say 0 and the page went on showing them as owned with no reason given.
+                    files_not_found = pending_misses(conn, [d.id for d in filtered_disks], n_strikes)
 
                 # --- Retire ghost items (full mode, post soft-delete) ---
                 # An item whose folder is gone and whose files are all
@@ -585,6 +589,8 @@ def library_index_command(
                     # claims is the premise of the strike guard above.
                     "budget_exhausted": result.budget_exhausted,
                     "soft_deleted": soft_deleted,
+                    # The files looked for and not found, kept until they are missed often enough.
+                    "files_not_found": files_not_found,
                     # Retired, or on a dry run the ones that would be.
                     "ghost_items": ghost_items,
                     "ghost_items_capped": ghost_capped,

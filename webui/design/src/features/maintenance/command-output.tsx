@@ -13,7 +13,7 @@ import i18next from "i18next";
 import { Disclosure } from "../../ui/disclosure";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { ruleNote, runLog } from "../../ui/variants";
-import { resultInWords } from "./command-result";
+import { ResultView } from "./result-view";
 import { loggedErrors } from "./variants";
 
 /** A structured-log line as the CLI's console renderer writes it, its timestamp drawn or not; its level is captured. */
@@ -129,7 +129,7 @@ export function CommandOutput({ output, nothing, "data-part": part }: {
         </SurfaceError>
       )}
       {written !== null ? (
-        <pre className={runLog({ inPanel: true })} data-part={part} tabIndex={0}>{resultInWords(written)}</pre>
+        <ResultView output={written} data-part={part} />
       ) : errors.length === 0 ? <p className={ruleNote()} data-part={part}>{nothing}</p> : null}
       {log.length === 0 ? null : (
         <Disclosure summary={i18next.t("panels.maintenance.outcome.rawLog", { count: log.length })} data-part="maintenance/raw-log">

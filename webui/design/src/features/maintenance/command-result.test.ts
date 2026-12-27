@@ -61,6 +61,57 @@ describe("a command's result", () => {
   });
 });
 
+describe("the things a result names", () => {
+  it("draws a diagnosis' problems first, each with what was found, and never a check's code", () => {
+    const text = said({ checks: [
+      { check: "integrity_check", status: "ok", count: null },
+      { check: "nfo_missing", status: "warn", count: 3 },
+      { check: "phantom_paths", status: "skip", count: null },
+    ] });
+    const name = (check: string) => i18next.t(`panels.maintenance.result.check.${check}.name`);
+    expect(text.split("\n")).toEqual([
+      `${field("checks_problems")} : 1`, `  · ${name("nfo_missing")}`,
+      `    ${i18next.t("panels.maintenance.result.check.nfo_missing.found", { count: 3 })}`,
+      `${field("checks_ok")} : 1`, `  · ${name("integrity_check")}`,
+      `${field("checks_skipped")} : 1`, `  · ${name("phantom_paths")}`,
+    ]);
+  });
+
+  it("names each medium to improve with its size, its priority and the reasons", () => {
+    const text = said({ recommendations: [{ title: "Un film", priority: "high", size_bytes: 1024 ** 3, notes: ["trop gros"] }] });
+    expect(text).toContain("  · Un film");
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.priority.high"));
+    expect(text).toContain("trop gros");
+    expect(text).not.toMatch(/high|size_bytes/);
+  });
+
+  it("says a failed check in words, and an instant in the reader's zone", () => {
+    const text = said({ problems: [{ title: "Un film", year: 2001, checks: ["dir_naming"], to_improve: [] }], last_scan_at: 1780000000 });
+    expect(text).toContain("Un film (2001)");
+    expect(text).toContain(i18next.t("checks.dir_naming"));
+    expect(text).not.toMatch(/dir_naming|1780000000/);
+  });
+
+  it("says a file not found, that it is kept, and when it goes", () => {
+    const text = said({ files_not_found: { count: 12, first: [{ title: "a.mkv", passes_left: 1 }, { title: "b.mkv", passes_left: 2 }] } });
+    expect(text.split("\n")[0]).toBe(`${field("files_not_found")} : 12`);
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.passesLeft", { count: 1 }));
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.passesLeft", { count: 2 }));
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.others", { count: 10 }));
+  });
+
+  it("bounds a long list, the rest one tap away and counted", () => {
+    const facts = { recommendations: Array.from({ length: 25 }, (_, at) => ({ title: `Film ${at}`, notes: [] })) };
+    const run = { runUid: "u1", dryRun: false, outcome: "warned", outputTail: JSON.stringify(facts), error: null, steps: [] } as never;
+    const html = renderToStaticMarkup(createElement(CommandOutcomeView, { uid: "u1", run })).replaceAll("&#x27;", "'");
+    expect(html).toContain(i18next.t("panels.maintenance.outcome.warned"));
+    const [open, folded] = html.split(i18next.t("panels.maintenance.result.seeOthers", { count: 17 }));
+    expect(open).toContain("Film 7<");
+    expect(open).not.toContain("Film 8<");
+    expect(folded).toContain("Film 24<");
+  });
+});
+
 describe("a trial's result", () => {
   // THE COMMANDS THAT PRINT ONE KEY FOR A TRIAL AND FOR A REAL RUN: in a trial the count is what would change.
   const SHARED: [flag: string, trial: boolean, counts: object][] = [

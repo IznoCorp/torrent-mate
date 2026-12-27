@@ -248,7 +248,7 @@ def library_clean(
                 {
                     "dry_run": result.dry_run,
                     "would_remove" if result.dry_run else "removed": result.deleted_count,
-                    "would_free_mb" if result.dry_run else "freed_mb": round(result.freed_bytes / 1024 / 1024, 1),
+                    "would_free_bytes" if result.dry_run else "freed_bytes": result.freed_bytes,
                     "kept_for_sharing": result.skipped_by_obligation,
                     "not_removed": result.error_count,
                 }

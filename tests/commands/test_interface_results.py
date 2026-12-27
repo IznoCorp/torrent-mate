@@ -1,0 +1,122 @@
+"""Every maintenance command run from the interface hands it facts it words, never its terminal's sentences.
+
+WHAT IT PAYS FOR. « would link=0, unmatched=1 », « total_findings », « add --apply », a file's path on the server and a
+UTC time reached the page (played on dev, 2026-12-27). Each command of the catalogue is run as v1's worker runs it, over
+a temporary library, and what the history keeps of it is read.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from personalscraper.app.maintenance import execution
+from personalscraper.app.maintenance.actions import CATALOGUE
+from personalscraper.app.supervisor.model import Lane
+from personalscraper.conf.loader import load_config
+from personalscraper.conf.models.config import Config
+from personalscraper.indexer.db import ensure_library_schema
+from tests.unit.app.supervisor.test_maintenance_body import _real_config
+
+#: What a terminal says and a page must not: a flag, a log line's time, a colour, a table's rules, a JSON file of the
+#: server's, a counter named as the code names it.
+TERMINAL = re.compile(r"--\w|\x1b|\d{4}-\d\d-\d\d[T ]\d\d:|[│┃┏━]|\.json\b|\b[a-z]+_[a-z_]+\b|\w=\d")
+
+#: What no test over a temporary folder can run: a provider's answer, a volume of its own, the worker's hold.
+_ELSEWHERE = {
+    "library-catalogue-refresh",
+    "library-index",
+    "library-scan",
+    "library-verify",
+    "acquisition-follow-duplicates",
+    "acquisition-follows-reproject",
+}
+
+
+def _library(root: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
+    """A configuration over a temporary library, and the environment its child reads.
+
+    Args:
+        root: The folder everything stands under.
+        monkeypatch: The test's patcher.
+
+    Returns:
+        The configuration.
+    """
+    root.mkdir()
+    config_dir = _real_config(root)
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(config_dir))
+    monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(root / "no.env"))
+    monkeypatch.setenv("PERSONALSCRAPER_LANG", "fr")
+    config = load_config(config_dir)
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    assert config.indexer.db_path is not None
+    ensure_library_schema(config.indexer.db_path)
+    return config
+
+
+def _kept(config: Config, action_id: str, *, dry_run: bool) -> tuple[str, str]:
+    """Run an action as v1's worker does, the real command as its child.
+
+    Args:
+        config: The configuration.
+        action_id: The action.
+        dry_run: The mode.
+
+    Returns:
+        The outcome and the output the history keeps.
+    """
+    uid = "a" * 32
+    execution.run_action(
+        config, run_uid=uid, action_id=action_id, dry_run=dry_run, trigger="web", lane=Lane.JOBS, asked_at=0.0
+    )
+    conn = sqlite3.connect(str(config.app_db_path))
+    try:
+        row = conn.execute("SELECT outcome, output_tail FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchone()
+    finally:
+        conn.close()
+    return str(row[0]), str(row[1])
+
+
+def _said(output: str) -> str:
+    """What the page prints as it came: the output less its log lines and its one line of facts."""
+    lines = [line for line in output.splitlines() if not re.match(r"\d{4}-\d\d-\d\d[T ]\S+ \[\w+ *\]", line)]
+    # The disk's name is the configuration's, which a person wrote.
+    return "\n".join(line for line in lines if not line.startswith('{"')).replace("drive_a", "Disque")
+
+
+@pytest.mark.parametrize("action_id", sorted(set(CATALOGUE) - _ELSEWHERE))
+def test_a_command_hands_the_page_facts_and_no_terminal_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str
+) -> None:
+    """What is not the one line of facts is a sentence a person reads."""
+    config = _library(tmp_path / "real", monkeypatch)
+    disk = config.disks[0]
+    movie = disk.path / config.category(disk.categories[0]).folder_name / "Un film (2001)"
+    movie.mkdir(parents=True, exist_ok=True)
+    (movie / "film.mkv").write_bytes(b"x" * 2048)
+
+    outcome, output = _kept(config, action_id, dry_run=CATALOGUE[action_id].dry_run)
+
+    assert outcome in {"success", "warned"}, output
+    assert output.strip(), "the command says nothing"
+    assert not TERMINAL.search(_said(output)), _said(output)
+
+
+def test_a_diagnosis_that_warns_is_warned_and_hands_its_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A check that finds something ran to its end: never a failure, no error, its findings counted."""
+    config = _library(tmp_path / "real", monkeypatch)
+    conn = sqlite3.connect(str(config.indexer.db_path))
+    conn.execute("INSERT INTO scan_run (generation, mode, started_at, status) VALUES (1, 'full', 1, 'running')")
+    conn.commit()
+    conn.close()
+
+    outcome, output = _kept(config, "library-doctor", dry_run=False)
+
+    assert outcome == "warned", output
+    facts = json.loads(next(line for line in output.splitlines() if line.startswith('{"')))
+    assert {"check": "no_stuck_scan_run", "status": "warn", "count": 1} in facts["checks"]

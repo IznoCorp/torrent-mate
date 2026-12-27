@@ -4,7 +4,13 @@
 // "rows_to_delete": 0} » (played on dev, 2026-12-26). Each field is worded by its key; `test_command_result_words.py`
 // holds the words to what the commands print. What has no words is never printed raw: a sentence says where it is,
 // the run's page, which keeps the output whole.
+//
+// THE THINGS THEMSELVES, NOT ONLY THEIR COUNT. « 25 recommandations » and a file's path on the server told nothing of
+// what to improve (dev, 2026-12-27): a list is read entry by entry, each with what is said of it. What is long is
+// bounded where it is drawn (`command-output.tsx`), never here.
 import i18next from "i18next";
+import { sizeOf } from "../../lib/byte-size";
+import { momentOf } from "../../lib/clock";
 
 /** The fields the panel says otherwise: the outcome's own sentence, or the run's page. */
 const SAID_ELSEWHERE = new Set(["dry_run", "apply", "status", "mode", "scan_run_id", "rebuild", "no_enqueue"]);
@@ -14,8 +20,19 @@ const WORDS = "panels.maintenance.result";
 
 type Named = Record<string, unknown>;
 
-/** What a result says: its lines, and whether some of it had no words. */
-type Told = { lines: string[]; untold: boolean };
+/** One thing a list holds: what it is known by, and what the command says of it. */
+export type ResultEntry = { name: string; notes: string[] };
+
+/** What a result reads as: the command's own lines, or one fact and the things it counts. */
+export type ResultBlock =
+  | { kind: "text"; lines: string[] }
+  | { kind: "fact"; text: string; entries: ResultEntry[] };
+
+/** What one field says, and whether some of it had no words. */
+type Told = { blocks: ResultBlock[]; untold: boolean };
+
+const NOTHING: Told = { blocks: [], untold: false };
+const UNTOLD: Told = { blocks: [], untold: true };
 
 /**
  * Whether a value is a JSON object.
@@ -35,12 +52,44 @@ const isObject = (value: unknown): value is Named => typeof value === "object" &
 const fact = (label: string, value: string | number): string => i18next.t(`${WORDS}.fact`, { label, value });
 
 /**
- * A line that belongs to the fact above it.
+ * A fact's block.
  *
- * @param line Its words.
- * @returns The line, set in.
+ * @param text Its line.
+ * @param entries What it counts.
+ * @returns The block.
  */
-const under = (line: string): string => `  · ${line}`;
+const factBlock = (text: string, entries: ResultEntry[] = []): ResultBlock => ({ kind: "fact", text, entries });
+
+/** The words of an entry's own facts. */
+const said = (key: string, params: Record<string, unknown> = {}): string => i18next.t(`${WORDS}.entry.${key}`, params);
+
+/** An entry that is a value and how many hold it: the key it is carried under, and where its words are. */
+const COUNTED: Readonly<Record<string, (value: string) => string | null>> = {
+  category: (value) => worded(`reasons.category.${value}`),
+  failed_check: (value) => worded(`checks.${value}`),
+  hygiene: (value) => worded(`${WORDS}.reasons.${value}`),
+  codec: (value) => value.toUpperCase() || i18next.t("states.unknown"),
+  audio: (value) => value.toUpperCase(),
+};
+
+/**
+ * The words of a key, when it has some.
+ *
+ * @param key The `fr.json` key.
+ * @returns Its words, or null.
+ */
+function worded(key: string): string | null {
+  return i18next.exists(key) ? i18next.t(key) : null;
+}
+
+/**
+ * The checks a medium fails, in words; one nobody worded is left out, never named by its code.
+ *
+ * @param checks Their codes.
+ * @returns The words, joined.
+ */
+const checksInWords = (checks: unknown): string =>
+  (Array.isArray(checks) ? checks : []).map((one) => worded(`checks.${String(one)}`)).filter((one) => one !== null).join(", ");
 
 /**
  * The name a person knows an entry of a list by.
@@ -53,9 +102,39 @@ function nameOf(entry: unknown): string | null {
   if (!isObject(entry)) return null;
   if (typeof entry.provider === "string") return `${entry.provider} ${String(entry.provider_id)}`;
   const name = entry.title ?? entry.disk;
-  if (typeof name === "string") return name;
+  if (typeof name === "string") return typeof entry.year === "number" ? `${name} (${entry.year})` : name;
   const folder = entry.dispatch_path ?? entry.folder;
   return typeof folder === "string" ? (folder.split("/").filter(Boolean).pop() ?? null) : null;
+}
+
+/**
+ * What a list's entry says of the thing it names.
+ *
+ * @param entry The entry.
+ * @returns Its lines, none for a bare name.
+ */
+function notesOf(entry: unknown): string[] {
+  if (!isObject(entry)) return [];
+  const notes: string[] = [];
+  const size = typeof entry.size_bytes === "number" ? sizeOf(entry.size_bytes) : null;
+  if (typeof entry.items === "number" && size !== null) notes.push(said("diskSpace", { count: entry.items, size }));
+  else {
+    const facts = [size, typeof entry.priority === "string" ? said(`priority.${entry.priority}`) : null];
+    const line = facts.filter((one) => one !== null).join(", ");
+    if (line !== "") notes.push(line);
+  }
+  if (typeof entry.free_bytes === "number") notes.push(said("free", { size: sizeOf(entry.free_bytes) }));
+  if (typeof entry.mounted === "boolean") {
+    const seen = typeof entry.seen_at === "number" ? said("seen", { moment: momentOf(entry.seen_at) }) : said("neverSeen");
+    notes.push(`${said(entry.mounted ? "mounted" : "unmounted")}, ${seen}`);
+  }
+  if (typeof entry.passes_left === "number") notes.push(said("passesLeft", { count: entry.passes_left }));
+  const failing = checksInWords(entry.checks);
+  if (failing !== "") notes.push(said("failing", { checks: failing }));
+  const toImprove = checksInWords(entry.to_improve);
+  if (toImprove !== "") notes.push(said("toImprove", { checks: toImprove }));
+  if (Array.isArray(entry.notes)) notes.push(...entry.notes.filter((one) => typeof one === "string"));
+  return notes;
 }
 
 /**
@@ -71,49 +150,118 @@ const labelOf = (key: string, trial: boolean): string =>
   i18next.t(trial && i18next.exists(`${WORDS}.trial.${key}`) ? `${WORDS}.trial.${key}` : `${WORDS}.fields.${key}`);
 
 /**
+ * The diagnosis' checks: what is to be looked at first and in full, then what is in order.
+ *
+ * @param checks The checks, each a name, a status and what it counted.
+ * @returns The blocks.
+ */
+function checksTold(checks: unknown[]): Told {
+  const known = checks.filter(isObject).filter((one) => i18next.exists(`${WORDS}.check.${String(one.check)}.name`));
+  const name = (one: Named) => i18next.t(`${WORDS}.check.${String(one.check)}.name`);
+  const block = (key: string, held: Named[], noted: boolean): ResultBlock[] => held.length === 0 ? [] : [factBlock(
+    fact(i18next.t(`${WORDS}.fields.${key}`), held.length),
+    held.map((one) => ({
+      name: name(one),
+      notes: noted ? [i18next.t(`${WORDS}.check.${String(one.check)}.found`, { count: Number(one.count ?? 0) })] : [],
+    })),
+  )];
+  return {
+    blocks: [
+      ...block("checks_problems", known.filter((one) => one.status === "warn" || one.status === "fail"), true),
+      ...block("checks_ok", known.filter((one) => one.status === "ok"), false),
+      ...block("checks_skipped", known.filter((one) => one.status === "skip"), false),
+    ],
+    untold: known.length < checks.length,
+  };
+}
+
+/**
+ * A list's entries that are a value and its count, each on one line.
+ *
+ * @param entries The list.
+ * @returns The entries, or null when the list holds something else.
+ */
+function countedEntries(entries: unknown[]): { entries: ResultEntry[]; untold: boolean } | null {
+  const first = entries[0];
+  const key = isObject(first) ? Object.keys(first).find((one) => Object.hasOwn(COUNTED, one)) : undefined;
+  if (key === undefined || !isObject(first) || typeof first.files !== "number") return null;
+  const lines = entries.filter(isObject).map((one) => ({ value: COUNTED[key](String(one[key])), count: Number(one.files) }));
+  const known = lines.filter((one): one is { value: string; count: number } => one.value !== null);
+  return { entries: known.map((one) => ({ name: fact(one.value, one.count), notes: [] })), untold: known.length < lines.length };
+}
+
+/**
  * Says one field of a result.
  *
  * @param key Its name in the command's output.
  * @param value Its value.
  * @param trial Whether the run was a trial, which changes nothing.
- * @returns Its lines, none when nothing is owed.
+ * @returns What it says, nothing when nothing is owed.
  */
 function told(key: string, value: unknown, trial: boolean): Told {
-  if (SAID_ELSEWHERE.has(key) || value === null || value === false) return { lines: [], untold: false };
-  if (!i18next.exists(`${WORDS}.fields.${key}`)) return { lines: [], untold: true };
+  if (SAID_ELSEWHERE.has(key) || value === null || value === false) return NOTHING;
+  if (key === "checks" && Array.isArray(value)) return checksTold(value);
+  if (!i18next.exists(`${WORDS}.fields.${key}`)) return UNTOLD;
   const label = labelOf(key, trial);
+  const alone = (text: string): Told => ({ blocks: [factBlock(text)], untold: false });
   // A FLAG IS A SENTENCE, said when it is true.
-  if (value === true) return { lines: [label], untold: false };
-  if (typeof value === "number" || typeof value === "string") return { lines: [fact(label, value)], untold: false };
+  if (value === true) return alone(label);
+  if (typeof value === "number" && key.endsWith("_bytes")) return alone(fact(label, sizeOf(value)));
+  // A MOMENT IS IN THE READER'S ZONE: the server sends the instant, never its own clock's words.
+  if (typeof value === "number" && key.endsWith("_at")) return alone(fact(label, momentOf(value)));
+  if (typeof value === "number" || typeof value === "string") return alone(fact(label, value));
   if (Array.isArray(value)) {
-    if (key === "errors" && value.length === 0) return { lines: [], untold: false };
-    const names = value.map(nameOf).filter((name) => name !== null);
-    return { lines: [fact(label, value.length), ...names.map(under)], untold: false };
+    if (key === "errors" && value.length === 0) return NOTHING;
+    const counted = countedEntries(value);
+    if (counted !== null) return { blocks: [factBlock(label, counted.entries)], untold: counted.untold };
+    return { blocks: [factBlock(fact(label, value.length), entriesOf(value))], untold: false };
+  }
+  const held = value as Named;
+  // A COUNT AND ITS FIRST THINGS: the command names the first of many, and the count says them all.
+  if (typeof held.count === "number" && Array.isArray(held.first)) {
+    if (held.count === 0) return alone(fact(label, 0));
+    const entries = entriesOf(held.first);
+    const others = held.count - entries.length;
+    if (others > 0) entries.push({ name: said("others", { count: others }), notes: [] });
+    return { blocks: [factBlock(fact(label, held.count), entries)], untold: false };
   }
   // COUNTS BY REASON: the sum, then the reasons that hold something.
-  const counts = Object.entries(value as Named).filter((entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0);
-  const worded = counts.filter(([reason]) => i18next.exists(`${WORDS}.reasons.${reason}`));
+  const counts = Object.entries(held).filter((entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0);
+  const known = counts.filter(([reason]) => i18next.exists(`${WORDS}.reasons.${reason}`));
   return {
-    lines: [
+    blocks: [factBlock(
       fact(label, counts.reduce((sum, [, count]) => sum + count, 0)),
-      ...worded.map(([reason, count]) => under(fact(i18next.t(`${WORDS}.reasons.${reason}`), count))),
-    ],
-    untold: worded.length < counts.length,
+      known.map(([reason, count]) => ({ name: fact(i18next.t(`${WORDS}.reasons.${reason}`), count), notes: [] })),
+    )],
+    untold: known.length < counts.length,
   };
+}
+
+/**
+ * The entries of a list a person can recognise.
+ *
+ * @param list The list.
+ * @returns One entry per thing that has a name.
+ */
+function entriesOf(list: unknown[]): ResultEntry[] {
+  return list.flatMap((one) => {
+    const name = nameOf(one);
+    return name === null ? [] : [{ name, notes: notesOf(one) }];
+  });
 }
 
 /**
  * Says one result.
  *
  * @param result The JSON object a command printed.
- * @returns Its lines; the sober sentence alone when no field has words.
+ * @returns Its blocks; the sober sentence alone when no field has words.
  */
-function resultLines(result: Named): string[] {
+function blocksOf(result: Named): ResultBlock[] {
   const trial = result.dry_run === true || result.apply === false;
   const fields = Object.entries(result).map(([key, value]) => told(key, value, trial));
-  const lines = fields.flatMap((field) => field.lines);
-  if (lines.length === 0) return [i18next.t(`${WORDS}.untold`)];
-  return fields.some((field) => field.untold) ? [...lines, i18next.t(`${WORDS}.more`)] : lines;
+  const blocks = fields.flatMap((field) => field.blocks);
+  if (blocks.length === 0) return [factBlock(i18next.t(`${WORDS}.untold`))];
+  return fields.some((field) => field.untold) ? [...blocks, factBlock(i18next.t(`${WORDS}.more`))] : blocks;
 }
 
 /**
@@ -149,24 +297,39 @@ const opened = (line: string): number => (line.match(/[{[]/g)?.length ?? 0) - (l
  * payload cut by the output's cap): from there to the line that closes it, the sober sentence stands for it.
  *
  * @param output What the command wrote.
- * @returns The text a person reads.
+ * @returns What a person reads, in the order written.
  */
-export function resultInWords(output: string): string {
-  const kept: string[] = [];
+export function resultBlocks(output: string): ResultBlock[] {
+  const blocks: ResultBlock[] = [];
   const lines = output.split("\n");
   for (let at = 0; at < lines.length; at += 1) {
     const line = lines[at];
     if (!REPRESENTATION.test(line)) {
-      kept.push(line);
+      const last = blocks.at(-1);
+      if (last?.kind === "text") last.lines.push(line);
+      else blocks.push({ kind: "text", lines: [line] });
       continue;
     }
     const result = parsed(line);
     if (result !== null) {
-      kept.push(...resultLines(result));
+      blocks.push(...blocksOf(result));
       continue;
     }
     for (let open = opened(line); open > 0 && at < lines.length - 1; open += opened(lines[at])) at += 1;
-    kept.push(i18next.t(`${WORDS}.untold`));
+    blocks.push(factBlock(i18next.t(`${WORDS}.untold`)));
   }
-  return kept.join("\n");
+  return blocks;
+}
+
+/**
+ * The same, as plain text: one line per fact, what it counts set in under it.
+ *
+ * @param output What the command wrote.
+ * @returns The text.
+ */
+export function resultInWords(output: string): string {
+  return resultBlocks(output).flatMap((block) => block.kind === "text" ? block.lines : [
+    block.text,
+    ...block.entries.flatMap((entry) => [`  · ${entry.name}`, ...entry.notes.map((note) => `    ${note}`)]),
+  ]).join("\n");
 }

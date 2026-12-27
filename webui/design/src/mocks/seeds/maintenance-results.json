@@ -1,0 +1,291 @@
+{
+  "library-doctor": {
+    "outcome": "warned",
+    "facts": {
+      "checks": [
+        {
+          "check": "integrity_check",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "foreign_keys_pragma",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "foreign_key_check",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "schema_version_coherent",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "index_outbox_lag",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "index_outbox_failed",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "merkle_drift",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "canonical_provider_populated",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "acquire_quarantine",
+          "status": "ok",
+          "count": null
+        },
+        {
+          "check": "no_stuck_scan_run",
+          "status": "warn",
+          "count": 1
+        },
+        {
+          "check": "nfo_missing",
+          "status": "warn",
+          "count": 3
+        },
+        {
+          "check": "phantom_paths",
+          "status": "warn",
+          "count": 2
+        },
+        {
+          "check": "repair_queue_backlog",
+          "status": "ok",
+          "count": null
+        }
+      ]
+    }
+  },
+  "library-recommend": {
+    "outcome": "success",
+    "facts": {
+      "never_enriched": false,
+      "estimated_savings_bytes": 65498251264,
+      "recommendations": [
+        {
+          "title": "Harbor Lights",
+          "priority": "high",
+          "size_bytes": 25769803776,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "The Long Winter",
+          "priority": "high",
+          "size_bytes": 24266565222,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Paper Kingdom",
+          "priority": "high",
+          "size_bytes": 22763326669,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Northern Signal",
+          "priority": "medium",
+          "size_bytes": 21260088115,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "A Quiet Orchard",
+          "priority": "medium",
+          "size_bytes": 19756849562,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Glass Station",
+          "priority": "medium",
+          "size_bytes": 18253611008,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "The Ninth Lantern",
+          "priority": "low",
+          "size_bytes": 16750372454,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Salt and Cedar",
+          "priority": "low",
+          "size_bytes": 15247133901,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Low Tide",
+          "priority": "low",
+          "size_bytes": 13743895347,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Copper Sky",
+          "priority": "low",
+          "size_bytes": 12240656794,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "The Ferryman's Clock",
+          "priority": "low",
+          "size_bytes": 10737418240,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Winter Atlas",
+          "priority": "low",
+          "size_bytes": 9234179686,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        },
+        {
+          "title": "Marble Street",
+          "priority": "low",
+          "size_bytes": 7730941133,
+          "notes": [
+            "Codec non préféré : H264 (préféré : HEVC)"
+          ]
+        }
+      ]
+    }
+  },
+  "library-status": {
+    "outcome": "success",
+    "facts": {
+      "library_disks": [
+        {
+          "disk": "Films",
+          "mounted": true,
+          "seen_at": 1780000000
+        },
+        {
+          "disk": "Séries",
+          "mounted": false,
+          "seen_at": 1779900000
+        }
+      ],
+      "last_scan_at": 1780000000,
+      "never_scanned": false,
+      "pending_repairs": 2,
+      "outbox_pending": 0,
+      "enrich_pending": 0,
+      "category_orphans": 0,
+      "deleted_items": 14
+    }
+  },
+  "library-validate": {
+    "outcome": "success",
+    "facts": {
+      "apply": false,
+      "validated_ok": 24,
+      "corrected": [],
+      "problems": [
+        {
+          "title": "Harbor Lights",
+          "year": 2011,
+          "checks": [
+            "video_present"
+          ],
+          "to_improve": [
+            "poster_present"
+          ]
+        },
+        {
+          "title": "Paper Kingdom",
+          "year": 2019,
+          "checks": [
+            "dir_naming",
+            "nfo_valid"
+          ],
+          "to_improve": []
+        }
+      ]
+    },
+    "lines": [
+      "Supprimerait : /Volumes/Séries/Paper Kingdom (2019)/Season 02"
+    ]
+  },
+  "library-index": {
+    "outcome": "success",
+    "facts": {
+      "mode": "full",
+      "files_walked": 687,
+      "dirs_walked": 69,
+      "soft_deleted": 0,
+      "files_not_found": {
+        "count": 2,
+        "first": [
+          {
+            "title": "Harbor Lights.mkv",
+            "passes_left": 1
+          },
+          {
+            "title": "Paper Kingdom S02E03.mkv",
+            "passes_left": 2
+          }
+        ]
+      },
+      "dry_run": false
+    }
+  },
+  "trial": {
+    "outcome": "success",
+    "facts": {
+      "dry_run": true,
+      "would_remove": 3,
+      "would_free_bytes": 429496730,
+      "kept_for_sharing": 0,
+      "not_removed": 0
+    },
+    "lines": [
+      "Supprimerait : /Volumes/Films/Harbor Lights (2011)/Harbor Lights.sample.mkv",
+      "Supprimerait : /Volumes/Films/The Long Winter (2016)/.actors",
+      "Supprimerait : /Volumes/Séries/Paper Kingdom (2019)/Season 02/@eaDir"
+    ]
+  },
+  "run": {
+    "outcome": "success",
+    "facts": {
+      "processed": 14,
+      "succeeded": 14,
+      "failed": 0,
+      "deferred": 0,
+      "pending_depth": 0
+    }
+  }
+}

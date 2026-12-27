@@ -133,6 +133,11 @@ def library_analyze(
         console.print(t("cli_library.analyze.audio_profiles_line", profiles=audio))
 
 
+def _bytes(size_gb: float) -> int:
+    """A size the insights count in gigabytes of 1024s, as the bytes the interface writes a unit for."""
+    return round(size_gb * 1024**3)
+
+
 def _by_count(name: str, counts: dict[str, int]) -> list[dict[str, Any]]:
     """The files of each value, the most common first.
 
@@ -285,12 +290,12 @@ def library_recommend(
         print_payload(
             {
                 "never_enriched": analysis.item_count == 0,
-                "estimated_savings_gb": round(result.estimated_total_savings_gb, 1),
+                "estimated_savings_bytes": _bytes(result.estimated_total_savings_gb),
                 "recommendations": [
                     {
                         "title": one.title,
                         "priority": one.priority,
-                        "size_gb": round(one.current.size_gb, 1),
+                        "size_bytes": _bytes(one.current.size_gb),
                         "notes": one.reasons,
                     }
                     for one in result.items
@@ -730,13 +735,13 @@ def _report_facts(report: LibraryReport) -> dict[str, Any]:
     """
     return {
         "library_items": report.total_items,
-        "library_size_gb": round(report.total_size_gb, 1),
+        "library_size_bytes": _bytes(report.total_size_gb),
         "disk_space": [
             {
                 "disk": disk,
                 "items": count,
-                "size_gb": round(report.size_per_disk_gb.get(disk, 0), 1),
-                "free_gb": report.disk_free_gb.get(disk),
+                "size_bytes": _bytes(report.size_per_disk_gb.get(disk, 0)),
+                "free_bytes": None if report.disk_free_gb.get(disk) is None else _bytes(report.disk_free_gb[disk]),
             }
             for disk, count in sorted(report.items_per_disk.items())
         ],
@@ -749,5 +754,5 @@ def _report_facts(report: LibraryReport) -> dict[str, Any]:
         "problems_by_check": _by_count("failed_check", report.validation_errors),
         "warnings_by_check": _by_count("failed_check", report.validation_warnings),
         "recommendations_known": report.recommendation_count,
-        "largest": [{"title": title, "size_gb": round(size, 1)} for title, size in report.top_largest],
+        "largest": [{"title": title, "size_bytes": _bytes(size)} for title, size in report.top_largest],
     }

@@ -573,6 +573,7 @@
     "nothing_deleted": "Rien ne serait supprimé.",
     "nothing_rewritten": "Rien ne serait réécrit.",
     "would_delete": "Supprimerait : {{entry}}",
+    "would_delete_row": "Supprimerait la fiche : {{title}} (n° {{id}})",
     "would_rewrite": "Réécrirait : {{entry}}"
   },
   "validation": {

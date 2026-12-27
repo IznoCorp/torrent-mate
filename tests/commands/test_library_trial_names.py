@@ -7,6 +7,7 @@ away. Temporary folders and temporary indexes only.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -83,8 +84,8 @@ def _named_ids(output: str) -> list[int]:
     Returns:
         Their ``media_item`` ids, sorted, duplicates kept.
     """
-    found = (re.match(r"index:media_item/(\d+) ", entry) for entry in _named(output, "would_delete"))
-    return sorted(int(match.group(1)) for match in found if match)
+    found = re.findall(r"^Would delete the entry: .* \(no\. (\d+)\)$", output, re.MULTILINE)
+    return sorted(int(one) for one in found)
 
 
 def _tree(root: Path) -> set[str]:
@@ -440,8 +441,12 @@ def _trial_kept(
 def test_a_deleting_trial_keeps_only_what_a_person_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str
 ) -> None:
-    """No escape sequence, no log line, no printed dict, and a sentence when there is nothing."""
-    kept = _trial_kept(tmp_path, monkeypatch, action_id)
+    """No escape sequence, no log line, no printed dict but the one line of facts the page words, and a sentence."""
+    kept = "\n".join(
+        line
+        for line in _trial_kept(tmp_path, monkeypatch, action_id).splitlines()
+        if not (line.startswith('{"') and isinstance(json.loads(line), dict))
+    )
 
     assert kept.strip(), "the trial says nothing"
     assert not re.search(r"\x1b|\{|\[(debug|info|warning)|\d{4}-\d\d-\d\dT", kept), kept
@@ -453,7 +458,7 @@ def test_the_phantom_rows_trial_keeps_one_line_per_row(tmp_path: Path, monkeypat
 
     kept = _trial_kept(tmp_path, monkeypatch, "library-remove-phantom-rows", phantom=True)
 
-    assert kept.splitlines() == ["Would delete: index:media_item/2 Phantom"], os.linesep + kept
+    assert kept.splitlines() == ["Would delete the entry: Phantom (no. 2)"], os.linesep + kept
 
 
 @contextmanager
@@ -636,7 +641,7 @@ def test_the_ghost_trial_that_walked_a_disk_keeps_one_line_per_row(
     with patch("personalscraper.indexer.merkle.verify_disk_mounted", return_value=DiskMountStatus.MOUNTED_AND_VERIFIED):
         trial = _run(library.cfg, "library-retire-ghost-items", dry_run=True)
 
-    assert [line.split("/")[0] for line in trial.splitlines()] == ["Would delete: index:media_item"], trial
+    assert [line.split(":")[0] for line in trial.splitlines()] == ["Would delete the entry"], trial
 
 
 def test_a_trial_that_fails_keeps_its_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

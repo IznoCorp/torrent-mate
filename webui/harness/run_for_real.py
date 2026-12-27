@@ -151,7 +151,7 @@ async def holds(page, journal, width):
     await tap(page, DRY)
     opened = await page.evaluate(READ)
     journal.check(f"{width} · b2: the trial opens it, under what the trial named",
-                  not opened["closed"] and opened["state"] == "open" and "would remove" in (opened["named"] or ""),
+                  not opened["closed"] and opened["state"] == "open" and "Harbor Lights" in (opened["named"] or ""),
                   str(opened))
 
     asked = await page.evaluate(RUNS)

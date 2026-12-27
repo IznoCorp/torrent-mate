@@ -42,7 +42,7 @@ def would_delete(entry: object) -> str:
     """The line naming one file, folder or index entry the real run would delete.
 
     Args:
-        entry: Its path, or ``index:media_item/<id> <title>``.
+        entry: Its path.
 
     Returns:
         The line.
@@ -60,8 +60,7 @@ def would_delete_row(item_id: int, title: object) -> str:
     Returns:
         The line.
     """
-    # The identity the destruction journal records the row under, then the title a person reads.
-    return would_delete(f"index:media_item/{item_id} {title}")
+    return t("cli_library.trial.would_delete_row", id=item_id, title=str(title))
 
 
 def would_rewrite(path: object) -> str:

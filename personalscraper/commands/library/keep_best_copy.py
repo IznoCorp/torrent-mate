@@ -26,7 +26,7 @@ import typer
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_helpers.output import emit, for_interface, print_payload
-from personalscraper.commands.library._trial import would_delete
+from personalscraper.commands.library._trial import echo_trial, would_delete
 from personalscraper.i18n import format_decimal, t, t_code
 
 if TYPE_CHECKING:
@@ -97,6 +97,8 @@ def library_keep_best_copy(
                 "copy_groups": [{"title": group.title, "notes": _group_lines(group)} for group in groups],
             }
         )
+        if not groups:
+            echo_trial([], [])
 
     emit(payload, rich_renderer=_render)
 

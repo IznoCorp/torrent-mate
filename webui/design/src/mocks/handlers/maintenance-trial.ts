@@ -3,23 +3,17 @@
 //
 // ON THE WALL CLOCK, not the layer's frozen day: the interface closes its button thirty
 // minutes after the trial ended, read against the instant it is looked at.
+import MAINTENANCE_RESULTS from "../seeds/maintenance-results.json";
 import { mockState } from "../state";
 import { emit } from "../stream";
 import type { components } from "../../contract/types";
 
 type RunDetail = components["schemas"]["RunDetail"];
 
-// What a trial writes: the files it would touch, all invented.
-const TRIAL_OUTPUT = [
-  "DRY RUN — nothing is modified",
-  "would remove 001-MOVIES/Harbor Lights (2011)/Harbor Lights.sample.mkv",
-  "would remove 001-MOVIES/The Long Winter (2016)/.actors",
-  "would remove 002-TVSHOWS/Paper Kingdom (2019)/Season 02/@eaDir",
-  "3 entries would be removed",
-].join("\n");
+type Result = { outcome: RunDetail["outcome"]; facts: object; lines?: string[] };
 
-// What a real run of a non-deleting command writes, as text: no escape, no object repr (row 536 D19).
-const RUN_OUTPUT = ["scanning 001-MOVIES", "scanning 002-TVSHOWS", "14 entries read, nothing to repair"].join("\n");
+/** What a command writes, as the server's do: one line of facts, then what a trial would delete; all invented. */
+const RESULTS = MAINTENANCE_RESULTS as Record<string, Result>;
 
 /**
  * Records a command's run in the history, succeeded and ended now, and says a trial settled.
@@ -34,9 +28,11 @@ export function recordMaintenanceRun(command: string, dryRun: boolean): string {
   const state = mockState();
   const runUid = `maintenance-${dryRun ? "trial" : "run"}-${state.pipelineRuns.length}`;
   const ended = new Date().toISOString();
+  const result = RESULTS[command] ?? RESULTS[dryRun ? "trial" : "run"];
   const run: RunDetail = {
-    runUid, trigger: "web", dryRun, startedAt: ended, endedAt: ended, outcome: "success", durationS: 0,
-    kind: "maintenance", command, steps: [], error: null, optionsJson: "{}", outputTail: dryRun ? TRIAL_OUTPUT : RUN_OUTPUT,
+    runUid, trigger: "web", dryRun, startedAt: ended, endedAt: ended, outcome: result.outcome, durationS: 0,
+    kind: "maintenance", command, steps: [], error: null, optionsJson: "{}",
+    outputTail: [JSON.stringify(result.facts), ...(result.lines ?? [])].join("\n"),
   };
   state.pipelineRuns = [run, ...state.pipelineRuns];
   // A TRIAL HOLDS NO LOCK, so it is settled for good. A REAL RUN keeps the lock the ask took until the layer

@@ -1558,6 +1558,7 @@
       "lastPass": "dernier passage entier : {{when}}",
       "lastPassFailed": "dernier passage en échec : {{when}}",
       "lastPassIncomplete": "dernier passage incomplet : {{when}}",
+      "lastPassWarned": "dernier passage avec des alertes : {{when}}",
       "noPassYet": "dernier passage : aucun, le premier est à venir",
       "noPassOff": "dernier passage : aucun",
       "schedulerOffBy": {
@@ -1588,6 +1589,7 @@
       },
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
+      "schedulerWarned": "dernier passage avec alertes",
       "outboxWaiting": "en attente",
       "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
@@ -1657,6 +1659,7 @@
         "paused": "en pause",
         "queued": "en attente",
         "incomplete": "incomplet",
+        "warned": "avec alertes",
         "blocked": "bloqué",
         "lateFailure": "réussi, puis {{step}} a échoué",
         "lateFailureAt": "réussi, puis {{step}} a échoué, {{time}}",
@@ -1689,7 +1692,8 @@
         "unknown": "—",
         "blocked": "bloquée",
         "unfinished": "non terminée",
-        "incomplete": "incomplète"
+        "incomplete": "incomplète",
+        "warned": "avec alertes"
       },
       "endedAfterRun": {
         "success": "terminée après le passage, {{time}}",
@@ -2573,11 +2577,11 @@
         },
         "library-ghost-audit": {
           "title": "Audit des fichiers fantômes",
-          "description": "Détecte les entrées fantômes NTFS-via-macFUSE sur les disques."
+          "description": "Cherche les fichiers que les disques listent mais ne peuvent pas ouvrir."
         },
         "library-relink": {
           "title": "Relier les fichiers orphelins",
-          "description": "Relit le chemin de chaque fichier sans release pour retrouver son média, puis le rattache ; relie aussi les fichiers d'une saison lus comme des épisodes."
+          "description": "Relit le chemin de chaque fichier sans fiche pour retrouver son média, puis le rattache ; relie aussi les fichiers d'une saison lus comme des épisodes."
         },
         "library-analyze": {
           "title": "Analyser la médiathèque",
@@ -3514,6 +3518,7 @@
         "successDry": "Terminée à blanc : rien n'a été modifié.",
         "error": "Échouée.",
         "incomplete": "Terminée sans tout traiter : une partie a été reportée. Relancez-la pour la suite.",
+        "warned": "Terminée, avec des points à regarder. Rien n'a échoué.",
         "killed": "Interrompue avant la fin.",
         "paused": "En pause.",
         "wroteNothing": "La commande n'a rien écrit.",
@@ -3530,6 +3535,10 @@
         "fact": "{{label}} : {{value}}",
         "more": "Le reste du résultat est dans le passage.",
         "untold": "La commande a rendu un résultat technique : il est dans le passage.",
+        "seeOthers_one": "Voir {{count}} de plus",
+        "seeOthers_other": "Voir les {{count}} autres",
+        "seeLines_one": "Voir {{count}} ligne de plus",
+        "seeLines_other": "Voir les {{count}} autres lignes",
         "fields": {
           "older_than_days": "Ancienneté minimale, en jours",
           "rows_to_delete": "Écritures traitées qui seraient supprimées",
@@ -3628,7 +3637,76 @@
           "budget_exhausted": "Le temps accordé s'est écoulé avant la fin.",
           "ghost_items_lower_bound": "À blanc, les fiches dont le dossier n'existe plus peuvent être plus nombreuses que ce compte.",
           "interrupted": "Le parcours a été interrompu avant la fin.",
-          "frozen": "Ce disque n'a pas été vérifié : il ne répondait pas comme d'habitude."
+          "frozen": "Ce disque n'a pas été vérifié : il ne répondait pas comme d'habitude.",
+          "checks_problems": "À regarder",
+          "checks_ok": "En ordre",
+          "checks_skipped": "Sans objet ici",
+          "library_disks": "Disques de la médiathèque",
+          "last_scan_at": "Dernière indexation",
+          "never_scanned": "La médiathèque n'a pas encore été indexée.",
+          "pending_repairs": "Réparations en attente",
+          "outbox_pending": "Changements pas encore portés à l'index",
+          "enrich_pending": "Fichiers dont les pistes restent à lire",
+          "category_orphans": "Fiches dans une catégorie inconnue",
+          "deleted_items": "Traces de suppression gardées",
+          "total_findings": "Écarts entre l'index et les disques",
+          "path_missing_count": "Dossiers de l'index absents des disques",
+          "dispatch_path_missing_count": "Fiches dont le dossier n'existe plus",
+          "items_without_files_count": "Fiches sans aucun fichier",
+          "files_without_release": "Fichiers rattachés à aucune fiche",
+          "release_orphans_count": "Versions sans aucun fichier",
+          "season_count_drift_count": "Saisons au compte d'épisodes faux",
+          "enrich_stale": "Fichiers modifiés depuis leur dernière lecture",
+          "drifted_disks": "Disques changés depuis la dernière indexation",
+          "nfo_missing_count": "Fiches sans NFO valide",
+          "broken_links": "Lignes de l'index rattachées à rien",
+          "disks_checked": "Disques vérifiés",
+          "unread_disks": "Disques illisibles",
+          "ghost_entries": "Fichiers listés par un disque mais introuvables",
+          "linked": "Fichiers rattachés à leur fiche",
+          "would_link": "Fichiers qui seraient rattachés à leur fiche",
+          "unmatched": "Fichiers dont aucune fiche ne correspond",
+          "span_repaired": "Fichiers de plusieurs épisodes dont le dernier est complété",
+          "rebound": "Fichiers rattachés à leur épisode au lieu de la série",
+          "analysed_items": "Médias analysés",
+          "analysed_files": "Fichiers analysés",
+          "never_enriched": "Aucun fichier n'a encore été lu en détail : la tâche d'enrichissement le fera à son prochain passage.",
+          "codecs": "Codecs vidéo, en fichiers",
+          "audio_profiles": "Langues audio, en fichiers",
+          "estimated_savings_bytes": "Place qui serait gagnée, estimée",
+          "recommendations": "Médias à améliorer",
+          "rescraped": "Médias complétés",
+          "left_as_is": "Médias laissés tels quels",
+          "rescrape_failures": "Médias en échec",
+          "library_items": "Médias",
+          "library_size_bytes": "Place occupée",
+          "disk_space": "Disques",
+          "categories": "Catégories, en médias",
+          "nfo_invalid_count": "Médias sans NFO valide",
+          "poster_missing_count": "Médias sans affiche",
+          "hygiene": "Dossiers à nettoyer, par motif",
+          "validated_ok": "Médias conformes",
+          "validated_with_problems": "Médias à corriger",
+          "problems_by_check": "Vérifications en défaut, en médias",
+          "warnings_by_check": "Vérifications à améliorer, en médias",
+          "recommendations_known": "Médias à améliorer",
+          "largest": "Les plus gros médias",
+          "removed": "Éléments supprimés",
+          "would_remove": "Éléments qui seraient supprimés",
+          "freed_bytes": "Place libérée",
+          "would_free_bytes": "Place qui serait libérée",
+          "kept_for_sharing": "Gardés, car encore à partager",
+          "not_removed": "Éléments qui n'ont pas pu être supprimés",
+          "corrected": "Médias corrigés",
+          "problems": "Médias à corriger",
+          "copies_deleted": "Copies supprimées",
+          "copies_to_delete": "Copies à supprimer",
+          "copies_not_deleted": "Copies dont la suppression a échoué",
+          "kept_whole": "Médias dont toutes les copies sont gardées",
+          "copy_groups": "Médias en plusieurs copies",
+          "files_not_found": "Fichiers introuvables, encore comptés comme possédés",
+          "reprojected": "Suivis recalculés",
+          "follows": "Suivis concernés"
         },
         "trial": {
           "items_updated": "Fiches qui seraient complétées",
@@ -3639,7 +3717,11 @@
           "external_ids_seeded_alone": "Identifiants qui seraient renseignés seuls",
           "plan": "Groupes qui seraient traités",
           "episode_level_fixed": "Fichiers qui seraient rattachés à un épisode",
-          "item_level_fixed": "Fichiers qui seraient rattachés à une fiche"
+          "item_level_fixed": "Fichiers qui seraient rattachés à une fiche",
+          "rescraped": "Médias qui seraient complétés",
+          "corrected": "Médias qui seraient corrigés",
+          "span_repaired": "Fichiers de plusieurs épisodes dont le dernier serait complété",
+          "rebound": "Fichiers qui seraient rattachés à leur épisode au lieu de la série"
         },
         "reasons": {
           "no_dispatch_path": "sans dossier connu",
@@ -3651,7 +3733,87 @@
           "nfo_legacy_ids_conflict": "NFO aux identifiants contradictoires",
           "no_provider_id": "NFO sans identifiant",
           "no_default_uniqueid": "NFO sans identifiant principal",
-          "unsupported_no_fallback": "identifiant d'un fournisseur non pris en charge"
+          "unsupported_no_fallback": "identifiant d'un fournisseur non pris en charge",
+          "actors_dir_present": "photos d'acteurs inutilisées",
+          "bad_dir_naming": "nom de dossier sans année",
+          "empty_subdir": "sous-dossiers vides",
+          "junk_files": "fichiers parasites",
+          "ntfs_unsafe_name": "noms interdits sur le disque",
+          "release_group_artifact": "restes de téléchargement"
+        },
+        "entry": {
+          "diskSpace_one": "{{count}} média, {{size}}",
+          "diskSpace_other": "{{count}} médias, {{size}}",
+          "free": "{{size}} libres",
+          "mounted": "branché",
+          "unmounted": "non branché",
+          "seen": "vu {{moment}}",
+          "neverSeen": "jamais vu",
+          "priority": {
+            "high": "priorité haute",
+            "medium": "priorité moyenne",
+            "low": "priorité basse"
+          },
+          "failing": "en défaut : {{checks}}",
+          "toImprove": "à améliorer : {{checks}}",
+          "passesLeft_one": "retiré de la médiathèque si la prochaine indexation complète ne le retrouve pas",
+          "passesLeft_other": "retiré de la médiathèque après {{count}} autres indexations complètes sans le retrouver",
+          "others_one": "et {{count}} autre",
+          "others_other": "et {{count}} autres"
+        },
+        "check": {
+          "integrity_check": {
+            "name": "Intégrité de la base",
+            "found": "la base est abîmée : restaurez une sauvegarde"
+          },
+          "foreign_keys_pragma": {
+            "name": "Protection des liens de la base",
+            "found": "la base n'est pas protégée contre les liens cassés"
+          },
+          "foreign_key_check": {
+            "name": "Liens entre les fiches",
+            "found": "{{count}} lignes rattachées à rien"
+          },
+          "schema_version_coherent": {
+            "name": "Version de la base",
+            "found": "la base n'est pas à la version attendue"
+          },
+          "no_stuck_scan_run": {
+            "name": "Indexations en cours",
+            "found": "indexations commencées et jamais terminées : {{count}}"
+          },
+          "repair_queue_backlog": {
+            "name": "File des réparations",
+            "found": "réparations en attente : {{count}}"
+          },
+          "index_outbox_lag": {
+            "name": "Changements à porter à l'index",
+            "found": "le plus ancien attend depuis trop longtemps"
+          },
+          "index_outbox_failed": {
+            "name": "Changements perdus",
+            "found": "changements jamais arrivés à l'index : {{count}}. Une indexation complète les rattrape"
+          },
+          "merkle_drift": {
+            "name": "Disques inchangés depuis l'indexation",
+            "found": "disques changés depuis la dernière indexation : {{count}}. Indexez la médiathèque"
+          },
+          "canonical_provider_populated": {
+            "name": "Fournisseur de référence des fiches",
+            "found": "fiches sans fournisseur de référence : {{count}}"
+          },
+          "phantom_paths": {
+            "name": "Dossiers de l'index présents sur les disques",
+            "found": "dossiers absents, ou disque non branché : {{count}}"
+          },
+          "nfo_missing": {
+            "name": "NFO des médias",
+            "found": "médias sans NFO valide : {{count}}. « Identifier à nouveau toute la médiathèque » les refait"
+          },
+          "acquire_quarantine": {
+            "name": "Base des acquisitions",
+            "found": "une base est en quarantaine ou illisible : restaurez une sauvegarde"
+          }
         }
       },
       "runForRealMention": "après l'essai",

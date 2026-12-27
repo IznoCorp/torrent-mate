@@ -573,6 +573,7 @@
     "nothing_deleted": "Nothing would be deleted.",
     "nothing_rewritten": "Nothing would be rewritten.",
     "would_delete": "Would delete: {{entry}}",
+    "would_delete_row": "Would delete the entry: {{title}} (no. {{id}})",
     "would_rewrite": "Would rewrite: {{entry}}"
   },
   "validation": {

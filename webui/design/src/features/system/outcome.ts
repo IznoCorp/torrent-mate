@@ -14,6 +14,8 @@ export const OUTCOME_TONE: Record<RunOutcome, "success" | "alert" | "info" | "wa
   killed: "alert",
   // IT DID NOT FAIL: part of the work was deferred, which asks for a look and is no alarm.
   incomplete: "warning",
+  // A CHECK THAT FOUND SOMETHING ran to its end: its result says what.
+  warned: "warning",
   running: "info",
   paused: "warning",
   queued: "neutral",

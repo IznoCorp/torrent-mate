@@ -188,6 +188,7 @@ const STEP_TONE: Record<string, ChipTone> = {
   blocked: "warning",
   unfinished: "neutral",
   incomplete: "warning",
+  warned: "warning",
 };
 
 /**
