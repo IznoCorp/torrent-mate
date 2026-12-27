@@ -165,21 +165,24 @@ PRESSED = """()=>[...document.querySelectorAll('button:active, a:active, [data-p
   .map((one) => ({words: (one.textContent || '').trim().slice(0, 30), opacity: Number(getComputedStyle(one).opacity)}))"""
 
 
-async def press(finger, at):
-    """Holds a finger down long enough for its press to be drawn, reads what is drawn, and lifts it.
+async def press(page, at):
+    """Holds a pointer down long enough for its press to be drawn, reads what is drawn, and lifts it.
+
+    BY THE MOUSE: a touch sent over CDP taps, and the browser draws no pressed state for it. The guard answers both
+    by the same event, and the stylesheet knows no difference.
 
     Args:
-        finger: The finger.
+        page: The page.
         at: The place.
 
     Returns:
         The controls pressed, with their opacity.
     """
-    await finger.session.send("Input.dispatchTouchEvent",
-                              {"type": "touchStart", "touchPoints": [{"x": at["x"], "y": at["y"], "id": 1}]})
-    await asyncio.sleep(0.14)
-    pressed = await finger.page.evaluate(PRESSED)
-    await finger.session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    await page.mouse.move(at["x"], at["y"])
+    await page.mouse.down()
+    await page.wait_for_timeout(80)
+    pressed = await page.evaluate(PRESSED)
+    await page.mouse.up()
     return pressed
 
 
@@ -198,8 +201,8 @@ async def refused_press_shows_nothing(page, finger, journal):
     await writes_of(page)
     await finger.tap({"x": card["x"], "y": card["y"] + 20})
     await page.wait_for_timeout(180)
-    first = await press(finger, act)
-    second = await press(finger, act)
+    first = await press(page, act)
+    second = await press(page, act)
     refused = await writes_of(page)
     journal.check("« Retirer » pressed twice while its panel arrives asks nothing", not refused,
                   f"{[one['address'] for one in refused]}")
@@ -207,7 +210,7 @@ async def refused_press_shows_nothing(page, finger, journal):
                   len(first + second) > 0 and all(one["opacity"] == 1 for one in first + second),
                   f"{first} then {second}")
     await page.wait_for_timeout(RESTED_MS)
-    taken = await press(finger, act)
+    taken = await press(page, act)
     await page.wait_for_timeout(700)
     seen = await writes_of(page)
     journal.check("the panel still, the same press is worn and removes the follow, once",

@@ -129,7 +129,7 @@ NAMING = """(scope)=>{
 # WHERE A TWIN IS PUT: the state, the read that serves the list, the list within it.
 TWINS = (
     ("acq-follows-list", "a follow", "/api/v1/acquisition/followed", ""),
-    ("discover-list", "a suggestion", "/api/v1/acquisition/suggestions", "suggestions"),
+    ("discover-full", "a suggestion", "/api/v1/acquisition/suggestions", "suggestions"),
     ("acq-now-loaded", "a card of the queue", "/api/v1/acquisition/to-handle", "inFlight"),
     ("torrents-list", "a torrent", "/api/v1/acquisition/downloads", "downloads"),
 )
@@ -144,6 +144,7 @@ PUT_A_TWIN = """([address, list])=>{
     if (at < 0) continue;
     const twin = {...rows[at], ids: Object.fromEntries(Object.keys(rows[at].ids).map((name) => [name, '99000' + name.length])),
       ...('journeyId' in rows[at] ? {journeyId: 'tunnel-twin', acquisitionId: null} : {}),
+      ...('id' in rows[at] ? {id: 'twin'} : {}),
       ...('infoHash' in rows[at] ? {infoHash: 'ab'.repeat(20)} : {})};
     const both = [...rows.slice(0, at + 1), twin, ...rows.slice(at + 1)];
     window.__queries.setQueryData(key, list === "" ? both : {...data, [list]: both});
@@ -177,6 +178,8 @@ async def opened_by(page, state, address, inside, nth, through_panel):
         The twin put in, and the path reached.
     """
     await page.evaluate("(id)=>window.__go(id)", state)
+    # « Découvrir » in its list, where a card has a poster and a body.
+    await page.evaluate("()=>window.__store.write({sugMode: 'list'})")
     await page.evaluate("()=>window.__mocks?.quiet()")
     await page.wait_for_timeout(SETTLED)
     put = await page.evaluate(PUT_A_TWIN, [address, inside])
