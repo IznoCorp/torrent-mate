@@ -30,6 +30,8 @@ const held = vi.hoisted(() => ({
   verbs: new Map<string, Verb>(),
   pending: [] as unknown[],
   settled: [] as unknown[],
+  // How the decisions read stands: answered, still out, or refused.
+  read: "answered" as "answered" | "out" | "refused",
   state: {} as Record<string, unknown>,
   // The cards the cache holds, by the list that holds them.
   cards: { stuck: [], moving: [], settled: [], arrivals: [], blocked: [], inFlight: [] } as Record<string, unknown[]>,
@@ -77,7 +79,9 @@ vi.mock("../../lib/queue", async (original) => {
 });
 vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () => undefined }));
 vi.mock("./decision-queries", () => ({
-  useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
+  useDecisions: () => (held.read === "answered"
+    ? { data: { pending: held.pending, settled: held.settled }, isError: false }
+    : { data: undefined, isError: held.read === "refused", error: null, refetch: () => undefined }),
   pendingMediumOf: () => undefined,
 }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }) }));
@@ -110,6 +114,7 @@ const screenText = (): string =>
 beforeEach(async () => {
   held.pending = [];
   held.settled = [];
+  held.read = "answered";
   held.state = {};
   held.cards = { stuck: [], moving: [], settled: [], arrivals: [], blocked: [], inFlight: [] };
   held.param = RELEASE;
@@ -227,6 +232,18 @@ describe("the screen of a folder already settled", () => {
     expect(markup).toMatch(/data-mediasheet="Metropolis"[^>]*data-provider="tmdb"[^>]*data-provider-id="19"/);
     // AND THE DECISION IS DRAWN ONCE.
     expect(markup.split(`<code>${FOLDER}</code>`).length - 1).toBe(2);
+  });
+
+  // THE ACTS OF AN ARBITRATION stood on screen for as long as the answer took, and for good where it was refused.
+  it.each(["out", "refused"] as const)("claims nothing and offers no act while its decisions are unread (%s)", (state) => {
+    held.param = FOLDER;
+    held.read = state;
+    const markup = drawn();
+    const text = screenText();
+    expect(text).not.toContain(i18next.t("screens.resolution.noMediaIdentified"));
+    expect(text).not.toContain(i18next.t("screens.resolution.noCandidates"));
+    for (const act of ["data-leave", "data-not-media", "data-manual"]) expect(markup).not.toContain(act);
+    expect(text.includes(i18next.t("surfaces.reading"))).toBe(state === "out");
   });
 
   it("still takes up a folder left as it was", () => {

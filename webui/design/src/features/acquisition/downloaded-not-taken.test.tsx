@@ -17,6 +17,7 @@ import fr from "../../i18n/fr.json";
 import en from "../../i18n/en.json";
 import type { QueueCard } from "../../lib/engine-queue";
 import { inFlightCards, leftByTheTriage, todoCards } from "../../lib/arrival-slots";
+import { acquisitionStanding } from "../../lib/film-request";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 import { causeOf, stoppedAt } from "./todo-order";
 import { MediaDetails } from "../media/media-details";
@@ -114,7 +115,9 @@ describe("the sheet of a film downloaded and never taken", () => {
   };
 
   it("says it is downloaded and not filed, never « en cours »", () => {
-    const said = words(markup(createElement(MediaLibraryFacts, { ...facts, acquiring: true, acquisitionLeft: true })));
+    const said = words(markup(createElement(MediaLibraryFacts, {
+      ...facts, acquiring: true, requestStanding: acquisitionStanding(cardOf("kept_for_seeding")),
+    })));
     expect(said).toContain(fr.screens.media.acquisitionNotFiled);
     expect(said).not.toContain(` ${fr.screens.media.acquisitionInFlight} `);
   });

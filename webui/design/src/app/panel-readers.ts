@@ -9,7 +9,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { needsFor } from "../ui/panel/contract";
 import { addressOf, isScreenPath, withPanel } from "../lib/addresses";
 import { failureWords } from "../lib/refusal";
-import { refOfKey } from "../lib/membership";
+import { liveCards } from "../lib/arrival-slots";
+import { membershipByRefQuery, refOfKey, type MediaRef, type Membership } from "../lib/membership";
+import { currentQueueQuery, type AcquisitionQueue } from "../lib/queue";
 import { layerRecordOf } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
 
@@ -56,17 +58,41 @@ export function isOnItsOwnEntry(produced?: { kind: string; subject: string }): b
 }
 
 /**
+ * Says what stands of a medium whose follow ended.
+ *
+ * A FOLLOW ENDS BY ITSELF TOO: a film that arrives closes its own. « Add it again » is said only of a medium the
+ * reads answered for, that the library does not hold and nothing asks for.
+ *
+ * @param queryClient The cache the reads landed in.
+ * @param ref The identity the follow's key names.
+ * @returns The sentence.
+ */
+function followEndedWords(queryClient: QueryClient | undefined, ref: MediaRef): string {
+  const queue = queryClient?.getQueryData<AcquisitionQueue>(currentQueueQuery().queryKey);
+  const asked = queue !== undefined
+    && liveCards(queue).some((card) => String((card.ids as Record<string, unknown> | null)?.[ref.provider] ?? "") === ref.providerId);
+  if (asked) return i18next.t("navigation.followEndedAsked");
+  const membership = queryClient?.getQueryData<Membership>(membershipByRefQuery(ref).queryKey);
+  // ONE TMDB NUMBER NAMES A FILM AND A SERIES: a series held under it says nothing of the film followed.
+  if (membership === undefined || (membership.inLibrary && ref.provider === "tmdb" && membership.kind === "show"))
+    return i18next.t("navigation.followEnded");
+  return i18next.t(membership.inLibrary ? "navigation.followEndedHeld" : "navigation.followRemoved");
+}
+
+/**
  * Says why an address whose subject no read serves opens nothing.
  *
  * A FOLLOW'S ADDRESS IS WRITTEN ONLY BY A FOLLOW THAT STOOD (`follow:<provider>:<id>`): the reads answered and none
- * carries it, so it was removed since. « Open it from its card » sent the reader to a card that no longer exists.
+ * carries it, so it ended since. « Open it from its card » sent the reader to a card that no longer exists.
  *
+ * @param queryClient The cache a producer reads.
  * @param kind The panel's kind.
  * @param subject What it was asked about.
  * @returns The sentence the toast shows.
  */
-export function notReopenedWords(kind: string, subject: string): string {
-  return i18next.t(kind === "follow" && refOfKey(subject) !== null ? "navigation.followRemoved" : "navigation.panelNotReopened");
+export function notReopenedWords(queryClient: QueryClient | undefined, kind: string, subject: string): string {
+  const ref = kind === "follow" ? refOfKey(subject) : null;
+  return ref === null ? i18next.t("navigation.panelNotReopened") : followEndedWords(queryClient, ref);
 }
 
 /**
@@ -87,6 +113,6 @@ export function notOpenedWords(queryClient: QueryClient, kind: string, subject: 
   const failed = needsFor(kind, subject)
     .map((required) => queryClient.getQueryState(required.queryKey))
     .find((state) => state?.status === "error");
-  if (failed === undefined) return notReopenedWords(kind, subject);
+  if (failed === undefined) return notReopenedWords(queryClient, kind, subject);
   return failureWords(failed.error) ?? i18next.t("surfaces.error.body").replace(/\s+/g, " ").trim();
 }

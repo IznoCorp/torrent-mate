@@ -3,7 +3,7 @@
 // « Avatar 5 » (announced for 2031) had taken « Avatar » of 2009, and every screen said « Avatar 5 · Téléchargé ».
 import { describe, expect, it } from "vitest";
 import i18next from "../../i18n";
-import { acquisitionStanding } from "../../lib/film-request";
+import { acquisitionStanding, requestWords } from "../../lib/film-request";
 import type { QueueCard } from "../../lib/engine-queue";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 
@@ -24,5 +24,15 @@ describe("a film another film was taken for", () => {
     expect(acquisitionStanding(CARD as unknown as QueueCard)).toMatchObject({
       label: i18next.t("screens.media.acquisitionTakenInstead", { taken: "Avatar (2009)" }), moving: false,
     });
+  });
+
+  // THE PREPROD'S OWN CASE: the other film came whole and the triage left it, its torrent kept for seeding. The sheet
+  // and the « + » screen's panel said « téléchargée, non rangée », which affirms that « Avatar 5 » was downloaded.
+  it("is named by its sheet and the add panel where the triage left its download too", () => {
+    const left = { ...CARD, releaseDate: "2031-12-19", ladder: [...CARD.ladder.slice(0, 3), { rung: "downloading", state: "done", at: 1 },
+      { rung: "arrived", state: "waiting", at: 1, reason: "kept_for_seeding" }] } as unknown as QueueCard;
+    const said = i18next.t("screens.media.acquisitionTakenInstead", { taken: "Avatar (2009)" });
+    expect(acquisitionStanding(left)).toMatchObject({ label: said, moving: false });
+    expect(requestWords(left)).toBe(said);
   });
 });

@@ -73,6 +73,12 @@ export function acquisitionStanding(
   card: QueueCard | null, follow?: { releaseDate?: string | null; releaseUndated?: boolean },
 ): AcquisitionStanding | null {
   const still = (label: string, tone: ChipTone): AcquisitionStanding => ({ label, tone, moving: false });
+  // WHAT CAME IS ANOTHER FILM: the sheet says what was taken, never that this one is on its way, and never that it
+  // was downloaded, whether the triage left that download or not.
+  if (card?.takenInstead !== undefined)
+    return still(i18next.t("screens.media.acquisitionTakenInstead", { taken: card.takenInstead }), "warning");
+  // DOWNLOADED AND NEVER FILED: « en cours » would promise an arrival nothing will bring.
+  if (card !== null && leftByTheTriage(card)) return still(i18next.t("screens.media.acquisitionNotFiled"), "warning");
   const release = card !== null && awaitsRelease(card) ? card : card === null && follow !== undefined && awaitsRelease(follow) ? follow : null;
   if (release !== null) {
     const date = dateLabel(release.releaseDate);
@@ -80,9 +86,6 @@ export function acquisitionStanding(
       : i18next.t("screens.media.acquisitionAwaited", { date }), "upcoming");
   }
   if (card === null) return null;
-  // WHAT CAME IS ANOTHER FILM: the sheet says what was taken, never that this one is on its way.
-  if (card.takenInstead !== undefined)
-    return still(i18next.t("screens.media.acquisitionTakenInstead", { taken: card.takenInstead }), "warning");
   if (card.foundNothing === true)
     return still(card.allFiltered === true ? filteredWord(card.searchRefusals, i18next.t)
       : i18next.t("surfaces.ladder.foundNothing"), "neutral");
@@ -101,6 +104,5 @@ export function acquisitionStanding(
  * @returns The words.
  */
 export function requestWords(card: QueueCard): string {
-  if (leftByTheTriage(card)) return i18next.t("screens.media.acquisitionNotFiled");
   return acquisitionStanding(card)?.label ?? i18next.t("screens.media.acquisitionInFlight");
 }

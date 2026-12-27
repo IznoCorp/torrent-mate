@@ -3410,6 +3410,9 @@
     "appearanceGroup": "Apparence",
     "appearanceLabel": "Thème",
     "followRemoved": "Ce média n’est plus suivi : son suivi a été retiré. Pour le suivre de nouveau, ajoutez-le depuis Acquisition.",
+    "followEndedHeld": "Ce média n’est plus suivi : votre médiathèque le contient.",
+    "followEndedAsked": "Ce média n’est plus suivi, mais sa demande est toujours dans Acquisition.",
+    "followEnded": "Ce média n’est plus suivi.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",

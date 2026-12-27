@@ -53,7 +53,7 @@ import { plexFoundNothing } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
-import { SurfaceError } from "../../ui/state-surfaces";
+import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
@@ -79,8 +79,8 @@ export function ResolutionScreen() {
   // cache empty: the exit would then take nothing out.
   const ui = useUiState();
   const scenario = String(ui.scen) === "loaded" ? "loaded" : "";
-  const { data: staging } = useStaging(scenario);
-  const { data: queue } = useAcquisitionQueue(scenario);
+  const { data: staging, isPending: stagingOut } = useStaging(scenario);
+  const { data: queue, isPending: queueOut } = useAcquisitionQueue(scenario);
   // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the
   // pipeline and Plex agreed on — never on « no medium identified »: the pick is
   // the correction, and « Chercher manuellement » names another.
@@ -118,6 +118,10 @@ export function ResolutionScreen() {
   // WHEN PLEX SHOWS NO ITEM FOR IT, no way out below applies: « Laisser tel quel » would confirm a
   // match that does not exist, a search would name another identity, and the folder is filed.
   const nothingFound = !decision && plexFoundNothing(held);
+  // NOTHING IS KNOWN OF THE FOLDER BEFORE ITS READS ANSWER: « Aucun média identifié » and the acts beneath it were
+  // drawn over a folder already settled, live until the decisions landed and for good where they were refused. The
+  // cards count too: a decision is found through the medium they carry.
+  const unread = !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
   const otherSettled = settledDecisions.filter((one) => one !== settledHere);
   // The legacy screen picked its own subject between `decision.folder` and
@@ -155,8 +159,8 @@ export function ResolutionScreen() {
           {decisions === undefined && decisionsFailed ? (
             <SurfaceError subject={t("screens.resolution.subject")} failure={decisionsError ?? undefined}
               onRetry={() => void readDecisions()} />
-          ) : null}
-          <p className={qualityHint()}>
+          ) : unread ? <Reading /> : null}
+          {unread ? null : <p className={qualityHint()}>
             {decision
               ? reasonDetail(decision.reason)
               : nothingFound
@@ -166,9 +170,9 @@ export function ResolutionScreen() {
               : settledHere
               ? t("screens.resolution.settledHere")
               : t("screens.resolution.noMediaIdentified")}
-          </p>
+          </p>}
           {/* NOTHING FOUND DRAWS NO ROW OF CHIPS: an empty one left a hole under the sentence. */}
-          {nothingFound ? null : (
+          {nothingFound || unread ? null : (
             <CardMeta as="div" className="mb-6">
               {decision ? (
                 <Chip
@@ -182,7 +186,7 @@ export function ResolutionScreen() {
           )}
           {/* A DECISION WITH NO CANDIDATE says so too: the providers offered
               nothing, and the manual search below is the way on (§ 3). */}
-          {decision && decision.candidates.length > 0 ? (
+          {unread ? null : decision && decision.candidates.length > 0 ? (
             <Candidates decision={decision} />
           ) : held && nothingFound ? (
             <PlexNotFoundBlock folder={folder} held={held} card={heldCard} />
@@ -221,7 +225,7 @@ export function ResolutionScreen() {
           ) : (
             <p className={ruleNote()}>{t("screens.resolution.noCandidates")}</p>
           )}
-          {nothingFound || settledHere ? null : (
+          {nothingFound || settledHere || unread ? null : (
             <>
               <div className={emptyNote()} data-part="empty-state">
                 <b>{t("screens.resolution.emptyTitle")}</b>

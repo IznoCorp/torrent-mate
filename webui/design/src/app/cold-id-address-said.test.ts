@@ -12,7 +12,8 @@ import i18next from "../lib/unit-words";
 
 const client = vi.hoisted(() => ({ value: undefined as unknown }));
 const shown = vi.hoisted(() => ({ messages: [] as string[] }));
-const answers = vi.hoisted(() => ({ failing: null as null | { status: number; body: unknown }, follows: [] as unknown[], network: false }));
+const answers = vi.hoisted(() => ({ failing: null as null | { status: number; body: unknown }, follows: [] as unknown[], network: false,
+  membership: [] as unknown, cards: [] as unknown[] }));
 
 vi.stubGlobal("location", { pathname: "/acquisition", search: "" });
 vi.stubGlobal("window", {
@@ -41,10 +42,11 @@ vi.mock("./page-switch", () => ({ walk: { driven: false } }));
 
 /** The served answers: the shapes the contract carries, holding no follow, no card and no decision. */
 function served(path: string): unknown {
-  if (path.includes("/acquisition/to-handle")) return { takeable: [], inFlight: [], blocked: [], arrivals: [], outages: [] };
+  if (path.includes("/acquisition/to-handle")) return { takeable: [], inFlight: answers.cards, blocked: [], arrivals: [], outages: [] };
   if (path.includes("/staging/media")) return { stuck: [], moving: [], settled: [] };
   if (path.includes("/decisions")) return { pending: [], settled: [] };
   if (path.includes("/acquisition/followed")) return answers.follows;
+  if (path.includes("/library/membership")) return answers.membership;
   return [];
 }
 
@@ -91,6 +93,8 @@ beforeEach(async () => {
   answers.failing = null;
   answers.follows = [];
   answers.network = false;
+  answers.membership = [];
+  answers.cards = [];
   state.panelOpen = false;
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -107,6 +111,21 @@ describe("an id address typed or reloaded cold", () => {
       expect(shown.messages[0]).not.toBe(said);
     });
   }
+
+  // A FILM THAT ARRIVED ENDS ITS OWN FOLLOW: its address advised adding again a film the library holds.
+  it.each([
+    ["the library holds it", { inLibrary: true, rows: 1, incomplete: false, ids: { tmdb: 27205 }, kind: "movie" }, [], "navigation.followEndedHeld"],
+    ["its request still stands", { inLibrary: false, rows: 0, incomplete: false, ids: null, kind: null },
+      [{ title: "Inception", kind: "movie", ids: { tmdb: 27205 }, ladder: [] }], "navigation.followEndedAsked"],
+    ["the library holds a series of the same number", { inLibrary: true, rows: 1, incomplete: false, ids: { tmdb: 27205 }, kind: "show" }, [], "navigation.followEnded"],
+  ])("says a follow that ended for what stands of its medium: %s", async (_case, membership, cards, said) => {
+    answers.membership = membership;
+    answers.cards = cards;
+    reopenAddressedPanel("?panel=follow:tmdb:27205", false);
+    await settle();
+    expect(shown.messages).toEqual([i18next.t(said)]);
+    expect(shown.messages[0]).not.toBe(said);
+  });
 
   it("says a read that failed in the layer's outage words, never « open it from its card »", async () => {
     answers.failing = { status: 503, body: { status: 503, title: "Service Unavailable", detail: "down" } };

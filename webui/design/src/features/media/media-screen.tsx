@@ -226,8 +226,9 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   const releaseFreeleech = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
   // DOWNLOADED AND NEVER TAKEN (its torrent kept for seeding only, or not this instance's): the sheet says it
-  // is not filed, never « en cours », and leads to the card that says why.
-  const acquisitionLeft = acquisition !== null && leftByTheTriage(acquisition);
+  // is not filed, never « en cours », and leads to the card that says why. NOT WHERE ANOTHER FILM CAME: what is
+  // not filed is not this one.
+  const acquisitionLeft = acquisition !== null && acquisition.takenInstead === undefined && leftByTheTriage(acquisition);
   // WHAT THE REQUEST IS REALLY AT: awaited, refused, waiting for a search — « en cours » only where it moves.
   const requestStanding = isFilm === true && ownershipKnown && !owns ? acquisitionStanding(acquisition, follow) : null;
   // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
@@ -332,7 +333,6 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             owns={owns}
             acquiring={acquisition !== null}
             releaseFreeleech={releaseFreeleech}
-            acquisitionLeft={acquisitionLeft}
             requestStanding={requestStanding}
             followed={followed}
             standing={standing}

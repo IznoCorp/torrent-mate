@@ -66,6 +66,21 @@ SPACE_ODYSSEY = [
     "2001 : L'Odyssée de l'espace",
     "2001: A Space Odyssey",
 ]  # french-ok: a French title the matcher reads
+YUMA = ["3 h 10 pour Yuma", "3:10 to Yuma"]
+TEN_THOUSAND = ["10 000", "10,000 BC"]
+LEAGUES = [
+    "20 000 lieues sous les mers",  # french-ok: a French title the matcher reads
+    "20,000 Leagues Under the Sea",
+]
+AVATAR_3 = [
+    "Avatar : De feu et de cendres",  # french-ok: a French title the matcher reads
+    "Avatar: Fire and Ash",
+]
+PADDINGTON_3 = ["Paddington au Pérou", "Paddington in Peru"]  # french-ok: a French title the matcher reads
+THE_GOOD = [
+    "Le Bon, la Brute et le Truand",  # french-ok: a French title the matcher reads
+    "Il buono, il brutto, il cattivo",
+]
 
 
 def _result(title: str, seeders: int = 50) -> TrackerResult:
@@ -126,6 +141,22 @@ def test_no_avatar_already_out_is_avatar_5(titles: list[str | None], year: int |
         (KILL_BILL_2, 2004, "Kill.Bill.Vol.1.MULTi.1080p.BluRay"),
         (["Kill Bill", "Kill Bill"], None, "Kill.Bill.Vol.2.MULTi.1080p.BluRay"),
         (["Wonder Woman 1984", "Wonder Woman 1984"], 2020, "Wonder.Woman.MULTi.1080p.BluRay"),
+        # Another film of the saga, named with a year-like number and no other year.
+        (["Blade Runner", "Blade Runner"], 1982, "Blade.Runner.2049.MULTi.1080p.BluRay.x264-GRP"),
+        (["Blade Runner", "Blade Runner"], 1982, "Blade.Runner.2049.2160p.UHD.MULTi"),
+        (["Blade Runner", "Blade Runner"], 1982, "Blade.Runner.2049.FRENCH"),
+        (["Blade Runner", None], 1982, "Blade.Runner.2049.FRENCH"),
+        (["Death Race", "Death Race"], 2008, "Death.Race.2050.MULTi.1080p.BluRay"),
+        # The film's subtitle is not there in full, or the number parts two words of an unmarked title.
+        (["Thor", "Thor"], 2011, "Thor.3.Ragnarok.MULTi.1080p"),
+        (AVATAR_3, 2025, "Avatar.3.MULTi.1080p"),
+        (["Fast & Furious", "Fast & Furious"], 2009, "Fast.2.Furious.MULTi.1080p"),
+        # The first film for its sequel, or the reverse, an article aside.
+        (["Matrix Reloaded", "The Matrix Reloaded"], 2003, "Matrix.MULTi.1080p"),
+        (["Fast and Furious", "The Fast and the Furious"], 2001, "The.Fast.and.the.Furious.Tokyo.Drift.MULTi.1080p"),
+        # The same numbers in another order, and a title made of a number for one that only holds it.
+        (["Fahrenheit 9/11", "Fahrenheit 9/11"], 2004, "Fahrenheit.11.9.MULTi.1080p"),
+        (["Class 1984", "Class of 1984"], 1982, "1984.MULTi.1080p"),
     ],
 )
 def test_another_film_is_refused(titles: list[str | None], year: int | None, release: str) -> None:
@@ -163,6 +194,28 @@ def test_another_film_is_refused(titles: list[str | None], year: int | None, rel
         (SPACE_ODYSSEY, 1968, "2001.A.Space.Odyssey.MULTi.1080p.BluRay"),
         (["127 heures", "127 Hours"], 2010, "127.Heures.2010.FRENCH.1080p.BluRay"),
         (["Ocean's Eleven", "Ocean's Eleven"], 2001, "Oceans.11.2001.MULTi.1080p.BluRay"),
+        # A number written with a separator, glued or split by the release, its year named or not.
+        (YUMA, 2007, "310.To.Yuma.2007.MULTi.1080p.BluRay.x264-GRP"),
+        (YUMA, 2007, "310.To.Yuma.MULTi.1080p.BluRay.x264-GRP"),
+        (YUMA, 2007, "3H10.Pour.Yuma.2007.MULTi.1080p"),
+        (TEN_THOUSAND, 2008, "10000.BC.2008.MULTi.1080p"),
+        (TEN_THOUSAND, 2008, "10.000.BC.MULTi.1080p"),
+        (LEAGUES, 1954, "20000.Lieues.Sous.Les.Mers.1954.MULTi.1080p"),
+        (LEAGUES, 1954, "20000.Leagues.Under.the.Sea.1954.MULTi.1080p"),
+        (["Fahrenheit 9/11", "Fahrenheit 9/11"], 2004, "Fahrenheit.911.2004.MULTi.1080p"),
+        (["Fahrenheit 9/11", "Fahrenheit 9/11"], 2004, "Fahrenheit.9.11.2004.MULTi.1080p"),
+        (["50/50", "50/50"], 2011, "5050.2011.MULTi.1080p"),
+        # A cut's name, or its saga's number before the film's own subtitle.
+        (["Apocalypse Now", "Apocalypse Now"], 1979, "Apocalypse.Now.Final.Cut.MULTi.1080p"),
+        (["Apocalypse Now", "Apocalypse Now"], 1979, "Apocalypse.Now.Redux.MULTi.1080p"),
+        (["Blade Runner", "Blade Runner"], 1982, "Blade.Runner.The.Final.Cut.MULTi.1080p"),
+        (THE_GOOD, 1966, "Le.Bon.La.Brute.Et.Le.Truand.Version.Longue.MULTi.1080p"),
+        (["The Final Cut", "The Final Cut"], 2004, "The.Final.Cut.MULTi.1080p"),
+        (["Alien", "Alien"], 1979, "Alien.40th.Anniversary.Edition.MULTi.1080p"),
+        (["Thor : Ragnarok", "Thor: Ragnarok"], 2017, "Thor.3.Ragnarok.MULTi.1080p"),
+        (AVATAR_3, 2025, "Avatar.3.Fire.and.Ash.MULTi.1080p"),
+        (PADDINGTON_3, 2024, "Paddington.3.Au.Perou.2025.MULTi.1080p"),
+        (PADDINGTON_3, 2024, "Paddington.3.Au.Perou.MULTi.1080p"),
     ],
 )
 def test_the_film_itself_is_kept(titles: list[str | None], year: int, release: str) -> None:
@@ -266,6 +319,32 @@ def test_a_search_never_finds_avatar_for_avatar_5(store: ConcreteAcquireStore, b
     assert refusals is not None and refusals.causes == {RefusalCause.TITLE: len(KEPT_THEN)}
 
 
+@pytest.mark.parametrize(
+    ("title", "original", "year", "release", "found"),
+    [
+        ("3 h 10 pour Yuma", "3:10 to Yuma", 2007, "310.To.Yuma.2007.MULTi.1080p.BluRay.x264-GRP", 1),
+        ("10 000", "10,000 BC", 2008, "10000.BC.2008.MULTi.1080p.BluRay.x264-GRP", 1),
+        ("Blade Runner", "Blade Runner", 1982, "Blade.Runner.2049.MULTi.1080p.BluRay.x264-GRP", 0),
+    ],
+)
+def test_a_search_reads_a_titles_number(
+    store: ConcreteAcquireStore, title: str, original: str, year: int, release: str, found: int
+) -> None:
+    """Over the whole chain: a glued number finds its film, a year-like one never the first film of a saga."""
+    fid = store.follow.add(
+        FollowedSeries(
+            media_ref=_REF, title=title, original_title=original, added_at=1, kind="movie", year=year
+        )  # fmt: skip
+    )
+    wid = _want(store, fid)
+    service, _registry, _client = _service(store, [release], year=year)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        assert service.run_search(followed_id=fid).available == found
+    row = store.wanted.get(wid)
+    assert row is not None and row.status == ("available" if found else "pending")
+
+
 @pytest.mark.parametrize("by_hand", [False, True])
 def test_a_film_announced_for_2031_asks_no_tracker(store: ConcreteAcquireStore, by_hand: bool) -> None:
     """Its date known, or announced with none, no search of it reaches a tracker."""
@@ -348,6 +427,12 @@ def test_the_pick_list_offers_no_other_film(store: ConcreteAcquireStore) -> None
         ("Heat.MULTi.1080p.BluRay.x264-GRP", ("Heat", "Heat"), 1995, None),
         ("1917.MULTi.1080p.BluRay.x264-GRP", ("1917", "1917"), 2019, None),
         ("Heat.1995.MULTi.1080p.BluRay.x264-GRP", ("Heat", None), None, None),
+        ("Heat.1995.Remastered.2019.MULTi.1080p.BluRay.x264-GRP", ("Heat", "Heat"), 1995, None),
+        ("310.To.Yuma.2007.MULTi.1080p.BluRay.x264-GRP", tuple(YUMA), 2007, None),
+        ("10000.BC.2008.MULTi.1080p.BluRay.x264-GRP", tuple(TEN_THOUSAND), 2008, None),
+        ("20000.Leagues.Under.the.Sea.1954.MULTi.1080p", tuple(LEAGUES), 1954, None),
+        ("Blade.Runner.2049.MULTi.1080p.BluRay.x264-GRP", ("Blade Runner", None), 1982, "Blade Runner 2049"),
+        ("Blade.Runner.2049.MULTi.1080p.BluRay.x264-GRP", ("Blade Runner 2049", None), 2017, None),
     ],
 )
 def test_a_release_taken_is_said_another_film_only_where_its_name_contradicts_it(
