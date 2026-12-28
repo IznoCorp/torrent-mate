@@ -114,6 +114,20 @@ def test_the_loop_ticks_the_looks_and_closes_them(store: AppStore, test_config: 
     assert (looks.ticks, looks.closed) == ([1000.0, 1000.0], True)
 
 
+def test_the_loop_ticks_the_to_handle_watch_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
+    """« À traiter »'s watch is handed the time once per watch cadence, by the supervisor that holds the lease."""
+    ticks: list[float] = []
+    turns = iter((False, False, True))
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.attach_to_handle_watch(ticks.append)
+
+    supervisor.tick_to_handle()
+    assert ticks == []
+    supervisor.run(lambda: next(turns), sleep=lambda _s: None)
+
+    assert ticks == [1000.0]
+
+
 class _Push:
     """Records each push's code."""
 

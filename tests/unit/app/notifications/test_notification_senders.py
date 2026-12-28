@@ -83,4 +83,4 @@ def test_the_offered_types_are_those_with_a_sender() -> None:
     """The served switches offer exactly the types the table names a sender for, in the contract's order."""
     assert list(OFFERED_TYPES) == [one for one in NotificationType if NOTIFICATION_SENDERS[one] is not None]
     assert NotificationType.ACQUISITION_ARRIVED in OFFERED_TYPES
-    assert NotificationType.ACQUISITION_TO_HANDLE not in OFFERED_TYPES
+    assert NotificationType.ACQUISITION_TO_HANDLE in OFFERED_TYPES

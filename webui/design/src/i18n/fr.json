@@ -5093,7 +5093,11 @@
       },
       "to_handle": {
         "title": "À traiter",
-        "body": "{{title}} attend votre décision."
+        "body": "{{title}} attend que vous le débloquiez.",
+        "several": {
+          "title": "À traiter",
+          "body": "{{count}} éléments attendent que vous les débloquiez."
+        }
       }
     },
     "system": {
@@ -5198,7 +5202,7 @@
         },
         "to_handle": {
           "label": "À traiter",
-          "description": "Une acquisition attend votre décision."
+          "description": "Un élément reste arrêté plus de cinq minutes tant que vous ne l'avez pas débloqué : média à identifier, correspondance Plex à vérifier, étape en échec. Une fois par élément ; jamais pour ce qui reprend tout seul."
         }
       },
       "system": {

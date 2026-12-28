@@ -454,6 +454,7 @@ class Supervisor:
         self._lifts = lifts
         self._lift_probes = lift_probes
         self._connection_watch: Callable[[float], None] | None = None
+        self._to_handle_watch: Callable[[float], None] | None = None
         self._scheduler = scheduler
         self._cross_seed_quota_spent: Callable[[], bool] | None = None
         self._components: Looks | None = None
@@ -561,6 +562,28 @@ class Supervisor:
         if self._holding and read is not None:
             read(self._clock())
 
+    def attach_to_handle_watch(self, tick: Callable[[float], None]) -> None:
+        """Hand over the watch that pushes what enters « À traiter », ticked on the watch cadence.
+
+        Args:
+            tick: Reads the list once and pushes what is new, given the cycle's epoch; it never raises.
+        """
+        self._to_handle_watch = tick
+
+    def tick_to_handle(self) -> None:
+        """Push what entered « À traiter », under the lease alone: one watch for everyone.
+
+        The list reads the torrent client, which can wait out a timeout: a thread renews the lease meanwhile.
+        """
+        tick = self._to_handle_watch
+        if not self._holding or tick is None:
+            return
+        keeper = _LeaseKeeper(
+            lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
+        )
+        with keeper.running():
+            tick(self._clock())
+
     def attach_cross_seed_quota(self, spent: Callable[[], bool]) -> None:
         """Give the supervisor the read of the day's cross-seed searches; without it the lane is never held.
 
@@ -594,6 +617,7 @@ class Supervisor:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
                     self._guarded(self.tick_connection, failures)
+                    self._guarded(self.tick_to_handle, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)
         finally:

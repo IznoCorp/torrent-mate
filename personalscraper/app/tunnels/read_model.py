@@ -52,6 +52,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.states import derive_episode_state
+from personalscraper.app.notifications.to_handle import WaitingItem
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import (
     BlockDetails,
@@ -1816,6 +1817,42 @@ class CardReads:
             if self._readable(actor, card) and not self._seen(actor, card):
                 bucket.append(card)
         return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
+
+    @requires("readAcquisitionQueue")
+    def waiting_for_a_hand(self, actor: Actor) -> tuple[WaitingItem, ...]:
+        """Read the cards of « À traiter » a person alone can lift: what its push announces.
+
+        A rung blocked whose block a hand lifts (:class:`Resumes`): never an outage or a full disk, which the
+        engine resumes itself, a closure, a folder set aside, nor a download kept for seeding, which only waits.
+
+        Args:
+            actor: The reader.
+
+        Returns:
+            The items, as :meth:`queue` orders their cards; one the reader may not see is left out.
+        """
+        found = []
+        for card in self.queue(actor).arrivals:
+            key = card.journey_id or card.media_id
+            if key is None or card.closure is not None:
+                continue
+            stopped = next(
+                (one for one in card.ladder if one.state is StageState.BLOCKED and one.resumes is Resumes.HAND), None
+            )
+            if stopped is None or any(one.state is StageState.ASIDE for one in card.ladder):
+                continue
+            numbers = "" if card.season is None else f" S{card.season:02d}"
+            numbers += "" if card.season is None or card.episode is None else f"E{card.episode:02d}"
+            found.append(
+                WaitingItem(
+                    key=key,
+                    title=f"{card.title}{numbers}",
+                    journey_id=card.journey_id,
+                    since=stopped.blocked_since,
+                    askers=frozenset(one.account_id for one in card.requesters or (self._owner,)),
+                )
+            )
+        return tuple(found)
 
     def _seen(self, actor: Actor, card: Card) -> bool:
         """Whether a card says a closure the actor already saw: it is not served to them again (BK5).

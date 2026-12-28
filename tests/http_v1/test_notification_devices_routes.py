@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
-from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS
+from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, OFFERED_TYPES, NotificationType
 from personalscraper.app.services import AppServices
 from personalscraper.conf.models.api_config import FcmConfig, FcmWebConfig, PushConfig
 from personalscraper.conf.models.config import Config
@@ -44,9 +44,16 @@ _ALL_TYPES = [
     "account.sign_in",
 ]
 
-#: The types some code sends, the only ones a list of switches serves (row 820): ``acquisition.to_handle`` has no
-#: sender until row 842.
-_OFFERED_TYPES = [one for one in _ALL_TYPES if one != "acquisition.to_handle"]
+
+@pytest.fixture
+def unsent_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No code sends ``acquisition.to_handle``: a type declared before its sender is written.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+    offered = tuple(one for one in OFFERED_TYPES if one is not NotificationType.ACQUISITION_TO_HANDLE)
+    monkeypatch.setattr("personalscraper.app.notifications.devices.OFFERED_TYPES", offered)
 
 
 @pytest.fixture(autouse=True)
@@ -257,7 +264,7 @@ class TestReadNotificationPreferences:
         response = v1_client(role="admin").get("/notifications/preferences")
 
         assert response.status_code == 200
-        assert response.json() == {"preferences": [{"type": one, "enabled": True} for one in _OFFERED_TYPES]}
+        assert response.json() == {"preferences": [{"type": one, "enabled": True} for one in _ALL_TYPES]}
 
     def test_a_type_the_accounts_rights_do_not_receive_is_not_listed(
         self, v1_client: Callable[..., TestClient]
@@ -274,7 +281,7 @@ class TestReadNotificationPreferences:
         response = v1_client(role="admin", ceiling=_READ_ONLY).get("/notifications/preferences")
 
         assert response.status_code == 200
-        assert [one["type"] for one in response.json()["preferences"]] == _OFFERED_TYPES
+        assert [one["type"] for one in response.json()["preferences"]] == _ALL_TYPES
 
     def test_refused_without_a_session(self, v1_client: Callable[..., TestClient]) -> None:
         """401 ``auth.required``."""
@@ -282,6 +289,7 @@ class TestReadNotificationPreferences:
 
         assert response.status_code == 401
 
+    @pytest.mark.usefixtures("unsent_type")
     def test_a_type_no_code_sends_is_not_served_and_its_stored_choice_is_kept(
         self, v1_client: Callable[..., TestClient]
     ) -> None:
@@ -335,6 +343,7 @@ class TestUpdateNotificationPreference:
         assert response.status_code == 400
         assert response.json()["code"] == "request.invalid"
 
+    @pytest.mark.usefixtures("unsent_type")
     def test_a_type_no_code_sends_is_refused_and_its_stored_choice_kept(
         self, v1_client: Callable[..., TestClient]
     ) -> None:

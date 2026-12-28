@@ -32,7 +32,9 @@ from personalscraper.app.composition import (
     record_configuration_boot,
 )
 from personalscraper.app.configuration.restart import BootProcess
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
+from personalscraper.app.notifications.to_handle import ToHandleWatch
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor import hold, watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
@@ -293,6 +295,27 @@ class WatchHelpers:
         """
         if self._store is not None:
             self._store.watch.set_last_successful_run_at(now)
+
+
+def to_handle_watch(services: AppServices, config: Config) -> ToHandleWatch | None:
+    """Build the watch that pushes what enters « À traiter », over the card reads the page itself is served from.
+
+    Args:
+        services: The process's services: the cards, the accounts and their switches, the push relay.
+        config: The typed configuration, naming the environment's push memory.
+
+    Returns:
+        The watch; ``None`` for services that carry no relay.
+    """
+    if services.push_relay is None:
+        return None
+    return ToHandleWatch(
+        lambda: services.tunnels.cards().waiting_for_a_hand(services.credentials.system_actor()),
+        services.push_relay,
+        accounts=AppStoreAccounts(services.app_store),
+        switches=AppStoreSwitches(services.app_store),
+        memory=push_memory_of(config),
+    )
 
 
 def vanished_tunnels(services: AppServices, config: Config, event_bus: EventBus) -> VanishedTunnels:
@@ -563,6 +586,9 @@ def supervise(ctx: typer.Context) -> None:
             lifts=lifts,
             lift_probes=probes,
         )
+        to_handle = to_handle_watch(services, config)
+        if to_handle is not None:
+            supervisor.attach_to_handle_watch(to_handle.tick)
     else:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
