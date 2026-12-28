@@ -53,6 +53,8 @@
     "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
     "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
     "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+    "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
+    "still_arriving": "Its download is still awaited: nothing has changed.",
     "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
     "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
   },
@@ -161,6 +163,7 @@
     "not_pending": "This decision is already settled.",
     "not_settled": "This decision is not settled so: no operator resolved it, or it still waits.",
     "started": "The tunnel carrying this decision's medium has started its scrape.",
+    "filing": "The medium is being filed: it is corrected once it is in the library.",
     "folder_taken": "The medium's library folder is another decision's.",
     "medium_gone": "No tunnel and no staged folder carries this decision's medium."
   },

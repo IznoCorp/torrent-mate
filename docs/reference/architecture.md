@@ -460,6 +460,16 @@ client.
 | everything hard-filtered | terminal | `searching` → `abandoned` | `WantedAbandoned('all_filtered')` |
 | tracker authentication (401, 403) | terminal | `searching` → `abandoned` | `WantedAbandoned('auth_failed:…')` |
 
+**A removed follow's asks** (`app/acquisition/follows.py`). The removal closes the asks that hold no torrent and those
+whose complete download the arrival watch will never take; one on its way is left, so that a right download is still
+filed. If that one ends kept for seeding only, `FollowService.end_left_asks`, called by the supervisor at each watch
+cycle, closes it; `deleteFollow` sent again by whoever held the follow does the same at once
+(`acquisition.still_arriving` while the download is awaited, `acquisition.client_silent` when the client does not
+answer). A torrent the client no longer holds, and that no journey files, is awaited by nobody: the watch cycle closes
+its ask once the absence is confirmed, on the reconciliation's own marks and delay, and the act does so at once for a
+grab older than that delay. Both publish `WantedAbandoned('follow_removed')`, and
+neither touches the torrent nor its seeding obligation.
+
 **Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
 inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together and
 is itself a compare-and-set over a live row (`pending`, `searching`, `available`): it answers whether it wrote, and a row

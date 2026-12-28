@@ -9620,6 +9620,8 @@
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
+          "acquisition.client_silent",
+          "acquisition.still_arriving",
           "acquisition.store_quarantined",
           "acquisition.store_unreadable",
           "follow.not_restorable",

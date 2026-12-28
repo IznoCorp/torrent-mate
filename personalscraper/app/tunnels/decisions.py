@@ -342,9 +342,12 @@ class DecisionRecords:
             tunnel: The tunnel, its scrape behind it.
 
         Returns:
-            When it was asked; ``None`` for nothing asked, or a medium filed.
+            When it was asked; ``None`` for nothing asked, a medium filed, or no ``app.db`` (as the scrape reads it).
+
+        Raises:
+            sqlite3.Error: The store cannot be read: the climb stops there, and files nothing.
         """
-        if tunnel.staging_path is None or tunnel.filed:
+        if tunnel.staging_path is None or tunnel.filed or not self._db_path.exists():
             return None
         row = self.of_folder(tunnel.staging_path)
         if row is None:

@@ -20,7 +20,7 @@ import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction, reassignOffered } from "./reassign";
-import { requestDropAction } from "./request-drop";
+import { askRemoved, requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
@@ -420,7 +420,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const yearAsked = tunnelled && (asksYear(own?.failedReason) || typedYear !== undefined)
     && offeredActs([{ target: { "journey-year": title } }], own ?? {}, heldRights()).length > 0;
   // THE MOVE OF A REQUESTER IS ADDRESSED BY THE MEDIUM'S KEY, read off the card's own identity: offered only where it serves one.
-  const reassignKey = own === undefined ? null : followKeyOf(own);
+  // A REMOVED FOLLOW HAS NOBODY TO BE HANDED FROM: the server finds none under the key.
+  const reassignKey = own === undefined || askRemoved(own) ? null : followKeyOf(own);
   const standing = stages.length === 0 ? 0 : currentRung(stages);
   const season = own?.season ?? null;
   // THE RELEASE IS THE CARD'S ALONE, the name its torrent carries (SR4). A decision's `folder` is the staging
