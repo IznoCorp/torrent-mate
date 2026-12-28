@@ -42,16 +42,14 @@ class TestTestConfigFixture:
 
     def test_disks_accept_expected_categories(self, test_config):
         """drive_a must accept movies, tv_shows, anime."""
-        drive_a = test_config.disk_by_id("drive_a")
-        assert drive_a is not None
+        drive_a = next(d for d in test_config.disks if d.id == "drive_a")
         assert CID.MOVIES in drive_a.categories
         assert CID.TV_SHOWS in drive_a.categories
         assert CID.ANIME in drive_a.categories
 
     def test_drive_c_accepts_standup_and_theater(self, test_config):
         """drive_c must accept standup and theater categories."""
-        drive_c = test_config.disk_by_id("drive_c")
-        assert drive_c is not None
+        drive_c = next(d for d in test_config.disks if d.id == "drive_c")
         assert CID.STANDUP in drive_c.categories
         assert CID.THEATER in drive_c.categories
 

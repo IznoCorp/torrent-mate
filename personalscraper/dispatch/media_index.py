@@ -837,25 +837,6 @@ class MediaIndex:
 
         return staged
 
-    def remove_stale(self, disk_configs: list[DiskConfig]) -> int:
-        """Remove entries for paths that no longer exist.
-
-        Args:
-            disk_configs: List of DiskConfig to check (unused; kept for API compat).
-
-        Returns:
-            Number of entries removed.
-        """
-        stale_count = 0
-        for item_row, _disk, dispatch_path in item_repo.list_all_dispatch_items(self._conn):
-            if dispatch_path and not Path(dispatch_path).exists():
-                item_repo.remove_by_id(self._conn, item_row.id)
-                stale_count += 1
-
-        if stale_count:
-            log.info("index_stale_removed", count=stale_count)
-        return stale_count
-
     @property
     def count(self) -> int:
         """Number of dispatch-attributed entries in the index."""

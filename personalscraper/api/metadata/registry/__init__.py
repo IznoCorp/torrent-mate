@@ -25,7 +25,6 @@ from personalscraper.api._contracts import Named
 from personalscraper.api.metadata._contracts import (
     ArtworkProvider,
     EpisodeFetcher,
-    IDValidator,
     KeywordProvider,
     MovieDetailsProvider,
     RatingProvider,
@@ -104,10 +103,7 @@ _INTERNAL_TOKEN = object()
 # Named Protocol — re-exported from ``api._contracts``
 # ---------------------------------------------------------------------------
 #
-# The ``Named`` Protocol was originally declared here as a registry-local
-# duplicate of the api/-layer ``HasName`` Protocol. PR review cycle 4
-# (finding I6) consolidated the two into one ``@runtime_checkable`` Protocol
-# in :mod:`personalscraper.api._contracts`. ``Named`` is re-exported above
+# ``Named`` lives in :mod:`personalscraper.api._contracts` and is re-exported above
 # (via the ``from ... import Named`` at the top of this module) so that
 # registry callers keep their existing import path; type narrowing in
 # ``get()`` / ``providers_for()`` still uses ``cast(Named, ...)`` because
@@ -129,15 +125,6 @@ class Mode(StrEnum):
     LOCKED = "locked"
     DIRECT = "direct"
 
-
-# ---------------------------------------------------------------------------
-# Capability unions (mirrors §4 — source of truth: _semantics.py)
-# ---------------------------------------------------------------------------
-
-ChainCapability = Searchable | MovieDetailsProvider | TvDetailsProvider | EpisodeFetcher
-FanOutCapability = RatingProvider
-LockedCapability = ArtworkProvider | KeywordProvider | VideoProvider | RecommendationProvider
-DirectCapability = IDValidator
 
 # ---------------------------------------------------------------------------
 # Frozen dataclasses (DESIGN §5.3)

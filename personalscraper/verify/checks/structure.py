@@ -1,17 +1,11 @@
 """Filesystem-structure checks (DISPATCH stage).
 
-Ported verbatim from ``verify/checker.py``:
-
 - ``VideoPresent``    — both media types (movie non-recursive, TV recursive).
 - ``NotSample``       — movie-only, conditional on at least one video file.
 - ``NoEmptyDirs``     — both media types.
 - ``SeasonStructure`` — TV-only.
 - ``EpisodeRenamed``  — TV-only.
 - ``RootVideoFiles``  — TV-only, only when ``tvshow.nfo`` exists.
-
-Helpers (``_find_video_files``, ``_find_video_files_recursive``,
-``_find_empty_dirs``, ``_find_unrenamed_episodes``) are copied verbatim;
-Phase 3 consolidates the duplication.
 """
 
 from __future__ import annotations
@@ -32,7 +26,7 @@ if TYPE_CHECKING:
 
     from personalscraper.verify.checks.base import CheckContext, FixAction
 
-# Minimum file size (bytes) to not be considered a sample (copied from checker.py).
+# Minimum file size (bytes) to not be considered a sample.
 _MIN_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
 
 
@@ -403,7 +397,7 @@ class NoArchiveFiles:
         ]
 
 
-# --- module-level structure helpers (copied verbatim from checker.py) ---
+# --- module-level structure helpers ---
 
 
 def _find_video_files(directory: Path) -> list[Path]:

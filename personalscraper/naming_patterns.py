@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from personalscraper.text_utils import canonical_name, sanitize_filename
+from personalscraper.text_utils import canonical_name
 
 
 @dataclass(frozen=True)
@@ -117,64 +117,9 @@ class NamingPatterns:
         pattern = getattr(self, pattern_name)
         return canonical_name(pattern.format(**kwargs))
 
-    def format_base_filename(self, is_episode: bool = False, **kwargs: object) -> str:
-        """Resolve the base filename for a media item.
-
-        For movies: returns {Title}
-        For episodes: returns 'S01E01 - EpisodeTitle'
-
-        Args:
-            is_episode: True for episode files, False for movies.
-            **kwargs: Template variables.
-
-        Returns:
-            The resolved base filename (without extension).
-        """
-        if is_episode:
-            return sanitize_filename(self.episode_video.format(**kwargs))
-        return canonical_name(str(kwargs.get("Title", "")))
-
 
 # Singleton — patterns are constants, no need for multiple instances
 PATTERNS = NamingPatterns()
-
-
-def _build_dir_regex(pattern: str) -> "re.Pattern[str]":
-    r"""Build a regex from a Python format string pattern.
-
-    Replaces all ``{placeholder}`` and ``{placeholder:format}`` tokens
-    with the capturing group ``(\\d+)`` (assumes numeric placeholders),
-    so callers can recover the matched number via ``m.group(N)``.
-    Literal portions are escaped for safe regex use.
-
-    Example::
-
-        >>> _build_dir_regex("Saison {Season:02d}")
-        re.compile('^Saison (\\\\d+)$')
-
-    Args:
-        pattern: A Python format string (e.g. ``"Saison {Season:02d}"``).
-
-    Returns:
-        Compiled regex matching any string produced by *pattern*. Each
-        ``{placeholder}`` becomes one capturing group, in order.
-
-    Note:
-        The returned pattern is intended for ``match``/``fullmatch`` +
-        ``group(N)`` use. Callers using ``findall`` / ``re.sub`` should
-        be aware that the capturing group changes ``findall`` return
-        shape (returns the captured digits, not the whole match).
-    """
-    import re
-
-    parts = re.split(r"(\{[^}]+\})", pattern)
-    regex_str = ""
-    for part in parts:
-        if re.match(r"^\{[^}]+\}$", part):
-            regex_str += r"(\d+)"
-        else:
-            regex_str += re.escape(part)
-    return re.compile(f"^{regex_str}$")
 
 
 #: A ``WxH`` token: its width and its height.

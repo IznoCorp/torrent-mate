@@ -4,20 +4,16 @@ Implements the per-file reconciliation loop described in DESIGN §8.1.
 
 Functions:
 
-- :func:`reconcile_file` — compare live file state against the DB index and
-  classify the drift outcome.
 - :func:`detect_rename` — search for an OSHash match on a new path that
   corresponds to a disappeared old path.
 - :func:`enqueue_repair` — insert a row into ``repair_queue`` via
-  ``outbox_repo.insert_repair_queue``.
+  :func:`personalscraper.indexer.repair.enqueue_repair`.
 - :func:`mark_missed_files` — increment ``miss_strikes`` for every file on a
   disk that was not visited in the current scan generation.
 - :func:`clamp_mtime_ns` — sanitise raw mtime values from the filesystem
   (future or pre-1970) before storing or comparing them.
 - :func:`apply_soft_deletes` — promote files that exceeded the strike threshold
   to soft-deleted state by setting ``deleted_at`` and inserting a tombstone.
-- :func:`reset_strikes_on_reappearance` — clear ``miss_strikes`` and
-  ``deleted_at`` when a previously-struck file reappears on disk.
 - :func:`should_apply_drift_for_disk` — guard: returns ``False`` for any mount
   state that should freeze drift processing.
 - :func:`purge_old_tombstones` — delete ``deleted_item`` rows older than a
@@ -27,7 +23,6 @@ Functions:
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import time
 from collections.abc import Sequence
@@ -36,11 +31,10 @@ from typing import Literal
 
 from personalscraper.core.listed_absent import absence, listed_absent
 from personalscraper.indexer import repair as _repair_mod
-from personalscraper.indexer.fingerprint import is_racy, xxh3_partial
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.release_linker import relink_after_rename
-from personalscraper.indexer.repos import file_repo, log_repo
-from personalscraper.indexer.schema import DeletedItemRow, DiskRow, MediaFileRow
+from personalscraper.indexer.repos import log_repo
+from personalscraper.indexer.schema import DeletedItemRow, DiskRow
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.drift")
@@ -49,7 +43,6 @@ log = get_logger("indexer.drift")
 # Public type aliases
 # ---------------------------------------------------------------------------
 
-ReconcileResult = Literal["unchanged", "tier1_drift", "content_drift", "rename", "oshash_collision", "new"]
 RenameOutcome = Literal["rename_applied", "oshash_collision", "no_match"]
 
 # ---------------------------------------------------------------------------
@@ -133,162 +126,6 @@ def enqueue_repair(conn: sqlite3.Connection, file_id: int, reason: str) -> bool:
         return False
     log.debug("indexer.drift.repair_enqueued", file_id=file_id, reason=reason)
     return True
-
-
-# ---------------------------------------------------------------------------
-# reconcile_file
-# ---------------------------------------------------------------------------
-
-
-def reconcile_file(
-    conn: sqlite3.Connection,
-    disk_id: int,
-    path_id: int,
-    filename: str,
-    current_stat: os.stat_result,
-    current_oshash_or_empty: str,
-    scan_started_at_ns: int,
-    racy_window_ns: int,
-) -> ReconcileResult:
-    """Classify a live file against its stored index row.
-
-    Logic (DESIGN §8.1):
-
-    a. Look up existing ``media_file`` row by ``(path_id, filename)``.  If none
-       exists return ``"new"`` — the caller is responsible for the INSERT.
-    b. Compute tier-1 fingerprint of the current file.  If it matches the stored
-       tier-1 AND the mtime is not racy, bump ``scan_generation`` and return
-       ``"unchanged"``.
-    c. If tier-1 differs OR the file is racy, compute ``xxh3_partial``.  If
-       it matches the stored value, update tier-1 only and return
-       ``"tier1_drift"`` (cosmetic mtime/ctime change).
-    d. If ``xxh3_partial`` differs, enqueue a repair and return ``"content_drift"``.
-
-    When a row is found but has ``miss_strikes > 0`` or ``deleted_at IS NOT NULL``
-    (i.e., it previously missed scans but has now reappeared), this function
-    calls :func:`reset_strikes_on_reappearance` before returning the drift outcome.
-
-    The caller must commit the enclosing transaction after processing all files
-    in the disk's walk.
-
-    Args:
-        conn: Open SQLite connection (transaction management is the caller's
-            responsibility).
-        disk_id: PK of the ``disk`` row being scanned (used for rename search
-            only; not written here).
-        path_id: PK of the ``path`` row for the file's directory.
-        filename: Bare filename (no directory component).
-        current_stat: ``os.stat_result`` for the live file.
-        current_oshash_or_empty: Pre-computed OSHash hex string, or ``""`` when
-            OSHash is not applicable (non-video sidecar, symlink).
-        scan_started_at_ns: Scan start timestamp in nanoseconds.
-        racy_window_ns: Racy-mtime window width in nanoseconds.
-
-    Returns:
-        A :data:`ReconcileResult` literal indicating the outcome.
-    """
-    stored: MediaFileRow | None = file_repo.find_by_path_and_filename(conn, path_id, filename)
-
-    if stored is None:
-        return "new"
-
-    # If this file had been struck or soft-deleted but now reappears, reset.
-    if stored.miss_strikes > 0 or stored.deleted_at is not None:
-        reset_strikes_on_reappearance(conn, stored.id)
-
-    # Clamp raw mtime before comparing (DESIGN §17.1 — future/pre-epoch guard).
-    now_ns = time.time_ns()
-    clamped_mtime_ns = clamp_mtime_ns(current_stat.st_mtime_ns, now_ns)
-
-    # Build tier-1 tuple using the (possibly clamped) mtime and raw ctime.
-    t1_current: tuple[int, int, int] = (current_stat.st_size, clamped_mtime_ns, current_stat.st_ctime_ns)
-    t1_stored: tuple[int, int, int] = (stored.size_bytes, stored.mtime_ns, stored.ctime_ns or 0)
-
-    racy = is_racy(clamped_mtime_ns, scan_started_at_ns, racy_window_ns)
-
-    if t1_current == t1_stored and not racy:
-        # Cheap skip: update generation only.
-        conn.execute(
-            "UPDATE media_file SET scan_generation = ? WHERE id = ?",
-            (stored.scan_generation + 1, stored.id),
-        )
-        log.debug("indexer.drift.unchanged", file_id=stored.id, filename=filename)
-        return "unchanged"
-
-    # Escalate to tier-2.
-    # For non-video files (empty oshash) we use xxh3_partial directly.
-    # For video files the oshash covers rename detection; tier-2 here is xxh3_partial.
-    from pathlib import Path as _Path  # noqa: PLC0415 — local import avoids circular at module level
-
-    # We need a full path to compute xxh3_partial; caller must have already stat'd
-    # the file so the path is reachable.  We reconstruct it from the path row.
-    conn.row_factory = sqlite3.Row
-    path_row = conn.execute("SELECT rel_path, disk_id FROM path WHERE id = ?", (path_id,)).fetchone()
-    conn.row_factory = None
-    if path_row is None:
-        log.error("indexer.drift.path_row_missing", path_id=path_id)
-        enqueue_repair(conn, stored.id, "content_drift")
-        return "content_drift"
-
-    disk_row = conn.execute("SELECT mount_path FROM disk WHERE id = ?", (path_row["disk_id"],)).fetchone()
-    conn.row_factory = None
-    if disk_row is None:
-        log.error("indexer.drift.disk_row_missing", disk_id=disk_id)
-        enqueue_repair(conn, stored.id, "content_drift")
-        return "content_drift"
-
-    # Reconstruct full path.
-    mount = disk_row[0] if isinstance(disk_row, tuple) else disk_row["mount_path"]
-    rel = path_row["rel_path"] if hasattr(path_row, "__getitem__") else path_row[0]
-    full_path = _Path(mount) / rel / filename
-
-    try:
-        t2_current = xxh3_partial(full_path)
-    except OSError as exc:
-        log.warning(
-            "indexer.drift.xxh3_partial_failed",
-            file_id=stored.id,
-            error=str(exc),
-            error_type=type(exc).__name__,
-            exc_info=True,
-        )
-        enqueue_repair(conn, stored.id, "content_drift")
-        return "content_drift"
-
-    if t2_current == (stored.xxh3_partial or ""):
-        # Content unchanged — only tier-1 cosmetically drifted.
-        conn.execute(
-            """
-            UPDATE media_file
-               SET size_bytes = ?, mtime_ns = ?, ctime_ns = ?,
-                   scan_generation = ?
-             WHERE id = ?
-            """,
-            (current_stat.st_size, clamped_mtime_ns, current_stat.st_ctime_ns, stored.scan_generation + 1, stored.id),
-        )
-        log.debug("indexer.drift.tier1_drift", file_id=stored.id, filename=filename)
-        return "tier1_drift"
-
-    # Content actually changed.
-    conn.execute(
-        """
-        UPDATE media_file
-           SET size_bytes = ?, mtime_ns = ?, ctime_ns = ?,
-               xxh3_partial = ?, scan_generation = ?
-         WHERE id = ?
-        """,
-        (
-            current_stat.st_size,
-            clamped_mtime_ns,
-            current_stat.st_ctime_ns,
-            t2_current,
-            stored.scan_generation + 1,
-            stored.id,
-        ),
-    )
-    enqueue_repair(conn, stored.id, "content_drift")
-    log.info("indexer.drift.content_drift", file_id=stored.id, filename=filename)
-    return "content_drift"
 
 
 # ---------------------------------------------------------------------------
@@ -725,28 +562,6 @@ def apply_soft_deletes(conn: sqlite3.Connection, disk_id: int, n_strikes_for_sof
         count += 1
 
     return count
-
-
-# ---------------------------------------------------------------------------
-# reset_strikes_on_reappearance
-# ---------------------------------------------------------------------------
-
-
-def reset_strikes_on_reappearance(conn: sqlite3.Connection, file_id: int) -> None:
-    """Clear ``miss_strikes`` and ``deleted_at`` for a file that has reappeared on disk.
-
-    Called from :func:`reconcile_file` when a previously-struck or soft-deleted
-    file is seen again during a scan.
-
-    Args:
-        conn: Open SQLite connection.
-        file_id: PK of the ``media_file`` row that has reappeared.
-    """
-    conn.execute(
-        "UPDATE media_file SET miss_strikes = 0, deleted_at = NULL WHERE id = ?",
-        (file_id,),
-    )
-    log.info("indexer.drift.strike_reset", file_id=file_id)
 
 
 # ---------------------------------------------------------------------------

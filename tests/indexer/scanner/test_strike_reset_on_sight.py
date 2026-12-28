@@ -5,8 +5,7 @@ Three strikes tombstone a file. Both the schema docstring
 ``docs/reference/indexer.md`` (*"The counter is reset to 0 the moment the file is
 observed again"*) describe a counter that a sighting clears — and nothing cleared
 it — except on a rename, where ``detect_rename`` has always reset it.
-``reset_strikes_on_reappearance`` exists and is tested but is reachable only
-through ``reconcile_file``, which has no production caller; the scanner's own
+The scanner's own
 upsert listed ``miss_strikes`` among the columns it *intentionally preserved* on
 conflict.
 

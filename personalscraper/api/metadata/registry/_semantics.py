@@ -53,10 +53,6 @@ DIRECT_CAPABILITIES: frozenset[type] = frozenset({IDValidator})
 #: ``locked(capability, match)``. A chain provider absent from their section is therefore no orphan.
 UNMATCHED_LOCKED_CAPABILITIES: frozenset[type] = frozenset({RecommendationProvider})
 
-ALL_CAPABILITIES: frozenset[type] = (
-    CHAIN_CAPABILITIES | FAN_OUT_CAPABILITIES | LOCKED_CAPABILITIES | DIRECT_CAPABILITIES
-)
-
 # Stable string key → Protocol type (used by ProvidersConfig parser).
 CAPABILITY_KEYS: dict[str, type] = {
     "Searchable": Searchable,

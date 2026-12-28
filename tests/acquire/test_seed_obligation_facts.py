@@ -132,13 +132,6 @@ class TestRelease:
             store.seed.release(oid, 70, "deleted")
         assert _row(store, oid)["released_at"] is None
 
-    def test_the_old_mark_released_still_leaves_why_null(self, store: ConcreteAcquireStore) -> None:
-        """The sweep's current call keeps working until P2."""
-        oid = _add(store)
-        assert store.seed.mark_released(oid, 70) == 1
-        row = _row(store, oid)
-        assert (row["released_at"], row["released_by"]) == (70, None)
-
 
 class TestMarkBreachSeen:
     """``mark_breach_seen(info_hash, tracker, at)``."""
@@ -212,92 +205,6 @@ class TestRecordObserved:
 
 class TestBreachRowsAndOrigin:
     """K5: the breach returns the rows it marked; an obligation can carry its cross-seed origin."""
-
-    def test_the_rows_marked_come_back_and_only_those(self, store: ConcreteAcquireStore) -> None:
-        """A breached, a released and a foreign row are not returned; the marked ones are, as stamped."""
-        store.seed.add(
-            SeedObligation(
-                info_hash="in1",
-                source_tracker="c411",
-                min_seed_time_s=1,
-                min_ratio=0,
-                added_at=1,
-                dispatched_path="/lib/A/1.mkv",
-            )
-        )
-        store.seed.add(
-            SeedObligation(
-                info_hash="done",
-                source_tracker="c411",
-                min_seed_time_s=1,
-                min_ratio=0,
-                added_at=1,
-                dispatched_path="/lib/A/2.mkv",
-                breached_at=3,
-            )
-        )
-        store.seed.add(
-            SeedObligation(
-                info_hash="out",
-                source_tracker="c411",
-                min_seed_time_s=1,
-                min_ratio=0,
-                added_at=1,
-                dispatched_path="/lib/B/1.mkv",
-            )
-        )
-
-        rows = store.seed.mark_breached_rows_under(Path("/lib/A"), 50)
-
-        assert [(row.info_hash, row.source_tracker, row.dispatched_path, row.breached_at) for row in rows] == [
-            ("in1", "c411", "/lib/A/1.mkv", 50)
-        ]
-        assert store.seed.mark_breached_rows_under(Path("/lib/A"), 60) == []
-
-    def test_only_the_rows_owed_answers_true_for_are_marked(self, store: ConcreteAcquireStore) -> None:
-        """Row 1013: *owed* is asked of each row under the path, with the row's facts; a row it frees stays unmarked."""
-        for info_hash, satisfied_at in (("owed", None), ("met", 7)):
-            store.seed.add(
-                SeedObligation(
-                    info_hash=info_hash,
-                    source_tracker="c411",
-                    min_seed_time_s=1,
-                    min_ratio=0,
-                    added_at=1,
-                    dispatched_path=f"/lib/A/{info_hash}.mkv",
-                    satisfied_at=satisfied_at,
-                )
-            )
-
-        rows = store.seed.mark_breached_rows_under(Path("/lib/A"), 50, owed=lambda row: row.satisfied_at is None)
-
-        assert [row.info_hash for row in rows] == ["owed"]
-        stamped = {record.obligation.info_hash: record.obligation.breached_at for record in store.seed.list_records()}
-        assert stamped == {"owed": 50, "met": None}
-
-    def test_owed_raising_rolls_the_stamp_back(self, store: ConcreteAcquireStore) -> None:
-        """*owed* raising on the second row: the error propagates and no row is left marked."""
-        for info_hash in ("first", "second"):
-            store.seed.add(
-                SeedObligation(
-                    info_hash=info_hash,
-                    source_tracker="c411",
-                    min_seed_time_s=1,
-                    min_ratio=0,
-                    added_at=1,
-                    dispatched_path=f"/lib/A/{info_hash}.mkv",
-                )
-            )
-
-        def _owed(row: SeedObligation) -> bool:
-            if row.info_hash == "second":
-                raise RuntimeError("judge boom")
-            return True
-
-        with pytest.raises(RuntimeError, match="judge boom"):
-            store.seed.mark_breached_rows_under(Path("/lib/A"), 50, owed=_owed)
-
-        assert [row.breached_at for row in store.seed.list_open()] == [None, None]
 
     def test_cross_seed_of_is_written_at_insert(self, store: ConcreteAcquireStore) -> None:
         """The origin's hash lands in ``cross_seed_of``; an ordinary obligation leaves it null."""

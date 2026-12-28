@@ -48,9 +48,6 @@ _COLUMNS = (
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
-#: The states of a tunnel still on its way.
-_OPEN_STATES = (TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED)
-
 
 def _optional[E: (Rung, TunnelKind, BlockReason, Resumes, ClosureReason)](kind: type[E], value: str | None) -> E | None:
     """Read an optional closed-set column.
@@ -327,22 +324,6 @@ class TunnelRepository:
             f"{_SELECT} WHERE filed_path = ? ORDER BY created_at DESC, rowid DESC", (filed_path,)
         ).fetchall()
         return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
-
-    @serialised
-    def open_for(self, wanted_id: int) -> Tunnel | None:
-        """Read an acquisition's tunnel still on its way: neither closed nor done.
-
-        Args:
-            wanted_id: The acquisition's wanted row.
-
-        Returns:
-            Its latest open tunnel, or ``None``.
-        """
-        row = self._conn.execute(
-            f"{_SELECT} WHERE wanted_id = ? AND state IN (?, ?, ?) ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            (wanted_id, *_OPEN_STATES),
-        ).fetchone()
-        return self._tunnel(row)
 
     @serialised
     def blocked_on_their_own(self) -> list[Tunnel]:

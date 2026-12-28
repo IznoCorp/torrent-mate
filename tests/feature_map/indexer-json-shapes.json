@@ -2,19 +2,9 @@
   "feature": "indexer-json-shapes",
   "design": "docs/reference/indexer-json-shapes.md",
   "sections": {
-    "index_outboxpayload_json": {
-      "tests": [
-        "tests/integration/test_design_indexer.py::TestOutboxPayloadShapeContract::test_outbox_payload_envelope_requires_op_and_allows_per_op_extras"
-      ]
-    },
     "media_itemartwork_json": {
       "tests": [
         "tests/integration/test_design_indexer.py::TestArtworkInventoryShapeContract::test_artwork_inventory_defaults_all_false_and_rejects_unknown_keys"
-      ]
-    },
-    "scan_runstats_json": {
-      "tests": [
-        "tests/integration/test_design_indexer.py::TestScanStatsShapeContract::test_scan_stats_defaults_zero_and_forbids_unknown_keys"
       ]
     },
     "scrape_decisioncandidates_json": {
@@ -38,37 +28,37 @@
     {
       "anchor": "op-move",
       "category": "documentation_only",
-      "reason": "Per-op payload sub-shape under index_outbox.payload_json. Doc-only Pydantic OutboxPayload uses extra='allow'; runtime apply functions (_apply_move) read fields directly. Promote to a contract test if a regression surfaces.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
       "anchor": "op-nfo_write",
       "category": "documentation_only",
-      "reason": "Per-op payload sub-shape under index_outbox.payload_json. Doc-only Pydantic OutboxPayload uses extra='allow'; runtime apply functions (_apply_nfo_write) read fields directly. Promote to a contract test if a regression surfaces.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
       "anchor": "op-artwork_write",
       "category": "documentation_only",
-      "reason": "Per-op payload sub-shape under index_outbox.payload_json. Doc-only Pydantic OutboxPayload uses extra='allow'; runtime apply functions (_apply_artwork_write) read fields directly. Promote to a contract test if a regression surfaces.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
       "anchor": "op-trailer_download",
       "category": "documentation_only",
-      "reason": "Per-op payload sub-shape under index_outbox.payload_json. Doc-only Pydantic OutboxPayload uses extra='allow'; runtime apply functions read fields directly. Promote to a contract test if a regression surfaces.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
       "anchor": "pending_oppayload_json",
       "category": "documentation_only",
-      "reason": "Pending-op payload mirrors the outbox payload envelope; OutboxPayload model already pinned in the envelope contract test.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
       "anchor": "repair_queuepayload_json",
       "category": "documentation_only",
-      "reason": "Repair-queue payload — RepairPayload is documented only; insert_repair_queue accepts a raw dict (json.dumps) per schema.py docstring. No write-time validation today.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
@@ -86,13 +76,13 @@
     {
       "anchor": "scan_eventpayload_json",
       "category": "documentation_only",
-      "reason": "ScanEventPayload uses extra='allow' by design (per-event keys). No closed schema to pin beyond 'must be a dict'.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
       "anchor": "deleted_itempayload_json",
       "category": "documentation_only",
-      "reason": "DeletedSnapshot model documented; per-kind shapes follow.",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     },
     {
@@ -105,6 +95,18 @@
       "anchor": "kind-item-kind-release--reserved",
       "category": "documentation_only",
       "reason": "Reserved per-kind sub-shape — no production code writes these today (documented as future kinds).",
+      "expires": "2028-05-08"
+    },
+    {
+      "anchor": "index_outboxpayload_json",
+      "category": "documentation_only",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
+      "expires": "2028-05-08"
+    },
+    {
+      "anchor": "scan_runstats_json",
+      "category": "documentation_only",
+      "reason": "Shape of a raw dict written with json.dumps; no model enforces it.",
       "expires": "2028-05-08"
     }
   ]

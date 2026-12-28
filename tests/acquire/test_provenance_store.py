@@ -417,26 +417,9 @@ class TestRunLinkage:
         store.provenance.set_scrape_run("/stage/manual", run_uid="scrRUN", scraped_at=1)
         assert store.provenance.by_path("/stage/manual") is None
 
-    def test_list_journeys_for_run_matches_any_stage(self, store: ConcreteAcquireStore) -> None:
-        """The converse query returns items a run touched at ANY stage, and excludes others."""
-        # Item A: scraped by RUN_X.
-        store.provenance.upsert_grab("a", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=10)
-        store.provenance.set_ingest("a", ingest_path="/s/A", ingested_at=11)
-        store.provenance.set_scrape_run("/s/A", run_uid="RUN_X", scraped_at=12)
-        # Item B: dispatched by RUN_X (different stage).
-        store.provenance.upsert_grab("b", followed_id=None, media_ref=MediaRef(tmdb_id=2), kind="movie", grabbed_at=20)
-        store.provenance.set_ingest("b", ingest_path="/s/B", ingested_at=21)
-        store.provenance.record_dispatch_by_path("/s/B", dispatch_path="/D/B", dispatched_at=22, run_uid="RUN_X")
-        # Item C: untouched by RUN_X.
-        store.provenance.upsert_grab(
-            "c", followed_id=None, media_ref=MediaRef(tmdb_id=3), kind="movie", grabbed_at=30, run_uid="RUN_Y"
-        )
-        hashes = {r.info_hash for r in store.provenance.list_journeys_for_run("RUN_X")}
-        assert hashes == {"a", "b"}
-
 
 class TestStuckDetection:
-    """F4 substrate: list_stuck + provenance_row_is_stuck identify in-flight, on-disk, aged items."""
+    """F4 substrate: list_stuck identifies in-flight, on-disk, aged items."""
 
     def _seed(self, store: ConcreteAcquireStore, h: str, path: str, status_at: dict) -> None:
         store.provenance.upsert_grab(h, followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
@@ -462,20 +445,6 @@ class TestStuckDetection:
         stuck = store.provenance.list_stuck(older_than=5_000, exists_fn=lambda p: p in present)
         assert {r.info_hash for r in stuck} == {"a"}
 
-    def test_provenance_row_is_stuck_predicate(self, store: ConcreteAcquireStore) -> None:
-        """The shared predicate mirrors list_stuck (used by the journeys endpoint's stuck flag)."""
-        from personalscraper.acquire._provenance_store import provenance_row_is_stuck
-
-        self._seed(store, "a", "/stage/A", {"ingested_at": 100})
-        row = store.provenance.by_hash("a")
-        assert row is not None
-        # Aged + exists → stuck.
-        assert provenance_row_is_stuck(row, now=10_000, idle_seconds=1_000, exists_fn=lambda _p: True) is True
-        # Folder gone → not stuck.
-        assert provenance_row_is_stuck(row, now=10_000, idle_seconds=1_000, exists_fn=lambda _p: False) is False
-        # Not yet idle → not stuck.
-        assert provenance_row_is_stuck(row, now=500, idle_seconds=1_000, exists_fn=lambda _p: True) is False
-
     def test_list_stuck_fail_soft(self) -> None:
         """A DB error yields an empty list (never raises)."""
 
@@ -487,37 +456,6 @@ class TestStuckDetection:
 
         sub = _ProvenanceSubStore(_RaisingConn(), _write_tx)  # type: ignore[arg-type]
         assert sub.list_stuck(older_than=1, exists_fn=lambda _p: True) == []
-
-
-class TestStageCounts:
-    """F5 overview: stage_counts returns the uncapped per-status GROUP BY rollup."""
-
-    def test_counts_by_status(self, store: ConcreteAcquireStore) -> None:
-        """Each status is counted; dispatched/reconciled distinguished from in-flight."""
-        # 2 grabbed, 1 ingested, 1 dispatched.
-        for h in ("g1", "g2"):
-            store.provenance.upsert_grab(h, followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
-        store.provenance.upsert_grab("i1", followed_id=None, media_ref=MediaRef(tmdb_id=2), kind="movie", grabbed_at=1)
-        store.provenance.set_ingest("i1", ingest_path="/s/i1", ingested_at=2)
-        store.provenance.upsert_grab("d1", followed_id=None, media_ref=MediaRef(tmdb_id=3), kind="movie", grabbed_at=1)
-        store.provenance.set_ingest("d1", ingest_path="/s/d1", ingested_at=2)
-        store.provenance.record_dispatch_by_path("/s/d1", dispatch_path="/D/d1", dispatched_at=3)
-        counts = store.provenance.stage_counts()
-        assert counts.get("grabbed") == 2
-        assert counts.get("ingested") == 1
-        assert counts.get("dispatched") == 1
-
-    def test_stage_counts_fail_soft(self) -> None:
-        """A DB error yields an empty dict (never raises)."""
-
-        class _RaisingConn:
-            row_factory = None
-
-            def execute(self, *_a: object, **_k: object) -> object:
-                raise RuntimeError("db exploded")
-
-        sub = _ProvenanceSubStore(_RaisingConn(), _write_tx)  # type: ignore[arg-type]
-        assert sub.stage_counts() == {}
 
 
 class TestKindsUnder:

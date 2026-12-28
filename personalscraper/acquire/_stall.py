@@ -7,7 +7,7 @@ is a silent lie: the acquisition card says « en cours » while nothing moves
 (product-intent §2). The auto-reswitch reacts to it, but only after a pure,
 testable verdict about *why* a download is stuck — this module is that verdict.
 
-``classify_stall`` maps a :class:`TorrentItem` (+ how long ago it was grabbed, + how
+``classify_stall_reason`` maps a :class:`TorrentItem` (+ how long ago it was grabbed, + how
 long it has been seen stalled with no progress) to one of three verdicts:
 
   * ``HEALTHY`` — progressing or in a non-stalled state; leave it alone.
@@ -76,35 +76,6 @@ def is_stalled(item: TorrentItem) -> bool:
         ``True`` when it is not complete and is broken, or in a stalled client state.
     """
     return item.progress < 1.0 and (item.error_code is not None or item.state.strip().lower() in _STALLED_STATES)
-
-
-def classify_stall(
-    item: TorrentItem,
-    grabbed_age_s: float,
-    *,
-    dead_after_s: float,
-    dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
-    stalled_for_s: float | None = None,
-) -> StallVerdict:
-    """Classify why a grabbed torrent is (not) stuck (:func:`classify_stall_reason`, the verdict alone).
-
-    Args:
-        item: The torrent as read from the client.
-        grabbed_age_s: Seconds since the release was grabbed.
-        dead_after_s: The hard deadline in seconds.
-        dead_swarm_min_age_s: The age from which a confirmed 0 seeds counts as a dead swarm.
-        stalled_for_s: Seconds since an earlier reading first saw this torrent stalled or broken.
-
-    Returns:
-        The :class:`StallVerdict`.
-    """
-    return classify_stall_reason(
-        item,
-        grabbed_age_s,
-        dead_after_s=dead_after_s,
-        dead_swarm_min_age_s=dead_swarm_min_age_s,
-        stalled_for_s=stalled_for_s,
-    )[0]
 
 
 def classify_stall_reason(

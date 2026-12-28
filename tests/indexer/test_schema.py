@@ -1,14 +1,12 @@
 """Round-trip tests for the indexer schema dataclasses and repository modules.
 
 Covers:
-- Insert + read-back round-trips for every repo (disk, item, release, file, tv, log, outbox).
-- Timestamp suffix convention: every ``*_at`` and ``*_ns`` field on Row dataclasses is typed ``int``.
+- Insert + read-back round-trips for every repo (disk, item, file, tv, log).
 - Trigger enforcement: inserting a season under a ``kind='movie'`` item raises IntegrityError.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import sqlite3
 import time
 from pathlib import Path
@@ -21,30 +19,20 @@ from personalscraper.indexer.repos import (
     file_repo,
     item_repo,
     log_repo,
-    outbox_repo,
-    release_repo,
     tv_repo,
 )
 from personalscraper.indexer.schema import (
     DeletedItemRow,
     DiskRow,
     EpisodeRow,
-    IndexOutboxRow,
     ItemAttributeRow,
-    ItemIssueRow,
     MediaFileRow,
     MediaItemRow,
-    MediaReleaseRow,
     MediaStreamRow,
     PathRow,
-    PendingOpRow,
-    PipelineRunRow,
-    RepairQueueRow,
     ScanEventRow,
     ScanRunRow,
-    SchemaVersionRow,
     SeasonRow,
-    _check_field_naming_convention,
 )
 
 # ---------------------------------------------------------------------------
@@ -52,27 +40,6 @@ from personalscraper.indexer.schema import (
 # ---------------------------------------------------------------------------
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
-
-_ALL_ROW_CLASSES = [
-    DiskRow,
-    PathRow,
-    MediaItemRow,
-    ItemAttributeRow,
-    SeasonRow,
-    EpisodeRow,
-    MediaReleaseRow,
-    MediaFileRow,
-    MediaStreamRow,
-    ItemIssueRow,
-    IndexOutboxRow,
-    PendingOpRow,
-    PipelineRunRow,
-    RepairQueueRow,
-    ScanRunRow,
-    ScanEventRow,
-    DeletedItemRow,
-    SchemaVersionRow,
-]
 
 
 @pytest.fixture()
@@ -209,49 +176,12 @@ def _insert_release(c: sqlite3.Connection, item_id: int) -> int:
     Returns:
         The rowid of the inserted release.
     """
-    row = MediaReleaseRow(
-        id=0,
-        item_id=item_id,
-        episode_id=None,
-        quality="1080p",
-        edition=None,
-        primary_lang="fr",
+    cur = c.execute(
+        "INSERT INTO media_release (item_id, quality, primary_lang) VALUES (?, '1080p', 'fr')",
+        (item_id,),
     )
-    return release_repo.insert(c, row)
-
-
-# ---------------------------------------------------------------------------
-# Timestamp suffix convention tests
-# ---------------------------------------------------------------------------
-
-
-class TestTimestampSuffixConvention:
-    """Verify *_at and *_ns fields are typed int on all Row dataclasses."""
-
-    @pytest.mark.parametrize("row_class", _ALL_ROW_CLASSES)
-    def test_at_and_ns_fields_are_int(self, row_class: type) -> None:
-        """Fields ending with _at or _ns must be typed int (DESIGN §6.5).
-
-        Args:
-            row_class: Dataclass row type to inspect.
-        """
-        for field in dataclasses.fields(row_class):
-            name = field.name
-            if not (name.endswith("_at") or name.endswith("_ns")):
-                continue
-            # Resolve the actual type from the annotation — handle Optional[int] → skip
-            # We only enforce the convention for fields where the type hint is exactly int;
-            # Optional[int] (stored as int | None in DB) is allowed by the schema.
-            hint = field.type
-            # If the hint is a string (from __future__ annotations), resolve it manually.
-            if isinstance(hint, str):
-                # Accept "int" and "int | None" — only check pure "int" binding
-                if hint == "int":
-                    _check_field_naming_convention(name, int)
-                # int | None is valid per schema (nullable timestamp columns)
-            else:
-                if hint is int:
-                    _check_field_naming_convention(name, int)
+    assert cur.lastrowid is not None
+    return cur.lastrowid
 
 
 # ---------------------------------------------------------------------------
@@ -348,9 +278,7 @@ class TestDiskRepo:
         pid2 = disk_repo.upsert_path(conn, r2)
         # Both calls should resolve to the same row
         assert pid == pid2
-        fetched = disk_repo.get_path_by_id(conn, pid)
-        assert fetched is not None
-        assert fetched.last_walked_at == 2000
+        assert conn.execute("SELECT id, last_walked_at FROM path").fetchall() == [(pid, 2000)]
 
 
 # ---------------------------------------------------------------------------
@@ -374,40 +302,6 @@ class TestItemRepo:
         assert fetched.kind == "movie"
         assert fetched.title == "Test Movie"
 
-    def test_find_by_tmdb_id(self, conn: sqlite3.Connection) -> None:
-        """find_by_tmdb_id returns the correct row.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        now = int(time.time())
-        row = MediaItemRow(
-            id=0,
-            kind="movie",
-            title="TMDB Movie",
-            title_sort="TMDB Movie",
-            original_title=None,
-            year=2020,
-            category_id="movies",
-            external_ids_json='{"tmdb": {"series_id": "99999", "episode_id": null}}',
-            ratings_json=None,
-            canonical_provider=None,
-            nfo_status=None,
-            artwork_json=None,
-            date_created=now,
-            date_modified=now,
-            date_metadata_refreshed=None,
-            is_locked=0,
-            preferred_lang="fr",
-        )
-        item_id = item_repo.insert(conn, row)
-        fetched = item_repo.find_by_tmdb_id(conn, 99999)
-        assert fetched is not None
-        assert fetched.id == item_id
-        import json as _json  # noqa: PLC0415
-
-        assert _json.loads(fetched.external_ids_json)["tmdb"]["series_id"] == "99999"
-
     def test_delete(self, conn: sqlite3.Connection) -> None:
         """Deleting a media item makes get_by_id return None.
 
@@ -415,7 +309,7 @@ class TestItemRepo:
             conn: In-memory DB fixture.
         """
         item_id = _insert_movie_item(conn)
-        assert item_repo.delete(conn, item_id) is True
+        assert item_repo.remove_by_id(conn, item_id) is True
         assert item_repo.get_by_id(conn, item_id) is None
 
     def test_upsert_attr(self, conn: sqlite3.Connection) -> None:
@@ -437,56 +331,6 @@ class TestItemRepo:
         fetched2 = item_repo.get_attr(conn, item_id, "trailer_found")
         assert fetched2 is not None
         assert fetched2.value == "0"
-
-
-# ---------------------------------------------------------------------------
-# release_repo round-trip tests
-# ---------------------------------------------------------------------------
-
-
-class TestReleaseRepo:
-    """Round-trip tests for release_repo."""
-
-    def test_insert_and_get_by_id(self, conn: sqlite3.Connection) -> None:
-        """Inserting a release and fetching by id returns equal data.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        item_id = _insert_movie_item(conn)
-        release_id = _insert_release(conn, item_id)
-        fetched = release_repo.get_by_id(conn, release_id)
-        assert fetched is not None
-        assert fetched.id == release_id
-        assert fetched.item_id == item_id
-        assert fetched.quality == "1080p"
-
-    def test_upsert_returns_rowid(self, conn: sqlite3.Connection) -> None:
-        """Upsert returns a positive rowid and the row is retrievable by get_by_id.
-
-        Note on NULL-in-UNIQUE: SQLite treats NULL as distinct in UNIQUE constraints
-        (see schema comment in 001_init.sql).  True ON CONFLICT idempotency for rows
-        with nullable UNIQUE key columns requires a partial-index workaround that is
-        out of scope for this sub-phase; callers must be aware of this limitation.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        item_id = _insert_movie_item(conn)
-        row = MediaReleaseRow(
-            id=0,
-            item_id=item_id,
-            episode_id=None,
-            quality="4K",
-            edition="Theatrical",
-            primary_lang="en",
-        )
-        release_id = release_repo.upsert(conn, row)
-        assert release_id > 0
-        fetched = release_repo.get_by_id(conn, release_id)
-        assert fetched is not None
-        assert fetched.quality == "4K"
-        assert fetched.edition == "Theatrical"
 
 
 # ---------------------------------------------------------------------------
@@ -559,42 +403,6 @@ class TestFileRepo:
         fetched = file_repo.find_by_path_and_filename(conn, path_id, "movie.mkv")
         assert fetched is not None
         assert fetched.id == file_id
-
-    def test_soft_delete(self, conn: sqlite3.Connection) -> None:
-        """soft_delete sets deleted_at on the file row.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        disk_id = _insert_disk(conn)
-        path_id = _insert_path(conn, disk_id)
-        item_id = _insert_movie_item(conn)
-        release_id = _insert_release(conn, item_id)
-        row = self._make_file_row(release_id, path_id)
-        file_id = file_repo.insert(conn, row)
-        now = int(time.time())
-        assert file_repo.soft_delete(conn, file_id, now) is True
-        fetched = file_repo.get_by_id(conn, file_id)
-        assert fetched is not None
-        assert fetched.deleted_at == now
-
-    def test_increment_miss_strike(self, conn: sqlite3.Connection) -> None:
-        """increment_miss_strike increments miss_strikes by 1.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        disk_id = _insert_disk(conn)
-        path_id = _insert_path(conn, disk_id)
-        item_id = _insert_movie_item(conn)
-        release_id = _insert_release(conn, item_id)
-        row = self._make_file_row(release_id, path_id)
-        file_id = file_repo.insert(conn, row)
-        file_repo.increment_miss_strike(conn, file_id)
-        file_repo.increment_miss_strike(conn, file_id)
-        fetched = file_repo.get_by_id(conn, file_id)
-        assert fetched is not None
-        assert fetched.miss_strikes == 2
 
     def test_insert_stream_and_get_streams(self, conn: sqlite3.Connection) -> None:
         """Inserting streams and fetching for a file returns them ordered by idx.
@@ -915,102 +723,3 @@ class TestLogRepo:
         )
         di_id = log_repo.insert_deleted_item(conn, row)
         assert di_id > 0
-
-
-# ---------------------------------------------------------------------------
-# outbox_repo round-trip tests
-# ---------------------------------------------------------------------------
-
-
-class TestOutboxRepo:
-    """Round-trip tests for outbox_repo."""
-
-    def test_insert_outbox_event_and_claim(self, conn: sqlite3.Connection) -> None:
-        """Inserting an outbox event and claiming it returns the row.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        now = int(time.time())
-        row = IndexOutboxRow(
-            id=0,
-            source="dispatch",
-            op="move",
-            payload_json='{"op":"move"}',
-            created_at=now,
-            processed_at=None,
-            status="pending",
-        )
-        outbox_id = outbox_repo.insert_outbox_event(conn, row)
-        claimed = outbox_repo.claim_pending_op(conn, outbox_id)
-        assert claimed is not None
-        assert claimed.id == outbox_id
-        assert claimed.status == "pending"
-
-    def test_complete_pending_op(self, conn: sqlite3.Connection) -> None:
-        """complete_pending_op marks the row as done.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        now = int(time.time())
-        row = IndexOutboxRow(
-            id=0,
-            source="scraper",
-            op="nfo_write",
-            payload_json='{"op":"nfo_write"}',
-            created_at=now,
-            processed_at=None,
-            status="pending",
-        )
-        outbox_id = outbox_repo.insert_outbox_event(conn, row)
-        outbox_repo.complete_pending_op(conn, outbox_id, "done", now + 1)
-        # After completion, claim returns None (status no longer 'pending')
-        assert outbox_repo.claim_pending_op(conn, outbox_id) is None
-
-    def test_insert_pending_op_and_get(self, conn: sqlite3.Connection) -> None:
-        """Inserting a pending_op and fetching by id returns equal data.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        disk_id = _insert_disk(conn)
-        now = int(time.time())
-        row = PendingOpRow(
-            id=0,
-            disk_id=disk_id,
-            op="move",
-            payload_json='{"dest":"/Volumes/Disk1/Movies"}',
-            created_at=now,
-            replayed_at=None,
-        )
-        op_id = outbox_repo.insert_pending_op(conn, row)
-        fetched = outbox_repo.get_pending_op_by_id(conn, op_id)
-        assert fetched is not None
-        assert fetched.id == op_id
-        assert fetched.disk_id == disk_id
-
-    def test_insert_repair_queue_and_get(self, conn: sqlite3.Connection) -> None:
-        """Inserting a repair queue entry and fetching by id returns equal data.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        now = int(time.time())
-        row = RepairQueueRow(
-            id=0,
-            scope="file",
-            scope_id=7,
-            reason="miss_strikes >= 3",
-            payload_json=None,
-            enqueued_at=now,
-            status="pending",
-            attempted_at=None,
-            attempts=0,
-        )
-        rq_id = outbox_repo.insert_repair_queue(conn, row)
-        fetched = outbox_repo.get_repair_queue_by_id(conn, rq_id)
-        assert fetched is not None
-        assert fetched.id == rq_id
-        assert fetched.scope == "file"
-        assert fetched.scope_id == 7

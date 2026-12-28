@@ -67,14 +67,7 @@ the bulk-change freeze guard, the dir-mtime subtree skip) bucket mtime by that c
 stored Merkle root (`library-doctor`'s drift check and `library-repair`'s rewrite). The table and the details are in
 [`storage.md`](storage.md#capability-table).
 
-### Tier 2 — racy-mtime escalation
-
-A file whose `mtime_ns` changed within the last two seconds of the scan start is
-considered **racy** (`indexer/fingerprint.py: is_racy()`). Racy files are
-re-hashed with `xxh3_partial` (first + last 64 KB) and the result is compared to
-the stored `xxh3_partial`. A mismatch enqueues a repair.
-
-### Tier 3 — OSHash rename detection
+### Tier 2 — OSHash rename detection
 
 When a file disappears on disk but a file with the same `oshash` appears at a
 new path, the indexer applies a rename rather than a delete+insert. This
@@ -176,15 +169,11 @@ not listed yet. A backlog over the cap is cleared by
 ### Hard-delete exceptions
 
 Besides the ghost retirement above and the `library-merge-duplicate-items`
-merge (both leave a `deleted_item` tombstone), two `DELETE FROM media_item`
-sites exist in production code, both justified:
+merge (both leave a `deleted_item` tombstone), one `DELETE FROM media_item`
+site exists in production code:
 
-1. **`item_repo.delete()`**: a test-only utility (no production caller), used by fixtures that insert rows and must
-   clean them up. `media_item` has no `deleted_at` column, so schema-level soft-delete is not available, and adding
-   it only for tests would add needless complexity.
-
-2. **`item_repo.remove_by_id()`**: called by `MediaIndex.rebuild()` and
-   `MediaIndex.remove_stale()` in `dispatch/media_index.py`. These operate on
+1. **`item_repo.remove_by_id()`**: called by `MediaIndex.rebuild()` in
+   `dispatch/media_index.py`. It operates on
    **dispatch-attributed** rows that serve as a transient filesystem cache: they
    carry no independently scraped metadata (no seasons, no episodes, no NFO data)
    and are fully rebuilt by walking the disk. Hard-delete is correct because:
@@ -199,7 +188,7 @@ sites exist in production code, both justified:
 
 ### Repair queue
 
-Any tier-2 mismatch, rename ambiguity, or manual `library verify` finding is
+Any rename ambiguity, or manual `library verify` finding is
 inserted into `repair_queue`. The repair worker (`indexer/repair.py:
 drain(conn, budget_seconds)`) processes rows oldest-first within a configurable
 time budget. Items in the queue that have not been processed in 7 days trigger a
@@ -215,10 +204,10 @@ plus one utility mode. The mode is chosen with `--mode` on the CLI.
 | Mode          | What it reads                                                       | Typical use                                      |
 | ------------- | ------------------------------------------------------------------- | ------------------------------------------------ |
 | `quick`       | Only directories whose `dir_mtime_ns` changed since last walk.      | Cheapest; O(changed dirs).                      |
-| `incremental` | All directories; stat every file; skip content-hash unless racy.    | Weekly maintenance; catches slow drift.          |
+| `incremental` | All directories; stat every file; no content hash.                  | Weekly maintenance; catches slow drift.          |
 | `enrich`      | Only files where `enriched_at IS NULL` or `enriched_at` is stale.   | Back-fill mediainfo + NFO + artwork after add.   |
 | `full`        | Every file on every disk, regardless of cached mtimes.              | Cold rebuild; after disk replacement.            |
-| `verify`      | Re-stat every file; escalate to tier-2 on mismatch; no soft-delete. | On-demand quality gate (wraps `library-verify`). |
+| `verify`      | Re-stat every file; enqueue a repair on mismatch; no soft-delete. | On-demand quality gate (wraps `library-verify`). |
 
 `--disk LABEL` narrows any mode to a single disk and forces `max_workers=1` to
 prevent accidental parallel I/O on the USB hub.

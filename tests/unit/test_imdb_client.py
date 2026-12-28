@@ -171,7 +171,7 @@ def test_imdb_client_get_rating_wraps_backend_error_as_unavailable() -> None:
 
     Callers iterating heterogeneous providers expect to swallow
     ``ProviderFeatureUnavailable`` and continue — wrapping the
-    :class:`ApiError` lets the helper functions (``gather_ratings``)
+    :class:`ApiError` lets the callers
     do their job without bespoke exception handling per provider.
     """
     backend = MagicMock()

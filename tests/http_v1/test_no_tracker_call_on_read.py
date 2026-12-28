@@ -2,7 +2,7 @@
 
 A tracker ban deprives the operator of the tool: availability is read from persisted state, and a
 read path that searched live would turn every page refresh into tracker traffic. Every tracker search
-entry point is guarded: the ``TrackerRegistry`` entry points (``search_all``, ``search_candidates``)
+entry point is guarded: the ``TrackerRegistry`` entry points (``search_candidates``)
 and each tracker client's ``search``.
 
 A guard records its call before it raises: v1's reads run provider work in fail-soft blocks that
@@ -26,7 +26,6 @@ ClientFactory = Callable[..., TestClient]
 SILO: dict[str, Any] = {"title": "Silo", "kind": "show", "year": 2023, "provider": "tvdb", "providerId": 403245}
 HEAT: dict[str, Any] = {"title": "Heat", "kind": "movie", "year": 1995, "provider": "tmdb", "providerId": 949}
 _TRACKER_SEARCHES = (
-    "personalscraper.api.tracker._registry.TrackerRegistry.search_all",
     "personalscraper.api.tracker._registry.TrackerRegistry.search_candidates",
     "personalscraper.api.tracker.torznab.TorznabClient.search",
     "personalscraper.api.tracker.digitalcore.DigitalCoreClient.search",

@@ -266,8 +266,7 @@ def _refresh_trailer_found(
     * trailer present on disk → ensure a ``trailer_found`` row exists. An existing
       precise path written by the download outbox is preserved (``DO NOTHING`` on
       conflict); a fresh row records the media directory as an FS-detected marker —
-      only *presence* is load-bearing (``find_items_without_trailer`` tests the
-      attribute's existence, not its value).
+      only the attribute's *presence* is load-bearing, not its value.
     * trailer absent on disk → DELETE any ``trailer_found`` row, so a trailer
       deleted on disk flips the derived index on the next enrich pass.
 

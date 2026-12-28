@@ -30,8 +30,6 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._contracts import (
     AccountStatsReadable,
     CategoryListable,
-    FreeleechAware,
-    TorrentDetailsProvider,
     TorrentSearchable,
 )
 from personalscraper.api.tracker._errors import TrackerAuthError
@@ -415,14 +413,6 @@ class TestV3xCapabilities:
     def test_is_category_listable(self) -> None:
         """``V3xClient`` satisfies the ``CategoryListable`` capability."""
         assert isinstance(_client(), CategoryListable)
-
-    def test_is_not_freeleech_aware(self) -> None:
-        """No freeleech re-check endpoint is wired: the state is the search row's."""
-        assert not isinstance(_client(), FreeleechAware)
-
-    def test_is_not_details_provider(self) -> None:
-        """No per-torrent detail endpoint is wired."""
-        assert not isinstance(_client(), TorrentDetailsProvider)
 
     def test_claims_account_stats(self) -> None:
         """``/api/me`` is captured: the client reads the figures the tracker publishes (NE-DOIT-PAS-1)."""

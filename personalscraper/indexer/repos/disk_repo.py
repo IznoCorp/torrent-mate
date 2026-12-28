@@ -357,23 +357,6 @@ def upsert_path(conn: sqlite3.Connection, row: PathRow) -> int:
     return rowid
 
 
-def get_path_by_id(conn: sqlite3.Connection, id: int) -> PathRow | None:
-    """Fetch a path row by its primary key.
-
-    Args:
-        conn: Open SQLite connection.
-        id: Primary key value.
-
-    Returns:
-        :class:`PathRow` if found, ``None`` otherwise.
-    """
-    _set_row_factory(conn)
-    row = conn.execute("SELECT * FROM path WHERE id = ?", (id,)).fetchone()
-    if row is None:
-        return None
-    return _row_to_path(row)
-
-
 def get_path_by_disk_and_relpath(conn: sqlite3.Connection, disk_id: int, rel_path: str) -> PathRow | None:
     """Fetch a path row by its ``(disk_id, rel_path)`` unique key.
 

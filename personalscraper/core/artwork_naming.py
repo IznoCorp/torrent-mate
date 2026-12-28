@@ -25,11 +25,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-#: Completeness-relevant item-level artwork kinds, in a fixed order. The full
-#: 8-kind inventory stays behind :func:`artwork_inventory`; :class:`ArtworkStatus`
-#: only surfaces the three kinds the completeness read-model reasons about.
-_STATUS_KINDS: tuple[str, ...] = ("poster", "fanart", "landscape")
-
 #: Item-level artwork kind → canonical filename matcher (case-insensitive,
 #: jpg/jpeg/png, bare or ``{prefix}-`` forms). ``folder.*`` counts as poster
 #: (Kodi). ``clearlogo`` also accepts MediaElch's ``{prefix}-logo`` alias and

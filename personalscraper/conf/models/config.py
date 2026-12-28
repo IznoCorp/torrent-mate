@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import Field, field_validator, model_validator
 
@@ -48,11 +48,6 @@ from personalscraper.conf.models.web import WebConfig
 # ---------------------------------------------------------------------------
 # Type alias re-exported for consumers that import from conf.models
 # ---------------------------------------------------------------------------
-
-#: Mapping of arbitrary extra attributes for future schema extensions.
-#: Not used internally; declared here so mypy is happy when code passes
-#: ``dict[str, Any]`` payloads to validators.
-_AnyDict = dict[str, Any]
 
 
 class Config(_StrictModel):
@@ -366,17 +361,6 @@ class Config(_StrictModel):
             default constructed from ``default_label(category_id)``.
         """
         return self.categories.get(category_id) or CategoryConfig.default_for(category_id)
-
-    def disk_by_id(self, disk_id: str) -> DiskConfig | None:
-        """Look up a disk by its ID.
-
-        Args:
-            disk_id: The disk identifier.
-
-        Returns:
-            Matching DiskConfig, or None if not found.
-        """
-        return next((d for d in self.disks if d.id == disk_id), None)
 
     def disks_accepting(self, category_id: str) -> list[DiskConfig]:
         """Return all disks that accept a given category.

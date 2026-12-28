@@ -21,10 +21,7 @@ Protocol-level invariants — true for every Torznab indexer, hence deliberately
   elements, flattened here into a ``{name: value}`` mapping;
 - the ``tmdbid`` attr, when the indexer publishes it, feeds
   :attr:`TrackerResult.tmdb_id` and therefore the TMDB identity hard-filter;
-- there is no per-torrent detail endpoint — hence no
-  :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider`, and
-  no :class:`~personalscraper.api.tracker._contracts.FreeleechAware` either:
-  the freeleech state is captured at search time from ``downloadvolumefactor``;
+- there is no per-torrent detail endpoint: the freeleech state is captured at search time from ``downloadvolumefactor``;
 - errors arrive as a root ``<error code=… description=…/>`` document.
 
 Title parsing uses the shared ``api.tracker._quality.parse_title_quality`` —
@@ -263,13 +260,9 @@ class TorznabClient(TorrentSearchable, CategoryListable):
     :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`
     and
     :class:`~personalscraper.api.tracker._contracts.CategoryListable`
-    (sub-phase 11.3 — DESIGN §4). Notably *does not* implement
-    :class:`~personalscraper.api.tracker._contracts.FreeleechAware`
-    because the Torznab schema carries no per-torrent re-check endpoint
-    (the freeleech state is captured at search time on
-    :class:`TrackerResult.is_freeleech`). It also does not implement
-    :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider`
-    because Torznab has no per-torrent detail endpoint.
+    (sub-phase 11.3 — DESIGN §4). The freeleech state is captured at search
+    time on :class:`TrackerResult.is_freeleech`: the Torznab schema carries no
+    per-torrent endpoint.
 
     A **named** tracker subclasses this client and sets the ``DESCRIPTOR``
     ClassVar (plus its ``REQUIRED_CREDS`` for activation) — that subclass

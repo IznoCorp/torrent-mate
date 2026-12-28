@@ -22,7 +22,6 @@ Covers every :data:`~personalscraper.indexer.query.FIELD_REGISTRY` path:
 - Numeric comparison on flex attr raises :class:`~personalscraper.indexer.query.QueryError`
 - nfo with disallowed value raises :class:`~personalscraper.indexer.query.QueryError`
 - Empty query returns all items (up to limit)
-- ``find_items_without_trailer`` named query
 
 Test strategy:
     All tests use an in-memory SQLite DB seeded via :func:`apply_migrations` and
@@ -38,7 +37,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.query import QueryError, execute, find_items_without_trailer
+from personalscraper.indexer.query import QueryError, execute
 from personalscraper.indexer.schema import MediaItemRow
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
@@ -847,36 +846,6 @@ class TestLimit:
 
         results = execute(conn, "", limit=100)
         assert ids_inserted.issubset(_ids(results))
-
-
-class TestFindItemsWithoutTrailer:
-    """Named query: find_items_without_trailer."""
-
-    def test_returns_items_without_trailer_found_attr(self, conn: sqlite3.Connection) -> None:
-        """Items without the trailer_found attribute are returned."""
-        disk_id = _insert_disk(conn, "Disk1")
-        with_trailer = _insert_item_on_disk(conn, disk_id, title="Has Trailer")
-        without_trailer = _insert_item_on_disk(conn, disk_id, title="No Trailer")
-        _insert_attr(conn, with_trailer, "trailer_found", "1")
-
-        results = find_items_without_trailer(conn)
-        ids = _ids(results)
-        assert without_trailer in ids
-        assert with_trailer not in ids
-
-    def test_empty_db_returns_empty(self, conn: sqlite3.Connection) -> None:
-        """When there are no items, find_items_without_trailer returns an empty list."""
-        results = find_items_without_trailer(conn)
-        assert results == []
-
-    def test_all_have_trailer_returns_empty(self, conn: sqlite3.Connection) -> None:
-        """When all items have trailer_found, the result is empty."""
-        disk_id = _insert_disk(conn, "Disk1")
-        item_id = _insert_item_on_disk(conn, disk_id, title="All Have Trailer")
-        _insert_attr(conn, item_id, "trailer_found", "1")
-
-        results = find_items_without_trailer(conn)
-        assert results == []
 
 
 class TestPrefixMatch:

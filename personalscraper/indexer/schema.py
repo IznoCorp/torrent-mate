@@ -4,20 +4,12 @@ Every table in the indexer schema (§6.2) is represented by a frozen dataclass
 whose fields exactly mirror the column list.  JSON columns are stored as ``str``
 in the dataclass (raw wire format) and validated via the companion Pydantic
 models when the application *writes* a JSON column.
-
-Custom exception:
-- :class:`SchemaConventionError` — raised by convention tests when a field name
-  violates the ``*_at → int`` / ``*_ns → int`` timestamp convention (§6.5).
-
-Helper:
-- :func:`_check_field_naming_convention` — called from ``tests/indexer/test_schema.py``
-  to assert the suffix convention is upheld for every Row dataclass.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, TypeAlias
+from typing import Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict
 
@@ -54,65 +46,8 @@ DeletedKind: TypeAlias = Literal["item", "file", "release"]
 StreamKind: TypeAlias = Literal["video", "audio", "subtitle"]
 
 # ---------------------------------------------------------------------------
-# Custom exception
-# ---------------------------------------------------------------------------
-
-
-class SchemaConventionError(ValueError):
-    """Raised when a dataclass field violates the timestamp suffix convention.
-
-    Args:
-        field_name: The name of the offending field.
-        type_hint: The declared type of that field.
-        reason: Human-readable explanation of the violation.
-    """
-
-    def __init__(self, field_name: str, type_hint: type, reason: str) -> None:
-        """Initialize with field name, type hint, and reason."""
-        self.field_name = field_name
-        self.type_hint = type_hint
-        self.reason = reason
-        super().__init__(f"Schema convention violation on field '{field_name}' ({type_hint!r}): {reason}")
-
-
-# ---------------------------------------------------------------------------
 # Convention checker
 # ---------------------------------------------------------------------------
-
-
-def _check_field_naming_convention(field_name: str, type_hint: type) -> None:
-    """Assert that timestamp-suffix fields use the correct type.
-
-    Per DESIGN §6.5:
-    - Fields ending with ``_at`` must be typed ``int`` (unix epoch seconds).
-    - Fields ending with ``_ns`` must be typed ``int`` (unix epoch nanoseconds).
-
-    Non-timestamp fields are silently ignored.
-
-    Args:
-        field_name: The dataclass field name to check.
-        type_hint: The resolved type annotation of that field.
-
-    Raises:
-        SchemaConventionError: When a ``*_at`` or ``*_ns`` field is not typed
-            ``int``.
-    """
-    # Only enforce the convention for exact-name suffix matches.
-    if not (field_name.endswith("_at") or field_name.endswith("_ns")):
-        return
-
-    # Allow Optional[int] / int | None — the raw resolved hint will be int for
-    # non-optional fields; for optional we skip enforcement because the DB schema
-    # allows NULLs (Python side uses int | None).
-    # We accept int directly; anything else is a violation.
-    if type_hint is int:
-        return  # compliant
-
-    raise SchemaConventionError(
-        field_name,
-        type_hint,
-        f"timestamp field must be typed 'int', got {type_hint!r}",
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -287,29 +222,6 @@ class EpisodeRow:
 
 
 @dataclass(frozen=True, kw_only=True)
-class MediaReleaseRow:
-    """Row type for the ``media_release`` table.
-
-    Either ``item_id`` or ``episode_id`` is set, never both (CHECK constraint).
-
-    Args:
-        id: Primary key.
-        item_id: FK → ``media_item.id``; ``None`` for episode releases.
-        episode_id: FK → ``episode.id``; ``None`` for item releases.
-        quality: Resolution label, e.g. ``'1080p'``, ``'2160p'``.
-        edition: Cut label, e.g. ``"Director's Cut"``.
-        primary_lang: Primary audio language (BCP-47).
-    """
-
-    id: int
-    item_id: int | None
-    episode_id: int | None
-    quality: str | None
-    edition: str | None
-    primary_lang: str | None
-
-
-@dataclass(frozen=True, kw_only=True)
 class MediaFileRow:
     """Row type for the ``media_file`` table.
 
@@ -329,7 +241,7 @@ class MediaFileRow:
         ctime_ns: File ctime in nanoseconds; ``None`` if not captured.
         oshash: OpenSubtitles hash (16-char hex); ``None`` during Stage A before
             fingerprinting and for symlinks (which are never fingerprinted).
-        xxh3_partial: Partial xxh3_64 hash; ``None`` until computed on racy/conflict.
+        xxh3_partial: Partial xxh3_64 hash; ``None`` until a repair computes it.
         xxh3_full: Full xxh3_64 hash; ``None`` except on manual repair.
         scan_generation: Scan generation counter when this row was last updated.
         last_verified_at: Unix epoch seconds of last successful verification.
@@ -406,23 +318,6 @@ class MediaStreamRow:
 
 
 @dataclass(frozen=True, kw_only=True)
-class ItemIssueRow:
-    """Row type for the ``item_issue`` table.
-
-    Args:
-        item_id: FK → ``media_item.id`` (part of composite PK).
-        type: Issue type string, e.g. ``'junk_files'``, ``'ntfs_unsafe'``.
-        detail: Optional free-form detail text.
-        detected_at: Unix epoch seconds when the issue was detected.
-    """
-
-    item_id: int
-    type: str
-    detail: str | None
-    detected_at: int
-
-
-@dataclass(frozen=True, kw_only=True)
 class IndexOutboxRow:
     """Row type for the ``index_outbox`` table.
 
@@ -432,7 +327,7 @@ class IndexOutboxRow:
             ``'trailers'``, or ``'scanner'``.
         op: Operation type: ``'move'``, ``'nfo_write'``, ``'artwork_write'``,
             or ``'trailer_download'``.
-        payload_json: Raw JSON payload (validated by :class:`OutboxPayload`).
+        payload_json: Raw JSON payload.
         created_at: Unix epoch seconds of event creation.
         processed_at: Unix epoch seconds when drained; ``None`` = pending.
         status: ``'pending'``, ``'done'``, ``'failed'``, or ``'deferred'``.
@@ -478,7 +373,7 @@ class RepairQueueRow:
             ``'subtree'``, ``'path'``, or ``'disk'``.
         scope_id: Application-managed soft FK, interpretation depends on ``scope``.
         reason: Human-readable reason for the repair.
-        payload_json: Optional JSON context (validated by :class:`RepairPayload`).
+        payload_json: Optional JSON context.
         enqueued_at: Unix epoch seconds when enqueued.
         status: ``'pending'``, ``'running'``, ``'done'``, or ``'failed'``.
         attempted_at: Unix epoch seconds of last attempt; ``None`` = never attempted.
@@ -510,7 +405,7 @@ class ScanRunRow:
         finished_at: Unix epoch seconds when the scan finished; ``None`` = still running.
         last_path: Last visited path (for crash-resume); ``None`` if not yet started.
         status: ``'running'``, ``'ok'``, ``'failed'``, or ``'aborted'``.
-        stats_json: Raw JSON scan statistics (validated by :class:`ScanStats`).
+        stats_json: Raw JSON scan statistics.
     """
 
     id: int
@@ -557,7 +452,7 @@ class DeletedItemRow:
         original_id: PK of the deleted row in its original table.
         deleted_at: Unix epoch seconds of deletion.
         reason: Human-readable reason; ``None`` if not provided.
-        payload_json: Row snapshot at delete time (validated by :class:`DeletedSnapshot`).
+        payload_json: Row snapshot at delete time.
     """
 
     id: int
@@ -566,48 +461,6 @@ class DeletedItemRow:
     deleted_at: int
     reason: str | None
     payload_json: str | None
-
-
-@dataclass(frozen=True, kw_only=True)
-class PipelineRunRow:
-    """Row type for the ``pipeline_run`` table.
-
-    Args:
-        id: Primary key (auto-assigned by SQLite on insert; 0 = unset).
-        run_uid: Unique run identifier (UUID string).
-        trigger: How the run was triggered (``'cli'``, ``'web'``, ``'cron'``).
-        dry_run: 1 if this was a dry run, 0 otherwise.
-        started_at: Pipeline start time as a julian-day float
-            (``time.monotonic()`` reference for sub-second precision).
-        ended_at: Pipeline end time; ``None`` while running.
-        outcome: ``'success'``, ``'error'``, or ``'killed'``; ``None`` while running.
-        steps_json: JSON array of per-step timing records; ``None`` until the
-            first step completes.
-        error: Last error message; ``None`` if no error occurred.
-        pid: OS process ID of the pipeline process; ``None`` if not yet written.
-    """
-
-    id: int
-    run_uid: str
-    trigger: str
-    dry_run: int
-    started_at: float
-    ended_at: float | None
-    outcome: str | None
-    steps_json: str | None
-    error: str | None
-    pid: int | None
-
-
-@dataclass(frozen=True, kw_only=True)
-class SchemaVersionRow:
-    """Row type for the ``schema_version`` singleton table.
-
-    Args:
-        version: Current schema version integer (mirrors ``PRAGMA user_version``).
-    """
-
-    version: int
 
 
 # ---------------------------------------------------------------------------
@@ -661,113 +514,3 @@ class ArtworkInventory(BaseModel):
             The populated :class:`ArtworkInventory`.
         """
         return cls(**{field: inventory.get(field) is not None for field in cls.model_fields})
-
-
-class OutboxPayload(BaseModel):
-    """Documents the shape of ``index_outbox.payload_json`` / ``pending_op.payload_json``.
-
-    Per DESIGN §9.3, the exact shape varies by ``op``; this model captures
-    the common envelope fields and allows additional per-op fields via
-    ``extra="allow"`` relaxation.
-
-    **Status:** This Pydantic class is currently used as documentation
-    only — no production code path instantiates it to validate a
-    payload_json value before the row is inserted or read.  Outbox
-    drainers parse the JSON dict directly with ``payload.get(key)``
-    accessors and rely on per-op shape checks inside the apply
-    functions.  Wiring true write-time validation through this model
-    is tracked as a follow-up; do not assume malformed payload_json
-    rows will be rejected at boundary today.
-
-    Args:
-        op: Operation type matching the parent row's ``op`` column.
-        source_path: Source filesystem path involved in the operation; ``None`` if
-            the op does not involve a source path.
-        dest_path: Destination filesystem path; ``None`` if not applicable.
-        item_id: Associated ``media_item.id``; ``None`` if not applicable.
-        extra: Additional op-specific fields are allowed.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    op: str
-    source_path: str | None = None
-    dest_path: str | None = None
-    item_id: int | None = None
-
-
-class RepairPayload(BaseModel):
-    """Documents the shape of ``repair_queue.payload_json``.
-
-    **Status:** This Pydantic class is currently used as documentation
-    only — no production code path instantiates it to validate a
-    repair-queue payload before insert.  ``insert_repair_queue`` accepts
-    a raw dict that is ``json.dumps``-ed into the column; readers parse
-    it back with ``json.loads``.  Wiring true validation is tracked as
-    a follow-up.
-
-    Args:
-        context: Human-readable description of what triggered the repair.
-        discovered_at: Unix epoch seconds when drift was discovered.
-        evidence: Free-form key-value evidence dict from the scanner/drift engine.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    context: str
-    discovered_at: int
-    evidence: dict[str, Any] = {}
-
-
-class ScanStats(BaseModel):
-    """Validates ``scan_run.stats_json``.
-
-    Args:
-        items_added: Number of new ``media_item`` rows created.
-        items_updated: Number of ``media_item`` rows updated.
-        items_deleted: Number of items soft-deleted (``deleted_at`` set).
-        files_walked: Total number of files visited by the scanner.
-        bytes_read: Total bytes read for fingerprinting.
-        budget_exhausted: Whether the scan was halted due to budget exhaustion.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    items_added: int = 0
-    items_updated: int = 0
-    items_deleted: int = 0
-    files_walked: int = 0
-    bytes_read: int = 0
-    budget_exhausted: bool = False
-
-
-class ScanEventPayload(BaseModel):
-    """Validates ``scan_event.payload_json``.
-
-    Each event type may carry different keys; this model is intentionally
-    permissive (``extra="allow"``) to avoid tight coupling between the
-    schema layer and the per-event documentation in ``indexer-json-shapes.md``.
-
-    Args:
-        extra: All event-specific fields are allowed through.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-
-class DeletedSnapshot(BaseModel):
-    """Validates ``deleted_item.payload_json``.
-
-    A snapshot of the deleted row's columns at the time of deletion.
-    The exact fields depend on whether ``kind`` is ``'item'``, ``'file'``,
-    or ``'release'``; this model is permissive to accommodate all three.
-
-    Args:
-        kind: What was deleted: ``'item'``, ``'file'``, or ``'release'``.
-        snapshot: The full column dict of the deleted row.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    kind: str
-    snapshot: dict[str, Any] = {}

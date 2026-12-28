@@ -39,7 +39,7 @@ from personalscraper.api.metadata._contracts import (
 from personalscraper.api.metadata.imdb import IMDbClient
 from personalscraper.api.metadata.registry import FanOutResult, ProviderRegistry
 from personalscraper.api.metadata.rotten_tomatoes import RottenTomatoesClient
-from personalscraper.api.notify._contracts import HealthChecker, Notifier
+from personalscraper.api.notify._contracts import HealthChecker
 from personalscraper.api.torrent._contracts import (
     AuthenticatedClient,
     TorrentAdder,
@@ -425,17 +425,12 @@ def test_e2e_qbit_client_composes_all_torrent_capabilities() -> None:
 
 
 def test_e2e_notify_clients_match_capabilities() -> None:
-    """Notify clients satisfy only their declared capability.
-
-    A bidirectional negation pins DESIGN §4 — no client should claim a
-    capability it does not implement.
-    """
+    """Notify clients satisfy their declared capability."""
     from personalscraper.api.notify.healthchecks import HealthcheckClient  # noqa: PLC0415
 
     healthcheck = HealthcheckClient(transport=MagicMock())
 
     assert isinstance(healthcheck, HealthChecker)
-    assert not isinstance(healthcheck, Notifier)
 
 
 # ---------------------------------------------------------------------------

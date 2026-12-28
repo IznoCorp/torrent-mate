@@ -10,7 +10,7 @@ Two callers, one probe:
   no auth error (C411's key without the profile scope, :func:`lacks_statistics_right`) leave the key's other
   rights untouched, so ``t=caps`` is then asked and its answer is the probe's. The sweep's stats poll applies the
   same rule to the call it makes itself.
-- **The operator's switch** (:meth:`TrackerActivation.refusal`, and :meth:`TrackerActivation.refusal_code`):
+- **The operator's switch** (:meth:`TrackerActivation.refusal`, and :meth:`TrackerActivation.probe_code`):
   K8's configuration write asks the coded one before it lets ``enabled`` turn true, and answers the 422 with the
   code and the reason it returns.
 
@@ -149,22 +149,8 @@ class TrackerActivation:
         self._health.lift(name)
         return None
 
-    def refusal_code(self, name: str) -> tuple[RefusalCode, ProbeRefusal] | None:
-        """Ask what :meth:`refusal` asks, answered by code: one fresh bounded probe, the same lift when it passes.
-
-        Args:
-            name: The tracker's configured name.
-
-        Returns:
-            ``tracker.still_failing`` and why, or ``None`` only when a fresh probe ran and passed.
-        """
-        refused = self.probe_code(name)
-        if refused is None:
-            self._health.lift(name)
-        return refused
-
     def probe_code(self, name: str) -> tuple[RefusalCode, ProbeRefusal] | None:
-        """Ask what :meth:`refusal_code` asks and lift nothing: for a caller with more to settle first.
+        """Ask what :meth:`refusal` asks and lift nothing: for a caller with more to settle first.
 
         The probe is recorded as any call is, so an ``unreachable`` switch-off the tracker's answer
         ends is ended by the health itself.

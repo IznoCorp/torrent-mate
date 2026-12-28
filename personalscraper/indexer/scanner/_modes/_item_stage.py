@@ -1181,10 +1181,8 @@ def stage_library_items(
 ) -> int:
     """Stage rich ``media_item`` rows for every media directory across all configured disks.
 
-    Pass-1 of ``library-index --mode full``. Mirrors ``library.scanner.scan_library``'s
-    walk (disks × categories × media dirs) but delegates each directory to
-    :func:`scan_and_stage_dir` instead of the legacy ``scan_movie_dir`` /
-    ``scan_tvshow_dir``. Every video category folder present on a disk is
+    Pass-1 of ``library-index --mode full``. Walks disks × categories × media
+    dirs and delegates each directory to :func:`scan_and_stage_dir`. Every video category folder present on a disk is
     walked, not only the disk's configured ``categories``
     (:func:`_category_dirs_on_disk`). Every mounted disk gets a guaranteed ``disk`` row
     (:func:`_ensure_disk_row`) before its directories are iterated. Dotfile
@@ -1193,8 +1191,7 @@ def stage_library_items(
     Args:
         conn: Open SQLite connection.
         config: Fully-loaded application config. All configured disks are
-            iterated (the ``--disk`` filter is not applied to pass-1 in
-            Phase 2, parity with ``scan_library``).
+            iterated (the ``--disk`` filter is not applied to pass-1).
         now_s: Unix epoch seconds stamped on the rows; defaults to
             ``int(time.time())``.
         skipped: When given, receives the count per reason of the directories skipped for holding

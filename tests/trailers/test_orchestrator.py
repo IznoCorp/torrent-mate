@@ -596,7 +596,7 @@ class TestLibraryAwareRecheck:
         """Orchestrator increments already_present_on_disk when trailer exists at library location.
 
         When library_check.tv_shows is True and the library scan returns a
-        LibraryScanItem whose path contains a valid trailer, the orchestrator must:
+        library item whose path contains a valid trailer, the orchestrator must:
         - increment already_present_on_disk
         - write NO presence-claim state (P6.4 single-truth: presence is the FS)
         - NOT call finder.find() nor downloader.download()
@@ -761,7 +761,7 @@ class TestLibraryAwareRecheck:
         )
 
     def test_library_aware_recheck_disabled_for_both_types_skips_scan(self, tmp_path: Path) -> None:
-        """When both library_check toggles are False, scan_library is never called.
+        """When both library_check toggles are False, the library index is never built.
 
         Args:
             tmp_path: Pytest tmp_path fixture.
@@ -805,7 +805,7 @@ class TestLibraryAwareRecheck:
 
         With movies=False and tv_shows=True (defaults):
         - A movie ScanItem skips the library check and falls through to staging.
-        - A TV show ScanItem triggers scan_library (called lazily once on first TV item).
+        - A TV show ScanItem builds the library index (lazily, once on the first TV item).
 
         Args:
             tmp_path: Pytest tmp_path fixture.
@@ -880,7 +880,7 @@ class TestLibraryAwareRecheck:
         mock_build.assert_called_once()
 
     def test_library_scan_called_only_once_per_run(self, tmp_path: Path) -> None:
-        """scan_library is called at most once per run(), not once per TV item.
+        """The library index is built at most once per run(), not once per TV item.
 
         With two TV show items and tv_shows=True, the index is built once on the
         first item, then reused for the second.

@@ -122,6 +122,38 @@ def _patch_tenacity_sleep() -> None:
 _patch_tenacity_sleep()
 
 
+def _patch_json5_loads() -> None:
+    """Parse one JSON5 text once per worker.
+
+    ``json5`` is a pure-Python parser: the example configuration costs a tenth of a second, and nearly every
+    test that builds the server reads it, several times over (35 of the 40 seconds of three save tests). The
+    parser is a pure function of its text, so a text met again is answered from the first parse. Each caller
+    gets a copy of its own: the values are mutable.
+    """
+    import pickle
+
+    import json5
+
+    _original_loads = json5.loads
+    parsed: dict[str, bytes] = {}
+
+    def _memoised_loads(s: str, *args: Any, **kwargs: Any) -> Any:
+        if args or kwargs.keys() - {"encoding"} or not isinstance(s, str):
+            return _original_loads(s, *args, **kwargs)
+        if s not in parsed:
+            parsed[s] = pickle.dumps(_original_loads(s))
+        return pickle.loads(parsed[s])
+
+    def _memoised_load(fp: Any, *args: Any, **kwargs: Any) -> Any:
+        return _memoised_loads(fp.read(), *args, **kwargs)
+
+    json5.loads = _memoised_loads
+    json5.load = _memoised_load
+
+
+_patch_json5_loads()
+
+
 def _patch_fakeredis_database() -> None:
     """Give every fake server its database before any thread can connect to it.
 
@@ -698,7 +730,7 @@ def _stub_pipeline_steps(request, monkeypatch):
     # accept and discard any of them.
     monkeypatch.setattr(_pipeline_mod.Pipeline, "run", lambda self, **_kw: _report)
 
-    # Notifier + healthcheck helpers called inside the `run` command.
+    # Healthcheck helpers called inside the `run` command.
     monkeypatch.setattr(
         "personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured",
         staticmethod(lambda *a, **kw: False),

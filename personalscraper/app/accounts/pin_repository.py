@@ -96,16 +96,6 @@ class PlexPinRepository:
         return PlexPinRow(*row) if row else None
 
     @serialised
-    def mark_pin_checked(self, pin_id: int, *, now: float) -> None:
-        """Record a poll of plex.tv for a PIN.
-
-        Args:
-            pin_id: The PIN.
-            now: The poll time (epoch seconds).
-        """
-        self._conn.execute("UPDATE plex_pin SET last_checked_at = ? WHERE pin_id = ?", (now, pin_id))
-
-    @serialised
     def claim_pin_check(self, pin_id: int, *, now: float, min_interval: float) -> bool:
         """Claim the right to ask plex.tv about a PIN now, if no check was claimed within the interval.
 
