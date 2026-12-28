@@ -1984,7 +1984,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/followed/{followedId}/quality": {
+    "/acquisition/followed/{followedId}/profile": {
         parameters: {
             query?: never;
             header?: never;
@@ -1992,25 +1992,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the caller's quality profile on one acquisition */
-        put: operations["setAcquisitionQuality"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/acquisition/followed/{followedId}/audio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Accept, or stop accepting, a release subtitled in French for one acquisition */
-        put: operations["setAcquisitionAudio"];
+        /** Write what one acquisition changes in the quality profile, never the profile itself, in one write */
+        put: operations["setAcquisitionProfile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2635,6 +2618,10 @@ export interface components {
             grabFailed?: components["schemas"]["GrabFailure"];
             /** @description a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule. */
             subtitlesAccepted?: boolean;
+            /** @description what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is. */
+            profileOverride?: components["schemas"]["ProfileOverride"];
+            /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
+            refusedByProfile?: number;
             /**
              * Format: date
              * @description a film's release date, while it is still ahead and nothing was found nor taken for the film, the follow paused or not: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
@@ -3230,10 +3217,10 @@ export interface components {
             filing?: components["schemas"]["FilingProgress"];
         };
         /**
-         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
+         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `off_profile` (still offered, and the acquisition's quality profile refuses it now: its floor, its audio or its own override changed since it was listed), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
          * @enum {string}
          */
-        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech" | "not_better";
+        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech" | "not_better" | "off_profile";
         /**
          * @description WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download, torrent or files, was gone before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end).
          * @enum {string}
@@ -4126,10 +4113,46 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `held_copy`, a replacement's search only: the release is the very copy in place, the one its torrent brought or the same on another tracker; `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `source`, `codec` and `track`, not of a source, a video codec or a French audio track this one acquisition keeps to (its own `profileOverride`), or of a source or a codec its name does not tell; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `better_off_profile`, a replacement's search only: scored above the copy in place, and set aside by this acquisition's own profile alone (its floor or what it keeps to), so not counted under that demand; `held_copy`, a replacement's search only: the release is the very copy in place, the one its torrent brought or the same on another tracker; `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "held_copy" | "year";
+        RefusalCause: "language" | "title" | "resolution" | "source" | "codec" | "track" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "better_off_profile" | "held_copy" | "year";
+        /** @description WHAT ONE ACQUISITION CHANGES IN THE QUALITY PROFILE, for itself alone, never the profile itself (the operator, 2026-08-30). It holds only what was changed: a field left out follows the profile, its later edits included. It never widens what the hard rules accept: the accepted audio, the size ceiling, the freeleech-only trackers and the ratio floors have no field here. ON A REPLACEMENT it only restricts: what it keeps to and the floor apply, what it puts first and the VOSTFR exception do not, and the operator's general ranking alone says what is better than the copy in place (a copy whose resolution was never read is compared with nothing: the new one may be of lower or identical quality) */
+        ProfileOverride: {
+            /** @description the sources kept; a release of another one, or whose name does not tell it, is refused (`source`) */
+            sources?: ("BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip")[];
+            /** @description the video codecs kept; a release of another one, or whose name does not tell it, is refused (`codec`) */
+            codecs?: ("x265" | "x264" | "AV1")[];
+            /** @description the French audio tracks kept: `MULTI`, several tracks with French among them; `VFF`, the dubbing of France; `VFQ`, the dubbing of Quebec; `VF`, a French track the release does not say more of. Every mark of the name is read: `MULTi.VFF` is several tracks AND the dubbing of France; a MULTi that names no track proves none of the three others. A French release of another one is refused (`track`); a release taken under the VOSTFR exception is not measured by it */
+            tracks?: ("MULTI" | "VFF" | "VFQ" | "VF")[];
+            prefers?: components["schemas"]["ProfilePreferences"];
+        };
+        /** @description the values one acquisition puts first, by criterion of the ranking: the value scores twice the best points the operator's ranking gives that criterion, under the criterion's own weight. A preference, never a filter: everything else of the ranking still counts. A criterion left out is scored as the ranking scores it. */
+        ProfilePreferences: {
+            /** @enum {string} */
+            resolution?: "720p" | "1080p" | "2160p";
+            /** @enum {string} */
+            source?: "BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip";
+            /** @enum {string} */
+            codec?: "x265" | "x264" | "AV1";
+            /**
+             * @description the French audio track put first
+             * @enum {string}
+             */
+            language?: "MULTI" | "VFF" | "VFQ" | "VF";
+        };
+        /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
+        ChosenProfile: {
+            /**
+             * @description the caller's own resolution floor, or null for none; the highest among the requesters whose role holds the right is in force
+             * @enum {string|null}
+             */
+            floor?: "720p" | "1080p" | "2160p" | null;
+            /** @description whether the acquisition also takes a release in the original version subtitled in French (VOSTFR); French audio stays the rule of every other (the operator, 2026-12-23), and always goes first in this one */
+            subtitlesAccepted?: boolean;
+            /** @description the whole override, replacing the one that stands; empty, the acquisition goes back to the profile */
+            override?: components["schemas"]["ProfileOverride"];
+        };
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];
@@ -6080,6 +6103,7 @@ export interface operations {
                     year?: number;
                     provider?: string;
                     providerId?: number;
+                    profile?: components["schemas"]["ChosenProfile"];
                 };
             };
         };
@@ -9063,7 +9087,7 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    setAcquisitionQuality: {
+    setAcquisitionProfile: {
         parameters: {
             query?: never;
             header?: {
@@ -9078,65 +9102,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    /**
-                     * @description the resolution floor the caller sets on this acquisition, or null to follow the default. The floor is the whole of the operation: no other field of a quality profile (audio, 3D, a known resolution) has a write
-                     * @enum {string|null}
-                     */
-                    profile: "720p" | "1080p" | "2160p" | null;
-                };
+                "application/json": components["schemas"]["ChosenProfile"];
             };
         };
         responses: {
-            /** @description the follow, its profile in force recomputed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Follow"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            /** @description no follow answers to that key */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    setAcquisitionAudio: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
-                followedId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description whether this acquisition also takes a release in the original version subtitled in French (VOSTFR). French audio stays the rule of every other acquisition (the operator, 2026-12-23) and still comes first in this one; asked, its waiting rows are searched again at once */
-                    subtitlesAccepted: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description the follow as it now stands, `subtitlesAccepted` true while the exception holds */
+            /** @description the follow as it now stands: `quality` the floor in force, `subtitlesAccepted` and `profileOverride` what the acquisition changes */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -15,6 +15,7 @@ let refusal: unknown = null;
 let answer: unknown;
 
 vi.mock("../../lib/query-client", () => ({
+  onReplayed: () => undefined,
   HELD: Symbol.for("test-held"),
   send: async (method: string, path: string) => {
     sent.push(`${method} ${path}`);

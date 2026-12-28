@@ -19,7 +19,7 @@ import time
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
-from personalscraper.acquire._pass_gates import PassGatesMixin
+from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
@@ -116,6 +116,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
         cadence: Cadence,
         season_probed: set[tuple[int, int]],
         at_once: bool = False,
+        moves: int = 0,
     ) -> _SearchItemOutcome:
         """Gate, claim and search ONE queued item, persisting its verdict.
 
@@ -136,6 +137,7 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                 ONE extra tracker query per season per pass — ten starved siblings
                 must not produce ten identical season searches.
             at_once: The pass was asked for this item's follow: its cadence holds nothing back.
+            moves: How many times this pass already started the row over because its profile moved.
 
         Returns:
             A one-word outcome tag mapped onto a :class:`SearchRunSummary`
@@ -222,7 +224,20 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                         )
                     return "waiting"
 
-        return self._apply_search_verdict(current, verdict)
+        outcome = self._apply_search_verdict(current, verdict)
+        if outcome in ("waiting", "unverified") and self._due_if_profile_moved(current, profile):
+            # Its profile changed while it was searched: the verdict answered the old one. Searched again at once.
+            again = self._store.wanted.get(wanted_id)
+            if again is not None and moves + 1 < MOST_PROFILE_MOVES:
+                return self._search_item(
+                    again,
+                    int(time.time()),
+                    cadence=cadence,
+                    season_probed=season_probed,
+                    at_once=at_once,
+                    moves=moves + 1,
+                )
+        return outcome
 
     def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
         """Answer the ONE rule — may this episode escalate to its season? — that R2 and D1 both ask.

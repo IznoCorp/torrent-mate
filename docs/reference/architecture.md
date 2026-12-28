@@ -467,10 +467,35 @@ parses the language markers of the release **title** (`\b(VFF|VFQ|VFI|VF2|VOF|TR
 
 **The hard filters, in order** (`_filters.py`, `_screen_one`): the tracker's TMDB identifier (`identity`), a category
 that is no video (`not_video`), adult content (`adult`), the resolution floor (`resolution`), the 3D exclusion
-(`stereo_3d`), the audio (`language`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
+(`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
 the freeleech-only trackers (`not_freeleech`). A release is counted under the first filter that refuses it. Every pick
 goes through the same chain (`rank_candidates`): the search pass, the grab's own choice, a release a person names and
 the `grab --dry-run` preview, which prints the count per cause.
+
+**One acquisition's own changes to the profile** (`desired.py` `ProfileOverride`, `profile_override.py`). Stored in the
+follow's own `quality_profile_json` under `override`, absent when nothing is changed, so every reader of
+`resolve_effective_profile` has it: the search, the automatic grab, a pick, a replacement's floor, the `grab --dry-run`
+preview. It holds only what was changed. *Kept* sources, codecs and French tracks refuse the rest, and a release whose
+name does not say its source or its codec; the tracks measure French releases alone, so they never let another audio in.
+Every mark of the name is read (`language_marks`): `MULTi.VFF` states MULTI and VFF, a bare `MULTi` proves no named
+dubbing and « only VFF » refuses it. A French version goes before a subtitled one whatever the two score. A *preferred*
+value is worth twice the best points the operator's ranking gives its criterion, under the criterion's weight:
+`ranking_for` edits the ranking for the title and `rank()` stays the one formula. A REPLACEMENT TAKES WHAT THE GENERAL
+RANKING SCORES ABOVE THE COPY IN PLACE (any version, where that copy's resolution was never read), and the title's profile only restricts it: `effective_quality` keeps the floor and
+the kept lists of a request that carries a held copy, and drops its preferences and its VOSTFR exception. A better release
+the profile alone set aside is counted as `better_off_profile`, never « not better ».
+`tests/acquire/test_replacement_profile_only_restricts.py` walks every field, a new one included.
+
+The floor, the VOSTFR exception and the override are ONE write (`setAcquisitionProfile`, `FollowService.set_profile`), in
+one transaction; a part left out is left as it is, and is not one emptied on purpose. An account that joins an
+acquisition others asked for sets its own floor alone. A write that moves the profile in force makes the requests it had
+refused due again, once (`search_refused_again`: the waiting rows refused by a `PROFILE_CAUSES` cause, and the rows held
+as `chosen_release_off_profile`), and asks one prime HELD to those rows (`AcquisitionJob.wanted_ids`): nothing is
+detected, no other row is searched, and every other keeps its clock. A profile moved while a pass holds a row is seen
+by that pass: a search it refused is searched again, and a grab reads the profile again just before the add
+(`ProfileMoved`) and starts over under the new one, three times at most in one pass (`MOST_PROFILE_MOVES`). A row held
+for a release a person picked is let go by that person's change alone (`FollowService._own_picks`), and a film still to
+come out is made due without a pass being asked.
 
 **Cost limits.** Neither is set by default. `acquire.max_release_size_gb` refuses a release above the ceiling, and one
 whose size the tracker does not state (zero). `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release

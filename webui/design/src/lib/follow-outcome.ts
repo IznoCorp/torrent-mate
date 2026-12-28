@@ -20,6 +20,8 @@ const TITLE_CAUSE = "title";
 
 /** The cause a replacement's search names for a release the ranking does not score above the copy in place (row 1012). */
 const NOT_BETTER_CAUSE = "not_better";
+/** The cause it names for one scored above the copy in place, which this title's own profile alone set aside. */
+const BETTER_OFF_PROFILE_CAUSE = "better_off_profile";
 /** A release found that is the very copy a replacement would replace. */
 const HELD_COPY_CAUSE = "held_copy";
 
@@ -32,6 +34,9 @@ const YEAR_CAUSE = "year";
  */
 const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   resolution: "screens.acquisition.refused.resolution.belowProfile",
+  source: "screens.acquisition.refused.source.notKept",
+  codec: "screens.acquisition.refused.codec.notKept",
+  track: "screens.acquisition.refused.track.notKept",
   stereo_3d: "screens.acquisition.refused.stereo_3d.only",
   seeders: "screens.acquisition.refused.seeders.tooFew",
   not_video: "screens.acquisition.refused.not_video.only",
@@ -46,7 +51,7 @@ const OVER_SIZE_CAUSE = "over_size";
 const NOT_FREELEECH_CAUSE = "not_freeleech";
 
 /** The causes that are demands of the quality profile: where one refused every release, the profile is the way out. */
-const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "stereo_3d"];
+const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "source", "codec", "track", "stereo_3d"];
 
 /**
  * How many releases one cause refused.
@@ -240,7 +245,7 @@ export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFu
   const beside = limitWord(costBesideProfile(refusals), refusals, t);
   if (beside !== null) return t("surfaces.ladder.filteredAndLimit", { limit: beside });
   // A REPLACEMENT'S SEARCH: what it left matches the profile, it is no better than what is in place.
-  const noBetter = refusals != null && countOf(refusals, NOT_BETTER_CAUSE) + countOf(refusals, HELD_COPY_CAUSE) > 0;
+  const noBetter = refusals != null && countOf(refusals, BETTER_OFF_PROFILE_CAUSE) === 0 && countOf(refusals, NOT_BETTER_CAUSE) + countOf(refusals, HELD_COPY_CAUSE) > 0;
   return t(noBetter ? "surfaces.ladder.nothingBetter" : "surfaces.ladder.allFiltered");
 }
 
@@ -342,6 +347,9 @@ function rowCode(season: number, episode: number | undefined): string {
  */
 export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string | null {
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
+  // A BETTER ONE THE TITLE'S PROFILE SET ASIDE SPEAKS FIRST: « none better » beside it is false, and hides the way out.
+  const setAside = countOf(refusals, BETTER_OFF_PROFILE_CAUSE);
+  if (setAside > 0) return t("screens.acquisition.refused.better_off_profile.setAside", { count: setAside });
   const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
   const inPlace = countOf(refusals, HELD_COPY_CAUSE);
   if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter + inPlace });
@@ -438,6 +446,7 @@ function soleCause(refusals: SearchRefusals): string | null {
 export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolean {
   const refusals = follow.searchRefusals === undefined ? undefined : besideHeldCopy(follow.searchRefusals);
   if (refusals === undefined || refusals.rawCount === 0) return false;
+  if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return true;
   const cause = soleCause(refusals);
   return cause !== null && PROFILE_CAUSES.includes(cause);
 }

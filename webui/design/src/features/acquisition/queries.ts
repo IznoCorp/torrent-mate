@@ -9,7 +9,7 @@ import { isOwn } from "../../lib/rights";
 import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
-import type { ActOutcome, Follow, FollowOutcome } from "./types";
+import type { ActOutcome, AddOutcome, Follow } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
 import { outageCards, todoCards } from "../../lib/arrival-slots";
@@ -481,7 +481,7 @@ export function installFollowActions(queryClient: QueryClient): void {
     // failed — it has not departed — so it keeps the message it has always had
     // and its optimistic write stands; only a layer that ANSWERED a refusal is
     // a refusal.
-    add: (follow) => {
+    add: (follow, profile) => {
       const before = held();
       write([follow as Follow, ...before]);
       // THE IDENTITY IS SENT when the act carried one: the layer joins the
@@ -489,17 +489,17 @@ export function installFollowActions(queryClient: QueryClient): void {
       // identify from neither (B-366). A provider identifier the contract can
       // carry is a NUMBER, so a title-shaped one (imdb) is not the one sent.
       return send("POST", "/api/v1/acquisition/followed", {
-        title: follow.title, kind: follow.kind, ...sentIdentity(follow.ids),
+        title: follow.title, kind: follow.kind, ...sentIdentity(follow.ids), ...(profile === undefined ? {} : { profile }),
       })
         .then((outcome) => {
           if (outcome !== HELD) refresh();
-          return outcome === HELD ? "held" as const : "added" as const;
+          return outcome === HELD ? { came: "held" as const } : { came: "added" as const, follow: outcome as Partial<Follow> };
         },
               // AND ON A REFUSAL. The `.finally` this replaced ran on both paths;
               // only the HELD skip was intended, and the refused one was dropped by
               // accident — leaving a row restored from a local snapshot and never
               // re-synced against the server that refused it.
-              () => { write(before); refresh(); return "refused" as const; });
+              () => { write(before); refresh(); return { came: "refused" as const }; });
     },
     all: () => held(),
   };
@@ -520,9 +520,11 @@ declare global {
        * no history; a medium being RESTORED has both, and handing back only
        * the three fields an addition needs would restore a different follow —
        * one with no year and no « suivi depuis ».
+       *
+       * What was chosen of its quality profile goes with the create, so that its first search reads it.
        */
-      add: (follow: Partial<Follow> & Pick<Follow, "title" | "kind" | "status">)
-        => Promise<FollowOutcome>;
+      add: (follow: Partial<Follow> & Pick<Follow, "title" | "kind" | "status">, profile?: Schemas["ChosenProfile"])
+        => Promise<AddOutcome>;
       /** Puts a removed follow back as it was — never a create (B-353). */
       restore: (follow: Follow) => Promise<ActOutcome>;
       all: () => Follow[];

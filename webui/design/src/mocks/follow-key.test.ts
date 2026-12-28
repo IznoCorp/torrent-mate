@@ -74,7 +74,7 @@ describe("the follow operations, by key", () => {
     expect(call("POST", `${unknown}/search`).status).toBe(404);
     expect(call("POST", `${unknown}/grab`).status).toBe(404);
     expect(call("PUT", `${unknown}/pause`, { paused: true }).status).toBe(404);
-    expect(call("PUT", `${unknown}/quality`, { profile: "1080p" }).status).toBe(404);
+    expect(call("PUT", `${unknown}/profile`, { floor: "1080p" }).status).toBe(404);
     expect(call("GET", `${unknown}/completeness`).status).toBe(404);
     expect(call("POST", `${unknown}/restore`).status).toBe(404);
   });

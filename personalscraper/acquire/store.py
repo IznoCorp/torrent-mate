@@ -58,7 +58,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -90,11 +90,14 @@ from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
 from personalscraper.acquire.desired import (
     SUBTITLES_ACCEPTED,
+    ProfileOverride,
     accepts_subtitles,
     quality_profile_from_json,
     quality_profile_to_json,
 )
 from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_OFF_PROFILE,
+    HOLD_REASONS,
     OPEN_WANTED_STATUSES,
     FollowCard,
     FollowedSeries,
@@ -111,6 +114,7 @@ from personalscraper.acquire.errors import (
     AcquireLockError,
     AcquireMigrationError,
 )
+from personalscraper.acquire.refusals import PROFILE_CAUSES, SearchRefusals
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
@@ -787,12 +791,23 @@ class _FollowSubStore:
         The row keeps its id, its wanted rows and its history. Used by ``follow add`` on a
         medium whose row is inactive, a one-off request or removed. The ask a removal kept
         (``left_ask_json``) goes: a standing row holds none. A removed row is followed from now
-        (``added_at``): what was filed under its first follow is not what this one asks.
+        (``added_at``): what was filed under its first follow is not what this one asks. What the ended ask
+        had set of its quality (its floor, the VOSTFR exception, the override) goes with it, as on the web.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
         """
         with _write_tx(self._conn):
+            row = self._conn.execute(
+                "SELECT quality_profile_json, removed_at FROM followed_series WHERE id = ?", (followed_id,)
+            ).fetchone()
+            if row is not None and row["removed_at"] is not None and row["quality_profile_json"] is not None:
+                ended = quality_profile_from_json(row["quality_profile_json"])
+                anew = replace(ended, min_resolution=None, required_audio=frozenset(), override=ProfileOverride())
+                self._conn.execute(
+                    "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
+                    (quality_profile_to_json(anew), followed_id),
+                )
             self._conn.execute(
                 "UPDATE followed_series SET active = 1, scope = 'follow', removed_at = NULL, left_ask_json = NULL, "
                 "added_at = CASE WHEN removed_at IS NULL THEN added_at ELSE ? END WHERE id = ?",
@@ -1014,10 +1029,8 @@ class _FollowSubStore:
         """Write whether this acquisition also takes a release in the original version subtitled in French.
 
         The exception is the ``required_audio`` of the follow's own quality profile, which the search, the
-        automatic grab and the release picker already read in place of the overlay's accepted audio. When it
-        changes, the last verdict of the follow's rows still waiting on a search is cleared with its clock: it
-        described the other filter, and the next pass searches them again. The releases kept for a person's
-        pick go with it, for the same reason. A row holding a release, taken or picked by hand, keeps its own.
+        automatic grab and the release picker already read in place of the overlay's accepted audio. What the
+        profile had refused is made due again by :meth:`search_refused_again`, the caller's to ask.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -1040,18 +1053,103 @@ class _FollowSubStore:
                 "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
                 (quality_profile_to_json(replace(before, required_audio=audio)), followed_id),
             )
+            return True
+
+    def set_profile_override(self, followed_id: int, override: ProfileOverride) -> bool:
+        """Write what this acquisition changes in the quality profile, for itself alone.
+
+        The profile's other keys (the floor in force, the VOSTFR exception) are kept.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            override: The whole override; the empty one goes back to the profile.
+
+        Returns:
+            Whether the acquisition's override changed.
+        """
+        with _write_tx(self._conn):
+            row = self._conn.execute(
+                "SELECT quality_profile_json FROM followed_series WHERE id = ?", (followed_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            before = quality_profile_from_json(row["quality_profile_json"])
+            if before.override == override:
+                return False
             self._conn.execute(
-                "DELETE FROM wanted_candidate WHERE wanted_id IN "
-                "(SELECT id FROM wanted WHERE followed_id = ? AND status = 'pending' AND grabbed_hash IS NULL)",
-                (followed_id,),
-            )
-            self._conn.execute(
-                "UPDATE wanted SET last_search_at = NULL, last_search_outcome = NULL, last_search_found = NULL, "
-                "last_search_refusals_json = NULL "
-                "WHERE followed_id = ? AND status = 'pending' AND grabbed_hash IS NULL",
-                (followed_id,),
+                "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
+                (quality_profile_to_json(replace(before, override=override)), followed_id),
             )
             return True
+
+    def refused_by_profile(self, followed_id: int, *, picks: Collection[int] = ()) -> list[int]:
+        """The requests the acquisition's profile stands in the way of: those a change of it searches again.
+
+        A waiting row holding no release whose last search was refused by a demand of the profile
+        (:data:`~personalscraper.acquire.refusals.PROFILE_CAUSES`), and, among *picks*, a row held because the profile
+        refused the release a person picked. A row held for another reason of a pick waits for the person, whatever the
+        profile; one refused for anything else (nothing on the trackers, a cost limit, a dead swarm) is not
+        lifted by the change; one with no verdict is due already.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            picks: The held rows whoever changes the profile may let go: those it picked a release for.
+
+        Returns:
+            Their rowids, oldest first.
+        """
+        rows = self._conn.execute(
+            "SELECT id, status, last_search_at, last_search_outcome, last_search_refusals_json, last_grab_reason "
+            "FROM wanted WHERE followed_id = ? AND status IN ('pending', 'available') AND grabbed_hash IS NULL "
+            "ORDER BY id",
+            (followed_id,),
+        ).fetchall()
+        refused: list[int] = []
+        for row in rows:
+            if row["last_grab_reason"] == CHOSEN_RELEASE_OFF_PROFILE and int(row["id"]) in picks:
+                refused.append(int(row["id"]))
+                continue
+            if row["status"] != "pending" or row["last_search_at"] is None or row["last_grab_reason"] in HOLD_REASONS:
+                continue
+            stored = SearchRefusals.from_json(row["last_search_refusals_json"])
+            # A verdict written before the refusals were stored names no cause: « all_filtered » is the profile's.
+            if (stored is None and row["last_search_outcome"] == "all_filtered") or (
+                stored is not None and not PROFILE_CAUSES.isdisjoint(stored.causes)
+            ):
+                refused.append(int(row["id"]))
+        return refused
+
+    def search_refused_again(
+        self, followed_id: int, wanted_id: int | None = None, *, picks: Collection[int] = ()
+    ) -> list[int]:
+        """Make the requests the acquisition's profile refused due again, once.
+
+        Each row of :meth:`refused_by_profile` loses its verdict, its clock and the releases kept beside it: they
+        answered another profile. One held for a pick the profile refused is held no more, and waits on a search.
+        Every other row keeps its clock. A row already cleared has nothing left to lose, so a second change asks
+        nothing more of it.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            wanted_id: The one row to look at; ``None`` for every row of the follow.
+            picks: The rows held for a pick it lets go (:meth:`refused_by_profile`).
+
+        Returns:
+            The rows due again.
+        """
+        with _write_tx(self._conn):
+            refused = [one for one in self.refused_by_profile(followed_id, picks=picks) if wanted_id in (None, one)]
+            for row_id in refused:
+                self._conn.execute("DELETE FROM wanted_candidate WHERE wanted_id = ?", (row_id,))
+                self._conn.execute(
+                    "UPDATE wanted SET status = 'pending', last_search_at = NULL, last_search_outcome = NULL, "
+                    "last_search_found = NULL, last_search_refusals_json = NULL, "
+                    "last_grab_at = CASE WHEN last_grab_reason = ? THEN NULL ELSE last_grab_at END, "
+                    "last_grab_reason = CASE WHEN last_grab_reason = ? THEN NULL ELSE last_grab_reason END "
+                    "WHERE id = ?",
+                    (CHOSEN_RELEASE_OFF_PROFILE, CHOSEN_RELEASE_OFF_PROFILE, row_id),
+                )
+            return refused
 
     def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
         """Stamp the moment the detect back-fill tried to heal a follow's original title or language.

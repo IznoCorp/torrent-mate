@@ -319,6 +319,7 @@ def test_other_audio_accepted_ends_the_pick_with_its_releases(store: ConcreteAcq
     world.search()
 
     assert store.follow.set_subtitles_accepted(world.fid, True)
+    assert store.follow.search_refused_again(world.fid) == [world.row().id]
 
     assert (world.kept(), takes_a_pick(world.row())) == ([], False)
 

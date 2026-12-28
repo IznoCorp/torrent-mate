@@ -26,11 +26,12 @@ from personalscraper.api.tracker._language import parse_language
 #: ``None`` for them (this is expected, not a miss).
 _TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
     "resolution": re.compile(r"\b(2160p|1080p|720p|480p|4k|uhd)\b", re.IGNORECASE),
-    "codec": re.compile(r"\b(x265|x264|h\.?265|h\.?264|hevc|av1|xvid|divx)\b", re.IGNORECASE),
+    # ``H 264``, ``H-265`` and ``AVC`` are written as often as ``H.264``: unread, a release said no codec at all.
+    "codec": re.compile(r"\b([xh][-. ]?26[45]|hevc|avc|av1|xvid|divx)\b", re.IGNORECASE),
     # A bare WEB is a source too (``1080p.WEB.H264``): last, so WEB-DL and WEBRip are read first, a
     # WEBRip with its separator too (``WEB.Rip`` read as a bare WEB scored as a WEB-DL).
     "source": re.compile(
-        r"\b(uhd[. ]bluray|bluray|brrip|web[-. ]?dl|web[-. ]?rip|hdtv|dvdrip|web)\b",
+        r"\b(uhd[-. ]blu[-. ]?ray|blu[-. ]?ray|bdrip|brrip|web[-. ]?dl|web[-. ]?rip|hdtv|dvdrip|web)\b",
         re.IGNORECASE,
     ),
     # ``DTS.HD.MA`` is DTS-HD: its dot was read as the end of a plain DTS (row 834). E-AC3 is written

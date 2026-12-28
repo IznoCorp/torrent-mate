@@ -22,7 +22,14 @@ import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
-from personalscraper.acquire.desired import QualityProfile, Resolution, quality_profile_to_json
+from personalscraper.acquire.desired import (
+    HeldCopy,
+    QualityProfile,
+    Resolution,
+    SourceCriteria,
+    quality_profile_to_json,
+    source_criteria_to_json,
+)
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     FollowedSeries,
@@ -727,7 +734,10 @@ def test_a_picked_release_the_grab_would_refuse_is_not_added(store: ConcreteAcqu
 
 @pytest.mark.parametrize("refused_by", ["resolution_floor", "another_identity"])
 def test_a_picked_release_the_item_itself_refuses_is_not_added(store: ConcreteAcquireStore, refused_by: str) -> None:
-    """The pick is held to this item's own profile and TMDB identity, not to the defaults: it is « gone »."""
+    """The pick is held to this item's own profile and TMDB identity, not to the defaults, and says which refused it.
+
+    Another film's release is « gone »; one still offered that the profile refuses is said off the profile.
+    """
     media_ref = _REF
     picked, other = _result(_BEST, seeders=40), _result(_SECOND, seeders=90)
     if refused_by == "resolution_floor":
@@ -744,8 +754,9 @@ def test_a_picked_release_the_item_itself_refuses_is_not_added(store: ConcreteAc
         store, client, [picked, other], release=_BEST, wanted_id=wanted_id, release_id=_handle_of(wanted_id, picked)
     )
 
-    assert (summary.grabbed, summary.release_gone, client.added) == (0, 1, [])
-    assert _last_grab(store, wanted_id)[0] == "chosen_release_gone"
+    off_profile = refused_by == "resolution_floor"
+    assert (summary.grabbed, summary.release_gone, client.added) == (0, 0 if off_profile else 1, [])
+    assert _last_grab(store, wanted_id)[0] == ("chosen_release_off_profile" if off_profile else "chosen_release_gone")
 
 
 def test_of_two_hashless_namesakes_the_size_picked_is_grabbed(store: ConcreteAcquireStore) -> None:
@@ -1475,3 +1486,15 @@ def test_a_torrent_the_listings_hide_is_still_held(store: ConcreteAcquireStore) 
 
     assert summary.grabbed == 1
     assert store.grab_costs.taken_since(0) == []
+
+
+def test_a_pick_no_better_than_the_copy_in_place_keeps_its_own_reason(store: ConcreteAcquireStore) -> None:
+    """The pass wrote « failed » over it: the card never said that the copy in place is as good."""
+    wanted_id = _available(store, 5, candidates=[_BEST])
+    held = HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=1, release=_BEST)
+    store.wanted.set_criteria(wanted_id, source_criteria_to_json(SourceCriteria(held_copy=held)))
+    picked = _result(_BEST, seeders=40)
+
+    _grab(store, _Client(), [picked], release=_BEST, wanted_id=wanted_id, release_id=_handle_of(wanted_id, picked))
+
+    assert _last_grab(store, wanted_id)[0] == "chosen_release_not_better"

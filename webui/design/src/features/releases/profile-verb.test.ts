@@ -7,12 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const world = vi.hoisted(() => ({
   verbs: new Map<string, (value: string, element?: HTMLElement) => void>(),
   opened: [] as string[],
+  adding: [] as unknown[],
 }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element?: HTMLElement) => void) => world.verbs.set(name, act),
 }));
 vi.mock("../../lib/shell-doors", () => ({
-  screens: { profile: (subject: string) => world.opened.push(subject), releases: vi.fn() },
+  screens: { profile: (subject: string, adding?: unknown) => { world.opened.push(subject); world.adding.push(adding); }, releases: vi.fn() },
   bridge: { back: vi.fn() }, panel: undefined, toast: undefined, redraw: vi.fn(),
 }));
 vi.mock("../../lib/queue", () => ({ queueActions: undefined, queueNow: () => ({ takeable: [] }) }));
@@ -25,12 +26,20 @@ const carrying = (dataset: Record<string, string>) => ({ dataset }) as unknown a
 
 beforeEach(() => {
   world.opened.length = 0;
+  world.adding.length = 0;
 });
 
 describe("« Ouvrir le profil de qualité »", () => {
   it("opens the profile at the follow's key the act carries", () => {
     world.verbs.get("profile")!("Dune", carrying({ followKey: "tmdb:438631" }));
     expect(world.opened).toEqual(["tmdb:438631"]);
+  });
+
+  it("says what is being added, for a medium not followed yet", () => {
+    world.verbs.get("profile")!("Dune", carrying({ followKey: "tmdb:438631", kind: "movie" }));
+    world.verbs.get("profile")!("Dune", carrying({ followKey: "tmdb:438631" }));
+    expect(world.opened).toEqual(["tmdb:438631", "tmdb:438631"]);
+    expect(world.adding).toEqual([{ title: "Dune", kind: "movie" }, undefined]);
   });
 
   it("opens the default profile at its own address", () => {
