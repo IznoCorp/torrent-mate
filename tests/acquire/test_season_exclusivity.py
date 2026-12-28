@@ -766,3 +766,75 @@ def test_the_search_conversion_announces_its_season_with_its_trigger(store: Conc
 
     enqueued = [c.args[0] for c in bus.emit.call_args_list if isinstance(c.args[0], WantedEnqueued)]
     assert [(e.kind, e.trigger) for e in enqueued] == [("season", "automatic")]
+
+
+# --- the split of a season, searched in the pass that splits it ---------------
+
+
+class _Holds:
+    """Ownership stub: the library holds the named episodes."""
+
+    def __init__(self, *episodes: int) -> None:
+        """Hold some episodes.
+
+        Args:
+            episodes: Their numbers, whatever the season.
+        """
+        self._episodes = episodes
+
+    def owns(
+        self,
+        media_ref: MediaRef,
+        *,
+        kind: Literal["movie", "episode"],
+        season: int | None = None,
+        episode: int | None = None,
+    ) -> bool:
+        """Say whether an episode is held.
+
+        Args:
+            media_ref: Ignored.
+            kind: Ignored.
+            season: Ignored.
+            episode: The episode's number.
+
+        Returns:
+            Whether it is one of those named.
+        """
+        return episode in self._episodes
+
+
+@pytest.mark.parametrize(("limit", "expected"), [(None, [1, 3, 4]), (2, [1, 3])])
+def test_a_season_split_by_the_search_is_searched_in_the_same_pass(
+    store: ConcreteAcquireStore, limit: int | None, expected: list[int]
+) -> None:
+    """« Chercher » on a season past its cutoff only split it: no tracker was asked, and held episodes were queued.
+
+    Args:
+        store: The acquire store.
+        limit: The most items the pass attempts.
+        expected: The episodes searched.
+    """
+    fid = _follow(store)
+    season = store.wanted.add(
+        WantedItem(
+            media_ref=_REF, kind="season", status="pending", enqueued_at=1, followed_id=fid, season=2, episode=None
+        )
+    )
+    store.aired.replace_for_followed(fid, [(2, n, f"E{n}", f"2020-01-0{n}") for n in (1, 2, 3, 4)], now=1)
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+    service = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=orchestrator,
+        event_bus=MagicMock(),
+        config=_service(store, orchestrator)._config,
+        ownership=_Holds(2),
+    )
+
+    summary = service.run_search(followed_id=fid, limit=limit)
+
+    searched = [(call.args[0].kind, call.args[0].episode) for call in orchestrator.search.call_args_list]
+    assert searched == [("episode", number) for number in expected]
+    assert (summary.abandoned, summary.waiting) == (1, len(expected))
+    assert store.wanted.get(season).status == "fallback_episodes"  # type: ignore[union-attr]

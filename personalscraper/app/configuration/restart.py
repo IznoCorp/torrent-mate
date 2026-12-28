@@ -4,7 +4,8 @@ Each long-running process records at its start (:func:`record_boot`) the digests
 :func:`boot_digests` gives; a file that differs since is one it has not loaded. The web and the
 supervisor read every file at boot, ``schedules.json5`` excepted: the scheduler reads it again
 when it changes. The cross-seed switches are read again too
-(:mod:`personalscraper.app.configuration.switches`): a change of them alone is not one to load.
+(:mod:`personalscraper.app.configuration.switches`), and what only a search or a grab reads is loaded
+by each of them: a change of those alone is not one to load.
 
 A restart asked takes the web and the supervisor of this environment, by the two PM2 names the
 process's own environment gives, and no other.

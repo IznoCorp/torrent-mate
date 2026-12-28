@@ -13,6 +13,10 @@ const UNKNOWN_FILE = "no configuration file carries that name";
 /** The contract's own shapes, as every module that names one reads them. */
 type Schemas = components["schemas"];
 
+/** The settings each search and grab reads for itself: saved, they are in force at the next pass. */
+const READ_BY_EACH_PASS: ReadonlySet<string> = new Set(["acquire.max_release_size_gb", "acquire.freeleech_only_trackers",
+  "tracker.max_total_results", "tracker.max_per_tracker", "tracker.timeout_per_tracker"]);
+
 // The master and the local override: no overlay, so no save writes them.
 const NOT_SAVED = new Set(["config", "local"]);
 
@@ -157,7 +161,8 @@ export function configurationRoutes(): MockRoute[] {
       // « COUPER AUSSI LES CROSS-SEEDS EN COURS » (round 9 Q5): the running pairs
       // stop in the SAME call the switch is written by, never a second one.
       if (request.query.get("stopRunningCrossSeeds") === "true") stopRunningCrossSeeds(edits);
-      held.restartRequired = true;
+      // OWED FOR WHAT A RUNNING PROCESS HOLDS: a search loads its own limits as it starts, as the server says it.
+      if (!Object.keys(edits).every((key) => READ_BY_EACH_PASS.has(key))) held.restartRequired = true;
       return { restartRequired: held.restartRequired, conflict: false, crossSeedsKeptSeeding: keptSeeding };
     }),
     // NOTHING RUNS IN THE PROTOTYPE'S QUEUE: the question then says so.

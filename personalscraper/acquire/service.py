@@ -97,6 +97,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.orchestrator import GrabOrchestrator
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.service")
 
@@ -272,6 +273,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         orchestrator: GrabOrchestrator,
         event_bus: EventBus,
         config: Config,
+        ownership: OwnershipChecker | None = None,
     ) -> None:
         """Initialise the service with injected narrow deps (NOT AppContext).
 
@@ -283,11 +285,14 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             config: Typed JSON5 configuration; the service reads
                 ``config.acquire.cadence`` to build the global cadence policy
                 (DESIGN §7) — the per-run cadence-gating + cutoff floor.
+            ownership: What the library holds, so a season split into its episodes leaves out the held ones;
+                ``None`` splits it into every aired one.
         """
         self._store = store
         self._orchestrator = orchestrator
         self._event_bus = event_bus
         self._config = config
+        self._ownership = ownership
         # F3 run-linkage: the grab-stage run_uid, set per-run at run() entry from the
         # command's CliRunRecorder (grab's ContextVar is a misaligned fresh uuid).
         self._grab_run_uid: str | None = None
@@ -715,6 +720,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 unverified += 1
             elif outcome_tag == "abandoned":
                 abandoned += 1
+                # Read by ``_each`` as the list grows: what the split queued is searched in this very pass. Left
+                # to the next one, a person's « Chercher » split the season and asked no tracker anything.
+                queue.extend(self._split_rows(item, queue, limit=limit))
             elif outcome_tag == "absorbed":
                 absorbed += 1
             else:  # "skipped"
@@ -737,6 +745,26 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             skipped=skipped,
             absorbed=absorbed,
         )
+
+    def _split_rows(self, season: WantedItem, queue: list[WantedItem], *, limit: int | None) -> list[WantedItem]:
+        """The episode rows a season just split into, that the pass does not hold yet.
+
+        Args:
+            season: The season row, closed by its split.
+            queue: The pass's rows, the ones done with included.
+            limit: The most items the pass attempts; the split season gives its own place back.
+
+        Returns:
+            The pending episode rows of that season, in the order of their numbers.
+        """
+        held = {row.id for row in queue}
+        rows = [
+            row
+            for row in self._store.wanted.list_for_followed(season.followed_id, kind="episode")
+            if row.season == season.season and row.status == "pending" and row.id not in held
+        ]
+        rows.sort(key=lambda row: row.episode or 0)
+        return rows if limit is None else rows[: max(0, limit + 1 - len(queue))]
 
     def _without_unreleased_films(
         self, head: list[WantedItem], today: date, *, lead_days: int

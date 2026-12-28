@@ -146,6 +146,24 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
   cancelClosureWatch = cancel;
 }
 
+/** How long a read that failed is left alone, in milliseconds. */
+const FAILED_READ_REST_MS = 60_000;
+
+/**
+ * Whether a read is still owed: unanswered, and not refused a moment ago.
+ *
+ * EVERY READ THAT LANDS DRAWS THE PANEL AGAIN, and each drawing asked once more for the one that had just
+ * failed: a follow taken away under its open panel was asked its completeness seventeen times in a minute.
+ *
+ * @param queryKey The read's key.
+ * @returns Whether to ask for it.
+ */
+function stillOwed(queryKey: readonly unknown[]): boolean {
+  const asked = sharedQueryClient?.getQueryState(queryKey);
+  if (asked?.data !== undefined) return false;
+  return asked?.status !== "error" || Date.now() - asked.errorUpdatedAt >= FAILED_READ_REST_MS;
+}
+
 /**
  * The seasons read of a medium, when its identity is known and the read is out.
  *
@@ -165,14 +183,15 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   // NEVER ASKED OF A FILM: its seasons address answers 404 `media.not_found`, so only a show is read.
   if (address.kind !== "movie") {
     const query = seasonsQuery(address.provider, address.id, address.kind);
-    if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
+    if (stillOwed(query.queryKey)) return query;
   }
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
   // UNDER THE FOLLOW'S OWN TITLE, where the facts and the season block read it.
-  if (follow !== undefined) {
+  // NOT OF A FOLLOW TAKEN AWAY since the panel was resolved: the target still carries it, the server answers 404.
+  if (follow !== undefined && followed.some((one) => followKeyOf(one) === followKeyOf(follow))) {
     const completeness = completenessQuery(follow.title, followKeyOf(follow));
-    if (sharedQueryClient.getQueryData(completeness.queryKey) === undefined) return completeness;
+    if (stillOwed(completeness.queryKey)) return completeness;
   }
   // AND THE SHEET, FOR A SERIES THOSE READS GAVE NO SEASON (row 786): its catalogue is what the media screen
   // says of the same series, so the panel reads the same source before it says what is known. Asked of the

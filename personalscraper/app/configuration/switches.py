@@ -29,12 +29,21 @@ log = get_logger("app.configuration.switches")
 #: The top-level keys holding a switch.
 _ENGINE_KEY: Final = "cross_seed"
 _TRACKER_KEY: Final = "tracker"
+_ACQUIRE_KEY: Final = "acquire"
+
+#: What only a search or a grab reads, each in a process of its own that loads the files as it starts:
+#: saved, it is in force at the next pass, and no long-running process holds an older one. The search
+#: cadence is not one: the next search's date is computed by the web.
+_READ_BY_EACH_PASS: Final = ("max_release_size_gb", "freeleech_only_trackers", "accepted_audio", "bandwidth")
+
+#: The tracker limits no long-running process reads.
+_TRACKER_LIMITS: Final = ("max_total_results", "max_per_tracker", "timeout_per_tracker")
 
 #: The switches of each tracker's own block.
 _PROVIDER_SWITCHES: Final = ("cross_seed", "accepts_uploads")
 
 #: The files a save writes those keys in: one of them may gain its first switch.
-_SWITCH_FILES: Final = frozenset({HOME_FILES[_ENGINE_KEY], HOME_FILES[_TRACKER_KEY]})
+_SWITCH_FILES: Final = frozenset({HOME_FILES[key] for key in (_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY)})
 
 
 def _files_digest(config_dir: Path) -> str:
@@ -119,16 +128,16 @@ class LiveEconomies:
 
 
 def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Return a file's content without its switches.
+    """Return a file's content without its switches, nor what each search and grab reads for itself.
 
     Args:
         stem: The file's name, without extension.
         values: What it holds.
 
     Returns:
-        The content less the switches; ``None`` for a file no switch lives in.
+        The content less those; ``None`` for a file none of them lives in.
     """
-    if stem not in _SWITCH_FILES and _ENGINE_KEY not in values and _TRACKER_KEY not in values:
+    if stem not in _SWITCH_FILES and not {_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY} & values.keys():
         return None
     held = dict(values)
     engine = held.pop(_ENGINE_KEY, None)
@@ -137,7 +146,14 @@ def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | N
     # A section holding the switch alone is the same as no section.
     if engine not in (None, {}):
         held[_ENGINE_KEY] = engine
+    acquire = held.pop(_ACQUIRE_KEY, None)
+    if isinstance(acquire, dict):
+        acquire = {key: value for key, value in acquire.items() if key not in _READ_BY_EACH_PASS}
+    if acquire not in (None, {}):
+        held[_ACQUIRE_KEY] = acquire
     tracker = held.get(_TRACKER_KEY)
+    if isinstance(tracker, dict):
+        tracker = held[_TRACKER_KEY] = {key: value for key, value in tracker.items() if key not in _TRACKER_LIMITS}
     if isinstance(tracker, dict) and isinstance(tracker.get("providers"), dict):
         providers = {
             name: {key: value for key, value in provider.items() if key not in _PROVIDER_SWITCHES}

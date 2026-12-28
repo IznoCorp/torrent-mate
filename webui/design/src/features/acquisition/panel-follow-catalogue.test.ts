@@ -145,6 +145,45 @@ describe("the follow panel of that series", () => {
     expect(held.read).toHaveBeenCalledTimes(1);
   });
 
+  describe("whose follow is taken away while the panel is open", () => {
+    const COMPLETENESS = completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey;
+    const asks = () => vi.mocked(held.read).mock.calls.filter(([path]) => path.endsWith("/completeness")).length;
+    /** What any other read of the screen does to the cache, several times a minute. */
+    const others = async (client: QueryClient) => {
+      for (let turn = 0; turn < 5; turn += 1) {
+        client.setQueryData(["/api/v1/other"], turn);
+        await new Promise((resume) => setTimeout(resume, 0));
+      }
+    };
+
+    beforeEach(() => {
+      held.read = vi.fn(async (path: string) => {
+        if (path.endsWith("/completeness")) throw new Error("404");
+        return SHEET;
+      });
+      (held.client as QueryClient).removeQueries({ queryKey: COMPLETENESS });
+    });
+
+    it("asks nothing more of it", async () => {
+      const client = held.client as QueryClient;
+      const descriptor = producerFor("follow")?.(`tvdb:${TVDB}`, cacheOf(client));
+      held.shown = { address: descriptor?.address };
+      await vi.waitFor(() => expect(asks()).toBe(1));
+      client.setQueryData(followsQuery().queryKey, []);
+      await others(client);
+      expect(asks()).toBe(1);
+    });
+
+    it("does not ask again, at each drawing, a read that has just failed", async () => {
+      const client = held.client as QueryClient;
+      words(client);
+      await vi.waitFor(() => expect(client.getQueryState(COMPLETENESS)?.status).toBe("error"));
+      await others(client);
+      words(client);
+      expect(asks()).toBe(1);
+    });
+  });
+
   it("asks for no sheet of a series whose seasons are listed", () => {
     const client = held.client as QueryClient;
     client.setQueryData(completenessQuery(SERIES, `tvdb:${TVDB}`).queryKey, { seasons: [{ season: 1, total: 8, owned: 3 }] });
