@@ -4614,7 +4614,7 @@
       "requestDrop": {
         "act": "Abandonner la demande",
         "bodyAfterLeft": " sera abandonnée : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent restera dans qBittorrent et continuera de partager ; rien ne sera supprimé. Pour le reprendre, redemandez-le depuis sa fiche.",
-        "doneLeft": "Demande de « {{title}} » abandonnée : son torrent reste en partage, rien n'est supprimé.",
+        "doneLeft": "Demande de « {{title}} » abandonnée : rien n'est supprimé, son torrent n'est pas touché.",
         "heading": "Abandonner la demande de « {{title}} » ?",
         "bodyBefore": "La demande de {{title}}",
         "bodyAfter": " sera abandonnée : rien n'a été téléchargé et rien ne sera supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",
@@ -5320,7 +5320,8 @@
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
-      "still_arriving": "Son téléchargement est encore attendu, ou qBittorrent ne répond pas : rien n'a changé.",
+      "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
+      "still_arriving": "Son téléchargement est encore attendu : rien n'a changé.",
       "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
       "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
     },

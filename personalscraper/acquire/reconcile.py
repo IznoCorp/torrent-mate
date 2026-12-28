@@ -102,7 +102,7 @@ log = get_logger("acquire.reconcile")
 #: One reading lacking a torrent is no removal (a client restarting answers before its torrents are loaded):
 #: the row is acted on only when a later reading, the confirmation delay past the first, lacks it too — the
 #: obligation sweep's own rule and delay (row 705, the port of production's hotfix ad01bfab7).
-_ABSENT_SINCE = "absent_since:"
+ABSENT_SINCE = "absent_since:"
 
 # D8 — DownloadProgressed fires on these crossings only, highest-first so a
 # single pass emits at most ONE Progressed (a 0 → 0.60 jump emits 50, never
@@ -789,7 +789,7 @@ def reconcile_wanted(
     absent_since: dict[str, float] | None = None
     if client_hashes is not None:
         try:
-            absent_since = store.watch.get_marks(_ABSENT_SINCE)
+            absent_since = store.watch.get_marks(ABSENT_SINCE)
         except Exception as exc:  # noqa: BLE001 — an unreadable mark is no second reading: act on nothing
             log.warning("acquire.reconcile.absence_marks_unreadable", error=str(exc))
     still_absent: dict[str, float] = {}
@@ -1024,7 +1024,7 @@ def reconcile_wanted(
 
     if absent_since is not None:
         try:
-            store.watch.set_marks(_ABSENT_SINCE, still_absent, delete=set(absent_since) - set(still_absent))
+            store.watch.set_marks(ABSENT_SINCE, still_absent, delete=set(absent_since) - set(still_absent))
         except Exception as exc:  # noqa: BLE001 — a mark not written only delays a later confirmation
             log.warning("acquire.reconcile.absence_marks_unwritable", error=str(exc))
 

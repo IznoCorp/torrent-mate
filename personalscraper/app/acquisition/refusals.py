@@ -19,6 +19,7 @@ from personalscraper.app.errors import (
 __all__ = [
     "refuse_already_asked",
     "refuse_ambiguous",
+    "refuse_client_silent",
     "refuse_film_only",
     "refuse_not_found",
     "refuse_show_only",
@@ -206,8 +207,24 @@ def refuse_not_released(key: AcquisitionKey) -> AppConflict:
     )
 
 
+def refuse_client_silent(key: AcquisitionKey) -> AppUnavailable:
+    """An end asked of a removed follow while the torrent client says nothing of its download.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``503 acquisition.client_silent`` refusal.
+    """
+    return AppUnavailable(
+        "The torrent client did not answer.",
+        code=RefusalCode.ACQUISITION_CLIENT_SILENT,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
 def refuse_still_arriving(key: AcquisitionKey) -> AppConflict:
-    """An end asked of a removed follow whose download is still awaited, or that the client does not say.
+    """An end asked of a removed follow whose download is still awaited.
 
     Args:
         key: The key asked.

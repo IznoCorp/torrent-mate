@@ -36,6 +36,7 @@ __all__ = [
     "Requester",
     "RightCheck",
     "Scope",
+    "TorrentsReading",
     "Via",
 ]
 
@@ -50,6 +51,23 @@ _KEY_SEPARATOR: Final = ":"
 
 #: The field a malformed wire key is refused on.
 _KEY_FIELD: Final = "followedId"
+
+
+@dataclass(frozen=True, slots=True)
+class TorrentsReading:
+    """What one reading of the torrent client says of the torrents some asks hold, by lowercase hash.
+
+    Attributes:
+        answered: Whether the client answered; ``False`` says nothing of any torrent.
+        never_taken: Those complete that the arrival watch will never take.
+        absent: Those the client does not hold.
+        gone: Of the absent, those no journey files: nothing will ever come of them.
+    """
+
+    answered: bool = True
+    never_taken: frozenset[str] = frozenset()
+    absent: frozenset[str] = frozenset()
+    gone: frozenset[str] = frozenset()
 
 
 class QualityFloor(IntEnum):

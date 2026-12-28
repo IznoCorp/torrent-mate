@@ -27,6 +27,8 @@ from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.acquire.desired import quality_profile_from_json
 from personalscraper.acquire.domain import FollowRequester, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
+from personalscraper.acquire.reconcile import ABSENT_SINCE
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
@@ -44,7 +46,7 @@ from personalscraper.app.acquisition.follows import (
     account_rights,
 )
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
-from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppRefusal, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -1618,7 +1620,7 @@ class TestAnAskWhoseFollowIsAlreadyGone:
         assert heard == []
 
     def test_a_download_still_awaited_is_left_and_the_act_says_so(self, world: FollowWorld) -> None:
-        """A right download is still filed; a client that does not answer reads the same: refused, never « done »."""
+        """A right download is still filed: refused, never « done »."""
         _row, ask = self._left(world)
         world.never_taken = set()
 
@@ -1627,6 +1629,91 @@ class TestAnAskWhoseFollowIsAlreadyGone:
 
         assert refusal.value.code is RefusalCode.ACQUISITION_STILL_ARRIVING
         assert world.status(ask) == "grabbed"
+
+    def test_a_client_that_does_not_answer_is_said_as_such(self, world: FollowWorld) -> None:
+        """Whether its download is awaited is not known: nothing moves, and the refusal says that, not the other."""
+        _row, ask = self._left(world)
+        world.client_silent = True
+
+        with pytest.raises(AppUnavailable) as refusal:
+            world.follows.remove(actor(ALICE), SHOW)
+
+        assert refusal.value.code is RefusalCode.ACQUISITION_CLIENT_SILENT
+        assert world.status(ask) == "grabbed"
+        assert world.follows.end_left_asks() == 0
+        assert world.status(ask) == "grabbed"
+
+    def test_the_act_ends_the_ask_of_a_torrent_the_client_no_longer_holds(self, world: FollowWorld) -> None:
+        """Its torrent removed once its seeding was met: nothing is « still awaited »."""
+        _row, ask = self._left(world)
+        world.never_taken, world.gone = set(), {"k" * 40}
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert world.status(ask) == "abandoned"
+
+    @pytest.mark.parametrize("why", ["just grabbed", "carried by a journey"])
+    def test_a_torrent_the_client_does_not_hold_yet_is_still_awaited(self, world: FollowWorld, why: str) -> None:
+        """A torrent just added may not be listed yet, and one a journey files needs its torrent no more."""
+        _row, ask = self._left(world)
+        world.never_taken, world.gone = set(), {"k" * 40}
+        if why == "just grabbed":
+            world.store.provenance.upsert_grab(
+                "k" * 40, followed_id=None, media_ref=SHOW.ref(), kind="season", grabbed_at=NOW - 60
+            )
+        else:
+            world.carried = {"k" * 40}
+
+        with pytest.raises(AppConflict) as refusal:
+            world.follows.remove(actor(ALICE), SHOW)
+
+        assert refusal.value.code is RefusalCode.ACQUISITION_STILL_ARRIVING
+        assert world.status(ask) == "grabbed"
+
+    def test_the_watch_ends_the_ask_once_the_absence_is_confirmed(self, world: FollowWorld) -> None:
+        """One reading lacking a torrent is no removal (row 705): the second, the delay later, is."""
+        _row, ask = self._left(world)
+        world.never_taken, world.gone = set(), {"k" * 40}
+
+        assert world.follows.end_left_asks() == 0
+        assert world.store.watch.get_marks(ABSENT_SINCE) == {"k" * 40: NOW}
+        world.clock = NOW + DEFAULT_CONFIRM_ABSENT_AFTER_S - 1
+        assert world.follows.end_left_asks() == 0
+        assert world.status(ask) == "grabbed"
+        world.clock = NOW + DEFAULT_CONFIRM_ABSENT_AFTER_S
+        assert world.follows.end_left_asks() == 1
+
+        assert world.status(ask) == "abandoned"
+        assert world.store.watch.get_marks(ABSENT_SINCE) == {}, "a later grab of the torrent starts its own count"
+
+    def test_a_torrent_seen_again_starts_the_count_over(self, world: FollowWorld) -> None:
+        """A client restarting answers before its torrents are loaded; one that does not answer says nothing."""
+        _row, ask = self._left(world)
+        world.never_taken, world.gone = set(), {"k" * 40}
+        world.follows.end_left_asks()
+        world.clock = NOW + 60
+        world.client_silent = True
+        world.follows.end_left_asks()
+        assert world.store.watch.get_marks(ABSENT_SINCE) == {"k" * 40: NOW}
+        world.client_silent, world.gone = False, set()
+        world.follows.end_left_asks()
+        assert world.store.watch.get_marks(ABSENT_SINCE) == {}
+        world.gone = {"k" * 40}
+        world.clock = NOW + DEFAULT_CONFIRM_ABSENT_AFTER_S
+
+        assert world.follows.end_left_asks() == 0
+        assert world.status(ask) == "grabbed"
+
+    def test_a_journey_filing_an_absent_torrent_keeps_the_ask_and_its_mark(self, world: FollowWorld) -> None:
+        """The reconciliation counts on that mark to end the journey of a torrent gone: it is never reset here."""
+        _row, ask = self._left(world)
+        world.never_taken, world.gone, world.carried = set(), {"k" * 40}, {"k" * 40}
+        world.store.watch.set_marks(ABSENT_SINCE, {"k" * 40: NOW - 10_000})
+
+        assert world.follows.end_left_asks() == 0
+
+        assert world.status(ask) == "grabbed"
+        assert world.store.watch.get_marks(ABSENT_SINCE) == {"k" * 40: NOW - 10_000}
 
     def test_another_account_is_told_nothing_of_it(self, world: FollowWorld) -> None:
         """Rights as they were: whoever does not hold the ask reads « not found », and nothing moves."""

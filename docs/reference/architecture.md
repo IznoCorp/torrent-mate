@@ -464,7 +464,10 @@ client.
 whose complete download the arrival watch will never take; one on its way is left, so that a right download is still
 filed. If that one ends kept for seeding only, `FollowService.end_left_asks`, called by the supervisor at each watch
 cycle, closes it; `deleteFollow` sent again by whoever held the follow does the same at once
-(`acquisition.still_arriving` while the download is awaited). Both publish `WantedAbandoned('follow_removed')`, and
+(`acquisition.still_arriving` while the download is awaited, `acquisition.client_silent` when the client does not
+answer). A torrent the client no longer holds, and that no journey files, is awaited by nobody: the watch cycle closes
+its ask once the absence is confirmed, on the reconciliation's own marks and delay, and the act does so at once for a
+grab older than that delay. Both publish `WantedAbandoned('follow_removed')`, and
 neither touches the torrent nor its seeding obligation.
 
 **Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
