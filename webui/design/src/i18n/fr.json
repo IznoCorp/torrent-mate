@@ -4473,6 +4473,7 @@
         "unreadable": " Son contenu n'a pas pu être lu en entier.",
         "refused": "La mise en quarantaine a été refusée : le dossier n'a pas bougé.",
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
+        "noFolder": "« {{title}} » n'a pas de dossier dans la zone de tri : il n'y a rien à mettre en quarantaine.",
         "unconfirmed": "Le réseau n'a pas répondu : la mise en quarantaine de « {{title}} » n'est pas confirmée.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
@@ -4568,6 +4569,7 @@
       "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."
     },
     "journey": {
+      "requeueAsked": "Remis en file — le passage reprend où il s'est arrêté.",
       "requeueQueued": "Remise en file demandée — en file, pipeline en cours.",
       "requeueHeld": "Remise en file demandée — en attente du réseau.",
       "requeueRefused": "La remise en file n'a pas abouti.",

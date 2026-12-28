@@ -116,7 +116,8 @@ export function TodoTab(): ReactElement {
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.
-        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
+        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse.
+        ...(card.mediaId == null ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.

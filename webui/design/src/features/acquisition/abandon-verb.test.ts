@@ -173,10 +173,10 @@ describe("abandoning a tunnel error", () => {
     expect(addressed).toEqual(["POST /api/v1/staging/media/bbbbbbbbbbbbbbbb/discard"]);
   });
 
-  it("sends nothing and says it failed for a card that served no staged medium", async () => {
+  it("sends nothing and says there is no folder, never that the network failed, for a card that served no staged medium", async () => {
     await confirm("Lucky", "");
     expect(addressed).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.noFolder", { title: "Lucky" })]);
     expect(invalidated).toEqual([]);
   });
 
@@ -234,11 +234,11 @@ describe("abandoning a tunnel error", () => {
     expect(said).toEqual([i18next.t("refusals.media.not_found")]);
   });
 
-  it("sends nothing and says it failed for an act no card drew", async () => {
+  it("sends nothing and says there is no folder for an act no card drew", async () => {
     tap("Lucky");
     opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
     await new Promise((settle) => setTimeout(settle, 20));
     expect(addressed).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.noFolder", { title: "Lucky" })]);
   });
 });

@@ -255,7 +255,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // the same title reads.
     facts.plexNotFound && idOffered(facts.journeyId) && facts.closure === null
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title, ...onJourney(facts) } }
-      : facts.tunnelError && facts.closure === null
+      // NOR IS IT OFFERED WITHOUT ONE FOLDER TO SET ASIDE: none, or several, which their own cards each offer.
+      : facts.tunnelError && facts.errorMedium !== null && facts.closure === null
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
     // The second foot « Mis de côté » offers.
