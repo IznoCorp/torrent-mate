@@ -184,6 +184,11 @@
   },
   "short": {
     "step": {
+      "verify": {
+        "blocked": {
+          "unknown": "points not met, {{checksSaid}}"
+        }
+      },
       "sort": {
         "parked_left": {
           "unknown": "a copy the sort set aside is still there"
