@@ -59,7 +59,7 @@ modules. The catalogue sits below the application layer and imports nothing from
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
 
-`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 81 classes it registered only when
+`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 82 classes it registered only when
 `personalscraper.verify.run` was loaded. It is in the list now, and `tests/event_bus/test_verify_item_done_catalog.py`
 proves it resolves without the verify step loaded.
 
