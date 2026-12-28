@@ -309,6 +309,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       // that it is not known and to look again, and everything there is to look at is read again.
       toast?.show({ message: deletionFailureWords(refusal, "verbs.library.deleteRefused") });
       void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/index"] });
       if (!isDeletionRefused(refusal)) {
         void queryClient.invalidateQueries({ queryKey: ["/api/v1/media"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/membership"] });

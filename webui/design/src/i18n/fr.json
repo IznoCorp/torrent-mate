@@ -5271,13 +5271,13 @@
     "pushOffer": {
       "region": "Proposition d'activer les notifications",
       "title": "Recevoir les notifications sur cet appareil ?",
-      "text": "Un film rangé, une décision à prendre, un problème : TorrentMate vous prévient ici, même fermé. Les types se choisissent dans Profil.",
+      "text": "Un film rangé, une décision à prendre, un problème : TorrentMate vous prévient ici, même fermé. Les types se choisissent dans Profil.",
       "yes": "Activer",
       "no": "Non merci",
       "again": "Réessayer",
       "granted": "Notifications activées sur cet appareil. Les types se choisissent dans Profil.",
-      "denied": "Le navigateur a refusé les notifications : elles se rétablissent dans les réglages de l'application sur cet appareil.",
-      "unanswered": "Rien n'est activé : la demande a été fermée sans réponse. Profil permet de la refaire.",
+      "denied": "Le navigateur a refusé les notifications : elles se rétablissent dans les réglages de l'application sur cet appareil.",
+      "unanswered": "Rien n'est activé : la demande a été fermée sans réponse. Profil permet de la refaire.",
       "declined": "D'accord, rien n'est activé. Vous pourrez le faire dans Profil."
     }
   },

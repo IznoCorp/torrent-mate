@@ -14,7 +14,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import { NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
-import type { RowInView } from "../../ui/row-in-view";
+import type { Drawn, RowInView } from "../../ui/row-in-view";
 import { LONG_LIST_ROWS } from "../../ui/scroll-index";
 import { listingParameters, listingQueryKey, readListingPage, type LibraryQuestion } from "./queries";
 import { INDEXED_SORTS } from "./sorting";
@@ -82,16 +82,15 @@ export function useLibraryIndex(question: LibraryQuestion, matching: number | un
 }
 
 /**
- * The pages holding some rows of a list, those held from the top left out.
+ * The pages holding the rows drawn, those held from the top left out.
  *
- * @param first The first row wanted.
+ * @param drawn The first row drawn, and the rank after the last: a wide screen draws many more than a phone.
  * @param held How many rows are held from the top.
  * @param total How many rows the list has.
- * @returns The pages, in order: a screen of rows after the first, and the lines drawn before it.
+ * @returns The pages, in order.
  */
-export function farPages(first: number, held: number, total: number): number[] {
-  const from = Math.max(held, first - ROWS_PER_PAGE / 2);
-  const to = Math.min(total, first + ROWS_PER_PAGE * 1.5);
+export function farPages([first, end]: Drawn, held: number, total: number): number[] {
+  const [from, to] = [Math.max(held, first), Math.min(total, end)];
   if (to <= from) return [];
   const pages: number[] = [];
   for (let page = Math.floor(from / ROWS_PER_PAGE); page * ROWS_PER_PAGE < to; page += 1) pages.push(page);
@@ -103,7 +102,7 @@ export function farPages(first: number, held: number, total: number): number[] {
  *
  * @param question The listing's question, its category asked of the server.
  * @param reached Whether the list is drawn at its whole length.
- * @param inView The first row on screen.
+ * @param inView The rows on screen, as the list says them.
  * @param held How many rows are held from the top.
  * @param total How many rows the list has.
  * @returns The row at a rank, or undefined while it is read; whether a page on screen failed; its retry.
@@ -113,13 +112,13 @@ export function useFarRows(question: LibraryQuestion, reached: boolean, inView: 
   failed: boolean;
   retry: () => void;
 } {
-  const [first, setFirst] = useState(() => inView.read());
+  const [drawn, setDrawn] = useState<Drawn>(() => inView.drawn());
   useEffect(() => {
     if (!reached) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = (): void => {
       clearTimeout(timer);
-      timer = setTimeout(() => setFirst(inView.read()), SETTLED_MILLISECONDS);
+      timer = setTimeout(() => setDrawn(inView.drawn()), SETTLED_MILLISECONDS);
     };
     settle();
     const leave = inView.follow(settle);
@@ -128,7 +127,7 @@ export function useFarRows(question: LibraryQuestion, reached: boolean, inView: 
       leave();
     };
   }, [reached, inView]);
-  const pages = reached ? farPages(first, held, total) : [];
+  const pages = reached ? farPages(drawn, held, total) : [];
   const reads = useQueries({
     queries: pages.map((page) => ({
       // UNDER THE LISTING'S OWN KEY, in the shape its infinite read has: what refreshes the listing,

@@ -29,8 +29,7 @@ import { UnidentifiedFolders } from "./unidentified-folders";
  * @returns Its markup.
  */
 function rowPlaceholder(grid: boolean): string {
-  const { rowHeight } = grid ? LIBRARY_WINDOW.gallery : LIBRARY_WINDOW.list;
-  return `<div class="${skeleton({ shape: "line" })}" style="height:${rowHeight}px" data-skeleton="" aria-hidden="true"></div>`;
+  return `<div class="${skeleton({ shape: grid ? "awaitedTile" : "awaitedCard" })}" data-skeleton="" aria-hidden="true"></div>`;
 }
 
 // The list, its footer, and the sentinel that loads the next page. The FOOTER
@@ -241,6 +240,7 @@ export function LibraryList(): ReactElement {
           inView={inView}
           jump={jump}
           drawKey={drawKey}
+          question={JSON.stringify(question)}
           count={count}
           {...(grid ? LIBRARY_WINDOW.gallery : LIBRARY_WINDOW.list)}
           scrollElement={() => document.querySelector("#port")}

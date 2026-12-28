@@ -186,6 +186,9 @@ export const skeleton = cva(
         tile: "tile aspect-[2/3] rounded-2",
         row: "row h-[62px] rounded-3",
         line: "rounded-2",
+        // A row of a windowed list still being read: as high as the row that comes, so the list's length holds.
+        awaitedCard: "h-[126px] rounded-3",
+        awaitedTile: "h-[203px] rounded-2",
       },
     },
     defaultVariants: { shape: "line" },

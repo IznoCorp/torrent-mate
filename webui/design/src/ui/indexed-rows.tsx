@@ -6,7 +6,11 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import type { ScrollMarks } from "../lib/scroll-marks";
 import { useRowInView } from "./row-in-view";
+import { stickyHead } from "./sticky-head";
 import { isIndexed, ScrollIndexed } from "./scroll-index";
+
+/** What is left between the lens bar and the row gone to. */
+const BREATH_PIXELS = 8;
 
 /**
  * The rank of the first row whose end is below a line, the rows standing one under the other.
@@ -55,7 +59,7 @@ export function IndexedRows({ index, total, head = 0, children }: {
     let frame = 0;
     const look = (): void => {
       frame = 0;
-      const top = port.getBoundingClientRect().top + 1;
+      const top = port.getBoundingClientRect().top + stickyHead(port) + 1;
       inView.say(firstBelow(total, (rank) => rowAt(rank)?.getBoundingClientRect().bottom ?? Infinity, top));
     };
     const moved = (): void => {
@@ -69,9 +73,17 @@ export function IndexedRows({ index, total, head = 0, children }: {
     };
   }, [drawn, total, head, inView]);
 
+  /** Takes the reader to a row: under the lens bar, with a breath above it. */
+  function goTo(row: number): void {
+    const port = box.current?.closest<HTMLElement>('[data-part="viewport"]');
+    const top = rowAt(row)?.getBoundingClientRect().top;
+    if (!port || top === undefined) return;
+    port.scrollTop += top - port.getBoundingClientRect().top - stickyHead(port) - BREATH_PIXELS;
+  }
+
   return (
     <div ref={box}>
-      <ScrollIndexed index={index} total={total} inView={inView} onGo={(row) => rowAt(row)?.scrollIntoView({ block: "start" })}>
+      <ScrollIndexed index={index} total={total} inView={inView} onGo={goTo}>
         {children}
       </ScrollIndexed>
     </div>

@@ -82,5 +82,5 @@ export function atRest(state: Record<string, unknown>, page: Document = document
   const gate = page.getElementById("login");
   if (gate && !gate.hidden) return false;
   if (page.querySelector('[data-part="screen"][data-open]')) return false;
-  return !page.activeElement?.matches("input, textarea, select, [contenteditable]");
+  return !page.activeElement?.matches("input:not([type=checkbox], [type=radio], [type=range]), textarea, select, [contenteditable]");
 }
