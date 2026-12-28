@@ -10,15 +10,16 @@ from __future__ import annotations
 from typing import Final
 
 from personalscraper.app.tunnels.blocks import step_reason_kept
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import BlockDetails, Rung, Tunnel, TunnelState
 
 __all__ = [
-    "DETAIL_TYPED_YEAR",
     "FIRST_FILM_YEAR",
     "MISSING_YEAR",
     "PARAM_MISSING",
     "awaits_year",
+    "last_year_typed",
     "typed_year",
+    "year_details",
 ]
 
 #: The year of the oldest film kept: none is older.
@@ -30,6 +31,9 @@ MISSING_YEAR: Final = "year"
 
 #: The detail a year typed is kept under, in the block it lifts.
 DETAIL_TYPED_YEAR: Final = "typed_year"
+
+#: The detail naming the medium the year was typed for: another identity is another film.
+DETAIL_TYPED_FOR: Final = "typed_for"
 
 
 def awaits_year(tunnel: Tunnel) -> bool:
@@ -48,16 +52,45 @@ def awaits_year(tunnel: Tunnel) -> bool:
 
 
 def typed_year(tunnel: Tunnel) -> int | None:
-    """The last year typed for a tunnel's film.
+    """The year typed for the film a tunnel carries now.
+
+    A YEAR ANSWERS FOR ONE IDENTITY: corrected into another film, the tunnel forgets it, or an undated film would
+    silently be dated by the one it was taken for.
 
     Args:
         tunnel: The tunnel.
 
     Returns:
-        The year, read off the blocks lifted; ``None`` when none was typed.
+        The year, read off the blocks lifted; ``None`` when none was typed for this film.
     """
     for block in reversed(tunnel.blocks):
         year = block.details.get(DETAIL_TYPED_YEAR)
-        if isinstance(year, int):
+        if isinstance(year, int) and block.details.get(DETAIL_TYPED_FOR) == tunnel.media_key:
             return year
     return None
+
+
+def last_year_typed(tunnel: Tunnel) -> int | None:
+    """The last year typed on a tunnel, whatever film it was typed for: the one its folder's name may carry.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The year; ``None`` when none was typed.
+    """
+    typed = (block.details.get(DETAIL_TYPED_YEAR) for block in reversed(tunnel.blocks))
+    return next((year for year in typed if isinstance(year, int)), None)
+
+
+def year_details(tunnel: Tunnel, year: int) -> BlockDetails:
+    """What the block a typed year lifts keeps of it: the year, and the film it was typed for.
+
+    Args:
+        tunnel: The tunnel.
+        year: The year typed.
+
+    Returns:
+        The details to add to the block's own.
+    """
+    return {DETAIL_TYPED_YEAR: year, DETAIL_TYPED_FOR: tunnel.media_key}

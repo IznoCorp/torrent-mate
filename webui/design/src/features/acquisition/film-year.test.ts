@@ -14,6 +14,7 @@ const world = vi.hoisted(() => ({
   typed: "",
   rights: true,
   refusal: null as unknown,
+  held: false,
 }));
 
 vi.mock("../../lib/shell-doors", () => ({
@@ -34,14 +35,15 @@ vi.mock("../../lib/account", async (original) => ({
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (subject: string, element?: HTMLElement) => Promise<void>) => world.verbs.set(name, run),
 }));
-vi.mock("../../lib/query-client", async (original) => ({
-  ...(await original<typeof import("../../lib/query-client")>()),
-  send: async (method: string, address: string, body: unknown) => {
+vi.mock("../../lib/query-client", async (original) => {
+  const real = await original<typeof import("../../lib/query-client")>();
+  return { ...real, send: async (method: string, address: string, body: unknown) => {
     world.sent.push([method, address, body]);
+    if (world.held) return real.HELD;
     if (world.refusal !== null) throw world.refusal;
     return { queued: false, runUid: "run-1" };
-  },
-}));
+  } };
+});
 vi.mock("./journey-reblock", () => ({ watchForReblock: () => undefined }));
 
 const { producerFor } = await import("../../ui/panel/contract");
@@ -90,6 +92,7 @@ beforeEach(async () => {
   world.sent.length = 0;
   world.rights = true;
   world.refusal = null;
+  world.held = false;
   await i18next.changeLanguage("fr");
   installJourneyVerbs({ refetchQueries: async () => undefined } as never);
 });
@@ -124,6 +127,12 @@ describe("the year typed", () => {
     await sendTyped(typed);
     expect(world.sent).toEqual([]);
     expect(world.toasts).toEqual([i18next.t("verbs.journey.yearInvalid", { first: 1888, last: lastFilmYear() })]);
+  });
+
+  it("is said asked, never kept, while nothing reached the server", async () => {
+    world.held = true;
+    await sendTyped("2019");
+    expect(world.toasts).toEqual(["Enregistrement de l'année demandé — en attente du réseau."]); // french-ok: the catalogue's own words
   });
 
   it("says why the server refused it", async () => {

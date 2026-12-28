@@ -39,6 +39,15 @@ describe("the short form of a reason", () => {
       .toBe(`${NAME} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.`); // french-ok: the words of the catalogue
   });
 
+  it("says what else a film without its year lacks, and promises nothing the year alone would not do", () => {
+    const checks = ["nfo_valid", "dir_naming", "poster_present"];
+    const reason = { code: "step.verify.blocked" as const, params: { name: NAME, checks, missing: "year" } };
+    const poster = i18next.t("checks.poster_present");
+    expect(shortReasonInWords(reason)?.replace(/\u00a0/g, " ")).toBe(`l'année du film est inconnue ; autres points non remplis : ${poster}`); // french-ok: the words of the catalogue
+    expect(reasonInWords(reason).replace(/\u00a0/g, " "))
+      .toBe(`${NAME} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : ${poster}.`); // french-ok: the words of the catalogue
+  });
+
   it("names the checks a verification refused for", () => {
     const said = shortReasonInWords({ code: "step.verify.blocked", params: { name: NAME, checks: ["nfo_valid"] } });
     expect(said).toBe("points non remplis, fiche complète (titre, et année pour un film)"); // french-ok: the words of the catalogue

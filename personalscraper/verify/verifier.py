@@ -6,6 +6,7 @@ VerifyResult for each media item with status (valid/fixed/blocked) and
 category assignment.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -85,6 +86,7 @@ class Verifier:
         dry_run: bool = False,
         fix: bool = True,
         only: frozenset[str] | None = None,
+        on_renamed: Callable[[Path, Path], None] | None = None,
     ):
         """Initialize the verifier with patterns and classifier config.
 
@@ -97,12 +99,15 @@ class Verifier:
             only: Optional allow-set of check names to restrict every verify
                 run to. ``None`` (default) runs every DISPATCH-stage check —
                 byte-identical to the pre-filter behavior.
+            on_renamed: Told a medium's folder before and after a fix renamed it, at once: what
+                fails after must not lose the new name.
         """
         self.fix = fix
         self.dry_run = dry_run
         self._config = config
         self._patterns = patterns
         self._only = only
+        self._on_renamed = on_renamed
 
     def _new_ctx(self, media_dir: Path, media_type: str) -> CheckContext:
         """Build a DISPATCH-stage CheckContext for ``media_dir``.
@@ -162,7 +167,10 @@ class Verifier:
         """
         actions: list[FixAction] = []
         for check in failed:
+            before = ctx.media_dir
             applied = apply_fixes(ctx, [check], _VERIFY_FIX_POLICY)
+            if self._on_renamed is not None and ctx.media_dir != before:
+                self._on_renamed(before, ctx.media_dir)
             if applied and check.name not in result.fixed_checks:
                 result.fixed_checks.append(check.name)
             actions.extend(applied)

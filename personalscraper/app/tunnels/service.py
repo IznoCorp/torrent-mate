@@ -89,7 +89,7 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
-from personalscraper.app.tunnels.typed_year import DETAIL_TYPED_YEAR, FIRST_FILM_YEAR, awaits_year
+from personalscraper.app.tunnels.typed_year import FIRST_FILM_YEAR, awaits_year, year_details
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.event_bus import EventBus
@@ -437,7 +437,7 @@ class TunnelService:
             if not awaits_year(tunnel):
                 raise YearNotAwaited(f"year of tunnel {tunnel_id} refused: it waits on none")
             # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
-            tunnel.block_details = {**tunnel.block_details, DETAIL_TYPED_YEAR: year}
+            tunnel.block_details = {**tunnel.block_details, **year_details(tunnel, year)}
             tunnel.resume(int(now))
             self._store.tunnels.save(tunnel)
             answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)

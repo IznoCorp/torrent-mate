@@ -815,6 +815,30 @@ def _take_along(tunnel: Tunnel, rung: Rung, folder: Path | None, renamed: Path, 
             ctx.tunnels.save(other)
 
 
+def _run_followed(
+    tunnel: Tunnel, rung: Rung, run: Callable[[], Path | None], folder: Path | None, ctx: TunnelRunContext
+) -> Path | None:
+    """Run a rung's kernel, then name on every tunnel sharing its folder a rename it made, whatever it ended on.
+
+    A kernel names the folder it renames on its own tunnel at once: refused or broken after, the others follow too.
+
+    Args:
+        tunnel: The tunnel.
+        rung: The rung.
+        run: The kernel, ready to run.
+        folder: The folder before, if any.
+        ctx: The run's context.
+
+    Returns:
+        What the kernel returned.
+    """
+    try:
+        return run()
+    finally:
+        if tunnel.staging_path is not None:
+            _take_along(tunnel, rung, folder, Path(tunnel.staging_path), ctx)
+
+
 def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
     """End the journeys a person left on the folder this tunnel just filed, each on what became of its release.
 
@@ -887,7 +911,9 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
                 listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)),
                 stoppable_before_the_copy(ctx.killed),
             ):
-                moved = _run_kernel(kernel, tunnel, medium, destination)
+                moved = _run_followed(
+                    tunnel, rung, partial(_run_kernel, kernel, tunnel, medium, destination), medium, ctx
+                )
         except (RungSuperseded, RungVanished, RungOwned) as ended:  # before RungBlocked's: each is a refusal too
             return _end(tunnel, rung, ended, ctx)
         except (RungWaiting, FilingStopped) as early:

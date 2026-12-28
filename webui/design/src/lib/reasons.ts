@@ -103,9 +103,11 @@ export function reasonInWords(reason: StepReason): string {
   // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
+  const beside = besideYear(reason);
+  values.othersSaid = worded("checks", beside);
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
-    : asksYear(reason) ? `${reason.code}Undated` : reason.code;
+    : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
   return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
 }
 
@@ -138,6 +140,20 @@ const MISSING_YEAR = "year";
  */
 export function asksYear(reason: StepReason | null | undefined): boolean {
   return reason?.params?.missing === MISSING_YEAR;
+}
+
+/** The checks the year typed answers: the film's sheet, and the folder its year names. */
+const YEAR_CHECKS = ["nfo_valid", "dir_naming"];
+
+/**
+ * What a film refused for its year fails besides: typing the year alone would not send it on.
+ *
+ * @param reason The step's own reason.
+ * @returns The other checks' names, none where the year is all.
+ */
+function besideYear(reason: StepReason): string[] {
+  const { checks } = reason.params;
+  return Array.isArray(checks) ? checks.map(String).filter((check) => !YEAR_CHECKS.includes(check)) : [];
 }
 
 /** The code of a journey stopped on purpose: its step did not fail. */
@@ -196,7 +212,10 @@ export function failureInWords(step: string, reason: StepReason | null | undefin
 export function shortReasonInWords(reason: StepReason): string | null {
   const group = `reasons.short.${reason.code}`;
   const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
-  if (asksYear(reason)) return i18next.t(`${group}.undated`);
+  if (asksYear(reason)) {
+    const beside = besideYear(reason);
+    return i18next.t(`${group}.${beside.length > 0 ? "undatedAmong" : "undated"}`, { othersSaid: worded("checks", beside) });
+  }
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
   return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { checksSaid }) : null;
