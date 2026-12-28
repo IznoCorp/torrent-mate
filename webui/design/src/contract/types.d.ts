@@ -2343,6 +2343,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/off-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The episode files the catalogue does not know
+         * @description An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misnumbered. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show with no TVDB nor TMDB id, or whose catalogue was never fetched or is empty, has nothing to be compared with and is left out, and counted (`uncompared`); an episode a person said is right is listed apart (`accepted`).
+         */
+        get: operations["readOffCatalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/off-catalogue/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * These episodes are right: never ask again
+         * @description No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. Every file shown under the numbers answered is named as it was shown: 409 `library.folders_changed`, and none is taken, when one is not what is there now, waits no more, or was not named.
+         */
+        post: operations["acceptOffCatalogue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4356,7 +4396,7 @@ export interface components {
          *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
          *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
          *     - `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id
-         *     - `acquisition.to_handle` — right `acquisition.todo.view`; meant for an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); no code sends it yet, so the served switches leave it out until its sender exists; lands on `/acquisition?tab=todo`
+         *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
          *     - `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`
@@ -4436,10 +4476,10 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "acquisition.to_handle.several" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
@@ -4795,6 +4835,75 @@ export interface components {
             position?: number | null;
             /** @description how many that queue holds; null when it is alone */
             queueLength?: number | null;
+        };
+        /** @description what the catalogue holds of one season */
+        CatalogueSeason: {
+            /** @description how many episodes */
+            episodes: number;
+            /** @description the last one's number */
+            last: number;
+            /** @description its number, 0 for the specials */
+            season: number;
+        };
+        /** @description one episode of the catalogue */
+        CatalogueEpisode: {
+            /** @description its date, YYYY-MM-DD; null when the catalogue has none */
+            airDate: string | null;
+            /** @description its number */
+            episode: number;
+            /** @description its season */
+            season: number;
+            /** @description its title; null when the catalogue has none */
+            title: string | null;
+        };
+        /** @description one file of the library the catalogue does not know */
+        OffCatalogueFile: {
+            /** @description its disk */
+            disk: string;
+            /** @description its number there, the first one when it holds several */
+            episode: number;
+            /** @description its folder below the disk's root */
+            folder: string;
+            /** @description what an act names */
+            id: number;
+            /** @description the last one, `episode` itself for a single one */
+            lastEpisode: number;
+            /** @description its name */
+            name: string;
+            /** @description the catalogued episodes nearest to its number */
+            nearby: components["schemas"]["CatalogueEpisode"][];
+            /** @description the season it is filed under, 0 for a special */
+            season: number;
+            /** @description its size */
+            sizeBytes: number;
+        };
+        /** @description a show and its files the catalogue does not know */
+        OffCatalogueShow: {
+            /** @description the files, by season then episode */
+            files: components["schemas"]["OffCatalogueFile"][];
+            ref: components["schemas"]["MediaRef"];
+            /** @description what the catalogue holds */
+            seasons: components["schemas"]["CatalogueSeason"][];
+            /** @description its title */
+            title: string;
+            /** @description its year */
+            year: number | null;
+            /** @description when the provider's catalogue was last read, Unix-epoch seconds: an episode listed since is not known yet */
+            catalogueReadAt: number | null;
+        };
+        /** @description a file of the queue as it was shown: its show, its numbers, its name and its size */
+        OffCatalogueEpisode: {
+            /** @description its first number */
+            episode: number;
+            /** @description its last one, `episode` itself for a single one */
+            lastEpisode: number;
+            ref: components["schemas"]["MediaRef"];
+            /** @description its season */
+            season: number;
+            /** @description its name, as the queue gave it */
+            name: string;
+            /** @description its size, as the queue gave it */
+            sizeBytes: number;
         };
     };
     responses: {
@@ -9868,6 +9977,80 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readOffCatalogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the queue, by show title */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the shows with a file nobody answered */
+                        shows: components["schemas"]["OffCatalogueShow"][];
+                        /** @description the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back */
+                        accepted: components["schemas"]["OffCatalogueShow"][];
+                        /** @description how many shows with files have no catalogue to be compared with: none of their files is listed */
+                        uncompared: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    acceptOffCatalogue: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true when they are right as they are; false takes that back */
+                    accepted: boolean;
+                    /** @description the files answered */
+                    episodes: components["schemas"]["OffCatalogueEpisode"][];
+                };
+            };
+        };
+        responses: {
+            /** @description what was taken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description how many were taken */
+                        episodes: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

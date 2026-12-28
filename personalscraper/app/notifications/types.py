@@ -63,7 +63,7 @@ NOTIFICATION_RIGHTS: Final[Mapping[NotificationType, Right | None]] = MappingPro
 _RELAY: Final = "personalscraper.app.notifications.push_events:PushRelay."
 
 #: Where each type is pushed from, ``module:qualified.name`` of the callable that builds its push; ``None``: no
-#: code sends it yet (``acquisition.to_handle``: no event says an item entered « À traiter », row 842).
+#: code sends it yet.
 NOTIFICATION_SENDERS: Final[Mapping[NotificationType, str | None]] = MappingProxyType(
     {
         NotificationType.OBLIGATION_MET: f"{_RELAY}on_obligation_satisfied",
@@ -73,7 +73,7 @@ NOTIFICATION_SENDERS: Final[Mapping[NotificationType, str | None]] = MappingProx
         NotificationType.TRACKER_DISABLED: f"{_RELAY}on_tracker_disabled",
         NotificationType.CROSSSEED_FAILED: f"{_RELAY}_relay_cross_seed",
         NotificationType.ACQUISITION_ARRIVED: f"{_RELAY}on_item_dispatched",
-        NotificationType.ACQUISITION_TO_HANDLE: None,
+        NotificationType.ACQUISITION_TO_HANDLE: f"{_RELAY}push_to_handle",
         NotificationType.SYSTEM_RUN_FAILED: f"{_RELAY}on_step_errored",
         NotificationType.SYSTEM_DISK_FULL: f"{_RELAY}on_disk_full",
         NotificationType.SYSTEM_SERVICE_DOWN: f"{_RELAY}on_breaker_opened",

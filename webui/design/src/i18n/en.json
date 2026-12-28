@@ -2617,6 +2617,54 @@
       "unconfirmed": {
         "library-folder": "the folder's deletion started and its end is not known: it is still running, or it stopped on the way",
         "other": "{{sentence}}, unconfirmed: how the operation ended is not known"
+      },
+      "offCatalogue": {
+        "title": "Episodes outside the catalogue",
+        "explanation": "Files whose number does not exist at the provider: say which ones are right.",
+        "count_one": "{{count}} to check",
+        "count_other": "{{count}} to check",
+        "guidance": "The provider's catalogue does not know these numbers. A file may be right (the catalogue is late, or counts otherwise) or misnumbered: only you can tell. What is right leaves the list. No file is renamed nor deleted here.",
+        "errorSubject": "the episodes outside the catalogue",
+        "empty": "No episode to check: every number compared is known to the catalogue, or confirmed.",
+        "showLine_one": "{{title}} · {{count}} file",
+        "showLine_other": "{{title}} · {{count}} files",
+        "catalogueHolds": "The {{provider}} catalogue knows: {{seasons}}.",
+        "seasonHolds_one": "{{season}} ({{count}} episode)",
+        "seasonHolds_other": "{{season}} ({{count}} episodes)",
+        "season": "Season {{number}}",
+        "specials": "Specials",
+        "episodeOf": "{{season}}, episode {{number}}",
+        "episodesOf": "{{season}}, episodes {{first}} to {{last}}",
+        "nearby": "Nearest in the catalogue: {{episodes}}",
+        "right": "It is right",
+        "rightSeason": "The whole season is right ({{count}})",
+        "rightShow": "The whole show is right ({{count}})",
+        "more_one": "Show {{count}} more file",
+        "more_other": "Show the {{count}} remaining files",
+        "accepting": "Saving…",
+        "takingBack": "Putting back in the list…",
+        "accepted_one": "“{{title}}”: {{count}} file confirmed, it will not be asked again.",
+        "accepted_other": "“{{title}}”: {{count}} files confirmed, they will not be asked again.",
+        "takenBack_one": "{{count}} file is to be checked again.",
+        "takenBack_other": "{{count}} files are to be checked again.",
+        "confirm": {
+          "heading_one": "Confirm {{count}} file?",
+          "heading_other": "Confirm {{count}} files?",
+          "effect": "No file is touched. These numbers are held to be right and will not be asked again.",
+          "act": "Yes, they are right",
+          "cancel": "Cancel",
+          "where": "About: {{where}}."
+        },
+        "refused": "The server refused: nothing changed.",
+        "catalogueReadAt": "Catalogue read on {{date}}: an episode added since is not in it yet.",
+        "uncompared_one": "{{count}} show is not compared: it has no TVDB or TMDB id, or its catalogue is empty or has not been read yet.",
+        "uncompared_other": "{{count}} shows are not compared: they have no TVDB or TMDB id, or their catalogue is empty or has not been read yet.",
+        "sheet": "See the sheet",
+        "unknown": "The server did not confirm: whether it was done is not known. Look at this list, read again, before trying again.",
+        "acceptedTitle": "Confirmed right",
+        "acceptedHint": "These numbers are no longer asked about. You can go back on your answer.",
+        "takeBack": "Check it again",
+        "takeBackShow": "Check the whole show again ({{count}})"
       }
     },
     "settings": {
@@ -5009,7 +5057,11 @@
       },
       "to_handle": {
         "title": "To handle",
-        "body": "{{title}} is waiting for your decision."
+        "body": "{{title}} is waiting for you to unblock it.",
+        "several": {
+          "title": "To handle",
+          "body": "{{count}} items are waiting for you to unblock them."
+        }
       }
     },
     "system": {
@@ -5114,7 +5166,7 @@
         },
         "to_handle": {
           "label": "To handle",
-          "description": "An acquisition is waiting for your decision."
+          "description": "An item stays stopped for more than five minutes until you unblock it: a title to identify, a Plex match to check, a failed step. Once per item; never for what resumes on its own."
         }
       },
       "system": {

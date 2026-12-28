@@ -76,6 +76,7 @@ from personalscraper.indexer.events import (
     LibraryItemsDeleted,
     LibraryScanCompleted,
     LibraryScanSkipped,
+    OffCatalogueAnswered,
 )
 from personalscraper.pipeline_events import (
     ItemProgressed,
@@ -113,6 +114,7 @@ __all__ = [
     "FilingProgressed",
     "ItemDispatched",
     "ItemProgressed",
+    "OffCatalogueAnswered",
     "LibraryItemsDeleted",
     "LibraryScanCompleted",
     "LibraryScanSkipped",
