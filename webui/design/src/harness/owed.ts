@@ -60,3 +60,44 @@ export function forgetOwed(timer: number): void {
   pending.delete(timer);
   publish();
 }
+
+/** How many frames an act done is still owed for: the view transition it starts is under way by then. */
+const FRAMES_AFTER = 3;
+
+/** What names a watch in `pending`: below zero, where no timer's id is. */
+let watches = 0;
+
+/**
+ * Tries an act on every frame until it is done, and says it is owed meanwhile.
+ *
+ * A WATCH THE PAGE DID NOT COUNT WAS READ IN ITS GAP: on a slow runner the sheet's transition ended before its
+ * « Corriger » was drawn, the reader took the sheet for the state, and the tap's own transition then covered the
+ * bottom bar it was reading (`responsive.py`, webkit at 390 px, develop's own). It dies with its state, as a timer
+ * does.
+ *
+ * @param attempt Does the act if it can be done now, and answers whether it did.
+ * @param within How long it is tried for, in milliseconds: past it the state shows what it reached.
+ */
+export function owedOnceDrawn(attempt: () => boolean, within: number): void {
+  watches -= 1;
+  const watch = watches;
+  const started = performance.now();
+  const release = () => {
+    pending.delete(watch);
+    publish();
+  };
+  const settle = (frames: number) => {
+    if (frames === 0) release();
+    else window.requestAnimationFrame(() => settle(frames - 1));
+  };
+  const look = () => {
+    if (!pending.has(watch)) return;
+    if (attempt()) settle(FRAMES_AFTER);
+    else if (performance.now() - started < within) window.requestAnimationFrame(look);
+    else release();
+  };
+  pending.add(watch);
+  publish();
+  onLeave(release);
+  look();
+}

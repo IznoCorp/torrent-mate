@@ -95,7 +95,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
-from personalscraper.acquire.held_copy import above_held, is_held_release
+from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
 from personalscraper.acquire.profile_override import ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
@@ -1432,8 +1432,9 @@ class GrabOrchestrator:
             )
 
         def _served(attempt: _QueryAttempt) -> frozenset[str]:
-            # The trackers that hold a release the profile takes, whatever the ranking then makes of it. Read
-            # before the dedup, which keeps one tracker's copy and would call the others unserved.
+            # The trackers that hold a release this want could take. One whose every release is the copy in
+            # place, was tried already or has too few seeders holds nothing: its next spelling may. Read before
+            # the dedup, which keeps one tracker's copy and would call the others unserved.
             screened = screen(
                 attempt.results,
                 profile,
@@ -1442,7 +1443,13 @@ class GrabOrchestrator:
                 accepted_audio=self._accepted_audio,
                 cost_limits=self._cost_limits,
             )
-            return frozenset(one.provider for one in screened.survivors)
+            return serving_trackers(
+                screened.survivors,
+                held_copy_of(item.criteria_json),
+                self._ranking,
+                exclude_hashes=exclude_hashes,
+                media_kind=item.kind,
+            )
 
         # EVERY TRACKER HAS ITS CHANCE BEFORE THE SEARCH CONCLUDES (the replay of 2026-12-28). A spelling one
         # tracker answers another does not (« dAlfred »: c411 yes, v3x no), and a search that stopped at the

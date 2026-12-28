@@ -27,6 +27,7 @@ vi.mock("../../lib/query-client", () => ({
   read: async () => undefined,
   sharedQueryClient: {
     ensureQueryData: async () => undefined,
+    invalidateQueries: async () => undefined,
     // THE FILES READ, held open when the test says so: what the confirmation waits for.
     fetchQuery: () => (world.holdReads ? new Promise((resolve) => void world.measured.push(resolve)) : Promise.resolve(undefined)),
     getQueryData: () => ({ rows: 1, inLibrary: true }),
@@ -42,7 +43,7 @@ vi.mock("./queries", () => ({
   deleteLibraryItems: (doomed: { ref: MediaRef }[]) => {
     world.asked += 1;
     return new Promise((resolve) => {
-      world.answer = () => resolve(doomed.map((one) => ({ ref: one.ref, outcome: "deleted", foldersDeleted: 1, foldersOfAnotherMedium: [] })));
+      world.answer = (more) => resolve(doomed.map((one) => ({ ref: one.ref, outcome: "deleted", foldersDeleted: 1, foldersOfAnotherMedium: [], ...(more as object) })));
     });
   },
 }));
@@ -101,6 +102,16 @@ describe("« Supprimer », from the tap to the answer", () => {
     await settle();
 
     expect(world.said.at(-1)).toEqual({ message: i18next.t("verbs.library.delete.done", { title: FILM.title }) });
+  });
+
+  it("says that the deletion waits its turn when a run holds the medium, never that it is done", async () => {
+    await openDeleteDialog([FILM]);
+    confirm()();
+    await settle();
+    world.answer?.({ outcome: "queued", act: "act-1", foldersDeleted: 0 });
+    await settle();
+    expect(world.said.at(-1)?.message).toBe(
+      i18next.t("acts.taken", { what: i18next.t("acts.what.delete_library"), title: FILM.title }));
   });
 
   it("keeps the control it was asked from busy until the answer, then gives it back", async () => {

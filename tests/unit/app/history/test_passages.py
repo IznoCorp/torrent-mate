@@ -27,6 +27,7 @@ from personalscraper.app.composition import _build_system_services
 from personalscraper.app.history.passages import passage_journey, running_passages
 from personalscraper.app.history.reads import RunHistory, RunOutcome
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunHistoryIndex, RunRow
+from personalscraper.app.store.filing_board import RUN_OWNER, AppFilingBoard
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
@@ -52,6 +53,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
+from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.http_v1.models.pipeline import RunDetail, StepCounts, StepTiming
 from personalscraper.indexer.db import ensure_library_schema
@@ -899,6 +901,59 @@ def _served(world: _World) -> RunHistory:
         The history the routes read.
     """
     return _build_system_services(world.config, world.store, MagicMock()).history
+
+
+_FILING = FilingProgress(
+    item="Film (2024)",
+    disk="disk1",
+    folder="movies/Film (2024)",
+    state=FilingState.COPYING,
+    since=1000.0,
+    arrived_at=990.0,
+    bytes_done=5,
+    bytes_total=12,
+    eta_s=480,
+)
+
+
+def test_a_passage_says_the_copy_it_makes_on_its_line_and_its_page_until_it_ends(world: _World) -> None:
+    """While its dispatch copies, the list and the page read the same copy; settled, neither does."""
+    world.tunnel(release_name="A.Film.2024.1080p")
+    seen: list[tuple[FilingProgress | None, FilingProgress | None]] = []
+
+    def dispatch(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        AppFilingBoard(world.app_db, tunnel.id).write(_FILING)
+        history = _served(world)
+        (line,) = history.page().runs
+        detail = history.run(line.run_uid)
+        assert detail is not None
+        seen.append((line.filing, detail.filing))
+        return medium
+
+    uid = world.ask()
+    world.settle(uid, world.execute(uid, {**_passes(world, Rung.INGEST, Rung.SORT), Rung.DISPATCH: dispatch}))
+
+    assert seen == [(_FILING, _FILING)]
+    # The row still stands, as a killed worker leaves it: a passage that ended copies nothing.
+    (line,) = _served(world).page().runs
+    assert line.filing is None
+
+
+def test_a_pipeline_run_says_what_it_copies_and_a_maintenance_run_does_not(world: _World) -> None:
+    """The run that files several media reads its own copy, no other running run borrows it."""
+    assert world.store.filings.of_run(0) is None  # opens the store
+    AppFilingBoard(world.app_db, RUN_OWNER).write(_FILING)
+    with sqlite3.connect(world.app_db) as conn:
+        for uid, kind, command in (("run", "pipeline", None), ("scan", "maintenance", "library-index")):
+            conn.execute(
+                "INSERT INTO pipeline_run (run_uid, trigger, dry_run, started_at, pid, outcome, kind, command)"
+                " VALUES (?, 'web', 0, 1000, 1, 'running', ?, ?)",
+                (uid, kind, command),
+            )
+
+    filings = {run.run_uid: run.filing for run in _served(world).page().runs}
+
+    assert filings == {"run": _FILING, "scan": None}
 
 
 def _plex_step(history: RunHistory, uid: RunUid) -> tuple[PipelineStepRecord, PipelineStepRecord]:

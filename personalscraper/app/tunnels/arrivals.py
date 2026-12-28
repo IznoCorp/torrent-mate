@@ -250,6 +250,17 @@ class TunnelLookup(Protocol):
         """
         ...
 
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a staged folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
+        """
+        ...
+
     def reclassifications(self) -> list[Reclassification]:
         """Read every standing reclassification, in the order the moves were recorded.
 
@@ -604,6 +615,11 @@ class ArrivalWatch:
                 continue
             current.folder_left(int(now))
             self._tunnels.save(current)
+            # The journeys left with it on that folder hold it no longer either.
+            for other in self._tunnels.on_staging_path(str(tunnel.staging_path)):
+                if other.holds_set_aside:
+                    other.folder_left(int(now))
+                    self._tunnels.save(other)
             del held[media_id]
             log.info("tunnel.folder_left", tunnel_id=current.id, staging_path=current.staging_path)
 

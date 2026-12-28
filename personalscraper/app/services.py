@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.seasons import SeasonAsk
     from personalscraper.app.acquisition.suggestions import Suggestions
     from personalscraper.app.acquisition.triggers import AcquisitionRuns
+    from personalscraper.app.acts.service import HandActs
     from personalscraper.app.composition import LazyProviders
     from personalscraper.app.configuration.catalogue import SettingsCatalogue
     from personalscraper.app.configuration.files import ConfigurationFiles
@@ -224,6 +225,7 @@ class AppServices:
         notifications: The push notifications' services (K5).
         system: The system's and maintenance's services (K8).
         configuration: Settings' services (K8).
+        acts: The acts asked by hand, done at once or once nothing holds what they touch.
         owned_providers: The provider registry these services built for themselves, closed
             with them; ``None`` when the process handed its own over, which its owner closes.
     """
@@ -252,6 +254,7 @@ class AppServices:
     notifications: NotificationServices
     system: SystemServices
     configuration: ConfigurationServices
+    acts: HandActs
     owned_providers: LazyProviders | None = None
     sign_in_notifier: SignInNotifier | None = None
     push_relay: PushRelay | None = None

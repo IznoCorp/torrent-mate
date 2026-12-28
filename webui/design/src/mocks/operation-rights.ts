@@ -102,6 +102,9 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   deleteLibraryItems: "library.delete",
   previewLibraryDeletion: "library.delete",
   rescrapeMedia: "library.rescrape",
+  // THE ACTS THAT WAIT THEIR TURN: every account reads and takes back its own; the handler scopes them.
+  readQueuedActs: null,
+  cancelQueuedAct: null,
 
   readFollows: null,
   readFollowCompleteness: null,

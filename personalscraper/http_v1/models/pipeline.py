@@ -12,6 +12,7 @@ from personalscraper.app.history import reads
 from personalscraper.app.history.run_reader import NotTaken as NotTakenRecord
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, SearchRefusalsModel
+from personalscraper.http_v1.models.filing import FilingProgressModel
 
 
 class RunAnswer(ContractModel):
@@ -238,6 +239,7 @@ class RunSummary(ContractModel):
         subject: For one medium's passage, its title.
         season: For one medium's passage, the season its release carries.
         release: For one medium's passage, its release's name.
+        filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.
     """
 
     run_uid: str
@@ -255,6 +257,7 @@ class RunSummary(ContractModel):
     subject: str | None
     season: int | None = None
     release: str | None = None
+    filing: FilingProgressModel | None = None
 
     @classmethod
     def of(cls, run: reads.RunSummary) -> RunSummary:
@@ -283,6 +286,7 @@ class RunSummary(ContractModel):
                 "subject": run.subject,
                 "season": run.season,
                 "release": run.release,
+                "filing": None if run.filing is None else FilingProgressModel.of(run.filing),
             }
         )
 
@@ -418,6 +422,7 @@ class RunDetail(ContractModel):
         failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.
         journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;
             ``None`` for any other run, and for a passage whose request is gone.
+        filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.
     """
 
     run_uid: str
@@ -438,6 +443,7 @@ class RunDetail(ContractModel):
     subject: str | None = None
     failed_reason: StepReason | None = None
     journey_id: str | None = None
+    filing: FilingProgressModel | None = None
 
     @classmethod
     def of(cls, run: reads.RunDetail) -> RunDetail:
@@ -473,5 +479,6 @@ class RunDetail(ContractModel):
                     else {"code": run.failed_reason.code, "params": run.failed_reason.params}
                 ),
                 "journey_id": run.journey_id,
+                "filing": None if run.filing is None else FilingProgressModel.of(run.filing),
             }
         )

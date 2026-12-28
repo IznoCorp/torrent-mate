@@ -143,6 +143,29 @@ class TestImmediate:
         assert store.accounts.account("account-alice") is None
         assert store.sessions.session(session_id) is None
 
+    def test_one_inside_another_is_part_of_it(self, store: AppStore) -> None:
+        """The inner one commits nothing: the outer one's failure undoes what it wrote."""
+        with pytest.raises(RuntimeError, match="boom"), store.immediate():
+            with store.immediate():
+                store.accounts.insert_account(_account())
+            raise RuntimeError("boom")
+        assert not store._conn.in_transaction
+        assert store.accounts.account("account-alice") is None
+
+    def test_one_inside_another_that_raises_undoes_its_own_writes_alone(self, store: AppStore) -> None:
+        """Caught by the outer block, which goes on and commits what it wrote itself."""
+        with store.immediate():
+            store.settings.set_setting("k", "v")
+            with pytest.raises(RuntimeError, match="boom"), store.immediate():
+                store.accounts.insert_account(_account())
+                raise RuntimeError("boom")
+        assert not store._conn.in_transaction
+        assert store.accounts.account("account-alice") is None
+        assert store.settings.setting("k") == "v"
+        with store.immediate():
+            store.accounts.insert_account(_account())
+        assert store.accounts.account("account-alice") is not None
+
 
 def test_an_app_db_newer_than_the_code_is_refused(tmp_path: Path) -> None:
     """An ``app.db`` past the last app migration raises ``SqliteSchemaNewerError`` and stays as it was.

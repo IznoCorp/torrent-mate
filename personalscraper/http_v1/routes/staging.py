@@ -10,41 +10,22 @@ clone never deletes a folder.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Body, Depends, Path, Query
+from fastapi.responses import JSONResponse
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.errors import (
-    AppBadRequest,
-    AppConflict,
-    AppForbidden,
-    AppInternalError,
-    AppNotFound,
-    AppRefusal,
-    AppUnavailable,
-    RefusalCode,
-)
+from personalscraper.app.acts.service import QueuedAct
 from personalscraper.app.services import AppServices
-from personalscraper.app.tunnels.model import IllegalMove, MediumFiled
+from personalscraper.app.tunnels.refusals import staged_answers
 from personalscraper.app.tunnels.staging import (
-    InTunnel,
-    KindRequired,
-    LibraryUnavailable,
-    NotEnqueueable,
-    NotInTunnel,
-    NotReclassified,
-    OutsideSandbox,
-    PlaceTaken,
     StagedMediumNotFound,
-    StagingMoveFailed,
-    UnknownDestination,
 )
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
+from personalscraper.http_v1.models.acts import ActQueued
 from personalscraper.http_v1.models.staging import (
     Acknowledged,
     ContinueAsk,
@@ -67,100 +48,28 @@ log = get_logger("http_v1.routes.staging")
 #: The verbs' refusals: the contract declares 404 for a ``mediaId`` no staged folder has.
 _VERB_RESPONSES: Final = {**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]}
 
+#: The answers of a verb its tunnel, or a writer of the staging, may hold: 202 when it waits its turn.
+_QUEUED_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
+    202: {"model": ActQueued, "description": "Something holds the medium: the act waits its turn."},
+    **_VERB_RESPONSES,
+}
+
 #: ``readStagedMediaCopies``'s refusals: it changes nothing (no 409).
 _COPIES_RESPONSES: Final = {status: answer for status, answer in _VERB_RESPONSES.items() if status != 409}
 
 MediaIdParam = Annotated[str, Path(alias="mediaId", description="the staged item")]
 
 
-#: Each domain refusal of the staged verbs, in the order they are matched (a subclass before its base),
-#: and the refusal answering it: ``NotEnqueueable`` is a ``StagedMediumNotFound``; ``InTunnel`` and ``MediumFiled`` are
-#: ``IllegalMove`` that are not a lock (row 119).
-_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] = (
-    (
-        NotEnqueueable,
-        lambda: AppConflict(
-            "The staged medium is not one a decision resolves.", code=RefusalCode.STAGING_NOT_ENQUEUEABLE
-        ),
-    ),
-    (StagedMediumNotFound, lambda: AppNotFound("No staged folder has this id.", code=RefusalCode.MEDIA_NOT_FOUND)),
-    (
-        NotInTunnel,
-        lambda: AppConflict("No tunnel carries the staged medium.", code=RefusalCode.STAGING_NOT_IN_TUNNEL),
-    ),
-    (
-        NotReclassified,
-        lambda: AppConflict("The staged medium was never reclassified.", code=RefusalCode.STAGING_NOT_RECLASSIFIED),
-    ),
-    (PlaceTaken, lambda: AppConflict("A folder of that name holds the place.", code=RefusalCode.STAGING_PLACE_TAKEN)),
-    (
-        InTunnel,
-        lambda: AppConflict(
-            "A tunnel that does not run carries the staged medium.", code=RefusalCode.STAGING_IN_TUNNEL
-        ),
-    ),
-    (
-        MediumFiled,
-        lambda: AppConflict("The tunnel's medium is filed: it left the staging.", code=RefusalCode.TUNNEL_MEDIUM_FILED),
-    ),
-    (
-        IllegalMove,
-        lambda: AppConflict("The tunnel carrying the staged medium runs.", code=RefusalCode.LIBRARY_LOCKED),
-    ),
-    (
-        UnknownDestination,
-        lambda: AppBadRequest(
-            "Unknown destination.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["destination"]}
-        ),
-    ),
-    (
-        KindRequired,
-        lambda: AppBadRequest(
-            "An unsorted item needs its kind.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["mediaKind"]}
-        ),
-    ),
-    (
-        OutsideSandbox,
-        lambda: AppForbidden(
-            "The sandbox forbids a write outside its roots.", code=RefusalCode.INSTANCE_FORBIDDEN_WRITE
-        ),
-    ),
-    (
-        LibraryUnavailable,
-        lambda: AppUnavailable("The library cannot be read or written.", code=RefusalCode.LIBRARY_UNAVAILABLE),
-    ),
-    (
-        StagingMoveFailed,
-        lambda: AppInternalError("The staged folder could not be moved.", code=RefusalCode.INTERNAL),
-    ),
-)
+def _waits(queued: QueuedAct) -> JSONResponse:
+    """Answer an act that waits its turn.
 
+    Args:
+        queued: The act.
 
-@contextmanager
-def _answered() -> Iterator[None]:
-    """Answer a staged verb's domain refusal under the code that says it (:data:`_REFUSALS`).
-
-    Yields:
-        Nothing; the verb runs inside.
-
-    Raises:
-        AppNotFound: ``media.not_found``, no staged folder has the ``mediaId``.
-        AppConflict: ``staging.not_enqueueable``, ``staging.not_in_tunnel``,
-            ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel`` under a
-            tunnel that does not run, ``tunnel.medium_filed`` for a move a tunnel refuses because its
-            medium is filed, or ``library.locked`` while the tunnel carrying the folder runs.
-        AppBadRequest: ``request.invalid`` naming ``destination`` or ``mediaKind``.
-        AppForbidden: ``instance.forbidden_write``, a sandbox path outside its roots.
-        AppUnavailable: ``library.unavailable``, the library or its deletion journal does not answer.
-        AppInternalError: ``internal``, the move or the removal failed on the disk.
+    Returns:
+        202, naming it.
     """
-    try:
-        yield
-    except tuple(kind for kind, _ in _REFUSALS) as exc:
-        if isinstance(exc, StagingMoveFailed):
-            log.error("http_v1.staging.move_failed", error=str(exc))
-        refusal = next(answer for kind, answer in _REFUSALS if isinstance(exc, kind))
-        raise refusal() from exc
+    return JSONResponse(ActQueued.of(queued).model_dump(by_alias=True), status_code=202)
 
 
 @router.get(
@@ -234,7 +143,7 @@ def continue_staged_media(
     """
     if ask is not None and ask.choice is not None:
         log.warning("http_v1.staging.choice_not_applied", media_id=media_id, outcome=ask.outcome)
-    with _answered():
+    with staged_answers():
         if ask is not None and ask.outcome == "left":
             app_services.tunnels.staged.leave(signed_in, media_id, app_services.tunnels.decisions.dismiss_waiting_on)
         else:
@@ -247,7 +156,7 @@ def continue_staged_media(
     operation_id="discardStagedMedia",
     response_model=DiscardedModel,
     status_code=200,
-    responses=_VERB_RESPONSES,
+    responses=_QUEUED_RESPONSES,
 )
 def discard_staged_media(
     media_id: MediaIdParam,
@@ -262,15 +171,16 @@ def discard_staged_media(
         app_services: The application services.
 
     Returns:
-        Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire).
+        Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its
+        tunnel runs, which stops at its next step.
 
     Raises:
         AppNotFound: ``media.not_found``.
-        AppConflict: ``library.locked`` while its tunnel runs.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
     """
-    with _answered():
-        discarded = app_services.tunnels.staged.discard(signed_in, media_id)
+    discarded = app_services.acts.discard_staged(signed_in, media_id)
+    if isinstance(discarded, QueuedAct):
+        return _waits(discarded)
     return DiscardedModel.from_discarded(discarded).model_dump(by_alias=True)
 
 
@@ -279,14 +189,14 @@ def discard_staged_media(
     operation_id="enqueueForResolution",
     response_model=EnqueuedModel,
     status_code=200,
-    responses=_VERB_RESPONSES,
+    responses=_QUEUED_RESPONSES,
 )
 def enqueue_for_resolution(
     media_id: MediaIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
     ask: Annotated[EnqueueAsk | None, Body()] = None,
-) -> EnqueuedModel:
+) -> EnqueuedModel | JSONResponse:
     """File a pending decision for a staged medium, seeded with the providers' candidates.
 
     Args:
@@ -297,18 +207,19 @@ def enqueue_for_resolution(
 
     Returns:
         The decision filed, or the one already pending; ``candidatesSeeded`` false when no
-        provider answered.
+        provider answered. 202 while its tunnel runs, or a writer of the staging is alive and an unsorted item
+        would be reclassed.
 
     Raises:
         AppNotFound: ``media.not_found``.
-        AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked`` (the item's
-            tunnel runs, or a writer of the staging is alive and an unsorted item would be reclassed).
+        AppConflict: ``staging.not_enqueueable`` or ``staging.place_taken``.
         AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.
         AppUnavailable: ``library.unavailable``.
     """
     media_kind = ask.media_kind if ask is not None else None
-    with _answered():
-        enqueued = app_services.tunnels.staged.enqueue(signed_in, media_id, media_kind)
+    enqueued = app_services.acts.enqueue_staged(signed_in, media_id, media_kind)
+    if isinstance(enqueued, QueuedAct):
+        return _waits(enqueued)
     return EnqueuedModel.from_enqueued(enqueued)
 
 
@@ -317,13 +228,13 @@ def enqueue_for_resolution(
     operation_id="deleteStagedMedia",
     response_model=DeletedModel,
     status_code=200,
-    responses=_VERB_RESPONSES,
+    responses=_QUEUED_RESPONSES,
 )
 def delete_staged_media(
     media_id: MediaIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-) -> DeletedModel:
+) -> DeletedModel | JSONResponse:
     """Remove a staged medium from the disk, journaled (« Supprimer »).
 
     Args:
@@ -332,16 +243,16 @@ def delete_staged_media(
         app_services: The application services.
 
     Returns:
-        Whether the journal holds the deletion.
+        Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.
 
     Raises:
         AppNotFound: ``media.not_found``.
-        AppConflict: ``library.locked`` while its tunnel runs.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
         AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.
     """
-    with _answered():
-        deleted = app_services.tunnels.staged.delete(signed_in, media_id)
+    deleted = app_services.acts.delete_staged(signed_in, media_id)
+    if isinstance(deleted, QueuedAct):
+        return _waits(deleted)
     return DeletedModel(ok=True, journaled=deleted.journaled)
 
 
@@ -372,10 +283,9 @@ def reclassify_staged_media(
     Raises:
         AppNotFound: ``media.not_found``.
         AppBadRequest: ``request.invalid`` naming ``destination``.
-        AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel
-            carries it, or ``library.locked`` while that tunnel runs.
+        AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel on its way carries it.
     """
-    with _answered():
+    with staged_answers():
         reclassified = app_services.tunnels.staged.reclassify(signed_in, media_id, ask.destination)
     return ReclassifiedModel(ok=True, destination=reclassified.destination, media_id=reclassified.media_id)
 
@@ -404,11 +314,10 @@ def restore_reclassified_media(
 
     Raises:
         AppNotFound: ``media.not_found``.
-        AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel``
-            while a queued or blocked tunnel carries it where it is, or ``library.locked`` while
-            that tunnel runs.
+        AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a
+            tunnel on its way carries it where it is.
     """
-    with _answered():
+    with staged_answers():
         app_services.tunnels.staged.restore(signed_in, media_id)
     return Acknowledged(ok=True)
 
@@ -464,7 +373,7 @@ def read_staged_media_copies(
         AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer
             tells nothing of it.
     """
-    with _answered():
+    with staged_answers():
         if not signed_in.holds(Right.ACQUISITION_SEE_OTHERS):
             staging = app_services.tunnels.cards().staging(signed_in)
             if media_id not in {card.media_id for card in (*staging.stuck, *staging.moving, *staging.settled)}:

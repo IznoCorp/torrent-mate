@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Body, Depends, Query
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.acts.service import QueuedAct
 from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import LibrarySort
 from personalscraper.app.services import AppServices
@@ -111,15 +112,15 @@ def delete_library_items(
         app_services: The application services.
 
     Returns:
-        What the deletion did, per medium: deleted, or kept and why (operator ruling R2).
+        What the deletion did, per medium: deleted, kept and why (operator ruling R2), or queued while a run, a
+        dispatch or another deletion holds it (product-intent § 6).
 
     Raises:
         AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or
             ``providerId``), before anything is read.
         AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.
         AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several
-            folders whose count the request does not name, ``library.locked`` while the pipeline
-            holds its lock; nothing deleted.
+            folders whose count the request does not name; nothing deleted.
         AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot
             be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot
             be read; nothing deleted.
@@ -130,9 +131,7 @@ def delete_library_items(
         for medium in body.media
         if medium.folders is not None
     }
-    return DeleteLibraryItemsResult.from_report(
-        app_services.deletion.delete_media(signed_in, refs, known_folders=known)
-    )
+    return DeleteLibraryItemsResult.from_answers(app_services.acts.delete_library(signed_in, refs, known_folders=known))
 
 
 @router.get(
@@ -325,19 +324,19 @@ def keep_library_folder(
         app_services: The application services.
 
     Returns:
-        What the deletion did, or why every folder was kept.
+        What the deletion did, why every folder was kept, or that it waits its turn.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``keep``.
         AppNotFound: ``media.not_found`` when the id is not held twice any more; nothing deleted.
-        AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``library.locked``; nothing deleted.
+        AppConflict: ``library.folders_changed`` or ``library.folder_unreadable``; nothing deleted.
         AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``; nothing deleted.
     """
-    return LibraryDeletion.from_deletion(
-        app_services.same_id.keep(
-            signed_in, body.ref.provider.value, body.ref.provider_id, body.kind, keep=body.keep, seen=body.seen
-        )
-    )
+    provider, provider_id = body.ref.provider.value, body.ref.provider_id
+    answer = app_services.acts.keep_folder(signed_in, provider, provider_id, body.kind, keep=body.keep, seen=body.seen)
+    if isinstance(answer, QueuedAct):
+        return LibraryDeletion.from_queued(parse_media_ref(provider, provider_id), answer)
+    return LibraryDeletion.from_deletion(answer)
 
 
 @router.post(

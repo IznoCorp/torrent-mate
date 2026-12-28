@@ -64,6 +64,7 @@ DESTROYING = frozenset(
 # State marks, searches, creations, pauses and the caller's own settings.
 HARMLESS = frozenset(
     {
+        "cancelQueuedAct",
         "changeOwnPassword",
         "createAccount",
         "createFollow",

@@ -113,6 +113,8 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     method: "POST", template: "/acquisition/journeys/{journeyId}/abandon", holding: "never",
     gesture: "panels.follow.abandon",
   },
+  // A REPLAY LATER would take back an act that has run since, and say it was cancelled.
+  cancelQueuedAct: { method: "DELETE", template: "/acts/{uid}", holding: "never", gesture: "acts.cancel" },
   // A REPLAY DAYS LATER would remove the role from accounts re-assigned to it since.
   deleteRole: {
     method: "DELETE", template: "/roles/{roleId}", holding: "never", gesture: "screens.accounts.roleDelete.act",

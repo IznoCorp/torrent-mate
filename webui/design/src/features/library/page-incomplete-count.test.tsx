@@ -27,6 +27,7 @@ vi.mock("./queries", () => ({
 // THE SURFACES AROUND THE COUNT LINE are not under test; the lens' count is the answer's, as on a server.
 vi.mock("./library-head", () => ({ LibraryHead: () => null, incompleteCount: (answered: number) => answered }));
 vi.mock("./incomplete-lens", () => ({ IncompleteLens: () => null }));
+vi.mock("../../ui/queued-acts", () => ({ QueuedActs: () => null }));
 vi.mock("./library-list", () => ({ LibraryList: () => null }));
 vi.mock("./library-count", () => ({ CountLine: () => null, SelectAction: () => null }));
 

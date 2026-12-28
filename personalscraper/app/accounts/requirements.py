@@ -89,6 +89,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "deleteLibraryItems": holds(Right.LIBRARY_DELETE),
         "previewLibraryDeletion": holds(Right.LIBRARY_DELETE),
         "rescrapeMedia": holds(Right.LIBRARY_RESCRAPE),
+        # The acts asked by hand that wait their turn: a scope, never a door. An account reads and takes back its own;
+        # ``system.view`` reads them all and ``pipeline.control`` takes any back (the service filters).
+        "readQueuedActs": SignedIn(),
+        "cancelQueuedAct": SignedIn(write=True),
         # An id several folders hold: who may delete one of them sees them. Saying one is another medium opens a
         # decision, so it asks the right that settles decisions; the service asks for the two other rights the
         # act needs (``SameIdFolders.reidentify``).

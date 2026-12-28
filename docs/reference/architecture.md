@@ -185,6 +185,16 @@ the rows of vanished files and never creates or mutates a file from a row.
   `pipeline.pause` is present; the acquisition lane runs beside it and takes no writer lock; the tunnel lane admits up
   to `pipeline.tunnels.max_parallel` tunnels and excludes the pipeline lane; the jobs lane and the cross-seed lane take
   no lock. A maintenance write is a pipeline-lane request.
+- **The acts lane** (`app/acts/service.py`): a deletion, a staged medium's act or a filed journey's abandon that finds a
+  writer, a dispatch or a tunnel at work is not refused, it is a `run_request` of kind `act` carrying what was confirmed
+  (folders, fingerprint, the sizes of the videos). It is admitted before the next pipeline request, once no writer runs
+  and nothing holds its folder or its tunnel; the pipeline lane waits while one runs, a tunnel files
+  around it through the folder locks. Its worker judges it
+  again as its asker's account stands: anything that changed refuses it and nothing is touched. `started` is recorded
+  before the first touch, so an act whose worker died before is queued again and one whose worker died after is
+  `interrupted`, never run twice; so is one that fails on the way, since part of it may be done. Several asks of one act
+  by one account are one request, another account's is its own. An act on a medium its tunnel carries stops that tunnel at
+  its next step; the last one waiting on it, taken back or refused, sets it going again.
 - **The global PID file `pipeline.lock` is gone.** The exclusion of the staging and the library is the store's, read by
   `app/supervisor/hold.py`; the narrow locks of `lock.py` stay beside it (the item locks of `scrape-resolve` and the
   tunnels, the per-disk lock, one folder per library deletion).

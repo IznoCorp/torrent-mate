@@ -392,9 +392,35 @@ class TunnelService:
         """
         self._authorise_target(actor, tunnel_id)
         tunnel = self._read(tunnel_id)
-        if tunnel.set_aside and take_up is not None:
-            take_up(tunnel)
-        return self._relaunch(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+        taken_up = tunnel.set_aside and take_up is not None and take_up(tunnel)
+        answer = self._relaunch(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+        for other in self.waiting_beside(tunnel) if taken_up else ():
+            self._relaunch(actor, other, TunnelAction.RESUME, RunTrigger.WEB)
+        return answer
+
+    def waiting_beside(self, tunnel: Tunnel) -> list[TunnelId]:
+        """The tunnels that share a folder just taken up again, each waiting on the same identity.
+
+        The episodes of one show share its folder: the one sent on may file it whole, and another left
+        waiting would wait on an identity nobody is asked for any more. Sent on behind it, each finds its
+        episode filed under its own release, or the question asked again.
+
+        Args:
+            tunnel: The tunnel sent on first.
+
+        Returns:
+            The others, newest first.
+        """
+        if tunnel.staging_path is None:
+            return []
+        return [
+            other.id
+            for other in self._store.tunnels.on_staging_path(tunnel.staging_path)
+            if other.id != tunnel.id
+            and other.state is TunnelState.BLOCKED
+            and other.block_reason is BlockReason.IDENTITY_PENDING
+            and not other.filed
+        ]
 
     def take_up(self, tunnel_id: TunnelId) -> bool:
         """Put a tunnel whose folder was left as it is back under the identity it waited on.

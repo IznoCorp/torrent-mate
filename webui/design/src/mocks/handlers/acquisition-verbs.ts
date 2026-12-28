@@ -16,6 +16,7 @@
 // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (`../follow-key`), a journey by its
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
+import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import { POST, route } from "./shared";
@@ -231,15 +232,15 @@ function closeFiledJourney(key: string): void {
 }
 
 /**
- * Why a journey cannot be abandoned, in the server's order: ended, then running, then not filed.
+ * Why a journey cannot be abandoned, in the server's order: ended, then not filed, then running.
  *
  * @param key The key its card served.
  * @returns The refusal's code, or null when it can be abandoned.
  */
 function abandonRefusal(key: string): "journey.ended" | "journey.running" | "journey.not_filed" | null {
   if (closedAcquisition(key) !== null || abandoned.get(mockState())?.has(key) === true) return "journey.ended";
-  if (stagesOf(key).some((stage) => stage.state === RUNNING_NOW)) return "journey.running";
-  return waitsOnPlex(key) ? null : "journey.not_filed";
+  if (!waitsOnPlex(key)) return "journey.not_filed";
+  return stagesOf(key).some((stage) => stage.state === RUNNING_NOW) ? "journey.running" : null;
 }
 
 /** Every route the tunnel's verbs answer. */
@@ -336,6 +337,17 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         // ONLY A FILED MEDIUM: one still in the staging is abandoned by its folder (`discardStagedMedia`).
         // The layer reads « filed, not ended » off the Plex check still waiting; each refusal by its code.
         const why = abandonRefusal(key);
+        // WHILE ITS CHECK RUNS IT WAITS ITS TURN (§ 6).
+        if (why === "journey.running")
+          return answerQueued({
+            verb: "abandon_journey", title: mediumOfKey(key)?.title ?? key, journeyId: request.parameters.journeyId, subject: key,
+            waitReason: "items_held", held: () => abandonRefusal(key) === "journey.running",
+            run: () => {
+              const now = abandonRefusal(key);
+              if (now === null) closeFiledJourney(key);
+              return now === null ? {} : now === "journey.ended" ? { reason: now } : { outcome: "refused", reason: now };
+            },
+          });
         if (why !== null) return refused(CONFLICT, REFUSAL_LINES[why], why);
         closeFiledJourney(key);
         return { ok: true };

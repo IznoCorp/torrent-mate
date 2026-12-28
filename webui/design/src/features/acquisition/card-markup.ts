@@ -28,6 +28,7 @@ import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
+import { filingLine, filingShare } from "../../lib/filing-progress";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
@@ -55,6 +56,8 @@ type Rung = {
   resumes?: "auto" | "hand" | null;
   /** On « téléchargement », why and since when the reswitch holds the dead download's replacement back (row 954). */
   replacementWithheld?: Schemas["ReplacementWithheld"] | null;
+  /** On « rangé » while its copy onto a disk runs: where that copy stands. */
+  filing?: Schemas["FilingProgress"];
 };
 /** A medium as an acquisition list holds one, in the engine's field names. */
 export type MediumCard = {
@@ -367,6 +370,16 @@ function withheldLine(rung: Rung): string | undefined {
 }
 
 /**
+ * What a card says of the rung that runs: the copy it makes, or the replacement of its dead download held back.
+ *
+ * @param rung The rung the card stands on.
+ * @returns The sentence, or undefined where the rung says nothing more.
+ */
+function runningLine(rung: Rung): string | undefined {
+  return rung.filing === undefined ? withheldLine(rung) : filingLine(rung.filing);
+}
+
+/**
  * A card's ladder, as its strip, its figure, its chip and the sentence its rung knows.
  *
  * @param ladder The medium's rungs.
@@ -395,7 +408,8 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
     // — a ratio deferral naming its tracker and THAT tracker's own threshold.
     // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
     // invented « 0 ».
-    reason: reason === undefined ? withheldLine(ladder[current]) : causeSentence(ladder[current]),
+    reason: reason === undefined ? runningLine(ladder[current]) : causeSentence(ladder[current]),
+    progress: ladder[current].filing === undefined ? undefined : filingShare(ladder[current].filing),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
@@ -640,6 +654,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     requester: originLine(medium),
     // THE LADDER IS THE ONE STRIP: the card carries no five positions of its own (K4b-G2).
     strip: medium.closure || awaited ? undefined : onLadder?.strip,
+    // HOW MUCH OF THE COPY IS DONE, under the sentence that says it.
+    progress: medium.closure || awaited ? undefined : onLadder?.progress,
     foot: footOptions.length === 0
       ? undefined
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),

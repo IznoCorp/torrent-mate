@@ -31,7 +31,11 @@ import { CountLine, SelectAction } from "./library-count";
 import { incompleteCount, LibraryHead } from "./library-head";
 import { LibraryList } from "./library-list";
 import { SameIdFolders } from "./same-id-folders";
+import { QueuedActs } from "../../ui/queued-acts";
 import { body, countLine, sectionCount, statusDot } from "../../ui/variants";
+
+/** The acts this page asks, which it shows while they wait and says the end of. */
+const LIBRARY_ACTS = ["delete_library", "keep_folder"] as const;
 
 export function LibraryPage(): ReactElement | null {
   const state = useUiState();
@@ -54,6 +58,7 @@ export function LibraryPage(): ReactElement | null {
     return (
       <>
         <LibraryHead />
+        <QueuedActs verbs={LIBRARY_ACTS} standsAlone />
         <div className={countLine()} data-part="count-line" data-region="library/count-line">
           <span className={statusDot({ tone: "warning" })} data-part="status-dot"></span>
           <span>{t("screens.library.incompleteTitle")}</span>
@@ -78,6 +83,7 @@ export function LibraryPage(): ReactElement | null {
     return (
       <>
         <LibraryHead />
+        <QueuedActs verbs={LIBRARY_ACTS} standsAlone />
         <div className={countLine()} data-part="count-line" data-region="library/count-line">
           <span>{t("screens.library.recentTitle")}</span>
         </div>
@@ -97,6 +103,7 @@ export function LibraryPage(): ReactElement | null {
   return (
     <>
       <LibraryHead />
+        <QueuedActs verbs={LIBRARY_ACTS} standsAlone />
       <div className={countLine()} data-part="count-line" data-region="library/count-line">
         <CountLine />
         {/* SELECTING IS FOR DELETING: absent without `library.delete` (§ 17), and over no title. */}

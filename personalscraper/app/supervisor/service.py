@@ -24,7 +24,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import AnyOf, Right
-from personalscraper.app.errors import AppConflict, AppForbidden, AppValidationError, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppValidationError, RefusalCode
 from personalscraper.app.maintenance.registry import MaintenanceAction
 from personalscraper.app.schedulers.jobs import PASS_JOBS
 from personalscraper.app.store.store import AppStore
@@ -32,8 +32,10 @@ from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
+    ActVerb,
     CrossSeedAct,
     CrossSeedJob,
+    HandAct,
     JobKind,
     Lane,
     MaintenanceJob,
@@ -78,6 +80,17 @@ _JOB_OPERATIONS: Final[dict[JobKind, tuple[str, ...]]] = {
         "setAcquisitionPause",
         "resumeSeason",
     ),
+}
+
+
+#: The contract operation each act asked by hand is: whose right it asks, when it is asked and at its turn.
+ACT_OPERATIONS: Final[Mapping[ActVerb, str]] = {
+    ActVerb.DELETE_LIBRARY: "deleteLibraryItems",
+    ActVerb.KEEP_FOLDER: "keepLibraryFolder",
+    ActVerb.DISCARD_STAGED: "discardStagedMedia",
+    ActVerb.DELETE_STAGED: "deleteStagedMedia",
+    ActVerb.ENQUEUE_STAGED: "enqueueForResolution",
+    ActVerb.ABANDON_JOURNEY: "abandonJourney",
 }
 
 
@@ -395,6 +408,59 @@ class RunService:
         job = replace(job, info_hash=job.info_hash.lower())
         return self._ask(RunRequest.ask(RunKind.CROSS_SEED, trigger, job, actor.account_id, self._clock()))
 
+    # Each act is asked under the right of the operation that asks it: read here, so no caller can skip it.
+    # ``readQueuedActs`` stands only for « signed in »: the act's own rights are checked in the body.
+    @requires("readQueuedActs")
+    def ask_act(self, actor: Actor, act: HandAct) -> RunAsked:
+        """Queue one act something holds: join the account's open one of that verb on that target, else queue it.
+
+        Several asks of one act by one account are one, judged at its turn against its last confirmation. Another
+        account's ask is an act of its own: it sees it, takes it back and learns its end.
+
+        Args:
+            actor: Who asks; needs the right of the operation the act is.
+            act: The act, with what was confirmed.
+
+        Returns:
+            The request answering the ask; ``running`` when it joined one already running.
+
+        Raises:
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``,
+                before anything is written.
+        """
+        authorise(actor, OPERATION_RIGHTS[ACT_OPERATIONS[act.verb]])
+        return self._ask(RunRequest.ask(RunKind.ACT, RunTrigger.WEB, act, actor.account_id, self._clock()))
+
+    @requires("cancelQueuedAct")
+    def cancel_act(self, actor: Actor, uid: RunUid) -> RunRequest:
+        """Take back an act that still waits: it never runs.
+
+        Args:
+            actor: Who cancels; the act's own asker, or a holder of ``pipeline.control``.
+            uid: The act's request.
+
+        Returns:
+            The request, settled ``abandoned``.
+
+        Raises:
+            AppNotFound: ``act.unknown``, no act has that uid among those the actor may cancel.
+            AppConflict: ``act.started``, it no longer waits.
+        """
+        runs = self._store.runs
+        with self._store.immediate():
+            request = runs.get(uid)
+            allowed = request is not None and (
+                request.asked_by == actor.account_id or actor.holds(Right.PIPELINE_CONTROL)
+            )
+            if request is None or request.kind is not RunKind.ACT or not allowed:
+                raise AppNotFound("No queued act has this id.", code=RefusalCode.ACT_UNKNOWN)
+            if request.state is not RequestState.QUEUED:
+                raise AppConflict("This act no longer waits.", code=RefusalCode.ACT_STARTED)
+            request.abandon(self._clock())
+            runs.save(request)
+        log.info("app.runs.act_cancelled", uid=uid, account_id=actor.account_id)
+        return request
+
     def _refuse_strict(self, asked: RunRequest, guard: Callable[[float], None]) -> None:
         """Refuse a strict ask: an identical request waits or runs, or its guard refuses it.
 
@@ -518,6 +584,8 @@ class RunService:
                 guard()
             if promised:
                 joinable = runs.get(asked.uid)
+            elif asked.kind is RunKind.ACT:
+                joinable = runs.open_act(asked.asked_by, asked.hand_act.verb.value, asked.hand_act.target)
             else:
                 # Only a pipeline run or a rescrape carries options; every other ask joins on its job.
                 item_id = asked.options.item_id if asked.kind in (RunKind.PIPELINE, RunKind.RESCRAPE) else None
@@ -528,6 +596,12 @@ class RunService:
                     joinable = None
             if joinable is not None:
                 if asked.kind is RunKind.CROSS_SEED and not promised and joinable.promote(asked):
+                    runs.save(joinable)
+                if (
+                    asked.kind is RunKind.ACT
+                    and joinable.state is RequestState.QUEUED
+                    and joinable.confirm_again(asked)
+                ):
                     runs.save(joinable)
                 answer = RunAsked(uid=joinable.uid, state=ANSWERS[joinable.state], joined=True)
             else:

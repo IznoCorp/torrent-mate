@@ -112,8 +112,7 @@ def _production(monkeypatch: pytest.MonkeyPatch) -> None:
 def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     """Answer the service's six calls with fixed facts, recording each call.
 
-    ``tmdb/404`` is an id no row holds, ``tmdb/409`` one two rows hold, ``tmdb/423`` one
-    asked while the pipeline holds the library.
+    ``tmdb/404`` is an id no row holds, ``tmdb/409`` one two rows hold.
 
     Args:
         monkeypatch: Pytest's monkeypatch fixture.
@@ -173,8 +172,9 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         refs: Sequence[MediaRef],
         *,
         known_folders: Mapping[tuple[str, str], int] | None = None,
+        wait_s: float | None = None,
     ) -> DeletionReport:
-        """Every medium deleted, but the four refused ids and the four kept ones.
+        """Every medium deleted, but the three refused ids and the four kept ones.
 
         ``tmdb/503`` is refused as unreadable seed obligations; ``tmdb/601`` is kept for a
         seeding owed until :data:`_OWED_UNTIL`, ``tmdb/602`` for an unplugged disk,
@@ -190,8 +190,6 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
                 raise AppNotFound("No row holds the id.", code=RefusalCode.MEDIA_NOT_FOUND, params=params)
             if ref.tmdb_id == 409:
                 raise AppConflict("Two rows hold the id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
-            if ref.tmdb_id == 423:
-                raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
             if ref.tmdb_id == 503:
                 raise AppUnavailable("Unreadable.", code=RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE)
         kept = {601: (1, 0, 0, _OWED_UNTIL), 602: (0, 0, 1, None), 603: (0, 1, 0, None), 604: (0, 0, 0, None)}
@@ -599,6 +597,7 @@ class TestDeleteLibraryItems:
                     "foldersDeleted": 1,
                     "foldersPartlyDeleted": 0,
                     "foldersOfAnotherMedium": [],
+                    "act": None,
                 },
                 {
                     "ref": {"provider": "tvdb", "providerId": "79168"},
@@ -609,6 +608,7 @@ class TestDeleteLibraryItems:
                     "foldersDeleted": 1,
                     "foldersPartlyDeleted": 0,
                     "foldersOfAnotherMedium": [],
+                    "act": None,
                 },
             ]
         }
@@ -640,7 +640,6 @@ class TestDeleteLibraryItems:
         [
             ("404", 404, "media.not_found"),
             ("409", 409, "media.ambiguous"),
-            ("423", 409, "library.locked"),
             ("503", 503, "library.obligations_unreadable"),
         ],
     )
@@ -652,7 +651,7 @@ class TestDeleteLibraryItems:
         status: int,
         code: str,
     ) -> None:
-        """An id no row holds, an id two rows hold, the pipeline's lock, unreadable obligations: status and code."""
+        """An id no row holds, an id two rows hold, unreadable obligations: status and code."""
         response = _delete(v1_client(rights=_DELETE), [{"provider": "tmdb", "providerId": provider_id}])
 
         assert response.status_code == status
@@ -982,6 +981,7 @@ class TestDeleteLibraryItemsEndToEnd:
                     "foldersDeleted": 0,
                     "foldersPartlyDeleted": 0,
                     "foldersOfAnotherMedium": [],
+                    "act": None,
                 }
             ]
         }
@@ -1116,6 +1116,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "foldersDeleted": 0,
                 "foldersPartlyDeleted": 0,
                 "foldersOfAnotherMedium": [],
+                "act": None,
             }
         ]
         assert (folder / "movie.mkv").is_file()
@@ -1150,6 +1151,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "foldersDeleted": 0,
                 "foldersPartlyDeleted": 0,
                 "foldersOfAnotherMedium": [],
+                "act": None,
             }
         ]
         assert (folder / "movie.mkv").is_file()

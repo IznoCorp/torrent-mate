@@ -66,7 +66,8 @@ chosen are in [`storage.md`](storage.md); this section is the machinery.
 the merge; `_item.py` holds the template both share (`_dispatch_item`, parameterised by a `DispatchSpec`); `_transfer.py`
 holds rsync, the size verification and the removal primitives; `_identity.py` the identity guard; `disk_scanner.py` the
 disks' status; `media_index.py` the index write-through; `crash_recovery.py` the orphan sweep; `post_maintenance.py` the
-maintenance after a move; `events.py` the `ItemDispatched` event.
+maintenance after a move; `filing_progress.py` what is read of a copy while it runs; `events.py` the `ItemDispatched` and
+`FilingProgressed` events.
 
 ### rsync flags
 
@@ -74,13 +75,40 @@ The flags come from the destination's `FilesystemCapability`; an NTFS-via-macFUS
 --no-owner --no-group --no-times --omit-dir-times --inplace --partial --exclude=.DS_Store --exclude=._*`. The table and
 the reasons are in [`storage.md`](storage.md#capability-table).
 
+### The progress of a copy
+
+A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reporting_filings`, a context); the
+`personalscraper dispatch` command alone is not, and its rsync command is then exactly the one above.
+
+- **Read from the copy itself.** rsync is given `--info=progress2` and writes its figures on a pipe one thread reads, about
+  one line a second; neither disk is read again. The figures are grouped by the locale (`5.341.184`), so only their digits
+  count; rsync 3.5 ends them with a `B`. rsync never counts the files a resumed copy skips: those already whole in the stage are added. macOS's own
+  `openrsync`, and an rsync older than 3.1, refuse the option: the version is asked once per process, and without it the
+  copy runs as before, its bytes said unknown.
+- **The transfer is untouched**: the same command, its 3600 s limit, its kill and its exit code; the stage, the
+  locks, the journal and the resume know nothing of it. A report that cannot be kept is logged and the copy goes on; the
+  pipe is drained to its end whatever happens to what is read.
+- **A copy taken up again.** rsync counts the start of a cut file while it checks it on the fast source, and its receiver
+  then reads the same bytes on the slow disk: until its figure passes what was kept (and 4 MiB, more than its pipes hold),
+  the copy is `resuming`, with no rate and no stall. A kept start found wrong is sent again whole, which rsync counts past
+  the total: the copy is `copying` again, from what the other files hold.
+- **States**: `waiting` (said by the lock itself when it finds the disk held; the destination is already known), `resuming`
+  (what an interrupted copy left is being checked), `copying`, `stalled` (no byte for 60 s, dated from the last one), `finishing` (every byte is
+  there: verified, put in place, the library brought up to date).
+- **The time left** is the rate of the last two minutes over what is left, said only once 30 s of figures founded it, and
+  forgotten at a stall.
+- **The rate of the reports**: a change of state at once, else one every 10 s. Each is kept in `filing_progress` (`app.db`,
+  migration 034, one row per tunnel and one for the run), then said by `FilingProgressed`. A killed worker leaves its row:
+  it is read only while its tunnel runs its dispatch, or when written since the running run began.
+
 ### Staging→commit pattern
 
 - **New medium (`_move_new`).** rsync to a hidden stage, `<disk>/.tmp_dispatch_<len>_<category>_<name>`, which sits
   beside the category folders (never inside one: a library section scans a category folder, and a stage inside it was
   once indexed as a title), on the destination's volume so that the commit is one atomic `os.rename`. A stage left by an
-  interrupted attempt is resumed, not deleted: rsync runs with `--append-verify` and `--delete`, a file longer than its
-  source is dropped first, so no file of another version reaches the media folder. After the rename the sizes are verified
+  interrupted attempt is resumed, not deleted, for what is proven to be this copy's (below): rsync runs with
+  `--append-verify`, never `--delete` (HFS+ spells accents its own way, and rsync would delete the half it is about to
+  resume). After the rename the sizes are verified
   against the source (`verify_transfer`: each source file exists at the destination with the same size); only then the
   source folder is removed. A failed verification removes the destination.
 - **Movie replace (`_movie.replace`).** Three phases: the new copy is written to `.tmp_replace_new_*`; the swap parks the
@@ -88,6 +116,15 @@ the reasons are in [`storage.md`](storage.md#capability-table).
   cleanup removes the parked original and the source, and only warns if it fails, the replace being complete. After a
   crash in the swap the parked copy may be the only copy of the original, so the orphan sweep never removes the
   `.tmp_replace_*` folders.
+- **One writer, one origin (`copy_hold.py`).** A copy has a record, `<disk>/.tmp_copy_<digest>`. Its `flock` is held by the
+  worker and inherited by every process of its rsync, so a lock obtained proves that nobody writes the stage. A leftover
+  rsync, its worker killed outright, keeps the lock: it is stopped (SIGTERM, SIGKILL after 20 s) only when the process
+  found has the number, the start and the command recorded, and its worker is gone; anything less is waited for, up to
+  65 minutes, then the filing fails with nothing touched. The record also gives the size, the modification time and the
+  inode of each source file: a file of a leftover stage is kept only when it was written from the very file the source
+  holds now; the rest is removed, and a stage without a record starts again. That costs one `lstat` per file, never a
+  read. A merge holds the same lock on its show, and waits for a leftover instead of stopping it: it writes into the
+  library itself. The sweep leaves a stage, or a `.merge_backup/`, that a living rsync writes.
 - **TV merge (`_tv.merge`).** First the episode conflicts are resolved on the `(season, episode)` key, not the file
   name: a re-scrape can change the title part of a name, and plain rsync would keep two copies of an episode; the
   destination's copy under another name goes to the backup, only when the staged files cover every episode it covers

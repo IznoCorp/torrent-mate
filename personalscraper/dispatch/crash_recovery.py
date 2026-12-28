@@ -45,6 +45,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, remove_emptied_tree
+from personalscraper.dispatch.copy_hold import COPY_RECORD_PREFIX, copy_running, forget_ended_copy
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -535,6 +536,8 @@ def _sweep_media_tree(
     top_level = tuple(r for r in rules if r.shape is Shape.TOP_LEVEL_DIR)
     for category in categories:
         if not category.is_dir():
+            if not dry_run and category.name.startswith(COPY_RECORD_PREFIX):
+                forget_ended_copy(category)
             continue
         stage_rule = next((r for r in top_level if category.name.startswith(r.marker)), None)
         if stage_rule is not None:
@@ -542,6 +545,9 @@ def _sweep_media_tree(
             # unless its medium is still staged (a dispatch will resume the copy).
             if stage_medium_name(category.name, stage_rule.marker) in staged:
                 log.info("orphan_kept", path=str(category), kind="tmp_dispatch")
+                continue
+            if copy_running(category, staged=True):
+                log.info("orphan_kept", path=str(category), kind="tmp_dispatch", reason="an rsync still writes it")
                 continue
             count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
             continue
@@ -559,7 +565,8 @@ def _sweep_media_tree(
                         count += _remove_dir(media, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
                 elif rule.shape is Shape.MEDIA_SUBDIR:
                     subdir = media / rule.marker
-                    if subdir.exists():
+                    # A merge whose worker was killed may still be writing: its backup is not given back under it.
+                    if subdir.exists() and not copy_running(media, staged=False):
                         count += _recover_merge_backup(
                             media, subdir, root, dry_run=dry_run, destruction=destruction, left_backups=left
                         )

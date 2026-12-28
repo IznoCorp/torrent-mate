@@ -42,6 +42,8 @@ SESSION = {
     # Ending one of the account's own other sessions carries no right either: a session act, scoped to
     # the caller (another account's session is a 404). A write refused only on a read-only instance.
     "DELETE /auth/sessions/{sessionId}",
+    # Taking back an act that still waits: the asker's own, whose right the ask already judged (another's is a 404).
+    "DELETE /acts/{uid}",
     # Marking the account's own notices read: the same session act, scoped to the caller.
     "POST /notices/read",
     # Forgetting one of the account's own push devices (K5-G5): the same session act as registering

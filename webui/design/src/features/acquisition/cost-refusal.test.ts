@@ -4,7 +4,7 @@
 // and its door opened a quality profile that refuses none of them. The words are written out here, never read back.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { costDoor, costDoorBesideProfile, filteredWord, refusalVerdict, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, filteredWord, refusalVerdict, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 import { offeredActs } from "./act-rights";
 import { primaryAction, secondaryActions } from "./follow-actions";
@@ -74,6 +74,32 @@ describe("the word of a search that kept nothing", () => {
     expect(chip).toBe("au-dessus de 13,97 Gio"); // french-ok: the rendered word, asserted
     const counts = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
     expect(askLine(counts, refusals({ over_size: 3 }))).toContain("au-dessus de 13,97 Gio"); // french-ok: the rendered word, asserted
+  });
+});
+
+describe("a replacement's search that found the copy in place beside releases it refused", () => {
+  // The copy alone was said, and the dead swarm or the ceiling beside it was hidden.
+  it.each([
+    // french-ok: the rendered sentence, asserted
+    [{ seeders: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 trouvée, sans assez de sources"],
+    // french-ok: the rendered sentence, asserted
+    [{ over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 1 release au-dessus de la taille maximale (13,97 Gio)"],
+    // french-ok: the rendered sentence, asserted
+    [{ language: 2, title: 3, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 2 trouvées, aucune en français"],
+    // french-ok: the rendered sentence, asserted
+    [{ seeders: 1, over_size: 1, held_copy: 1 }, "La version déjà en place, et à côté\u00a0: 2 releases écartées, pour plusieurs raisons"],
+    // french-ok: the rendered sentence, asserted
+    [{ title: 3, held_copy: 1 }, "1 conforme au profil\u00a0: c'est la version déjà en place"],
+  ])("%j says both", (causes, sentence) => {
+    expect(refusalVerdict(refusals(causes as Record<string, number>), i18next.t)).toBe(sentence);
+  });
+
+  it("opens the way out of the other cause", () => {
+    expect(costDoor(refusals({ over_size: 1, held_copy: 1 }), i18next.t)?.setting).toBe(CEILING);
+    // french-ok: the rendered word, asserted
+    expect(filteredWord(refusals({ over_size: 1, held_copy: 1 }), i18next.t)).toBe("au-dessus de 13,97 Gio");
+    expect(refusedByProfile({ searchRefusals: refusals({ language: 1, held_copy: 1 }) })).toBe(true);
+    expect(costDoor(refusals({ held_copy: 1 }), i18next.t)).toBeNull();
   });
 });
 

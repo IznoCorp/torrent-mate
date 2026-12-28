@@ -24,8 +24,8 @@ operator's word, under the conditions of § 4.
 
 Everything is built except what § 5 lists: accounts and rights, the library and its index, the
 acquisition model (follows, requests, search, grab), the supervisor and its pipeline (ingest, sort,
-scrape, verify, dispatch, Plex check), trackers with ratio readings and seeding obligations,
-cross-seed, Système and Maintenance, notifications, the reprise tool for the switchover. The contract
+scrape, verify, dispatch readable while it copies, Plex check), trackers with ratio readings and
+seeding obligations, cross-seed, Système and Maintenance, notifications, the reprise tool for the switchover. The contract
 (`contract/openapi.json`) describes 122 operations and the server serves the 122.
 
 Merged on 2026-12-25 after the takeover: torrent-mate#1516 (double-encoded provider texts),
@@ -282,15 +282,12 @@ are still open.
   is sized on the measures of form B and brought back to him with figures before anything is built;
   only he spends his ratio.
 
-### After the switchover — A: never « busy », the dispatch readable
+### After the switchover — A: never « busy »
 
 - **A legitimate act never answers « busy »**: it runs, or it is visibly queued (« En file »).
-  Runs and pipeline requests queue; missing: the queue for a library deletion, the staging acts and
-  the abandon of a running journey, which are refused with a conflict while a writer runs.
-- **The dispatch readable while it copies** — « Le pipeline en cours ne finit jamais. » (his symptom,
-  undated). Missing: bytes copied against the total, the position in the queue, the destination
-  before the end, an honest estimate; a progress read from the copy, its event, its contract field
-  and the screen.
+  Runs, pipeline requests, the library deletion, the staged media's acts and the abandon of a filed
+  journey queue (torrent-mate, `feat/never-busy`). Still refused while a tunnel carries the medium:
+  the reclassify and the restore of a staged folder, and the Plex match of a running journey.
 
 ### After the switchover — B: the follow rules, the copy taken
 

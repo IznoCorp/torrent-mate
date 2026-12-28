@@ -1,0 +1,131 @@
+// An act that waits its turn: what is said of it, when its end is said, and how it is taken back.
+//
+// WHAT MAKES THIS NON-VACUOUS. The ends are compared between two reads, as the watch does, and each sentence is read in
+// the interface's own words: an act done before this page asked it, one ended twice, one another account asked and one
+// taken back are all there to be said wrongly.
+import { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import "../i18n";
+import { endWords, endedSince, installQueuedActVerbs, lineWords, queuedActsQuery, sayEnds, sayQueued, type QueuedAct } from "./queued-acts";
+import { showsAct } from "../ui/queued-acts";
+
+const seen = vi.hoisted(() => ({ toasts: [] as string[], sent: [] as string[], fails: null as unknown, verbs: new Map<string, (value: string, element: unknown) => unknown>() }));
+
+vi.mock("./shell-doors", () => ({ toast: { show: ({ message }: { message: string }) => seen.toasts.push(message) } }));
+vi.mock("./verbs", () => ({ registerVerb: (name: string, act: (value: string, element: unknown) => unknown) => seen.verbs.set(name, act) }));
+vi.mock("./query-client", async (original) => ({
+  ...(await original<object>()),
+  send: async (method: string, path: string) => {
+    seen.sent.push(`${method} ${path}`);
+    if (seen.fails !== null) throw seen.fails;
+    return { ok: true };
+  },
+}));
+
+const ACT: QueuedAct = {
+  uid: "a1", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "behind_run",
+  outcome: null, reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, ref: { provider: "tmdb", providerId: "7" },
+  mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
+};
+const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "settled", settledAt: 2, outcome: "done", cancellable: false, ...more });
+const say = (key: string, options?: Record<string, string>) => i18next.t(`acts.${key}`, options);
+
+beforeEach(async () => {
+  Object.assign(seen, { toasts: [], sent: [], fails: null });
+  await i18next.changeLanguage("fr");
+});
+
+describe("the end of an act", () => {
+  it("is said for one seen waiting, once, and not for one that had ended before", () => {
+    expect(endedSince(undefined, [ended()])).toEqual([]);
+    expect(endedSince([ACT], [ended()])).toEqual([ended()]);
+    expect(endedSince([ended()], [ended()])).toEqual([]);
+  });
+
+  it("is said for one just asked that ended before it was ever read waiting", () => {
+    sayQueued("delete_library", "Voyage", "a1");
+    expect(seen.toasts).toEqual([say("taken", { what: say("what.delete_library"), title: "Voyage" })]);
+    expect(endedSince([], [ended()])).toEqual([ended()]);
+    expect(endedSince([], [ended()])).toEqual([]);
+  });
+
+  it("is said to who asked it alone, and every moved read is asked again for anyone", () => {
+    const client = new QueryClient();
+    const read = vi.spyOn(client, "invalidateQueries");
+    sayEnds(client, [ended({ mine: false })]);
+    expect(seen.toasts).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+    sayEnds(client, [ended(), ended({ title: "Autre" })]);
+    expect(seen.toasts).toEqual([`${say("end.delete_library", { title: "Voyage" })} ${say("end.delete_library", { title: "Autre" })}`]);
+  });
+
+  it.each([
+    ["nothing left", ended({ reason: "media.not_found" }), () => say("end.nothingLeft", { title: "Voyage" })],
+    ["gone from the staging, maybe filed", ended({ verb: "discard_staged", reason: "media.not_found" }),
+      () => say("end.nothingLeftStaged", { title: "Voyage" })],
+    ["changed since", ended({ outcome: "refused", reason: "library.folders_changed" }),
+      () => say("end.refused", { title: "Voyage", reason: say("end.changed") })],
+    ["a code no words know", ended({ outcome: "refused", reason: "no.such" }),
+      () => say("end.refused", { title: "Voyage", reason: say("end.refusedPlain") })],
+    ["interrupted", ended({ outcome: "interrupted" }), () => say("end.interrupted", { title: "Voyage" })],
+    ["kept", ended({ outcome: "kept", reason: "disk_unreachable" }),
+      () => say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptDiskUnreachable") })],
+    ["kept with a folder half gone", ended({ outcome: "kept", reason: "failed", foldersPartlyDeleted: 1 }),
+      () => `${say("end.kept", { title: "Voyage", reason: i18next.t("verbs.library.delete.keptFailed") })} ${i18next.t("screens.library.sameId.keptPartly")}`],
+  ])("has its own words: %s", (_, act, words) => {
+    expect(endWords(act)).toBe(words());
+  });
+
+  it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey"] as const)(
+    "has a sentence for %s in both languages", async (verb) => {
+      for (const language of ["fr", "en"]) {
+        await i18next.changeLanguage(language);
+        expect(endWords(ended({ verb }))).toContain("Voyage");
+        expect(lineWords({ ...ACT, verb })).not.toContain("acts.");
+      }
+    });
+});
+
+describe("where an act is shown", () => {
+  const recent = ended({ outcome: "refused", reason: "media.ambiguous", settledAt: Date.now() / 1000 - 60 });
+
+  it("is where it was asked, and on its own medium's sheet", () => {
+    expect(showsAct(ACT, { verbs: ["delete_library"] })).toBe(true);
+    expect(showsAct(ACT, { verbs: ["discard_staged"] })).toBe(false);
+    expect(showsAct(ACT, { of: { tmdb: 7 } })).toBe(true);
+    expect(showsAct(ACT, { of: { tmdb: 8, tvdb: 7 } })).toBe(false);
+  });
+
+  it("keeps there the ends that need a look for an hour, and every end in the System page", () => {
+    expect(showsAct(recent, {})).toBe(true);
+    expect(showsAct({ ...recent, settledAt: Date.now() / 1000 - 7200 }, {})).toBe(false);
+    expect(showsAct({ ...recent, outcome: "done" }, {})).toBe(false);
+    expect(showsAct(ended(), { ended: "day" })).toBe(true);
+  });
+});
+
+describe("taking an act back", () => {
+  /** Taps « Annuler » on the act. */
+  async function cancel(): Promise<QueryClient> {
+    const client = new QueryClient();
+    client.setQueryData(queuedActsQuery.queryKey, { acts: [ACT] });
+    installQueuedActVerbs(client);
+    await seen.verbs.get("queued-act-cancel")?.("a1", null);
+    return client;
+  }
+
+  it("removes it from the list and says that nothing was done", async () => {
+    const client = await cancel();
+    expect(seen.sent).toEqual(["DELETE /api/v1/acts/a1"]);
+    expect(client.getQueryData(queuedActsQuery.queryKey)).toEqual({ acts: [] });
+    expect(seen.toasts).toEqual([say("cancelled", { title: "Voyage" })]);
+  });
+
+  it("says that it is too late when it has started, and keeps it listed", async () => {
+    seen.fails = { status: 409, code: "act.started" };
+    const client = await cancel();
+    expect(client.getQueryData(queuedActsQuery.queryKey)).toEqual({ acts: [ACT] });
+    expect(seen.toasts).toEqual([i18next.t("refusals.act.started")]);
+  });
+});

@@ -253,6 +253,8 @@ def _run_dry(
 
     from personalscraper.acquire._filters import screen  # noqa: PLC0415
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
+    from personalscraper.acquire.desired import held_copy_of  # noqa: PLC0415
+    from personalscraper.acquire.held_copy import serving_trackers  # noqa: PLC0415
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
         DEFAULT_ACCEPTED_AUDIO,
         rank_candidates,
@@ -325,6 +327,8 @@ def _run_dry(
             "glued": t("cli_acquisition.grab.attempt_retry_glued"),
         }
         queries = [(labels[kind], query) for kind, query in search_spellings(item, title, original_title, year)]
+        # What this row's grab failed on before: the grab ranks without them, and searches on past them.
+        tried = frozenset() if item.id is None else frozenset(store.wanted.list_tried_hashes(item.id))
         served: set[str] = set()
         answered: set[str] = set()
         results: list[TrackerResult] | None = None
@@ -403,17 +407,20 @@ def _run_dry(
                     *(results or []),
                     *(one for one in narrowed if (one.provider, one.tracker_id, one.title) not in known),
                 ]
-                served |= {
-                    one.provider
-                    for one in screen(
+                served |= serving_trackers(
+                    screen(
                         narrowed,
                         profile,
                         item.media_ref,
                         original_language=original_language,
                         accepted_audio=accepted,
                         cost_limits=cost_limits,
-                    ).survivors
-                }
+                    ).survivors,
+                    held_copy_of(item.criteria_json),
+                    registry.ranking,
+                    exclude_hashes=tried,
+                    media_kind=item.kind,
+                )
         if circuit_open:
             continue
         if not results:
@@ -434,8 +441,7 @@ def _run_dry(
             profile,
             item.media_ref,
             registry.ranking,
-            # What this row's grab failed on before, and the size steps of its kind: the grab ranks under both.
-            exclude_hashes=frozenset() if item.id is None else frozenset(store.wanted.list_tried_hashes(item.id)),
+            exclude_hashes=tried,
             media_kind=item.kind,
             tracker_ratio_state_of=standing.of,
             seed_time_of=seed_time_resolver(economies),

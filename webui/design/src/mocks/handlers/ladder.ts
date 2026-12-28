@@ -9,6 +9,7 @@
 import JOURNEY_STAGES from "../seeds/journey-stages.json" with { type: "json" };
 import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json" with { type: "json" };
 import { mockState } from "../state.ts";
+import { filingOf } from "./posed-filing.ts";
 import { withheldOf } from "./posed-withheld.ts";
 import type { components } from "../../contract/types";
 
@@ -268,6 +269,16 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
   const withheld = withheldOf(subject);
   const downloading = ladder[rungIndex("downloading")];
   if (withheld !== undefined && downloading.state === RUNNING_NOW) downloading.replacementWithheld = withheld;
+  // A COPY UNDER WAY rides « rangé » while that rung runs, as the server serves it.
+  const filing = filingOf(subject);
+  const shelved = ladder[rungIndex("shelved")];
+  if (filing !== undefined && shelved.state === RUNNING_NOW) {
+    shelved.filing = filing;
+    // THE MOVE IS THE LAST OF ITS STEPS: the others, and what they carry, are passed when a copy runs.
+    shelved.steps = shelved.steps?.map((step, index, all) => index === all.length - 1
+      ? { ...step, state: RUNNING_NOW }
+      : { ...step, state: DONE, ...(step.steps ? { steps: step.steps.map((part) => ({ ...part, state: DONE })) } : {}) });
+  }
   return ladder;
 }
 

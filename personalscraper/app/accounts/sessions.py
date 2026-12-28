@@ -268,7 +268,19 @@ class SessionService:
         Returns:
             The actor, or ``None`` when its account or role is gone.
         """
-        account = store.accounts.account(session.account_id)
+        return self._account_actor(store, session.account_id)
+
+    def _account_actor(self, store: AppStore, account_id: AccountId) -> Actor | None:
+        """The actor an account is, its role and rights read now.
+
+        Args:
+            store: The ``app`` store.
+            account_id: The account.
+
+        Returns:
+            The actor, or ``None`` when the account or its role is gone.
+        """
+        account = store.accounts.account(account_id)
         role = store.roles.role(account.role_id) if account is not None else None
         if account is None or role is None:
             return None
@@ -436,6 +448,22 @@ class SessionService:
         if session is None or session.revoked_at is not None or self._clock() >= session.expires_at:
             return None
         return self._actor(store, session)
+
+    def asker(self, account_id: str) -> Actor | None:
+        """The account that asked an act which waited, as it stands when its turn comes: no session is needed.
+
+        Args:
+            account_id: The account's key.
+
+        Returns:
+            The actor, with its role and rights read now; ``None`` when the account or its role is gone, or an
+            Admin cut its access meanwhile.
+        """
+        store = self._store
+        account = store.accounts.account(AccountId(account_id))
+        if account is None or not account.sign_in_allowed:
+            return None
+        return self._account_actor(store, account.id)
 
     def close(self, token: str) -> None:
         """Revoke the session a cookie value names; idempotent.

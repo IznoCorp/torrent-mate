@@ -21,10 +21,12 @@ of its quality. The confirmation says so and the person confirms knowing it; the
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._dedup import same_release
 from personalscraper.acquire.desired import HeldCopy
+from personalscraper.acquire.domain import unhashable_token
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker._ranking import RankingBonuses, rank
@@ -40,6 +42,7 @@ __all__ = [
     "compared_fields",
     "is_held_release",
     "resolution_named",
+    "serving_trackers",
     "source_named",
 ]
 
@@ -157,3 +160,39 @@ def above_held(
     )
     kept = [pair for pair in ranked if score(pair[0]) > floor]
     return kept, offered - len(kept)
+
+
+def serving_trackers(
+    survivors: Iterable[TrackerResult],
+    held: HeldCopy | None,
+    ranking: RankingConfig,
+    *,
+    exclude_hashes: frozenset[str],
+    media_kind: str | None,
+) -> frozenset[str]:
+    """The trackers that hold a release a want could take, which no other spelling need be sent to.
+
+    A tracker whose every release is the copy in place, no better than it, was tried already or has too
+    few seeders holds nothing to take: « Remplacer » never asked it the original title, and said the
+    version in place was all there was while a better one stood there under another name.
+
+    Args:
+        survivors: The releases the hard filters kept, before the dedup.
+        held: The copy in place, ``None`` for a want that replaces nothing.
+        ranking: The operator's ranking.
+        exclude_hashes: What the want's grab tried already: lower-case hashes, and the tokens of the
+            releases that have none (:func:`~personalscraper.acquire.domain.unhashable_token`).
+        media_kind: The want's kind, for the per-kind size thresholds.
+
+    Returns:
+        Their names.
+    """
+    untried = [
+        one
+        for one in survivors
+        if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
+    ]
+    takeable = rank(untried, ranking, exclude_hashes=exclude_hashes, media_kind=media_kind)
+    if held is not None:
+        takeable, _refused = above_held(takeable, held, ranking, media_kind=media_kind)
+    return frozenset(one.provider for one, _score in takeable)

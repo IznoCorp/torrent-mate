@@ -935,6 +935,27 @@ class EngineKernels:
         return None
 
     def dispatch(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
+        """File the medium (:meth:`_file`), its progress kept where the screens read it.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is.
+
+        Returns:
+            ``None``: the staging path stays the tunnel's last.
+
+        Raises:
+            RungBlocked: No disk it may file on has the room (``library_full``).
+            RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
+            RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
+        """
+        from personalscraper.app.store.filing_board import AppFilingBoard  # noqa: PLC0415 — the engine loads lazily
+        from personalscraper.dispatch.filing_progress import reporting_filings  # noqa: PLC0415 — idem
+
+        with reporting_filings(AppFilingBoard(self.config.app_db_path, tunnel.id)):
+            return self._file(tunnel, medium)
+
+    def _file(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """File the medium on its disk, under the disk's dispatch lock, then what the batch runs after.
 
         The medium is verified again, without fixes, for its category: a dispatch files only what

@@ -12,6 +12,7 @@ import RECENT from "../seeds/recent.json";
 import { DELETE, GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { settledNow } from "./decisions";
+import { queueAct } from "./queued-acts";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { holdersOf, incompleteHolding, type MediaRef } from "./membership";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -176,6 +177,72 @@ function sameIdAsked(request: MockRequest, named: "keep" | "folder"):
   return { medium, folder };
 }
 
+const keyOf = (ref: MediaRef) => `${ref.provider}:${ref.providerId}`;
+
+/** Whether a run holds what a deletion would touch. */
+const runHoldsIt = () => mockState().pipelineSince !== null;
+
+/** Whether a deletion would keep a medium, whatever holds it: said at once, it waits for nothing. */
+const isKept = (ref: MediaRef) => mockState().deletionKept[keyOf(ref)] !== undefined;
+
+/** The title a medium reads in the library, or its id where the seed names none. */
+const titleOf = (ref: MediaRef) => holdersOf(mockState().library, ref)[0]?.title ?? incompleteHolding(ref)?.title ?? ref.providerId;
+
+/**
+ * Queues one medium's deletion behind the run that holds it.
+ *
+ * @param ref The medium.
+ * @param title Its title.
+ * @returns The layer's answer for it.
+ */
+function queuedDeletion(ref: MediaRef, title: string): Schemas["LibraryDeletion"] {
+  const act = queueAct({
+    verb: "delete_library", title, ref, subject: keyOf(ref), waitReason: "behind_run", held: runHoldsIt,
+    // JUDGED AGAIN AT ITS TURN: what is owed by then keeps it.
+    run: () => {
+      const { outcome, reason, owedUntil, tracker, foldersDeleted, foldersPartlyDeleted } = deleteOne(ref);
+      return outcome === "kept" ? { outcome, reason, owedUntil, tracker, foldersDeleted, foldersPartlyDeleted } : {};
+    },
+  });
+  return {
+    ref, outcome: "queued", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0,
+    foldersOfAnotherMedium: [], act,
+  };
+}
+
+/**
+ * Deletes one medium, or keeps it and says why.
+ *
+ * @param one The medium.
+ * @returns The layer's answer for it.
+ */
+function deleteOne(one: MediaRef): Schemas["LibraryDeletion"] {
+  const state = mockState();
+  const rows = holdersOf(state.library, one);
+  const show = incompleteHolding(one);
+  const none = { ref: one, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [], act: null };
+  const kept = state.deletionKept[keyOf(one)];
+  if (kept !== undefined)
+    return {
+      ...none,
+      outcome: "kept",
+      reason: kept.reason,
+      owedUntil: kept.reason === "seed_owed" ? kept.owedUntil : null,
+      // A tracker whose seeding rules are not written is named (row 832).
+      tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
+      foldersOfAnotherMedium: kept.reason === "another_medium" ? [`${rows[0]?.category ?? "tv_shows"}/${rows[0]?.title ?? show?.title ?? ""}`] : [],
+    };
+  state.library = state.library.filter((row) => !rows.includes(row));
+  // AND THE SHEETS ARE TOLD. Ownership on a media sheet comes from a seed
+  // keyed by title, so filtering the listing left every sheet answering as
+  // before — and a reader who reopened one after confirming was offered
+  // « Supprimer » a second time, over a toast saying it was done.
+  // An incomplete series the seed holds no row of still goes as one medium.
+  for (const title of [...rows.map((row) => row.title), ...(show ? [show.title] : [])])
+    if (!state.deletedTitles.includes(title)) state.deletedTitles.push(title);
+  return { ...none, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1 };
+}
+
 /** Every route this subject answers. */
 export function libraryRoutes(): MockRoute[] {
   return [
@@ -196,11 +263,19 @@ export function libraryRoutes(): MockRoute[] {
         return refused(409, "a folder cannot be read whole", "library.folder_unreadable");
       const going = medium.folders.filter((one) => one !== folder && one.kept !== "another_medium");
       const foldersOfAnotherMedium = medium.folders.filter((one) => one !== folder && one.kept === "another_medium").map((one) => one.folder);
-      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] };
+      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [], act: null };
       // ALL OF THEM OR NONE: one that is kept keeps them all.
       const kept = going.find((one) => one.kept !== null);
       if (kept !== undefined)
         return { ...none, outcome: "kept", reason: kept.kept, owedUntil: kept.owedUntil, tracker: kept.tracker };
+      if (mockState().pipelineSince !== null) {
+        const act = queueAct({
+          verb: "keep_folder", title: medium.title, ref: medium.ref, subject: `${medium.kind}:${keyOf(medium.ref)}`,
+          waitReason: "behind_run", held: runHoldsIt,
+          run: () => { mockState().sameIdMedia = mockState().sameIdMedia.filter((one) => one !== medium); return {}; },
+        });
+        return { ...none, outcome: "queued", reason: null, act };
+      }
       mockState().sameIdMedia = mockState().sameIdMedia.filter((one) => one !== medium);
       return { ...none, outcome: "deleted", reason: null, foldersDeleted: going.length, foldersOfAnotherMedium };
     }),
@@ -258,9 +333,6 @@ export function libraryRoutes(): MockRoute[] {
         : [];
       if (media.length === 0 || media.some((one) => !PROVIDERS.includes(one.provider) || one.providerId === ""))
         return refused(400, "media must name each medium by provider and providerId", "request.invalid");
-      // NOTHING GOES WHILE A RUN HOLDS THE PIPELINE'S LOCK: the dispatch may be
-      // writing the very folder.
-      if (state.pipelineSince !== null) return refused(409, "the pipeline holds its lock", "library.locked");
       // EVERY MEDIUM IS JUDGED BEFORE ANY GOES: a refusal deletes nothing.
       for (const one of media) {
         const rows = holdersOf(state.library, one).length;
@@ -270,6 +342,7 @@ export function libraryRoutes(): MockRoute[] {
         if (rows > 1)
           return refused(409, `${rows} library rows hold ${one.provider} ${one.providerId}`, "media.ambiguous", { ...one });
       }
+      // WHAT A RUN HOLDS WAITS ITS TURN, never refused for it (§ 6): the dispatch may be writing the very folder.
       // MEDIUM BY MEDIUM, each answered (operator ruling R2): one that is kept —
       // a tracker still owed its seeding, its disk unplugged, a folder that would
       // not go — stays whole, and the others still go. A medium named twice, by
@@ -282,33 +355,7 @@ export function libraryRoutes(): MockRoute[] {
         const medium = rows[0] ?? show ?? one;
         if (seen.has(medium)) continue;
         seen.add(medium);
-        const kept = state.deletionKept[`${one.provider}:${one.providerId}`];
-        if (kept !== undefined) {
-          answered.push({
-            ref: one,
-            outcome: "kept",
-            reason: kept.reason,
-            owedUntil: kept.reason === "seed_owed" ? kept.owedUntil : null,
-            // A tracker whose seeding rules are not written is named (row 832).
-            tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
-            foldersDeleted: 0,
-            foldersPartlyDeleted: 0,
-            foldersOfAnotherMedium: kept.reason === "another_medium" ? [`${rows[0]?.category ?? "tv_shows"}/${rows[0]?.title ?? show?.title ?? ""}`] : [],
-          });
-          continue;
-        }
-        state.library = state.library.filter((row) => !rows.includes(row));
-        // AND THE SHEETS ARE TOLD. Ownership on a media sheet comes from a seed
-        // keyed by title, so filtering the listing left every sheet answering as
-        // before — and a reader who reopened one after confirming was offered
-        // « Supprimer » a second time, over a toast saying it was done.
-        // An incomplete series the seed holds no row of still goes as one medium.
-        for (const title of [...rows.map((row) => row.title), ...(show ? [show.title] : [])])
-          if (!state.deletedTitles.includes(title)) state.deletedTitles.push(title);
-        answered.push({
-          ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0,
-          foldersOfAnotherMedium: [],
-        });
+        answered.push(state.pipelineSince !== null && !isKept(one) ? queuedDeletion(one, titleOf(one)) : deleteOne(one));
       }
       return { media: answered };
     }),

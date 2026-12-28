@@ -25,12 +25,15 @@ import { commandName } from "../../lib/command-name";
 import { splitOutput } from "../../lib/command-log";
 import { ResultView } from "../../ui/result-view";
 import { durationInWords, whenItRan } from "./run-list";
+import { filingDetails, filingLine, filingShare } from "../../lib/filing-progress";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
   headedGroup,
   runError,
   runFact,
   runFacts,
+  runFiling,
+  runCopy,
   runReason,
   runStep,
   runStepCounts,
@@ -41,6 +44,7 @@ import {
 import {
   backAction,
   body,
+  cardProgress,
   crossReference,
   crossReferenceLink,
   factList,
@@ -161,6 +165,9 @@ function reasonsLost(step: StepTiming): boolean {
 /** The statuses a step that ended after its passage is said in, each with its own sentence. */
 const LATE_STATUSES = new Set(["success", FAILED, BLOCKED]);
 
+/** The step that copies a medium onto its disk. */
+const DISPATCH = "dispatch";
+
 /** The kind of the only run that handles media: a pipeline passage. */
 const PIPELINE = "pipeline";
 
@@ -197,10 +204,32 @@ const STEP_TONE: Record<string, ChipTone> = {
 };
 
 /**
+ * The copy a passage makes now, under its « rangement »: its bar, its figures, its turn and where it goes.
+ *
+ * @param props.filing The copy, as the server read it.
+ * @returns The lines.
+ */
+export function FilingLines({ filing }: { filing: NonNullable<RunDetail["filing"]> }): ReactElement {
+  const share = filingShare(filing);
+  return (
+    <span className={runCopy()} data-part="run/filing" data-state={filing.state}>
+      <span className={runFiling()} data-part="run/filing-line">{filingLine(filing)}</span>
+      {share === undefined ? null : (
+        <progress className={cardProgress()} data-part="run/filing-progress" value={share.value} max={1}
+                  aria-label={share.label} />
+      )}
+      {filingDetails(filing).map((line) => (
+        <span className={runFiling()} data-part="run/filing-detail" key={line}>{line}</span>
+      ))}
+    </span>
+  );
+}
+
+/**
  * One step, drawn: its name, its status, its counts, its reasons.
  *
  * @param props.step The step as recorded, or only its name when not yet got to.
- * @param props.run The passage's end, against which a step that ended after it says when.
+ * @param props.run The passage's end, against which a step that ended after it says when, and the copy it makes.
  * @returns The row.
  */
 export function StepRow({
@@ -208,7 +237,7 @@ export function StepRow({
   run,
 }: {
   step: StepTiming | { name: string; status?: undefined };
-  run?: Pick<RunDetail, "endedAt">;
+  run?: Pick<RunDetail, "endedAt" | "filing">;
 }): ReactElement {
   const { t } = useTranslation();
   const known = step.status !== undefined;
@@ -241,6 +270,7 @@ export function StepRow({
           {t(`screens.run.endedAfterRun.${step.status}`, { time: lateAt })}
         </span>
       ) : null}
+      {live && step.name === DISPATCH && run?.filing ? <FilingLines filing={run.filing} /> : null}
       {counted ? (
         <span className={runStepCounts()} data-part="run/step-counts">
           {counted}
@@ -277,9 +307,9 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
   const known = new Set(run.steps.map((step) => step.name));
   const ahead =
     going && run.kind === "pipeline"
-      ? PIPELINE_STEPS.filter((name) => !known.has(name)).map((name) => ({
-          name,
-        }))
+      // A RUN RECORDS A STEP ONCE IT ENDED: a copy under way says its « rangement » is running before the run does.
+      ? PIPELINE_STEPS.filter((name) => !known.has(name)).map((name) =>
+          name === DISPATCH && run.filing ? { name, status: RUNNING } as StepTiming : { name })
       : [];
   const duration = durationInWords(run.durationS, t);
   const failure = runErrorInWords(run);

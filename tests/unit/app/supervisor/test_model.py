@@ -153,6 +153,7 @@ class TestAsk:
             "maintenance",
             "job",
             "cross_seed",
+            "act",
         }
         assert {s.value for s in RequestState} == {"queued", "running", "settled"}
         assert {s.value for s in Settlement} == {"success", "error", "killed", "interrupted", "abandoned"}
