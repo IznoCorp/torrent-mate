@@ -89,7 +89,7 @@ function keep(show: Show, file: File, preview: Preview): number {
   state.corrected.push({
     file: file.id,
     view: {
-      id, title: show.title, before: file.name, after: preview.renames[0].after,
+      id, seen: `${id}:${file.id}`, title: show.title, before: file.name, after: preview.renames[0].after,
       at: pageNow().getTime() / 1000, state: "corrected", block: null, closable: false,
       formerNfo: true, stays: [], leaves: [], takenBy: null, ref: show.ref,
     },
@@ -163,6 +163,7 @@ export function offCatalogueRoutes(): MockRoute[] {
       const state = mockState().offCatalogue;
       const one = state.corrected.find((held_) => held_.view.id === Number(request.parameters.correctionId));
       if (one === undefined) return gone();
+      if (one.view.seen !== field(request.body, "seen")) return refused(409, "another correction", "library.folders_changed");
       state.corrected = state.corrected.filter((other) => other !== one);
       return { ...DONE, correction: one.view.id, title: one.view.title, name: one.view.before, files: 4, leaves: one.view.leaves };
     }),
@@ -170,6 +171,7 @@ export function offCatalogueRoutes(): MockRoute[] {
       const state = mockState().offCatalogue;
       const one = state.corrected.find((held_) => held_.view.id === Number(request.parameters.correctionId));
       if (one === undefined) return gone();
+      if (one.view.seen !== field(request.body, "seen")) return refused(409, "another correction", "library.folders_changed");
       if (!one.view.closable) return refused(409, "it can be undone", "library.folders_changed");
       state.corrected = state.corrected.filter((other) => other !== one);
       return { ...DONE, correction: one.view.id };

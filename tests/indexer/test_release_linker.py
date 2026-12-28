@@ -26,6 +26,7 @@ from personalscraper.indexer.release_linker import (
     parse_episode_number,
     parse_season_dir,
     recompute_season_episode_counts,
+    settle_spans,
 )
 from personalscraper.indexer.repos import disk_repo, file_repo, item_repo
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
@@ -121,18 +122,23 @@ def _seed_show(conn: sqlite3.Connection, *, title: str, dispatch_path: str) -> i
 def _seed_disk_and_file(conn: sqlite3.Connection, *, mount_path: str, rel_path: str, filename: str) -> int:
     """Insert disk + path + media_file rows. Returns the file_id."""
     now = int(time.time())
-    disk_id = disk_repo.insert(
-        conn,
-        DiskRow(
-            id=0,
-            uuid="test-disk-uuid",
-            label="TestDisk",
-            mount_path=mount_path,
-            last_seen_at=now,
-            merkle_root=None,
-            is_mounted=1,
-            unreachable_strikes=0,
-        ),
+    known = conn.execute("SELECT id FROM disk").fetchone()
+    disk_id = (
+        int(known[0])
+        if known
+        else disk_repo.insert(
+            conn,
+            DiskRow(
+                id=0,
+                uuid="test-disk-uuid",
+                label="TestDisk",
+                mount_path=mount_path,
+                last_seen_at=now,
+                merkle_root=None,
+                is_mounted=1,
+                unreachable_strikes=0,
+            ),
+        )
     )
     path_id = disk_repo.upsert_path(
         conn,
@@ -643,3 +649,54 @@ def test_link_file_to_release_single_episode_has_null_end(conn: sqlite3.Connecti
 
     row = conn.execute("SELECT episode_end_id FROM media_release WHERE id = ?", (release_id,)).fetchone()
     assert row[0] is None
+
+
+_SPANS = {"S02E06-E08 - X.mkv": (6, 8), "S02E06-E07 - Y.mkv": (6, 7), "S02E06 - Z.mkv": (6, 6)}
+_SPAN_FOLDER = "series/Orbit (2020)/Saison 02"
+
+
+def _spans(conn: sqlite3.Connection) -> dict[str, tuple[int, int]]:
+    """What the index says each live file holds.
+
+    Args:
+        conn: The index.
+
+    Returns:
+        Its first and last episode, by name.
+    """
+    return {
+        name: (first, last)
+        for name, first, last in conn.execute(
+            "SELECT f.filename, e.number, COALESCE(ee.number, e.number) FROM media_file f"
+            " JOIN media_release r ON r.id = f.release_id JOIN episode e ON e.id = r.episode_id"
+            " LEFT JOIN episode ee ON ee.id = r.episode_end_id WHERE f.deleted_at IS NULL"
+        )
+    }
+
+
+@pytest.mark.parametrize("order", [list(_SPANS), list(reversed(_SPANS)), [*list(_SPANS)[1:], list(_SPANS)[0]]])
+def test_files_starting_at_one_episode_each_keep_their_own_span(conn: sqlite3.Connection, order: list[str]) -> None:
+    """The last one linked used to give its span to every file that starts there, whatever their names say."""
+    _seed_show(conn, title="Orbit (2020)", dispatch_path="/Volumes/D/series/Orbit (2020)")
+    for name in order:
+        file_id = _seed_disk_and_file(conn, mount_path="/Volumes/D", rel_path=_SPAN_FOLDER, filename=name)
+        link_file_to_release(conn, file_id, f"/Volumes/D/{_SPAN_FOLDER}/{name}")
+
+    assert _spans(conn) == _SPANS
+
+
+def test_a_span_another_file_wrote_is_settled_from_the_name(conn: sqlite3.Connection) -> None:
+    """An index written before holds one release for the three: each file goes back to what its name says, once."""
+    _seed_show(conn, title="Orbit (2020)", dispatch_path="/Volumes/D/series/Orbit (2020)")
+    ids = {
+        name: _seed_disk_and_file(conn, mount_path="/Volumes/D", rel_path=_SPAN_FOLDER, filename=name)
+        for name in _SPANS
+    }
+    shared = link_file_to_release(conn, ids["S02E06-E07 - Y.mkv"], f"/Volumes/D/{_SPAN_FOLDER}/S02E06-E07 - Y.mkv")
+    conn.execute("UPDATE media_file SET release_id = ?", (shared,))
+    assert set(_spans(conn).values()) == {(6, 7)}
+
+    assert settle_spans(conn) == 2
+
+    assert _spans(conn) == _SPANS
+    assert settle_spans(conn) == 0

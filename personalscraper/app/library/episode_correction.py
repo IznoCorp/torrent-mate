@@ -46,7 +46,7 @@ put-back that failed                                 before »                  
                            name, the former NFO      nothing changed, after a
                            read back                 failure
 -------------------------  ------------------------  -------------------------------  -------------------------------
-10. closed                 wherever the files are    no file moved                    correct again
+10. closed                 wherever the files are    no file moved                    correct, if off the catalogue
 =========================  ========================  ===============================  ===============================
 
 WHERE A FAILURE LANDS:
@@ -131,7 +131,7 @@ from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text, is_same_or_under
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.db import indexer_lock
-from personalscraper.indexer.destructive_journal import OP_MOVE, PARTIAL_PREFIX
+from personalscraper.indexer.destructive_journal import OP_CLOSED, OP_MOVE
 from personalscraper.indexer.episode_files import EpisodeFile, FileMove, RowTaken, follow_moves
 from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.folder_identity import names_another_medium
@@ -193,6 +193,7 @@ class CorrectionBlock(StrEnum):
     """A new name is longer than a disk holds."""
     NUMBER_UNREADABLE = "number_unreadable"
     """The index cannot read the number back from a name: a thousand and over."""
+    OTHER_SPAN = "other_span"
     UNKNOWN_EPISODE = "unknown_episode"
     """The show's catalogue holds no such episode."""
     EPISODE_HELD = "episode_held"
@@ -311,6 +312,7 @@ class CorrectionView:
 
     Attributes:
         id: What an undo names.
+        seen: Which act it is, given back with the id by an undo or a closing.
         title: The show.
         before: The video's name before.
         after: Its name once corrected.
@@ -327,6 +329,7 @@ class CorrectionView:
     """
 
     id: int
+    seen: str
     title: str
     before: str
     after: str
@@ -636,12 +639,15 @@ class EpisodeCorrections:
         return CorrectionDone(correction_id, plan.title, plan.rename.video.new.name, len(plan.rename.moves))
 
     @requires("undoEpisodeCorrection")
-    def undo(self, actor: Actor, correction_id: int, *, wait_s: float = LIBRARY_FOLDER_WAIT_S) -> CorrectionDone:
+    def undo(
+        self, actor: Actor, correction_id: int, *, seen: str, wait_s: float = LIBRARY_FOLDER_WAIT_S
+    ) -> CorrectionDone:
         """Put a corrected file, its companions and its NFO back where they were.
 
         Args:
             actor: Who asks; authorised by ``@requires``.
             correction_id: The correction.
+            seen: What the page showed of it (:attr:`Correction.seen`): another correction is never touched for it.
             wait_s: How long it waits for a folder something holds, before ``library.locked``.
 
         Returns:
@@ -655,12 +661,12 @@ class EpisodeCorrections:
                 again.
         """
         # JUDGED BEFORE THE LOCKS TOO: a folder that is gone has none to take, and its reason is to be said.
-        correction, _ = self._judged_back(correction_id)
+        correction, _ = self._judged_back(correction_id, seen)
         folder = self._plan_of(correction.root, _folder_of(correction))
         with ExitStack() as locks:
             self._deletion._hold(locks, [folder], wait_s=wait_s)
             self._hold_index(locks, wait_s)
-            correction, back = self._judged_back(correction_id)
+            correction, back = self._judged_back(correction_id, seen)
             rename = back.rename
             self._inside_sandbox([folder])
             if rename.moves:
@@ -685,8 +691,8 @@ class EpisodeCorrections:
         return CorrectionDone(correction_id, correction.title, name, len(rename.moves), back.leaves)
 
     @requires("dismissEpisodeCorrection")
-    def dismiss(self, actor: Actor, correction_id: int, *, wait_s: float = LIBRARY_FOLDER_WAIT_S) -> None:
-        """Close a correction whose undo will not go: its files stay where they are, and can be corrected again.
+    def dismiss(self, actor: Actor, correction_id: int, *, seen: str, wait_s: float = LIBRARY_FOLDER_WAIT_S) -> None:
+        """Close a correction whose undo will not go: its files stay where they are.
 
         No file is touched, so no folder is locked: the index's lock, which every correction and undo holds from
         before its first rename to its end, says that this one is over.
@@ -694,6 +700,7 @@ class EpisodeCorrections:
         Args:
             actor: Who asks; authorised by ``@requires``.
             correction_id: The correction.
+            seen: What the page showed of it (:attr:`Correction.seen`): another correction is never touched for it.
             wait_s: How long it waits for the index, before ``library.locked``.
 
         Raises:
@@ -703,18 +710,19 @@ class EpisodeCorrections:
         """
         with ExitStack() as locks:
             self._hold_index(locks, wait_s)
-            one = self._standing(correction_id)
+            one = self._standing(correction_id, seen)
             disk = DiskReading(one.root)
             with open_reader(self._index) as reader:
                 block = self._block_of(one, _HeldFiles.of(reader.episode_files()), disk)
             if block not in _CLOSABLE:
                 raise _changed()
-            stays = _where(one, disk)
+            video = {str(one.moves[0].new), str(one.moves[0].old)}
+            stays = [place for place in _where(one, disk) if place not in video or _is_the_video(one, one.root / place)]
             if not one.whole:
                 self._follow_where_left(one, disk)
-            detail = f"{PARTIAL_PREFIX}closed as it is: {', '.join(stays)}"
-            place = one.root / one.moves[0].old
-            self._journal.record(op=OP_MOVE, path=place, actor=f"web:{actor.account_id}", detail=detail)
+            detail = f"closed as it is: {', '.join(stays) or 'none of its files is there'}"
+            place = one.root / one.moves[0].new
+            self._journal.record(op=OP_CLOSED, path=place, actor=f"web:{actor.account_id}", detail=detail)
             self._store.corrections.forget(correction_id)
         log.info("app.library.episode_correction_dismissed", correction=correction_id, files=len(stays))
         self._bus.emit(LibraryEpisodesCorrected(files=1))
@@ -825,6 +833,7 @@ class EpisodeCorrections:
             found.append(
                 CorrectionView(
                     id=one.id,
+                    seen=one.seen,
                     title=one.title,
                     before=one.moves[0].old.name,
                     after=one.moves[0].new.name,
@@ -909,11 +918,12 @@ class EpisodeCorrections:
         plan = self._as_shown(file_id, target, seen)
         return self._going(plan.title, plan.rename.root, plan.file.media_folder)
 
-    def going_back(self, correction_id: int) -> GoingFile:
+    def going_back(self, correction_id: int, seen: str) -> GoingFile:
         """What an undo touches, for an act that waits its turn.
 
         Args:
             correction_id: The correction.
+            seen: What the page showed of it (:attr:`Correction.seen`): another correction is never touched for it.
 
         Returns:
             The show and its folder.
@@ -922,14 +932,15 @@ class EpisodeCorrections:
             AppNotFound: ``media.not_found``.
             AppConflict: ``library.correction_refused`` when the folder is not reached.
         """
-        one = self._standing(correction_id)
+        one = self._standing(correction_id, seen)
         return self._going(one.title, one.root, _folder_of(one))
 
-    def going_closed(self, correction_id: int) -> GoingFile:
+    def going_closed(self, correction_id: int, seen: str) -> GoingFile:
         """What closing a correction is named by, for an act that waits its turn: it touches no file.
 
         Args:
             correction_id: The correction.
+            seen: What the page showed of it (:attr:`Correction.seen`): another correction is never touched for it.
 
         Returns:
             The show and its folder, which may be gone.
@@ -937,7 +948,7 @@ class EpisodeCorrections:
         Raises:
             AppNotFound: ``media.not_found``.
         """
-        one = self._standing(correction_id)
+        one = self._standing(correction_id, seen)
         return GoingFile(one.title, (str(one.root / _folder_of(one)),))
 
     def _going(self, title: str, root: Path, folder: str) -> GoingFile:
@@ -957,21 +968,25 @@ class EpisodeCorrections:
         plan = self._plan_of(root, folder)
         return GoingFile(title, tuple(dict.fromkeys(map(str, (*(one for _root, one in plan.targets), *plan.spelled)))))
 
-    def _standing(self, correction_id: int) -> Correction:
+    def _standing(self, correction_id: int, seen: str) -> Correction:
         """Read a correction that can still be undone or closed.
 
         Args:
             correction_id: The correction.
+            seen: What the page showed of it (:attr:`Correction.seen`): another correction is never touched for it.
 
         Returns:
             It.
 
         Raises:
             AppNotFound: ``media.not_found``, thirty days after a whole one too.
+            AppConflict: ``library.folders_changed`` when it is not the one that was shown.
         """
         found = self._store.corrections.correction(correction_id)
         if found is None or (found.whole and found.begun_at < self._clock() - SHOWN_S):
             raise AppNotFound("No such correction stands.", code=RefusalCode.MEDIA_NOT_FOUND)
+        if found.seen != seen:
+            raise _changed()
         return found
 
     def _as_shown(self, file_id: int, target: EpisodeTarget, seen: str) -> _Plan:
@@ -1014,6 +1029,8 @@ class EpisodeCorrections:
         Raises:
             _Blocked: It cannot be done.
         """
+        if target.last - target.first != file.numbers[-1] - file.numbers[0]:
+            raise _Blocked(CorrectionBlock.OTHER_SPAN)
         if not target.first <= target.last <= target.first + _MAX_SPAN or not show.knows(target.season, target.numbers):
             raise _Blocked(CorrectionBlock.UNKNOWN_EPISODE)
         if not file.mounted or file.mount_path is None:
@@ -1128,11 +1145,12 @@ class EpisodeCorrections:
             twins=_bearers(root, moves[0], files, at=moves[0].old),
         )
 
-    def _judged_back(self, correction_id: int) -> tuple[Correction, _Back]:
+    def _judged_back(self, correction_id: int, seen: str) -> tuple[Correction, _Back]:
         """Read a correction and say the renames that undo it.
 
         Args:
             correction_id: The correction.
+            seen: What the page showed of it (:attr:`Correction.seen`): another correction is never touched for it.
 
         Returns:
             Both.
@@ -1141,7 +1159,7 @@ class EpisodeCorrections:
             AppNotFound: ``media.not_found``.
             AppConflict: ``library.correction_refused`` when it cannot be undone.
         """
-        correction = self._standing(correction_id)
+        correction = self._standing(correction_id, seen)
         with open_reader(self._index) as reader:
             files = _HeldFiles.of(reader.episode_files())
         try:
@@ -1433,13 +1451,21 @@ def _where(correction: Correction, disk: DiskReading) -> tuple[str, ...]:
         disk: Its disk, as it is read now.
 
     Returns:
-        Each one listed under its new name or its old one, below the disk's root, the video first.
+        The place of each, below the disk's root, the video first. Where both its names are borne, the one the act
+        did not give it is a newcomer's; of a whole correction, any old name is.
 
     Raises:
         OSError: It cannot be read.
     """
-    places = dict.fromkeys(place for move in correction.moves for place in (move.new, move.old))
-    return tuple(str(place) for place in places if disk.find(place) is not None)
+    places = []
+    for move in correction.moves:
+        given, former = (move.new, move.old) if correction.undo_begun_at is None else (move.old, move.new)
+        names = (given,) if correction.whole else (given, former)
+        borne = [(place, at) for place in names if (at := disk.find(place)) is not None]
+        if move is correction.moves[0]:
+            borne = [one for one in borne if _is_the_video(correction, one[1])] or borne
+        places += [str(place) for place, _at in borne[:1]]
+    return tuple(places)
 
 
 def _is_the_video(correction: Correction, place: Path) -> bool:

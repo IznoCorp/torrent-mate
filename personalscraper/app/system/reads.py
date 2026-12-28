@@ -446,6 +446,7 @@ class JournalRow:
         partial: Whether the act stopped part-way: some of it was done, the rest stayed.
         unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
             or its process stopped in the middle of it), or its call raised after it was made.
+        renamed_to: The name a move gave; ``None`` for another operation, or when its row does not say.
     """
 
     at: float
@@ -459,6 +460,7 @@ class JournalRow:
     removed: RemovedThing | None = None
     partial: bool = False
     unconfirmed: bool = False
+    renamed_to: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1194,6 +1196,7 @@ class SystemReads:
                 removed=_removed_thing(entry, disks),
                 partial=entry.partial,
                 unconfirmed=entry.unconfirmed,
+                renamed_to=entry.renamed_to,
             )
             for entry in entries
         )

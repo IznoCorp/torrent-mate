@@ -1,4 +1,4 @@
--- 038: what the application wrote into a media folder, and for which medium.
+-- 039: what the application wrote into a media folder, and for which medium.
 --
 -- A folder corrected into another medium must lose the sheets and images of the one it was first taken for, and those
 -- alone: a file is the application's when its content is here, whatever its name or its place has become since. The
@@ -13,6 +13,6 @@ CREATE TABLE written_file (
     PRIMARY KEY (sha256, medium)
 ) WITHOUT ROWID;
 
-PRAGMA user_version = 38;
+PRAGMA user_version = 39;
 
 COMMIT;
