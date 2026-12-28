@@ -40,11 +40,13 @@ class _Filed:
 
     Attributes:
         config: The server's configuration.
+        staged: The staging folder its decision was settled on.
         library: Its library folder.
         decision_id: Its decision, settled.
     """
 
     config: Config
+    staged: Path
     library: Path
     decision_id: int
 
@@ -59,6 +61,18 @@ class _Filed:
                 "SELECT status, resolution_json, staging_path FROM scrape_decision WHERE id = ?", (self.decision_id,)
             ).fetchone()
         return status, json.loads(resolution), folder
+
+    def journeys(self) -> list[str]:
+        """List the tunnels that filed or correct it.
+
+        Returns:
+            Their ids.
+        """
+        store = AppStore(self.config.app_db_path)
+        try:
+            return [str(one.id) for one in store.tunnels.filed_into(str(self.library))]
+        finally:
+            store.close()
 
     def correction(self) -> tuple[Tunnel, list[TunnelJob]]:
         """Read the tunnel that corrects it.
@@ -112,23 +126,51 @@ def filed(app_server: AppServer, test_config: Config, tmp_path: Path) -> _Filed:
         store.tunnels.save(tunnel)
     finally:
         store.close()
-    return _Filed(test_config, library, decision_id)
+    return _Filed(test_config, staged, library, decision_id)
 
 
-def _correct_from_the_sheet(server: AppServer, page: Page, filed: _Filed) -> None:
-    """Open the film's sheet and tap « Corriger »: the candidates screen opens on its library folder.
+def _correct_from_the_sheet(server: AppServer, page: Page, filed: _Filed) -> list[str]:
+    """Open the film's sheet and tap « Corriger »: the candidates screen opens, no way out of it but leaving.
 
     Args:
         server: The server.
         page: The page.
         filed: The film.
+
+    Returns:
+        The path of every write the page sends from the tap on, filled as they leave.
     """
     page.goto(server.origin + "/media/tmdb/949")
-    with page.expect_response(lambda response: response.url.endswith("/reopen")) as reopened:
-        page.locator("[data-decision-correct]").click()
-    assert reopened.value.json()["folder"] == str(filed.library)
-    page.locator(f'[data-key="resolution:{filed.library}"]').wait_for()
-    assert unquote(page.url).endswith(f"/resolution/{filed.library}")
+    writes: list[str] = []
+    page.on("request", lambda request: writes.append(request.url) if request.method != "GET" else None)
+    page.locator("[data-decision-correct]").click()
+    page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
+    assert unquote(page.url).endswith(f"/resolution/{filed.staged}")
+    # « Laisser tel quel » says the folder waits aside on the machine, false of a film of the library.
+    assert page.locator("[data-leave]").count() == 0
+    return writes
+
+
+def _nothing_changed(server: AppServer, page: Page, filed: _Filed, writes: list[str]) -> None:
+    """Check that the film stays filed as it was: its verdict, its journey, no card, « Corriger » on its sheet.
+
+    Args:
+        server: The server.
+        page: The page, or another one of the same session.
+        filed: The film.
+        writes: What the page sent since « Corriger ».
+    """
+    assert [one for one in writes if "/decisions/" in one and not one.endswith("/search")] == []
+    status, choice, folder = filed.decision()
+    assert (status, choice["provider_id"], folder) == ("resolved", 949, str(filed.staged))
+    assert filed.journeys() == ["filed-heat"]
+    page.goto(server.origin + "/acquisition?tab=todo")
+    page.locator('[data-tab="todo"], [role="tab"]').first.wait_for()
+    waiting = page.evaluate("async () => (await (await fetch('/api/v1/decisions/')).json()).pending")
+    assert waiting == []
+    assert page.locator("[data-resolution]").count() == 0
+    page.goto(server.origin + "/media/tmdb/949")
+    page.locator("[data-decision-correct]").wait_for()
 
 
 def _magnolia_is_asked(filed: _Filed, via: str) -> None:
@@ -163,13 +205,60 @@ def test_a_filed_film_is_corrected_with_a_candidate_from_its_sheet(
     _magnolia_is_asked(filed, "pick")
 
 
+@pytest.mark.parametrize("way_out", ["back", "elsewhere", "closed", "reloaded"])
+def test_a_correction_opened_and_left_changes_nothing(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed, way_out: str
+) -> None:
+    """« Corriger » opened, then left by each way out: the film stays filed, its act on its sheet, no card.
+
+    The replay of 2026-12-28 left it in « À traiter » as a film the scrape could not name, its sheet's act gone.
+    """
+    page = signed_in_page
+    writes = _correct_from_the_sheet(app_server, page, filed)
+
+    if way_out == "back":
+        page.go_back()
+    elif way_out == "elsewhere":
+        page.goto(app_server.origin + "/media")
+    elif way_out == "closed":
+        page = page.context.new_page()
+        signed_in_page.close()
+    else:
+        page.reload()
+        page.locator("[data-resolve]").first.wait_for(state="detached")
+
+    _nothing_changed(app_server, page, filed, writes)
+
+
+def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """Sheet, « Corriger », a search by hand: the association reaches the decision of the filed film."""
+    page = signed_in_page
+    _correct_from_the_sheet(app_server, page, filed)
+
+    page.locator("[data-manual]").click()
+    page.get_by_text("Magnolia", exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
+        page.locator("[data-add]").click()
+
+    assert resolved.value.status == 200
+    page.get_by_text("identified").first.wait_for()
+    _magnolia_is_asked(filed, "search_override")
+
+
 def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:
     """« À traiter », « Résoudre », a search by hand: the association reaches the decision of the filed film."""
     page = signed_in_page
-    _correct_from_the_sheet(app_server, page, filed)
     page.goto(app_server.origin + "/acquisition?tab=todo")
+    # The version before re-opened it as the screen opened: its card stands until the watch cycle gives it back.
+    reopened = page.evaluate(
+        "async (path) => (await fetch(path, {method: 'POST'})).status", f"/api/v1/decisions/{filed.decision_id}/reopen"
+    )
+    assert reopened == 200
+    page.reload()
 
     page.locator("[data-resolution]").first.click()
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()

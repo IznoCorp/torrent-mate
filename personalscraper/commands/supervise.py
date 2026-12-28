@@ -17,6 +17,7 @@ import dataclasses
 import os
 import signal
 import time
+from contextlib import suppress
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -32,6 +33,7 @@ from personalscraper.app.composition import (
     record_configuration_boot,
 )
 from personalscraper.app.configuration.restart import BootProcess
+from personalscraper.app.errors import AppForbidden
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.notifications.to_handle import ToHandleWatch
@@ -575,7 +577,14 @@ def supervise(ctx: typer.Context) -> None:
             lifts=lifts,
             lift_probes=probes,
         )
-        supervisor.attach_left_asks(services.acquisition.follows.end_left_asks)
+
+        def end_what_was_left() -> None:
+            """End what removed follows still ask, and the corrections opened and never answered."""
+            services.acquisition.follows.end_left_asks()
+            with suppress(AppForbidden):  # an instance that writes nothing leaves them as they are
+                services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
+
+        supervisor.attach_left_asks(end_what_was_left)
         to_handle = to_handle_watch(services, config)
         if to_handle is not None:
             supervisor.attach_to_handle_watch(to_handle.tick)

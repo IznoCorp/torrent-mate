@@ -154,8 +154,9 @@ function heldCards() {
  * @returns The subject; undefined where neither a card nor a decision names one.
  */
 export function resolveSubject(): Subject | undefined {
-  const { resolveTarget, resolveMedium: carried } = store.read().state;
-  return filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards()) ?? resolveMedium();
+  const { resolveTarget, resolveMedium: carried, resolveCorrection } = store.read().state;
+  return filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards(), resolveCorrection) ??
+    resolveMedium();
 }
 
 /**

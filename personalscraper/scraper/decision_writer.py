@@ -613,6 +613,33 @@ class DecisionWriter:
             ),
         )
 
+    def take_back(self, decision_id: int) -> bool:
+        """Give a re-opened decision the choice it kept again: nothing was corrected.
+
+        A filed medium's « Corriger » once re-opened its decision before any choice was made. Left so, or
+        dismissed so, the medium stays filed under the identity the row still holds.
+
+        Args:
+            decision_id: Primary key of the ``scrape_decision`` row.
+
+        Returns:
+            ``True`` when the row is resolved again; ``False`` when it is neither pending nor dismissed, or
+            kept no choice.
+
+        Raises:
+            DecisionWriteError: On any DB error (fail-loud, F29).
+        """
+        now = time.time()
+        return self._verdict(
+            "take_back",
+            decision_id,
+            "UPDATE scrape_decision SET status = 'resolved', resolved_at = ?, updated_at = ?, "
+            "settled_by = CASE json_extract(resolution_json, '$.via') WHEN 'auto_match' THEN 'engine' "
+            "ELSE 'operator' END "
+            "WHERE id = ? AND status IN ('pending', 'dismissed') AND resolution_json IS NOT NULL",
+            (now, now, decision_id),
+        )
+
     def unresolve(self, decision_id: int) -> bool:
         """Undo an operator's resolve: the decision waits again with the candidates it offered (O-14 A).
 
