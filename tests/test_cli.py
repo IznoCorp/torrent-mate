@@ -503,7 +503,7 @@ def test_invalid_config_shows_friendly_error(mock_get_settings):
 
     # Build a real ValidationError by triggering it from Settings itself.
     try:
-        Settings(qbit_port="abc")  # type: ignore[arg-type]
+        Settings(tmdb_api_key=[])  # type: ignore[arg-type]
     except ValidationError as real_exc:
         mock_get_settings.side_effect = real_exc
 
@@ -511,7 +511,7 @@ def test_invalid_config_shows_friendly_error(mock_get_settings):
 
     assert result.exit_code == 1
     assert "Configuration error" in result.output
-    assert "qbit_port" in result.output
+    assert "tmdb_api_key" in result.output
     assert "ValidationError" not in result.output
 
 

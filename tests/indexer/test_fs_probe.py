@@ -1,9 +1,7 @@
 """Tests for personalscraper.core.sqlite._fs_probe.
 
-Regression test for the ufsd_NTFS dead-branch bug: _spotlight.py used exact-token
-matching, so the real production token "ufsd_NTFS" returned "ufsd_ntfs" (not
-"macfuse"), causing try_attach() to fall through to the wrong branch.
-FsProbe uses substring matching, fixing this at the root.
+The real production token "ufsd_NTFS" is matched by substring: an exact match answers
+"ufsd_ntfs", which no caller recognises.
 """
 
 import pytest
@@ -28,8 +26,7 @@ class TestCanonicalFsType:
     def test_ufsd_ntfs_maps_to_ntfs_macfuse(self) -> None:
         """Regression: the real production token ufsd_NTFS must map to ntfs_macfuse.
 
-        This is the root cause of the _spotlight.py dead-branch bug: exact-token
-        matching returned 'ufsd_ntfs', which never equalled 'macfuse'.
+        Exact-token matching returned 'ufsd_ntfs', which never equalled 'macfuse'.
         """
         assert canonical_fs_type("ufsd_NTFS") == "ntfs_macfuse"
 

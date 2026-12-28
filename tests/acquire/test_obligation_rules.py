@@ -154,7 +154,7 @@ class _Client:
 
 def _seeded(info_hash: str, *, hours: float, ratio: float) -> SimpleNamespace:
     """A torrent the sweep reads, seeded *hours* at *ratio*."""
-    return SimpleNamespace(hash=info_hash, seeding_time_s=int(hours * _HOUR), ratio=ratio)
+    return SimpleNamespace(hash=info_hash, seeding_time_s=int(hours * _HOUR), ratio=ratio, error_code=None)
 
 
 def _sweep(store: ConcreteAcquireStore, client: _Client, providers: dict[str, TrackerProviderConfig]) -> None:

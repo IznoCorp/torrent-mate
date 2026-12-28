@@ -8,11 +8,11 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from personalscraper.nfo_utils import (
+    episode_nfo_usable_or_unreadable,
     extract_legacy_movie_ids,
     extract_nfo_ids,
     extract_nfo_metadata,
     glob_nfo_candidates,
-    is_episode_nfo_usable,
     is_nfo_complete,
     parse_title_year,
     read_episode_nfo_roots,
@@ -358,7 +358,7 @@ def test_extract_nfo_ids_backward_compatible_with_three_ids(tmp_path: Path) -> N
 
 
 class TestIsEpisodeNfoUsable:
-    """is_episode_nfo_usable: the single « can this episode NFO be kept? » rule."""
+    """episode_nfo_usable_or_unreadable: the single « can this episode NFO be kept? » rule."""
 
     def test_single_root_episodedetails_is_usable(self, tmp_path: Path) -> None:
         """A well-formed single-root episode NFO is kept."""
@@ -367,7 +367,7 @@ class TestIsEpisodeNfoUsable:
             '<?xml version="1.0" encoding="UTF-8"?>'
             "<episodedetails><title>A</title><season>1</season><episode>1</episode></episodedetails>"
         )
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
 
     def test_utf8_bom_is_usable(self, tmp_path: Path) -> None:
         """A UTF-8 BOM before the declaration does not make the NFO unusable."""
@@ -376,7 +376,7 @@ class TestIsEpisodeNfoUsable:
             b'\xef\xbb\xbf<?xml version="1.0" encoding="UTF-8"?>'
             b"<episodedetails><title>A</title><season>1</season><episode>1</episode></episodedetails>"
         )
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
 
     def test_multi_root_episodedetails_is_usable(self, tmp_path: Path) -> None:
         """A Kodi multi-episode NFO (several roots) is readable, hence kept."""
@@ -386,7 +386,7 @@ class TestIsEpisodeNfoUsable:
             "<episodedetails><title>A</title><season>1</season><episode>1</episode></episodedetails>\n"
             "<episodedetails><title>B</title><season>1</season><episode>2</episode></episodedetails>"
         )
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
 
     @pytest.mark.parametrize(
         "content",
@@ -422,11 +422,11 @@ class TestIsEpisodeNfoUsable:
         """Empty, blank, truncated, wrong-root and binary files are not usable."""
         nfo = tmp_path / "S01E01.nfo"
         nfo.write_bytes(content)
-        assert is_episode_nfo_usable(nfo) is False
+        assert episode_nfo_usable_or_unreadable(nfo) is False
 
     def test_absent_is_not_usable(self, tmp_path: Path) -> None:
         """A missing file is not usable."""
-        assert is_episode_nfo_usable(tmp_path / "nope.nfo") is False
+        assert episode_nfo_usable_or_unreadable(tmp_path / "nope.nfo") is False
 
 
 class TestReadEpisodeNfoRoots:
@@ -466,14 +466,14 @@ class TestEpisodeNfoEncodings:
         """The XML declaration names the encoding the bytes are decoded with."""
         nfo = tmp_path / "S01E01.nfo"
         nfo.write_bytes(('<?xml version="1.0" encoding="ISO-8859-1"?>\n' + _ACCENTED_EPISODE).encode("latin-1"))
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
         assert read_episode_nfo_roots(nfo)[0].findtext("title") == _ACCENTED_TITLE
 
     def test_undeclared_latin_1_is_usable(self, tmp_path: Path) -> None:
         """No declaration and not UTF-8: Latin-1 fallback."""
         nfo = tmp_path / "S01E01.nfo"
         nfo.write_bytes(_ACCENTED_EPISODE.encode("latin-1"))
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
 
     def test_undeclared_utf_8_is_decoded_as_utf_8(self, tmp_path: Path) -> None:
         """Undeclared valid UTF-8 keeps its accents (no Latin-1 mojibake)."""
@@ -485,7 +485,7 @@ class TestEpisodeNfoEncodings:
         """A declaration naming no known codec is unreadable, not a crash."""
         nfo = tmp_path / "S01E01.nfo"
         nfo.write_bytes(b'<?xml version="1.0" encoding="nope-9"?>' + _ACCENTED_EPISODE.encode("ascii", "ignore"))
-        assert is_episode_nfo_usable(nfo) is False
+        assert episode_nfo_usable_or_unreadable(nfo) is False
 
     @pytest.mark.parametrize(
         "content",
@@ -496,7 +496,7 @@ class TestEpisodeNfoEncodings:
         """NUL bytes mean binary content, never decoded as Latin-1 text."""
         nfo = tmp_path / "S01E01.nfo"
         nfo.write_bytes(content)
-        assert is_episode_nfo_usable(nfo) is False
+        assert episode_nfo_usable_or_unreadable(nfo) is False
 
 
 class TestEpisodeNfoDoctype:
@@ -509,7 +509,7 @@ class TestEpisodeNfoDoctype:
             '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE episodedetails>\n'
             "<episodedetails><title>A</title><season>1</season><episode>1</episode></episodedetails>"
         )
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
 
     def test_doctype_with_internal_subset_is_usable(self, tmp_path: Path) -> None:
         """An internal subset (square brackets) is dropped whole."""
@@ -518,7 +518,7 @@ class TestEpisodeNfoDoctype:
             "<!DOCTYPE episodedetails [<!ELEMENT episodedetails ANY>]>\n"
             "<episodedetails><title>A</title><season>1</season><episode>1</episode></episodedetails>"
         )
-        assert is_episode_nfo_usable(nfo) is True
+        assert episode_nfo_usable_or_unreadable(nfo) is True
 
 
 class TestExtractLegacyMovieIds:

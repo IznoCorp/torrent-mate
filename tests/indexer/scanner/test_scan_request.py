@@ -59,8 +59,6 @@ def _distinctive_scan_kwargs() -> dict[str, Any]:
         "backfill_streams": True,
         "max_workers": 9,
         "read_rate_mb_per_sec": 4.5,
-        "staging_dir": "/stage/scan-request",
-        "spotlight_enabled": True,
         "paranoia_window_seconds": 99,
         "no_enqueue": True,
         "fs_type_overrides": {"Disk9": "ntfs"},

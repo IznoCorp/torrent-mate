@@ -28,6 +28,7 @@ from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests.fixtures.acquire_rows import remove_follow_row
 
 _TODAY = date(2024, 6, 15)
 _NOW = 1_700_003_600  # one hour after the rows' ``enqueued_at``: every fresh row is due
@@ -135,7 +136,7 @@ class TestReaders:
         follow_id = _follow(store, 1, "Followed")
         _request(store, 2, "Requested")
         removed_id = _follow(store, 3, "Removed")
-        assert store.follow.mark_removed(removed_id, now=500)
+        remove_follow_row(store, removed_id, now=500)
         # A removed row carrying a stale ``active = 1`` (a writer that forgot the projection) is still no follow.
         stale_id = _follow(store, 4, "Stale")
         store._ensure_open().execute("UPDATE followed_series SET removed_at = 600 WHERE id = ?", (stale_id,))  # noqa: SLF001
@@ -147,7 +148,7 @@ class TestReaders:
         _follow(store, 1, "Followed")
         request_id = _request(store, 2, "Requested")
         ended_id = _request(store, 3, "Ended")
-        store.follow.mark_removed(ended_id, now=500)
+        remove_follow_row(store, ended_id, now=500)
 
         assert [r.id for r in store.follow.list_requests()] == [request_id]
 
@@ -170,20 +171,9 @@ class TestReaders:
     def test_list_all_keeps_every_row(self, store: ConcreteAcquireStore) -> None:
         """The CLI's ``--all`` and the title maps still see requests and removed rows."""
         ids = [_follow(store, 1), _request(store, 2), _request(store, 3)]
-        store.follow.mark_removed(ids[2], now=500)
+        remove_follow_row(store, ids[2], now=500)
 
         assert [f.id for f in store.follow.list_all()] == ids
-
-    def test_mark_removed_deactivates_and_is_idempotent(self, store: ConcreteAcquireStore) -> None:
-        """The first call writes ``removed_at`` and ``active = 0``; a second leaves the first stamp."""
-        request_id = _request(store, 2)
-
-        assert store.follow.mark_removed(request_id, now=500) is True
-        assert store.follow.mark_removed(request_id, now=900) is False
-
-        row = store.follow.get(request_id)
-        assert row is not None
-        assert (row.removed_at, row.active) == (500, False)
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +314,7 @@ class TestDetect:
     def test_a_removed_request_is_not_polled(self, store: ConcreteAcquireStore) -> None:
         """An ended request leaves detect's read."""
         request_id = _request(store, 100)
-        store.follow.mark_removed(request_id, now=500)
+        remove_follow_row(store, request_id, now=500)
 
         with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]) as poll:
             result = _detect(store).run(series=None, dry_run=False, today=_TODAY, now=_NOW)
@@ -629,7 +619,7 @@ class TestAddOverARequest:
     def test_an_ended_request_becomes_a_follow(self, store: ConcreteAcquireStore) -> None:
         """The merge path on a removed, inactive request: revived as a follow, ``removed_at`` cleared."""
         request_id = _request(store, 100)
-        store.follow.mark_removed(request_id, now=500)
+        remove_follow_row(store, request_id, now=500)
 
         assert self._add(store) == request_id
 
@@ -646,7 +636,7 @@ class TestAddOverARequest:
         kind is now left as it was, and the film is a follow of its own.
         """
         request_id = _request(store, 100)
-        store.follow.mark_removed(request_id, now=500)
+        remove_follow_row(store, request_id, now=500)
 
         film_id = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=100), title="X", added_at=2, kind="movie"))
 
@@ -661,7 +651,7 @@ class TestAddOverARequest:
     def test_refollow_makes_a_row_a_standing_follow(self, store: ConcreteAcquireStore) -> None:
         """The CLI's writer: active, scope ``follow``, not removed, whatever the row was."""
         request_id = _request(store, 100)
-        store.follow.mark_removed(request_id, now=500)
+        remove_follow_row(store, request_id, now=500)
 
         store.follow.refollow(request_id)
 

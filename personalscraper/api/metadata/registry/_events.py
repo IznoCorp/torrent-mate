@@ -9,7 +9,7 @@ from typing import Any, Literal
 # ``TYPE_CHECKING``) from the leaf ``_types`` module so that
 # ``typing.get_type_hints`` can resolve the string annotations on
 # ``ProviderExhaustedEvent`` / ``RegistryFanOutCompleted`` / ``LockedCapabilityUnresolved``
-# during ``event_from_envelope`` round-trip. ``_types`` is a leaf (it does not
+# when an envelope is decoded. ``_types`` is a leaf (it does not
 # import the registry package ``__init__``), so this import does NOT cycle even
 # though ``__init__`` imports this module (arch-cleanup-2 Phase 5).
 from personalscraper.api.metadata.registry._types import AttemptOutcome, ProviderMatch

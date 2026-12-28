@@ -18,6 +18,7 @@ from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.store import ConcreteAcquireStore, _write_tx, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import file_journey
 
 
 @pytest.fixture
@@ -89,44 +90,10 @@ class TestProvenanceCrud:
         assert row.status == "ingested"
         assert row.media_ref == MediaRef(tmdb_id=27205)
 
-    def test_current_path_follows_a_rename(self, store: ConcreteAcquireStore) -> None:
-        """set_current_path moves the join key; the old path no longer matches."""
-        store.provenance.upsert_grab(
-            "h2", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
-        )
-        store.provenance.set_ingest("h2", ingest_path="/stage/old", ingested_at=2)
-        store.provenance.set_current_path("h2", path="/cat/002/New Name")
-        assert store.provenance.by_path("/stage/old") is None
-        assert store.provenance.by_path("/cat/002/New Name") is not None
-
-    def test_scraped_and_dispatch_update_status(self, store: ConcreteAcquireStore) -> None:
-        """set_scraped / set_dispatch advance the status and record their fields."""
-        store.provenance.upsert_grab(
-            "h3", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
-        )
-        store.provenance.set_scraped("h3", scraped_ref=MediaRef(tvdb_id=999), scraped_at=3)
-        assert store.provenance.by_hash("h3").status == "scraped"  # type: ignore[union-attr]
-        assert store.provenance.by_hash("h3").scraped_ref == MediaRef(tvdb_id=999)  # type: ignore[union-attr]
-        store.provenance.set_dispatch("h3", dispatch_path="/Volumes/Disk/x", dispatched_at=4)
-        final = store.provenance.by_hash("h3")
-        assert final is not None and final.status == "dispatched" and final.dispatch_path == "/Volumes/Disk/x"
-
     def test_by_hash_and_by_path_miss_return_none(self, store: ConcreteAcquireStore) -> None:
         """Unknown hash / path → None (fail-soft miss)."""
         assert store.provenance.by_hash("nope") is None
         assert store.provenance.by_path("/nowhere") is None
-
-    def test_list_journeys_most_recent_first(self, store: ConcreteAcquireStore) -> None:
-        """F1: list_journeys returns rows most-recent (grabbed_at) first."""
-        store.provenance.upsert_grab(
-            "old", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="movie", grabbed_at=100
-        )
-        store.provenance.upsert_grab(
-            "new", followed_id=None, media_ref=MediaRef(tvdb_id=2), kind="movie", grabbed_at=200
-        )
-        journeys = store.provenance.list_journeys()
-        assert [j.info_hash for j in journeys] == ["new", "old"]
-        assert journeys[0].media_ref == MediaRef(tvdb_id=2)
 
     def test_move_path_repoints_by_path(self, store: ConcreteAcquireStore) -> None:
         """move_path (path-keyed, for sort) re-points current_path old → new."""
@@ -158,7 +125,7 @@ class TestProvenanceCrud:
             "landed", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
         )
         store.provenance.set_ingest("landed", ingest_path=paths["landed"], ingested_at=2)
-        store.provenance.set_dispatch("landed", dispatch_path="/Volumes/Disk/series/Show", dispatched_at=3)
+        file_journey(store, "landed", dispatch_path="/Volumes/Disk/series/Show", dispatched_at=3)
 
         store.provenance.close_path("/002-TVSHOWS/Show")
 
@@ -225,9 +192,8 @@ class TestAdvisoryInvariants:
     def test_setters_are_noop_when_untracked_acc06(self, store: ConcreteAcquireStore) -> None:
         """A manual/direct grab (no upsert_grab) is never given a row by any setter."""
         store.provenance.set_ingest("direct", ingest_path="/stage/Direct", ingested_at=1)
-        store.provenance.set_current_path("direct", path="/x")
-        store.provenance.set_scraped("direct", scraped_ref=MediaRef(tvdb_id=1), scraped_at=1)
-        store.provenance.set_dispatch("direct", dispatch_path="/y", dispatched_at=1)
+        store.provenance.move_path("/stage/Direct", "/x")
+        store.provenance.set_scrape_run("/stage/Direct", run_uid=None, scraped_at=1)
         assert store.provenance.by_hash("direct") is None, "an untracked hash must NEVER get a row"
 
     def test_write_error_is_swallowed(self) -> None:

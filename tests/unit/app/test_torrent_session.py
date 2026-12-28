@@ -14,7 +14,6 @@ import pytest
 
 from personalscraper.app import torrent_session
 from personalscraper.app.torrent_session import (
-    invalidate_torrent_session,
     shared_torrent_client,
 )
 
@@ -65,15 +64,4 @@ def test_unconfigured_client_yields_none_and_is_not_cached() -> None:
             assert first is None
         with shared_torrent_client(MagicMock()) as second:
             assert second is real_client
-    assert factory.call_count == 2
-
-
-def test_invalidate_forces_rebuild() -> None:
-    """The explicit invalidation hook drops the cached session."""
-    with patch(_FACTORY, side_effect=[MagicMock(), MagicMock()]) as factory:
-        with shared_torrent_client(MagicMock()):
-            pass
-        invalidate_torrent_session()
-        with shared_torrent_client(MagicMock()):
-            pass
     assert factory.call_count == 2

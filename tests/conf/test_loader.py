@@ -386,9 +386,6 @@ class TestIndexerConfigRoundTrip:
             "drift": {
                 "merkle_delta_freeze_threshold": 0.75,
             },
-            "spotlight": {
-                "use_when_available": False,
-            },
             "log": {
                 "deleted_item_retention_days": 180,
             },
@@ -397,7 +394,6 @@ class TestIndexerConfigRoundTrip:
         assert cfg.scan.budget_seconds == 3600
         assert cfg.scan.paranoia_window_seconds == 7200
         assert cfg.drift.merkle_delta_freeze_threshold == 0.75
-        assert cfg.spotlight.use_when_available is False
         assert cfg.log.deleted_item_retention_days == 180
 
         # Dump and re-parse must produce an equal model.

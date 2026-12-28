@@ -42,8 +42,7 @@ def _write_config(config_dir: pathlib.Path, c411_body: str) -> pathlib.Path:
     (config_dir / "disks.json5").write_text(f'{{"disks":[{{"id":"a","path":"{base}/disk","categories":["movies"]}}]}}')
     (config_dir / "patterns.json5").write_text(_PATTERNS)
     (config_dir / "tracker.json5").write_text(
-        '{"tracker":{"providers":{"c411":{' + c411_body + "}},"
-        '"priority":["c411"],"max_total_results":50,"max_per_tracker":30,"timeout_per_tracker":15}}'
+        '{"tracker":{"providers":{"c411":{' + c411_body + '}},"priority":["c411"]}}'
     )
     return config_dir
 

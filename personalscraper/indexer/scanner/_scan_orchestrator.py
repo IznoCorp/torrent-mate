@@ -59,7 +59,6 @@ from personalscraper.indexer.scanner._mode_dispatch import (
     _dispatch_skeleton,
 )
 from personalscraper.indexer.scanner._shutdown import is_shutdown_requested
-from personalscraper.indexer.scanner._spotlight import SpotlightChangeDetector
 from personalscraper.indexer.scanner._types import FILE_MISSING, OSHASH_COLLISION, ScanMode, ScanRunResult
 from personalscraper.indexer.schema import DiskRow, ScanEventRow, ScanRunRow
 from personalscraper.logger import get_logger
@@ -378,16 +377,14 @@ def _setup_scan_run(
     disk_filter: str | None,
     started_at: int,
     *,
-    spotlight_enabled: bool,
-    staging_dir: str | None,
     disk_breaker: DiskCircuitBreaker | None,
     event_bus: EventBus,
     check_mount_flags: Callable[[list[DiskRow]], None],
-) -> tuple[int, DiskCircuitBreaker, SpotlightChangeDetector, bool]:
+) -> tuple[int, DiskCircuitBreaker, bool]:
     """Insert the ``scan_run`` row, run pre-walk probes, resolve the breaker.
 
     Encapsulates the work historically done inline at the top of
-    :func:`scan`: mount-flag inspection, Spotlight availability probe,
+    :func:`scan`: mount-flag inspection,
     ``scan_run`` insertion (status=running), circuit-breaker resolution,
     and the one-time directory-mtime reliability check for quick /
     incremental modes.
@@ -399,8 +396,6 @@ def _setup_scan_run(
         conn: Open SQLite connection.
         disk_filter: Optional single-disk label scoping.
         started_at: Epoch seconds — persisted on the ``scan_run`` row.
-        spotlight_enabled: Whether to opt-in to Spotlight change detection.
-        staging_dir: Optional staging path probed alongside disk mounts.
         disk_breaker: Caller-supplied breaker for test isolation; ``None``
             triggers the module-level singleton.
         event_bus: Bus used to rebind the global breaker when no explicit
@@ -408,22 +403,10 @@ def _setup_scan_run(
         check_mount_flags: Pre-walk macOS mount-flags inspector.
 
     Returns:
-        Tuple ``(scan_run_id, breaker, spotlight_detector, dir_mtime_reliable)``.
+        Tuple ``(scan_run_id, breaker, dir_mtime_reliable)``.
     """
     # Non-fatal mount-flag inspection.
     check_mount_flags(disks)
-
-    # Spotlight probe (sub-phase 4.8) — log availability for every mount and
-    # the staging dir; try_attach silently refuses macFUSE paths.
-    spotlight_detector = SpotlightChangeDetector()
-    probe_paths: list[tuple[str, bool]] = []
-    for disk in disks:
-        if disk.mount_path is not None:
-            probe_paths.append((disk.mount_path, spotlight_enabled))
-    if staging_dir is not None:
-        probe_paths.append((staging_dir, spotlight_enabled))
-    for probe_path, sp_enabled in probe_paths:
-        spotlight_detector.try_attach(probe_path, sp_enabled)
 
     # Insert scan_run row with status=running.
     scan_run_id = log_repo.insert_scan_run(
@@ -460,7 +443,7 @@ def _setup_scan_run(
 
         dir_mtime_reliable = _scanner_pkg._verify_dir_mtime_reliable()
 
-    return scan_run_id, breaker, spotlight_detector, dir_mtime_reliable
+    return scan_run_id, breaker, dir_mtime_reliable
 
 
 # ----------------------------------------------------------------------------

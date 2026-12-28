@@ -820,9 +820,9 @@ def _fresh_web_torrent_session() -> None:
     module global; without this reset a MagicMock client cached by one test
     would be served to every later test in the same process.
     """
-    from personalscraper.app.torrent_session import invalidate_torrent_session
+    from personalscraper.app import torrent_session
 
-    invalidate_torrent_session()
+    torrent_session._client = None
 
 
 @pytest.fixture(autouse=True)

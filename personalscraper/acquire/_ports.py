@@ -40,7 +40,6 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
-    from personalscraper.acquire._watch_store import PendingRun
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
     from personalscraper.acquire.refusals import SearchRefusals
 
@@ -125,10 +124,6 @@ class FollowSubStore(Protocol):
 
     def list_all(self) -> list[FollowedSeries]:
         """Return every ``followed_series`` row, any scope and state, ordered by id."""
-        ...
-
-    def mark_removed(self, followed_id: int, *, now: int) -> bool:
-        """Mark a row removed and inactive; ``True`` when this call did it."""
         ...
 
     def end_request(self, followed_id: int, *, now: int) -> bool:
@@ -542,10 +537,6 @@ class SeedSubStore(Protocol):
         """
         ...
 
-    def list_open(self) -> list[SeedObligation]:
-        """Return every obligation neither satisfied nor released."""
-        ...
-
     def list_unreleased(self) -> list[SeedObligation]:
         """Return every obligation not yet released, satisfied or not."""
         ...
@@ -634,14 +625,6 @@ class WatchSubStore(Protocol):
 
     def set_last_successful_run_at(self, ts: float) -> None:
         """Persist the ``last_successful_run_at`` timestamp (upsert)."""
-        ...
-
-    def get_pending_run(self) -> PendingRun | None:
-        """Return the watcher's last published wait, or None (§8 / DOIT-2)."""
-        ...
-
-    def set_pending_run(self, *, fires_at: float | None, active_downloads: int, now: float) -> None:
-        """Publish this cycle's wait so the web process can show it (§8 / DOIT-2)."""
         ...
 
     def get_marks(self, prefix: str) -> dict[str, float]:
@@ -1362,18 +1345,6 @@ class ProvenanceSubStore(Protocol):
         """Record the staging folder at ingest (no-op if untracked)."""
         ...
 
-    def set_current_path(self, info_hash: str, *, path: str) -> None:
-        """Keep the live folder path in sync across a sort/rename (no-op if untracked)."""
-        ...
-
-    def set_scraped(self, info_hash: str, *, scraped_ref: MediaRef | None, scraped_at: int) -> None:
-        """Record the identity actually scraped (no-op if untracked)."""
-        ...
-
-    def set_dispatch(self, info_hash: str, *, dispatch_path: str, dispatched_at: int) -> None:
-        """Record the final destination at dispatch (no-op if untracked)."""
-        ...
-
     def hashes_under(self, folder: str) -> list[str]:
         """Resolve a staging folder → the info-hashes of the OPEN rows it holds."""
         ...
@@ -1426,10 +1397,6 @@ class ProvenanceSubStore(Protocol):
 
     def path_ref_index(self) -> dict[str, MediaRef]:
         """Snapshot ``{current_path: media_ref}`` for tracked, identified rows (#30)."""
-        ...
-
-    def list_journeys(self, limit: int = 200) -> list[ProvenanceRow]:
-        """Return provenance rows most-recent first (F1 journey view; fail-soft)."""
         ...
 
     def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> list[ProvenanceRow]:

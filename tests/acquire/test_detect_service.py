@@ -85,7 +85,7 @@ def _config() -> SimpleNamespace:
 
 
 def _service(store: ConcreteAcquireStore, ownership: _StubOwnership, bus: EventBus) -> DetectService:
-    """Build a DetectService with a MagicMock registry (poll_aired is patched)."""
+    """Build a DetectService with a MagicMock registry (the poll is patched)."""
     return DetectService(store=store, ownership=ownership, registry=MagicMock(), event_bus=bus, config=_config())
 
 

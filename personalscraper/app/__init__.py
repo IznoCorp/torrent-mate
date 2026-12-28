@@ -1,1 +1,4 @@
-"""The application layer (backend-brief § 5 Q11). Imports nothing at package import."""
+"""The application layer: the use cases, free of HTTP, called in-process by the CLI and the web alike.
+
+Imports nothing at package import.
+"""

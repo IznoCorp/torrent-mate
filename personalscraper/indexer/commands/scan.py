@@ -392,8 +392,6 @@ def library_index_command(
                             backfill_streams=backfill_streams,
                             max_workers=cfg.indexer.scan.max_workers_total,
                             read_rate_mb_per_sec=cfg.indexer.scan.read_rate_mb_per_sec,
-                            staging_dir=str(cfg.paths.staging_dir),
-                            spotlight_enabled=cfg.indexer.spotlight.use_when_available,
                             paranoia_window_seconds=cfg.indexer.scan.paranoia_window_seconds,
                             # Thread the operator ``DiskConfig.fs_type`` overrides into
                             # the scanner so capability resolution is consistent with

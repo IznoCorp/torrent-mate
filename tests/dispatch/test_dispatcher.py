@@ -48,7 +48,7 @@ import pytest
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch import _transfer
+from personalscraper.dispatch import _transfer, _tv
 from personalscraper.dispatch._types import ExistingCopyUnknown
 from personalscraper.dispatch.copy_hold import holding_copy, run_rsync
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
@@ -708,38 +708,22 @@ class TestReplace:
 
 
 class TestMerge:
-    """Tests for _merge TV show merge logic."""
+    """Tests for the TV show merge."""
 
-    def test_merge_rsync_failure(
-        self,
-        test_config,
-        mock_settings: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_merge_rsync_failure(self, tmp_path: Path) -> None:
         """Rsync failure should return False."""
-        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
-
         source = tmp_path / "source"
         dest = tmp_path / "dest"
         source.mkdir()
         dest.mkdir()
 
         with patch("personalscraper.dispatch._transfer.rsync_merge", return_value=False):
-            result = d._merge(source, dest)
+            result = _tv.merge(source, dest)
 
         assert result is False
 
-    def test_merge_verify_failure(
-        self,
-        test_config,
-        mock_settings: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_merge_verify_failure(self, tmp_path: Path) -> None:
         """Verification failure after rsync should return False."""
-        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
-
         source = tmp_path / "source"
         dest = tmp_path / "dest"
         source.mkdir()
@@ -750,20 +734,12 @@ class TestMerge:
             patch("personalscraper.dispatch._transfer.rsync_merge", return_value=True),
             patch("personalscraper.dispatch._transfer.verify_transfer", return_value=False),
         ):
-            result = d._merge(source, dest)
+            result = _tv.merge(source, dest)
 
         assert result is False
 
-    def test_merge_success(
-        self,
-        test_config,
-        mock_settings: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_merge_success(self, tmp_path: Path) -> None:
         """Successful merge: rsync + verify → source removed."""
-        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
-
         source = tmp_path / "source"
         dest = tmp_path / "dest"
         source.mkdir()
@@ -774,28 +750,20 @@ class TestMerge:
             patch("personalscraper.dispatch._transfer.rsync_merge", return_value=True),
             patch("personalscraper.dispatch._transfer.verify_transfer", return_value=True),
         ):
-            result = d._merge(source, dest)
+            result = _tv.merge(source, dest)
 
         assert result is True
         assert not source.exists()
 
-    def test_merge_os_error(
-        self,
-        test_config,
-        mock_settings: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_merge_os_error(self, tmp_path: Path) -> None:
         """OSError during merge should return False."""
-        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
-
         source = tmp_path / "source"
         dest = tmp_path / "dest"
         source.mkdir()
         dest.mkdir()
 
         with patch("personalscraper.dispatch._transfer.rsync_merge", side_effect=OSError("disk error")):
-            result = d._merge(source, dest)
+            result = _tv.merge(source, dest)
 
         assert result is False
 

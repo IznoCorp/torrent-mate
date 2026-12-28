@@ -39,6 +39,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 from tests._store_chains import ACQUIRE_CHAIN, chain_upto
+from tests.fixtures.acquire_rows import file_journey, place_journey
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
@@ -376,8 +377,8 @@ def test_with_no_tunnel_the_folder_is_the_grab_records_until_dispatch(
     """The grab's record names the folder while the medium is in the staging, none once dispatched."""
     for info_hash in (HASH_A, HASH_B):
         stores.seeding.provenance.upsert_grab(info_hash, followed_id=None, media_ref=None, kind="movie", grabbed_at=NOW)
-        stores.seeding.provenance.set_current_path(info_hash, path=f"/staging/001-MOVIES/{info_hash[:4]}")
-    stores.seeding.provenance.set_dispatch(HASH_B, dispatch_path="/library/Movie", dispatched_at=NOW)
+        place_journey(stores.seeding, info_hash, path=f"/staging/001-MOVIES/{info_hash[:4]}")
+    file_journey(stores.seeding, HASH_B, dispatch_path="/library/Movie", dispatched_at=NOW)
 
     rows = _read(config, stores, tunnels, FakeClient([entry(HASH_A), entry(HASH_B)])).downloads
 

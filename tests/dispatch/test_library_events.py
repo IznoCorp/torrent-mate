@@ -17,7 +17,7 @@ import pytest
 
 import personalscraper.indexer.cli  # noqa: F401  (circular import with commands.scan)
 from personalscraper.conf.models.disks import DiskConfig
-from personalscraper.core.event_bus import EventBus, event_from_envelope, event_to_envelope
+from personalscraper.core.event_bus import EventBus, event_to_envelope
 from personalscraper.core.identity import MediaRef
 from personalscraper.dispatch import post_maintenance
 from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -26,6 +26,7 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.indexer.events import LibraryScanSkipped, ScanSkipReason
 from tests.fixtures.event_bus import CollectingSubscriber
+from tests.fixtures.event_decoder import event_from_envelope
 
 
 @pytest.fixture(autouse=True)

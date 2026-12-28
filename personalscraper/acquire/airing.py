@@ -1,14 +1,9 @@
 """Air-date set-poll service for the acquire lobe (RP9).
 
-Exposes two stateless views over ONE provider poll (episode-states D1):
-
-- :func:`poll_known` — every episode with a known air date, future INCLUDED
-  (the ``aired_episode`` cache stores these so the matrix can show ``announced``);
-- :func:`poll_aired` — only the episodes that have already aired
-  (``air_date <= today``), the enqueue view: a future is not searchable on
-  trackers and must never become a ``wanted`` row.
-
-``poll_aired`` filters ``poll_known``'s result — the provider is polled once.
+:func:`poll_known` returns every episode with a known air date, future INCLUDED
+(the ``aired_episode`` cache stores these so the matrix can show ``announced``).
+The detection drops the futures itself: they are not searchable on trackers and
+must never become a ``wanted`` row (episode-states D1).
 
 Mirrors :mod:`personalscraper.acquire.title_resolver` in structure:
 no ``AcquireContext`` handle, no store/indexer import.
@@ -87,27 +82,6 @@ def _parse_date(air_date: str) -> date | None:
         return None
 
 
-def _is_aired(air_date: str, today: date) -> bool:
-    """Return True iff *air_date* is a known past-or-today date.
-
-    Implements the DESIGN §5 predicate:
-    ``aired ⇔ air_date != "" AND parse_date(air_date) is not None AND parsed <= today``
-
-    The ``<= today`` comparison is **inclusive**: an episode whose air-date is
-    exactly today counts as aired (day-boundary ambiguity is acceptable for
-    the calendar-trigger; documented in DESIGN §5).
-
-    Args:
-        air_date: Raw ``EpisodeInfo.air_date`` string.
-        today: The reference date injected by the caller (no hidden ``date.today()``).
-
-    Returns:
-        ``True`` when the episode has aired; ``False`` for TBA / future / malformed.
-    """
-    parsed = _parse_date(air_date)
-    return parsed is not None and parsed <= today
-
-
 # ---------------------------------------------------------------------------
 # Set-poll service (phase 2)
 # ---------------------------------------------------------------------------
@@ -175,8 +149,7 @@ def poll_catalog(
     through the registry's ``"tmdb"`` provider with its TMDB id, its seasons and
     episodes as TMDB numbers them; with no TMDB provider registered it is left out.
 
-    Provider chain fall-through, fail-soft per series / per season: identical to
-    :func:`poll_aired` (they all share this body).
+    Provider chain fall-through, fail-soft per series / per season.
 
     Args:
         series: The set of followed series to poll (typically
@@ -289,8 +262,8 @@ def poll_catalog(
                     # An episode the provider lists with no date: the season's end is not known (row 706).
                     undated_seasons.append(season_num)
                 # Widened predicate (D1): keep every episode with a KNOWN date,
-                # future included. The <= today filter now lives in poll_aired,
-                # applied to this result — one poll, two views. The admission is the
+                # future included. The <= today filter is the
+                # detection's, applied to this result. The admission is the
                 # one the completeness applies to the library catalogue (``parsed is
                 # not None`` again only narrows the type).
                 if (
@@ -351,32 +324,6 @@ def seasons_out(ref: MediaRef, title: str, registry: ProviderRegistry, *, today:
     if not catalogs or catalogs[0].unread_seasons:
         return None
     return len({one.season for one in catalogs[0].episodes if one.air_date <= today})
-
-
-def poll_aired(
-    series: Sequence[FollowedSeries],
-    registry: ProviderRegistry,
-    *,
-    today: date,
-) -> list[AiredEpisode]:
-    """Return only the episodes that have already AIRED (air_date <= today).
-
-    Derived from :func:`poll_known` — the SAME single provider poll — by dropping
-    the futures. This is the enqueue view: an unaired episode is not searchable
-    on trackers, so it must never reach the ``wanted`` queue. The ``<= today``
-    comparison is inclusive (an episode airing exactly today counts as aired).
-
-    Args:
-        series: The set of followed series to poll.
-        registry: The live ``ProviderRegistry`` from the composition root.
-        today: Reference date (injected for determinism/testability).
-
-    Returns:
-        Flat list of aired :class:`~personalscraper.acquire.domain.AiredEpisode`,
-        one per aired episode. Empty when nothing has aired or all providers are
-        unavailable.
-    """
-    return [ep for ep in poll_known(series, registry, today=today) if ep.air_date <= today]
 
 
 def _fetch_tmdb_season(tmdb: TmdbTvPoller, tmdb_id: str, season: int) -> list[EpisodeInfo]:
@@ -463,4 +410,4 @@ def _fetch_season_with_fallback(
     return []
 
 
-__all__ = ["AiredEpisode", "_is_aired", "_parse_date", "poll_aired", "poll_known", "seasons_out"]
+__all__ = ["AiredEpisode", "_parse_date", "poll_known", "seasons_out"]

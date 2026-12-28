@@ -29,6 +29,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
+from tests.fixtures.acquire_rows import remove_follow_row
 from tests.unit.app.library.world import FixtureIndex
 
 _KEY = ("tmdb", "1", "show")
@@ -442,7 +443,7 @@ class TestWhoIsToldASeedsTitle:
     ) -> None:
         """Nobody follows it any more: « vous suivez » would be false."""
         row = _follow(acquire, "Silo", MediaRef(tvdb_id=81189), asked_by=_MINE)
-        acquire.follow.mark_removed(row, now=3)
+        remove_follow_row(acquire, row, now=3)
 
         assert _titles_told(tmp_path, app_store, _actor(see_others=see_others)) == ()
 

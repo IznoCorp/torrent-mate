@@ -366,7 +366,7 @@ def _insert_path(conn: sqlite3.Connection, disk_id: int, rel_path: str = "movies
         dir_mtime_ns=None,
         last_walked_at=int(time.time()),
     )
-    return disk_repo.insert_path(conn, row)
+    return disk_repo.upsert_path(conn, row)
 
 
 def _insert_media_item(conn: sqlite3.Connection) -> int:
@@ -1789,7 +1789,7 @@ def test_drain_idempotence_property(payloads: list[str]) -> None:
         dir_mtime_ns=None,
         last_walked_at=int(time.time()),
     )
-    disk_repo.insert_path(c, path_row)
+    disk_repo.upsert_path(c, path_row)
 
     cfg = IndexerConfig()
 

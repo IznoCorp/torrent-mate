@@ -13,7 +13,7 @@ Hosts the indexer-domain event classes emitted by:
 
 The module is eagerly imported by :mod:`personalscraper.events` so
 ``Event.__init_subclass__`` registers every concrete class before any
-consumer calls ``event_from_envelope``.
+consumer reads it.
 """
 
 from __future__ import annotations

@@ -24,7 +24,6 @@ import pytest
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import (
     EventBus,
-    event_from_envelope,
     event_to_envelope,
 )
 from personalscraper.dispatch.dispatcher import Dispatcher
@@ -32,6 +31,7 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from tests._provider_ids import same_identity, seed_entry
 from tests.fixtures.event_bus import CollectingSubscriber, assert_event_round_trip
+from tests.fixtures.event_decoder import event_from_envelope
 from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
 
