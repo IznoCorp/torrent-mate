@@ -4500,6 +4500,7 @@
         "unreadable": " Its content could not be read whole.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
+        "noFolder": "“{{title}}” has no folder in the staging area: there is nothing to quarantine.",
         "unconfirmed": "The network did not answer: the quarantine of “{{title}}” is not confirmed.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
@@ -4595,6 +4596,7 @@
       "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet."
     },
     "journey": {
+      "requeueAsked": "Requeued — the passage resumes where it stopped.",
       "requeueQueued": "Requeue requested — queued, pipeline running.",
       "requeueHeld": "Requeue requested — waiting for the network.",
       "requeueRefused": "The requeue did not go through.",

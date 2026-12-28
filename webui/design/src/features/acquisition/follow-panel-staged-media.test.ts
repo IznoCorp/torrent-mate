@@ -116,10 +116,10 @@ describe("the follow panel of a card in error", () => {
     expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": FIRST });
   });
 
-  it("names no staged medium when two cards of its title name two folders", () => {
+  it("offers no « Abandonner » when two cards of its title name two folders: each card offers its own", () => {
     const facts = factsOf(TITLE, [failed(5, FIRST), failed(6, SECOND)]);
     expect(facts.errorMedium).toBeNull();
-    expect(targetOf(facts, "journey-abandon")?.["staged-medium"]).toBe("");
+    expect(targetOf(facts, "journey-abandon")).toBeUndefined();
   });
 
   it("names none when a card of its title serves none beside one that does", () => {
@@ -133,11 +133,11 @@ describe("the follow panel of a title whose cards in « À traiter » are not al
     ["the Plex match first", () => [plexMatched(6, SECOND), failed(5, FIRST)]],
   ];
 
-  it.each(orders)("offers « Abandonner » with no folder when two folders answer, %s", (_order, cards) => {
+  it.each(orders)("offers no « Abandonner » when two folders answer, %s", (_order, cards) => {
     const facts = factsOf(TITLE, cards());
     expect(facts.tunnelError).toBe(true);
     expect(facts.errorMedium).toBeNull();
-    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": "" });
+    expect(targetOf(facts, "journey-abandon")).toBeUndefined();
   });
 
   it("states no tunnel error from the key of the Plex match, which names that card alone", () => {
