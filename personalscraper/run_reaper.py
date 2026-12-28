@@ -4,19 +4,16 @@ A process SIGKILLed (PM2's second cron fire, a reboot, the OOM killer) finalizes
 row reads ``running`` for ever — 8 such ``library-index`` rows sat in prod's journal, one every
 Sunday 04:29:5x. torrent-mate#1204 gave v1 the rule, hosted by the supervisor's lease sweep: a
 ``running`` row whose pid is gone, that no request holds, is closed ``killed`` at its last sign of
-life. Prod runs no supervisor (a ``watch`` daemon and PM2 crons), so the same rule is hosted by
-the hourly ``health-check`` cron, through :func:`reap_stale_runs`.
+life, once a minute. ``personalscraper health-check`` typed by hand applies the same rule through
+:func:`reap_stale_runs`, for a machine whose supervisor is stopped; the scheduled health check
+does not, its supervisor having just done it.
 
-What differs from v1:
+What differs from the supervisor's sweep:
 
-- no request store to consult (prod has none): a row naming a LIVE pid is simply left alone;
-- the closed row says why (``error`` = :data:`REAPED_ERROR`), where v1 leaves it empty;
-- the sweep runs hourly, not every minute, so an orphan reads ``running`` for up to an hour;
+- it consults no request store: a row naming a LIVE pid is simply left alone;
+- the closed row says why (``error`` = :data:`REAPED_ERROR`), where the supervisor leaves it empty;
 - a recycled pid keeps its orphan ``running`` until that pid is free again (macOS recycles from
-  99999; the next sweep closes it). v1 has the same blind spot.
-
-Prod's own readers already treat a dead-pid ``running`` row as stale and ignore it
-(``web/maintenance/service.py`` ``_guard_duplicate``): this only makes the table tell the truth.
+  99999; the next sweep closes it). The supervisor has the same blind spot.
 """
 
 from __future__ import annotations

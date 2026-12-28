@@ -5016,7 +5016,15 @@
       },
       "breached": {
         "title": "Obligation rompue",
-        "body": "{{title}} sur {{tracker}} : l'échéance est passée sans que l'obligation soit tenue.",
+        "body": "{{title}} sur {{tracker}} : le partage s'est arrêté alors qu'il était encore dû.",
+        "removed_here": {
+          "title": "Obligation rompue",
+          "body": "{{title}} sur {{tracker}} : retiré de qBittorrent depuis TorrentMate alors que son partage était encore dû."
+        },
+        "gone_from_client": {
+          "title": "Obligation rompue",
+          "body": "{{title}} sur {{tracker}} : a quitté qBittorrent hors de TorrentMate alors que son partage était encore dû."
+        },
         "files_gone": {
           "title": "Obligation rompue",
           "body": "{{title}} sur {{tracker}} : ses fichiers ne sont plus sur le disque, le partage dû est interrompu."
@@ -5165,7 +5173,7 @@
         },
         "breached": {
           "label": "Obligation rompue",
-          "description": "L'échéance d'un torrent est passée sans que son obligation soit tenue, ou ses fichiers ont quitté le disque alors que son partage était dû."
+          "description": "Un torrent a quitté qBittorrent, ou ses fichiers ont quitté le disque, alors que son partage était encore dû."
         }
       },
       "tracker": {

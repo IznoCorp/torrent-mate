@@ -15,7 +15,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-import structlog
 
 from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectResult, DetectService
 from personalscraper.acquire.domain import FollowedSeries
@@ -25,6 +24,7 @@ from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsPro
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests.conftest import LoggedEvents
 
 TODAY = date(2026, 12, 1)
 SEEDED = [(1, 1, "Seeded one", "2026-01-01"), (2, 1, "Seeded two", "2026-02-01")]
@@ -220,13 +220,15 @@ def test_a_withheld_show_is_rendered_with_the_seasons_it_lost() -> None:
     assert "2, 4" in row[-1]
 
 
-def test_a_reading_shorter_than_the_cache_replaces_nothing(store: ConcreteAcquireStore) -> None:
+def test_a_reading_shorter_than_the_cache_replaces_nothing(
+    store: ConcreteAcquireStore, logged_events: LoggedEvents
+) -> None:
     """Every season answered, with fewer episodes than the cache holds: the cache stays, and it is said."""
     fid = _follow_seeded(store, MediaRef(tvdb_id=468000))
     store.aired.replace_for_followed(fid, SEEDED, now=int(time.time()) - 3_600)
     tvdb = _Provider("tvdb", {1: [(1, "2026-01-01")]})
 
-    with structlog.testing.capture_logs() as logs:
+    with logged_events() as logs:
         _detect(store, _registry(tvdb))
 
     assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
