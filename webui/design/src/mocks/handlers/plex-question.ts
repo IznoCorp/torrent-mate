@@ -56,7 +56,7 @@ export function correctionRefusal(card: QueueCard, identity: { ids?: unknown }):
 /**
  * Whether Plex's match is a question for the operator: it disagrees with the
  * identity held (RULINGS 24), or Plex shows no item for the folder (`found`
- * false, no ids). An agreeing match is no question.
+ * false, no ids) or recognised its item as nothing. An agreeing match is no question.
  *
  * @param card The settled folder.
  * @returns True when a match is carried and names another identity, or none was found.
@@ -64,7 +64,7 @@ export function correctionRefusal(card: QueueCard, identity: { ids?: unknown }):
 export function disagrees(card: QueueCard): boolean {
   const match = card.plexMatch;
   if (match === undefined) return false;
-  if (match.found === false) return true;
+  if (match.found === false || match.recognised === false) return true;
   const held = (card.ids ?? {}) as Record<string, unknown>;
   const matched = (match.ids ?? {}) as Record<string, unknown>;
   return Object.keys(matched).some((provider) => String(matched[provider]) !== String(held[provider]));

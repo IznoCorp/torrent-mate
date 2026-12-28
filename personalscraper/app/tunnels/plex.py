@@ -8,7 +8,9 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - the same guid, under the held title: the rung passes, the tunnel is done, no one asked;
 - another guid, or a title Plex displays that is neither the held one nor the original one:
   ``plex_match``, which waits for the operator (``TunnelService.resolve_plex``);
-- an item Plex lists with no provider guid yet: it waits as below, then ``plex_match``;
+- an item Plex lists with no provider guid waits as below, its match not shown yet; then it is ``plex_match``:
+  ``unrecognised`` when its own guid is absent or ``local://`` (there is no match to confirm, only the held one to
+  give it), else a match to a medium of Plex's own (``plex://…``), confirmed or corrected as any other;
 - for a show, the match is the show's, which Plex knew before this filing: the file of each episode the
   tunnel carries must be among the files Plex lists for it, by its path: the file it replaced, or a copy in
   another folder, is not it. One not listed is waited for as an unknown folder is; what Plex titles it is not compared;
@@ -63,6 +65,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CAUSE_NOT_FOUND",
+    "CAUSE_UNRECOGNISED",
     "DETAIL_CAUSE",
     "DETAIL_HELD_KEY",
     "DETAIL_RATING_KEY",
@@ -89,6 +92,13 @@ DETAIL_CAUSE: Final = "cause"
 
 #: The cause of a folder Plex still shows no item for after the wait: nothing was matched.
 CAUSE_NOT_FOUND: Final = "not_found"
+
+#: The cause of an item Plex lists and matched to nothing: what it displays is the file's own name.
+CAUSE_UNRECOGNISED: Final = "unrecognised"
+
+#: What opens the guid Plex gives an item it recognised as nothing.
+_LOCAL_GUID: Final = "local://"
+
 _GUID_MISMATCH: Final = "guid_mismatch"
 _TITLE_SUSPECT: Final = "title_suspect"
 
@@ -321,10 +331,38 @@ class PlexMatchRung:
                 raise RungWaiting("Plex has not scanned the filed folder yet")
             cause = CAUSE_NOT_FOUND
         else:
-            if within and (not finding.plex_guids or tunnel.lifted_match is not None):
+            cause = _disagreement(finding)
+            if within and (not _provider_guids(finding) or tunnel.lifted_match is not None):
                 raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
-            cause = _TITLE_SUSPECT if finding.state == STATE_ALIGNED else _GUID_MISMATCH
         raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
+
+
+def _disagreement(finding: PlexGuardFinding) -> str:
+    """Name how the item Plex lists for a filed folder is not the medium held.
+
+    Args:
+        finding: The comparison, of an item Plex lists.
+
+    Returns:
+        The cause.
+    """
+    if finding.state == STATE_ALIGNED:
+        return _TITLE_SUSPECT
+    own = finding.plex_own_guid
+    recognised = _provider_guids(finding) or (own and not own.startswith(_LOCAL_GUID))
+    return _GUID_MISMATCH if recognised else CAUSE_UNRECOGNISED
+
+
+def _provider_guids(finding: PlexGuardFinding) -> list[str]:
+    """The guids of the item Plex lists that name a provider's medium.
+
+    Args:
+        finding: The comparison, of an item Plex lists.
+
+    Returns:
+        Them; none for an item not matched yet, or matched to a medium of Plex's own no provider numbers.
+    """
+    return [guid for guid in finding.plex_guids if not guid.startswith(_LOCAL_GUID)]
 
 
 def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -> BlockDetails:

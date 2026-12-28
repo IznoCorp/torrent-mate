@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper._fs_utils import name_key, name_variants
 from personalscraper.core.listed_absent import listed_absent
-from personalscraper.core.sqlite import is_mounted, refuse_newer_schema
+from personalscraper.core.sqlite import connect_read_only, is_mounted, refuse_newer_schema
 from personalscraper.indexer.events import LibraryScanSkipped, ScanSkipReason
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
@@ -470,7 +470,9 @@ def _scopes_of(config: Config, destinations: dict[str, set[Path]]) -> list[_Scop
     Returns:
         One scope per destination of a disk the index knows.
     """
-    with closing(sqlite3.connect(str(config.indexer.db_path))) as conn:
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+    with closing(connect_read_only(db_path)) as conn:
         rows = conn.execute("SELECT id, label, mount_path FROM disk WHERE mount_path IS NOT NULL").fetchall()
     return [
         _Scope(disk_id, mount, frozenset(_rel_path_variants(str(dest.relative_to(mount)))))

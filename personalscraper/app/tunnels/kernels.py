@@ -59,6 +59,7 @@ from personalscraper.app.tunnels.model import (
     Tunnel,
     TunnelKind,
     TunnelState,
+    UnjudgedRelease,
 )
 from personalscraper.app.tunnels.renames import Following, JourneysOnFolder, follow_part, follow_rename
 from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
@@ -1270,7 +1271,7 @@ class EngineKernels:
         ]
         return frozenset(one.info_hash.lower() for one in filed if one.info_hash is not None)
 
-    def _precedence_for(self, tunnel: Tunnel, media_type: str) -> ReleasePrecedence | None:
+    def _precedence_for(self, tunnel: Tunnel, media_type: str) -> ReleasePrecedence | UnjudgedRelease | None:
         """The last chosen wins, bound to the tunnel's release, when it can be judged.
 
         The rule records the tunnel's filing when the dispatch hands it the result, still under
@@ -1281,17 +1282,18 @@ class EngineKernels:
             media_type: The medium's type, as the verify read it.
 
         Returns:
-            The bound rule; ``None`` without the records, or for a tunnel whose medium or choice date
-            is not known (it files as the batch does).
+            The bound rule; for a show whose tunnel's medium or choice date is not known, what its releases
+            brought alone (it files as the batch does); ``None`` without the records, and for such a film.
         """
-        if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
-            return None
-        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
-        brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
-        bound = replace(bound, brought=brought, otherwise=otherwise)
+        brought_by: dict[str, frozenset[tuple[int, int]]] = {}
         if media_type != "movie" and isinstance(self.filings, FolderTunnels) and tunnel.staging_path is not None:
             on_folder = self.filings.on_staging_path(tunnel.staging_path)
-            bound = replace(bound, brought_by=brought_to(Path(tunnel.staging_path), on_folder))
+            brought_by = brought_to(Path(tunnel.staging_path), on_folder)
+        if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
+            return UnjudgedRelease(brought_by) if brought_by else None
+        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
+        bound = replace(bound, brought=brought, otherwise=otherwise, brought_by=brought_by)
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
 
     def _owners_in_folder(self, tunnel: Tunnel) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:

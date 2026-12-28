@@ -4,7 +4,7 @@
 // as a match that disagrees with nothing, it was dropped and the card left « À traiter » in silence.
 import { beforeEach, describe, expect, it } from "vitest";
 import { routes } from "./handlers";
-import { posePlexNotFound } from "./handlers/plex-question";
+import { poseDisagreement, posePlexNotFound } from "./handlers/plex-question";
 import { resolve, settled } from "./router";
 import { resetMockState } from "./state";
 import { todoCards } from "../lib/arrival-slots";
@@ -68,6 +68,17 @@ describe("a folder Plex shows no item for", () => {
     expect(ask("requeue").status).toBe(200);
     expect(todoCard().plexMatch).toEqual(NOT_FOUND);
     expect(todoCard().ladder.at(-1)).toMatchObject({ rung: "verified", state: "blocked" });
+  });
+});
+
+describe("a folder whose item Plex recognised as nothing", () => {
+  it("refuses a confirmation, and takes the correction its item can receive", () => {
+    resetMockState();
+    poseDisagreement(FOLDER, { title: HELD, recognised: false, ids: null });
+    const identity = { title: FOLDER, ids: todoCard().ids };
+
+    expect(ask("plex-match", { outcome: "confirm" }).status).toBe(409);
+    expect(ask("plex-match", { outcome: "correct", identity }).status).toBe(200);
   });
 });
 

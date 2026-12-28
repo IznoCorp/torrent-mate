@@ -301,6 +301,33 @@ class TestAdmission:
         assert [_state(store, uid)[0] for uid in uids[:2]] == [RequestState.RUNNING] * 2
         assert [_state(store, uid) for uid in uids[2:]] == [(RequestState.QUEUED, None, WaitReason.BEHIND_RUN)] * 2
 
+    @pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+    @pytest.mark.parametrize("room", [1, 2, 3, 4])
+    def test_what_a_relaunch_answers_is_what_the_next_admission_does(
+        self,
+        store: AppStore,
+        test_config: Config,
+        launcher: FakeWorkerLauncher,
+        clock: _Clock,
+        room: int,
+        enabled: bool,
+    ) -> None:
+        """A journey runs with its re-scrape queued, three wait, one asked twice: the answer names who starts."""
+        config = _with_tunnels(test_config, max_parallel=room)
+        supervisor = _supervisor(store, config, launcher, clock)
+        running = _ask_tunnel(store, clock, "tunnel-0")
+        supervisor.tick_admission()
+        assert launcher.started == [running]
+        asked = [_ask_tunnel(store, clock, f"tunnel-{n}") for n in (0, 1, 1, 2, 3)]
+        config.pipeline.tunnels.enabled = enabled
+        service = RunService(store=store, data_dir=config.paths.data_dir, clock=clock, tunnels=config.pipeline.tunnels)
+        said_to_start = [uid for uid in asked if not service.tunnel_held_back(uid)]
+        assert len(said_to_start) == (room - 1 if enabled else 0)
+
+        supervisor.tick_admission()
+
+        assert launcher.started == [running, *said_to_start]
+
     def test_an_ended_tunnel_lets_the_next_one_in(
         self, store: AppStore, tunnels_on: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:

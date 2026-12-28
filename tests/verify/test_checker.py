@@ -361,9 +361,10 @@ class TestRootVideoCheck:
     (not inside Saison XX/) should fail verification so dispatch is blocked.
     """
 
-    def test_root_mkv_beside_a_placed_episode_is_a_warning(self, checker: MediaChecker, tmp_path: Path) -> None:
-        """A stray .mkv at the root of a show whose Saison XX/ is valid is said: the filing leaves it there."""
-        d = _make_tvshow_dir(tmp_path)
+    def test_root_mkv_beside_a_placed_episode_is_a_warning(self, checker: MediaChecker, test_config: Config) -> None:
+        """A stray .mkv at the root of a staged show whose Saison XX/ is valid is said: the filing leaves it there."""
+        test_config.paths.staging_dir.mkdir(parents=True, exist_ok=True)
+        d = _make_tvshow_dir(test_config.paths.staging_dir)
         # Drop a stray .mkv at root level (simulates new episode not yet organized)
         (d / "The.Boys.S05E03.2160p.mkv").write_bytes(b"\x00" * 1024)
 

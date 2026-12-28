@@ -2,7 +2,8 @@
 
 The episodes of one show share its staged folder, whatever releases brought them. The scrape puts each episode it
 knows into its season folder, under its own name; one the catalogue does not know stays where the sort put it, in
-its release's folder or at the show's root. The checks of a show pass as soon as one episode is placed, so a filing
+its release's folder or at the show's root; an older staging may hold it in a season folder, still under its raw
+name. The checks of a show pass as soon as one episode is placed, so a filing
 that took the folder whole took the others too, unnamed and attached to no episode. This is the one reading that
 tells them apart, for the verification, the filing and the journeys.
 
@@ -76,8 +77,8 @@ def episode_videos(show: Path) -> list[Path]:
     return sorted(found)
 
 
-def _in_season(below: Path) -> bool:
-    """Whether a file lies directly in a season folder.
+def _is_placed(below: Path) -> bool:
+    """Whether an episode video lies directly in a season folder, under an episode's name.
 
     Args:
         below: Its path below the show's folder.
@@ -85,7 +86,8 @@ def _in_season(below: Path) -> bool:
     Returns:
         Whether it does.
     """
-    return len(below.parts) == 2 and SEASON_DIR_RE.match(below.parts[0]) is not None
+    in_season = len(below.parts) == 2 and SEASON_DIR_RE.match(below.parts[0]) is not None
+    return in_season and is_episode_file_name(below.name)
 
 
 def placed_videos(show: Path) -> tuple[Path, ...]:
@@ -100,13 +102,13 @@ def placed_videos(show: Path) -> tuple[Path, ...]:
     Raises:
         OSError: A folder of the show cannot be listed.
     """
-    return tuple(below for below in episode_videos(show) if _in_season(below) and is_episode_file_name(below.name))
+    return tuple(below for below in episode_videos(show) if _is_placed(below))
 
 
 def unplaced_videos(show: Path) -> tuple[Path, ...]:
     """The episode videos a show's scrape left where they were, beside at least one it placed.
 
-    A video lying in a season folder under another name is none of them: ``episode_renamed`` refuses the show for it.
+    One lying in a season folder under its raw name is one of them: no episode of the library can be made of it.
 
     Args:
         show: The show's folder.
@@ -119,14 +121,15 @@ def unplaced_videos(show: Path) -> tuple[Path, ...]:
     """
     if not placed_videos(show):
         return ()
-    return tuple(below for below in episode_videos(show) if not _in_season(below))
+    return tuple(below for below in episode_videos(show) if not _is_placed(below))
 
 
 def unplaced_entries(show: Path) -> frozenset[Path]:
     """What a filing of a show leaves in the staging: each unplaced video with what came along with it.
 
-    A release's folder stays whole (its subtitles, its NFO). A lone video at the show's root stays with the files
-    that bear its name.
+    A release's folder stays whole (its subtitles, its NFO). A lone video, at the show's root or in a season folder,
+    stays with the files that bear its name. A season folder where nothing is placed stays whole: the library gets
+    no empty season.
 
     Args:
         show: The show's folder.
@@ -137,15 +140,53 @@ def unplaced_entries(show: Path) -> frozenset[Path]:
     Raises:
         OSError: A folder of the show cannot be listed.
     """
-    kept: set[Path] = set()
-    for video in unplaced_videos(show):
-        if len(video.parts) == 1:
-            kept.update(Path(one.name) for one in show.iterdir() if one.is_file() and one.name.startswith(video.stem))
-        elif SEASON_DIR_RE.match(video.parts[0]) is not None:
-            kept.add(Path(*video.parts[:2]))
+    placed, unplaced = placed_videos(show), unplaced_videos(show)
+    filed_seasons = {below.parts[0] for below in placed}
+    lone = {video for video in unplaced if _is_lone(video)}
+    kept = _companions(show, lone, placed)
+    for video in unplaced:
+        if len(video.parts) > 1 and SEASON_DIR_RE.match(video.parts[0]) is not None:
+            kept.add(Path(*video.parts[: 2 if video.parts[0] in filed_seasons else 1]))
         else:
             kept.add(Path(video.parts[0]))
     return frozenset(kept)
+
+
+def _is_lone(video: Path) -> bool:
+    """Whether an episode video came with no folder of its own.
+
+    Args:
+        video: Its path below the show's folder.
+
+    Returns:
+        Whether it lies at the show's root, or directly in a season folder.
+    """
+    return len(video.parts) == 1 or (len(video.parts) == 2 and SEASON_DIR_RE.match(video.parts[0]) is not None)
+
+
+def _companions(show: Path, lone: set[Path], placed: Iterable[Path]) -> set[Path]:
+    """The files that bear the name of an unplaced lone video: its subtitles, its NFO, its image.
+
+    They are beside it, or at the show's root: an earlier enforcement moved the video alone into its season. A file
+    that bears several videos' names is the longest one's (« S01E10 - Ten.srt » is no file of « S01E1.mkv »).
+
+    Args:
+        show: The show's folder.
+        lone: The unplaced lone videos, by path below it.
+        placed: The episodes placed, by path below it.
+
+    Returns:
+        Their paths below the show's folder.
+    """
+    found: set[Path] = set()
+    for folder in {Path(), *(video.parent for video in lone)}:
+        # The unplaced first: of two videos of one name, the file stays with the one that stays.
+        near = [video for video in (*lone, *placed) if folder in (Path(), video.parent)]
+        for file in (show / folder).iterdir():
+            bearing = [video for video in near if file.name.startswith(video.stem)]
+            if bearing and file.is_file() and max(bearing, key=lambda video: len(video.stem)) in lone:
+                found.add(folder / file.name)
+    return found
 
 
 def is_unplaced(below: Path, entries: Iterable[Path]) -> bool:
@@ -208,7 +249,7 @@ def staged_releases(show: Path) -> dict[str, Episodes]:
     """
     found: dict[str, Episodes] = {}
     for below in episode_videos(show):
-        if not _in_season(below):
+        if not _is_placed(below):
             key = release_key(_entry_of(below).name)
             found[key] = found.get(key, frozenset()) | episodes_at(below)
     return found

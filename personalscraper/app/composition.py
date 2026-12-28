@@ -679,7 +679,12 @@ def build_app_services(
     app_store = build_app_store(config)
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
-    runs = RunService(store=app_store, data_dir=config.paths.data_dir, requesters=AcquireRequesters(acquire_db))
+    runs = RunService(
+        store=app_store,
+        data_dir=config.paths.data_dir,
+        requesters=AcquireRequesters(acquire_db),
+        tunnels=config.pipeline.tunnels,
+    )
     view, library, sheets, rescrape, deletion = _build_library_services(
         config, lookup, plex, runs, event_bus, app_store
     )
