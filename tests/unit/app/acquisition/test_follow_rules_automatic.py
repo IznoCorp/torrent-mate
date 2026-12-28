@@ -261,7 +261,7 @@ class TestTheWeek:
 
     def test_a_show_of_more_seasons_than_the_number_is_left_to_the_person(self, world: RulesWorld) -> None:
         """It is never asked for by itself, says why, holds nothing back, and costs one read."""
-        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), film(2, released=_iso(2)), facts=_facts(1))
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), film(2, released=_iso(1)), facts=_facts(1))
         read: list[int] = []
         real = world.rules._seasons_out
 
@@ -273,7 +273,7 @@ class TestTheWeek:
         world.rules._seasons_out = counted  # type: ignore[method-assign]
         world.seasons[1] = 6
         rule_id = _shows(world, auto_per_week=2, kinds="both")
-        assert _run(world, 5) == 1
+        assert (_run(world), _run(world, 4)) == (1, 0)
         assert (world.followed(), read) == ([2], [1])
         by_id = {one.match.tmdb_id: one for one in world.rules.matches(actor(ALICE), rule_id).matches}
         assert (by_id[1].state, by_id[1].waiting, by_id[1].seasons_beyond) == ("proposed", False, 6)
