@@ -57,6 +57,7 @@ def scrape(mock_registry: Any, test_config: Config) -> Scrape:
         root: Path | None = None,
         dry_run: bool = False,
         fail: str | None = None,
+        links: tuple[str, ...] = (),
     ) -> tuple[Path, ScrapeResult]:
         settings = MagicMock(tmdb_api_key="fake-key", tvdb_api_key="fake-key")
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
@@ -74,6 +75,8 @@ def scrape(mock_registry: Any, test_config: Config) -> Scrape:
         for name in files:
             (place / name).parent.mkdir(exist_ok=True)
             (place / name).write_bytes(name.encode())
+        for name in links:
+            (place / name).symlink_to("/nowhere/at/all.srt")
         plain = Path.rename
 
         def rename(source: Path, dest: Path) -> Path:
@@ -249,9 +252,20 @@ def test_nothing_is_named_beside_several_videos(scrape: Scrape) -> None:
 def test_a_library_film_keeps_its_subtitles(scrape: Scrape, tmp_path: Path) -> None:
     """A filed film is not this act's: its files stay under their names."""
     name = f"{_RELEASE}.fr.srt"
-    folder, _result = scrape([f"{_RELEASE}.mkv", name], root=tmp_path / "library")
+    folder, _result = scrape([f"{_RELEASE}.mkv", name], folder=f"{_NAME} (1950)", root=tmp_path / "library")
 
+    assert (folder / f"{_NAME}.mkv").is_file()
     assert set(_subtitles(folder)) == {name}
+
+
+def test_a_name_held_by_what_is_no_file_is_never_written_over(scrape: Scrape) -> None:
+    """A link to a disk that is absent reads as no file, and a rename would take its place."""
+    link = f"{_NAME}.fr.srt"
+    folder, result = scrape([f"{_RELEASE}.mkv", f"{_RELEASE}.fr.srt"], links=(link,))
+
+    assert (folder / link).is_symlink()
+    assert (folder / f"{_RELEASE}.fr.srt").is_file()
+    assert any("Subtitle rename failed" in one for one in result.warnings)
 
 
 def test_a_dry_run_names_nothing(scrape: Scrape) -> None:
@@ -284,10 +298,11 @@ def test_a_film_scraped_already_has_its_subtitles_named(
             config=test_config,
         )
     names = {}
-    for place in (test_config.paths.staging_dir / "001-MOVIES", tmp_path / "library"):
+    staging = test_config.paths.staging_dir / "001-MOVIES"
+    for place, videos in ((staging, 1), (staging.parent / "002-OTHER", 2), (tmp_path / "library", 1)):
         folder = place / "Copper Meridian (1950)"
         folder.mkdir(parents=True)
-        for name in ("Copper Meridian.mkv", f"{_RELEASE}.fr.srt"):
+        for name in ("Copper Meridian.mkv", f"{_RELEASE}.fr.srt", "Copper.Meridian.B.mkv")[: videos + 1]:
             (folder / name).write_bytes(b"\x00")
         with (
             patch("personalscraper.scraper.movie_service._is_nfo_complete", return_value=True),
@@ -298,5 +313,6 @@ def test_a_film_scraped_already_has_its_subtitles_named(
 
     assert names == {
         "001-MOVIES": ("repaired", "Copper Meridian.fr.srt"),
+        "002-OTHER": ("skipped_already_done", f"{_RELEASE}.fr.srt"),
         "library": ("skipped_already_done", f"{_RELEASE}.fr.srt"),
     }

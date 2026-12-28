@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.languages import LANGUAGE_ALIASES
-from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, is_sample_filename, is_trailer_filename
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.scraper._root_videos import PART_RE, root_feature_videos
 
@@ -286,7 +286,7 @@ def _groups(folder: Path) -> dict[str, list[Path]]:
     for entry in sorted(folder.iterdir()):
         if entry.name.startswith(".") or entry.suffix.lstrip(".").lower() not in SUBTITLE_EXTENSIONS:
             continue
-        if entry.is_file() and not is_sample_filename(entry.name) and not is_trailer_filename(entry.name):
+        if entry.is_file():
             groups.setdefault(entry.stem, []).append(entry)
     return groups
 

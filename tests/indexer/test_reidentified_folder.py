@@ -13,6 +13,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.duplicates import find_provider_id_duplicates
+from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, seed_disk
 
@@ -198,10 +199,12 @@ def test_a_correction_made_during_a_scan_is_told_once_the_index_is_free(
     """
     folder = _show(config, "Friends (1994)", "79168", (1, 2))
     _index(config, folder)
-    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
-    _nfo(scraped, "70000")
     db_path = config.indexer.db_path
     assert db_path is not None
+    with sqlite3.connect(str(db_path)) as conn:  # a row an old version made: its files alone say what it owns
+        conn.execute("DELETE FROM item_attribute WHERE key = ?", (_ATTR_DISPATCH_PATH,))
+    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
+    _nfo(scraped, "70000")
 
     with indexer_lock(db_path):
         refresh_corrected(config, folder, scraped, "tvshow")
