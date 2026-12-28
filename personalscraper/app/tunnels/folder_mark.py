@@ -80,21 +80,42 @@ def bears(folder: Path, mark: str) -> bool:
 
 
 def find_marked(former: Path, marks: Iterable[str]) -> Path | None:
-    """Find the folder that bears one of the marks beside the name it had: a rename keeps it where it was.
+    """Find where the folder that bears one of the marks is: beside the name it had, or whole in a folder there.
+
+    A rename keeps it where it was; a join puts it in the folder its medium already had
+    (``scraper.rename_service._join``), which is its medium's from then on.
 
     Args:
         former: The folder's former path.
         marks: The marks.
 
     Returns:
-        The folder; ``None`` when none there is proved to be it.
+        The folder, or the one it was joined to; ``None`` when none there is proved to be it.
     """
     wanted = tuple(marks)
     try:
         beside = sorted(former.parent.iterdir()) if wanted else []
     except OSError:
         return None
-    return next((folder for folder in beside if any(bears(folder, mark) for mark in wanted)), None)
+    found = next((folder for folder in beside if any(bears(folder, mark) for mark in wanted)), None)
+    return found or next((folder for folder in beside if _holds_marked(folder, wanted)), None)
+
+
+def _holds_marked(folder: Path, marks: tuple[str, ...]) -> bool:
+    """Say whether a folder directly in another bears one of the marks.
+
+    Args:
+        folder: The other folder.
+        marks: The marks.
+
+    Returns:
+        Whether one does; ``False`` too when *folder* is a link or cannot be listed.
+    """
+    try:
+        inside = [] if folder.is_symlink() or not folder.is_dir() else list(folder.iterdir())
+    except OSError:
+        return False
+    return any(bears(one, mark) for one in inside for mark in marks)
 
 
 def interrupted_marks(tunnels: Iterable[Tunnel]) -> list[str]:

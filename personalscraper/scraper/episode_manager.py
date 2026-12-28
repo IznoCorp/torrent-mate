@@ -626,13 +626,17 @@ def match_episode_files(
     return matched
 
 
+#: What the destructive journal says of an episode's sheet or thumbnail left under its former name.
+LEFT_BY_A_RENAME = "left under the former name of an episode renamed"
+
+
 def rename_episodes(
     matched: dict[Path, dict[str, Any]],
     show_dir: Path,
     patterns: NamingPatterns,
     dry_run: bool = False,
     skipped: list[tuple[Path, Path]] | None = None,
-    on_sibling_deleted: Callable[[Path], None] | None = None,
+    remove_sibling: Callable[[Path], bool] | None = None,
     on_moved: Callable[[Path, Path], None] | None = None,
     doomed: list[Path] | None = None,
     before_move: Callable[[Path, Path], bool] | None = None,
@@ -652,7 +656,8 @@ def rename_episodes(
         skipped: When given, receives a ``(source, destination)`` pair for every
             episode left where it was because its destination already exists, so
             the caller can report them; ``None`` keeps them in the log only.
-        on_sibling_deleted: Called with each stale sidecar once it is deleted.
+        remove_sibling: Removes one stale sidecar and answers whether it went (see
+            :func:`_cleanup_orphan_episode_siblings`); ``None`` leaves them all.
         on_moved: Called with ``(source, destination)`` once each video or subtitle is renamed.
         doomed: When given, receives in a dry run each stale sidecar a real run would delete.
         before_move: Called with ``(source, destination)`` before anything of an episode moves, never in a dry
@@ -736,10 +741,9 @@ def rename_episodes(
         # the rename. ``_generate_episode_nfos`` writes the new NFO and
         # ``ArtworkDownloader`` writes the new thumb under the new
         # stem ; the stale siblings with the old stem would otherwise
-        # confuse the drift validator and the verify checker (the
-        # legacy NFO carries an empty ``<uniqueid>`` from before the
-        # provider-ids fix).
-        _cleanup_orphan_episode_siblings(video_path, dest, dry_run, on_sibling_deleted, doomed)
+        # be read as another episode's. One a person put there is not
+        # stale: ``remove_sibling`` decides, and what it leaves stays.
+        _cleanup_orphan_episode_siblings(video_path, dest, dry_run, remove_sibling, doomed)
 
     return renamed_count
 
@@ -857,17 +861,16 @@ def _cleanup_orphan_episode_siblings(
     old_video_path: Path,
     new_video_path: Path,
     dry_run: bool,
-    on_deleted: Callable[[Path], None] | None = None,
+    remove: Callable[[Path], bool] | None = None,
     doomed: list[Path] | None = None,
 ) -> None:
-    """Delete the sibling .nfo and -thumb.jpg of a just-renamed video.
+    """Have the sibling .nfo and -thumb.jpg of a just-renamed video removed.
 
     The new video lives at a different stem after the rename, so the
-    old sibling files are no longer linked to any media. ``rename`` on
-    the video file does not propagate to siblings — without this
-    cleanup the old NFO (which carries the broken pre-provider-ids
-    uniqueid shape) stays on disk and re-triggers the drift validator
-    on every subsequent run.
+    old sibling files are no longer linked to any media: ``rename`` on
+    the video file does not propagate to siblings. Their name does not
+    say whose they are, so ``remove`` decides: the scrape's removes only
+    what the application wrote.
 
     An old sibling that is the same file as the new stem's sibling is not
     stale: on a normalization- or case-insensitive filesystem (HFS+, APFS) an NFD
@@ -881,7 +884,7 @@ def _cleanup_orphan_episode_siblings(
         old_video_path: The source path of the rename (now non-existent).
         new_video_path: The destination path of the rename.
         dry_run: When True, log the actions without unlinking or renaming.
-        on_deleted: Called with each sidecar once it is deleted.
+        remove: Removes one sidecar and answers whether it went; ``None`` leaves them all.
         doomed: When given, receives in a dry run each sidecar that would be deleted.
     """
     parent = old_video_path.parent
@@ -913,18 +916,17 @@ def _cleanup_orphan_episode_siblings(
             if doomed is not None:
                 doomed.append(candidate)
             continue
+        if remove is None:
+            continue
         try:
-            candidate.unlink()
-            log.info("episode_sibling_deleted", path=str(candidate))
+            gone = remove(candidate)
+            log.info("episode_sibling_deleted" if gone else "episode_sibling_not_ours_kept", path=str(candidate))
         except OSError as exc:
             log.warning(
                 "episode_sibling_delete_failed",
                 path=str(candidate),
                 error=str(exc),
             )
-            continue
-        if on_deleted is not None:
-            on_deleted(candidate)
 
 
 def _sidecar_identity(first: Path, second: Path) -> bool | None:

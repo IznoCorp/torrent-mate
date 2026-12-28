@@ -1238,7 +1238,9 @@ def _rescrape_episodes(
         season_dicts = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
         create_season_dirs(show_dir, season_dicts, patterns, dry_run)
 
-        def journal_deletion(path: Path) -> None:
+        def remove_sidecar(path: Path) -> bool:
+            # What it held was copied under the episode's new name first (``keep_sidecars``).
+            path.unlink()
             if journal is not None:
                 journal.record(
                     op=OP_DELETE,
@@ -1247,6 +1249,7 @@ def _rescrape_episodes(
                     detail="library-rescrape: sidecar of a renamed episode deleted",
                     run_uid=run_uid,
                 )
+            return True
 
         def keep_sidecars(source: Path, dest: Path) -> bool:
             try:
@@ -1277,7 +1280,7 @@ def _rescrape_episodes(
             show_dir,
             patterns,
             dry_run,
-            on_sibling_deleted=journal_deletion,
+            remove_sibling=remove_sidecar,
             on_moved=on_moved,
             doomed=doomed,
             before_move=keep_sidecars,

@@ -9605,6 +9605,7 @@
           "library.folders_changed",
           "library.correction_refused",
           "library.correction_gone",
+          "library.file_not_waiting",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
@@ -12900,6 +12901,7 @@
           "step.scrape.orphan_video_kept",
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",
+          "step.scrape.join_name_taken",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.episode_nfo_failed",
@@ -25052,7 +25054,7 @@
     },
     "/library/off-catalogue/{fileId}/correct": {
       "post": {
-        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "correctEpisode",
         "parameters": [
           {
@@ -25185,7 +25187,7 @@
     },
     "/library/off-catalogue/{fileId}/correction": {
       "get": {
-        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``media.not_found`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "previewEpisodeCorrection",
         "parameters": [
           {

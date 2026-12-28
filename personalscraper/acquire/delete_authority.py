@@ -396,6 +396,7 @@ class DeleteAuthority:
         dispatched_dest: Path,
         left: frozenset[str] = frozenset(),
         torrents: frozenset[str] = frozenset(),
+        staying: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Correlate the staging source to a live seeding torrent and persist an obligation.
 
@@ -437,8 +438,10 @@ class DeleteAuthority:
                 (does not yet exist at call time).
             left: The keys (``release_key``) of the releases the filing leaves in the staging: their rows
                 stay open, and their obligations take no library path.
-            torrents: The lower-case info hashes the caller knows the source holds: a hash does not move, where a
+            torrents: The lower-case info hashes the caller knows it files: a hash does not move, where a
                 path can be lost, and a torrent added by hand has no provenance to be found by.
+            staying: Those the caller does not know filed: their rows stay open and their obligations take no library
+                path. One that no name says left either may have files in the filed folder, which is held for it.
 
         Returns:
             Always an empty list. Wanted-row closure + followed-film retirement
@@ -455,7 +458,8 @@ class DeleteAuthority:
         if self._store is not None:
             # The hashes are read BEFORE the dispatch closes their rows: a closed row is no longer open.
             known = sorted({*self._store.provenance.hashes_under(str(staging_source)), *torrents})
-            held_hashes = [info_hash for info_hash in known if not left or not self._is_left(info_hash, left)]
+            named_left = {info_hash for info_hash in known if left and self._is_left(info_hash, left)}
+            held_hashes = [one for one in known if one in torrents or one not in named_left | staying]
             self._store.provenance.record_dispatch_by_path(
                 str(staging_source),
                 dispatch_path=str(dispatched_dest),
@@ -464,6 +468,10 @@ class DeleteAuthority:
                 hashes=held_hashes,
             )
             self._backfill_held_obligations(held_hashes, dispatched_dest)
+            unsure = sorted(staying - torrents - named_left)
+            if unsure:
+                log.warning("acquire.record_dispatch.unsure", dispatched_dest=str(dispatched_dest), torrents=unsure)
+                self._store.provenance.file_loosely(unsure, str(dispatched_dest))
             if not known:
                 self._record_unknown(dispatched_dest)
 

@@ -5316,6 +5316,7 @@
       "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
       "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
       "correction_gone": "Cette correction n'est plus en place : elle a été annulée, fermée, ou elle a quitté la liste. Rien n'a changé.",
+      "file_not_waiting": "Ce fichier n'est plus en attente : il a été renommé, accepté, ou il a quitté la liste. Rien n'a changé.",
       "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé."
     },
     "acquisition": {
@@ -5845,6 +5846,7 @@
         "root_videos_kept_one": "{{name}} : {{count}} vidéo à la racine, aucune retirée sans fusion prouvée",
         "root_videos_kept_other": "{{name}} : {{count}} vidéos à la racine, aucune retirée sans fusion prouvée",
         "merge_identity_unverified": "{{name}} : pas fusionné dans le dossier qui porte déjà son nom, leur identité n'a pas pu être vérifiée",
+        "join_name_taken": "{{name}} : pas réuni avec {{newName}}, rien n'a été déplacé. Les deux dossiers ont un fichier du même nom : {{filesSaid}}",
         "artwork_failed": "{{name}} : visuels non téléchargés ({{errorClass}})",
         "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",

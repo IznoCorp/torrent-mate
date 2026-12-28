@@ -732,7 +732,7 @@ class TestSameNameIsNotRenamed:
                 {video: {"season": 1, "episode": 3, "api_title": _FRENCH}},
                 tmp_path,
                 patterns,
-                on_sibling_deleted=deleted.append,
+                remove_sibling=lambda sibling: deleted.append(sibling) is None,
             )
 
         assert [call.args for call in rename.call_args_list][0] == (

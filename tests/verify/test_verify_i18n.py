@@ -170,6 +170,7 @@ def _show_with_episode_nfo(tmp_path: Path, episode_ids: dict[str, str]) -> Path:
     season = folder / "Saison 01"
     season.mkdir()
     _nfo(season / "S01E01.nfo", "episodedetails", ids=episode_ids)
+    (season / "S01E01.mkv").write_bytes(b"\x00")
     return folder
 
 

@@ -12,6 +12,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.enforce._items import media_folders
@@ -21,6 +22,7 @@ from personalscraper.nfo_utils import is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import sanitize_filename
+from personalscraper.written_files import WrittenFiles
 
 log = get_logger("enforce.structure")
 #: Artwork is an image: a file of another kind is never grouped, nor unlinked, for what its name holds.
@@ -64,6 +66,43 @@ class StructureResult:
     reasons: list[StepReason] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class _OwnFiles:
+    """What the validation removes files with: the application's own only, each removal journaled first.
+
+    Attributes:
+        written: The record of what the application wrote.
+        journal: The destructive journal; without one nothing is removed.
+        dry_run: Whether the pass only says what it would do.
+    """
+
+    written: WrittenFiles
+    journal: DestructionPort | None
+    dry_run: bool
+
+    def remove(self, path: Path, why: str) -> bool:
+        """Remove a file that no longer serves.
+
+        Args:
+            path: The file.
+            why: Why it no longer serves, for the journal.
+
+        Returns:
+            Whether it went, or would in a dry run; ``False`` when it stays: it is not the application's, or
+            that could not be read, or the journal does not answer.
+        """
+        if self.journal is None:
+            log.warning("enforce_structure_no_journal_kept", path=str(path))
+            return False
+        try:
+            if self.dry_run:
+                return self.written.wrote(path)
+            return self.written.remove_own(path, self.journal, actor="enforce", detail=why)
+        except OSError as exc:
+            log.warning("enforce_structure_removal_refused", path=str(path), exc_info=True, error=str(exc))
+            return False
+
+
 def validate_structure(
     settings: Settings,
     config: Config,
@@ -72,6 +111,7 @@ def validate_structure(
     bus: EventBus,
     item: Path | None = None,
     kept: frozenset[Path] = frozenset(),
+    destruction: DestructionPort | None = None,
 ) -> list[StructureResult]:
     """Validate and fix directory structure for all staging items.
 
@@ -94,6 +134,7 @@ def validate_structure(
             every media directory of both categories.
         kept: Files an earlier step of the same pass kept on purpose (both sides of a sanitized-name
             collision): never removed here.
+        destruction: The destructive journal each removal is recorded in first; ``None`` removes nothing.
 
     Returns:
         One :class:`StructureResult` per media directory scanned.
@@ -104,6 +145,7 @@ def validate_structure(
     """
     results: list[StructureResult] = []
     staging = config.paths.staging_dir
+    own = _OwnFiles(WrittenFiles(config.app_db_path), destruction, dry_run)
 
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
     if movies_dir.exists():
@@ -111,30 +153,35 @@ def validate_structure(
         assert_all_within_sandbox(config, movies_dir)
         for folder in media_folders(movies_dir, item):
             bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-            results.append(_validate_movie(folder, dry_run, kept))
+            results.append(_validate_movie(folder, dry_run, own, kept))
 
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
     if tvshows_dir.exists():
         assert_all_within_sandbox(config, tvshows_dir)
         for folder in media_folders(tvshows_dir, item):
             bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-            results.append(_validate_tvshow(folder, dry_run, kept))
+            results.append(_validate_tvshow(folder, dry_run, own, kept))
 
     return results
 
 
-def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = frozenset()) -> StructureResult:
+def _validate_movie(
+    movie_dir: Path, dry_run: bool, own: _OwnFiles, kept: frozenset[Path] = frozenset()
+) -> StructureResult:
     """Validate a single movie directory.
 
     Checks:
-    - Extra NFO files (keeps ``{Title}.nfo``, removes residuals).
+    - Extra NFO files (keeps ``{Title}.nfo``, removes the residuals the application wrote).
     - Duplicate artwork of the same type (keeps the canonically-named
-      file, removes the rest).
+      file, removes the rest the application wrote).
+
+    A sheet or an image nothing records as the application's stays: neither keeps the film from being filed.
 
     Args:
         movie_dir: Path to the movie directory (e.g. ``Film (2025)/``).
         dry_run: When ``True``, report planned fixes without touching
             the filesystem.
+        own: What removes a file of the application's own.
         kept: Files an earlier step of the same pass kept on purpose: never removed as an extra NFO or a
             duplicate artwork.
 
@@ -153,7 +200,8 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
     # mis-named (e.g. a manual resolve wrote "Title (Year).nfo" instead of the
     # canonical "Title.nfo"), REPAIR it by renaming to the canonical name rather
     # than deleting it — never leaving the item un-identified. Only genuinely
-    # residual NFOs (read, then unparseable / no <uniqueid>) are removed; an unreadable one is kept.
+    # residual NFOs the application itself wrote (read, then unparseable / no <uniqueid>) are removed; an
+    # unreadable one is kept, and so is one a person or a release put there.
     canonical_nfo = movie_dir / expected_nfo
     for nfo in list(movie_dir.glob("*.nfo")):
         if nfo.name == expected_nfo:
@@ -198,13 +246,9 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
             # else: a canonical NFO already exists — keep this valid one untouched
             # (never destroy an identification; a duplicate is harmless).
             continue
-        # Genuine residual NFO (no identification): safe to remove.
-        if not dry_run:
-            try:
-                nfo.unlink()
-            except OSError as exc:
-                log.warning("enforce_structure_nfo_delete_failed", name=nfo.name, exc_info=True, error=str(exc))
-                continue
+        # A residual NFO (no identification) goes only when the application wrote it.
+        if not own.remove(nfo, "a sheet beside the film's own, naming no medium"):
+            continue
         result.fixes.append(f"Removed extra NFO: {nfo.name}")
         result.fix_reasons.append(
             StepReason(StepReasonCode.ENFORCE_EXTRA_NFO_REMOVED, {"name": movie_dir.name, "file": nfo.name})
@@ -244,13 +288,8 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
                 result.warnings.append(_ARTWORK_COLLISION_KEPT.format(name=f.name))
                 result.reasons.append(_collision_kept_reason(movie_dir, f))
                 continue
-            if not dry_run:
-                try:
-                    f.unlink()
-                except OSError as exc:
-                    log.warning("enforce_structure_artwork_delete_failed", name=f.name, exc_info=True, error=str(exc))
-                    continue
-                log.info("enforce_structure_artwork_removed", path=str(f), kept=str(keep))
+            if not own.remove(f, f"a second image of its type, beside {keep.name}"):
+                continue
             result.fixes.append(f"Removed duplicate artwork: {f.name} (kept {keep.name})")
             result.fix_reasons.append(
                 StepReason(
@@ -403,7 +442,9 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
         )
 
 
-def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = frozenset()) -> StructureResult:
+def _validate_tvshow(
+    show_dir: Path, dry_run: bool, own: _OwnFiles, kept: frozenset[Path] = frozenset()
+) -> StructureResult:
     """Validate a single TV show directory.
 
     Checks:
@@ -411,6 +452,7 @@ def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
       moved into the corresponding ``Saison NN/`` subdirectory (created if
       missing). Once the show is scraped, its root is left as it is.
     - Empty non-season subdirectories (leftover torrent extraction dirs).
+    - The posters the application wrote for seasons the show no longer holds; one a person put there stays.
 
     Also warns when ``tvshow.nfo`` is absent, but does not mark this as
     an error — it will be addressed by the scraper step.
@@ -419,6 +461,7 @@ def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
         show_dir: Path to the TV show directory (e.g. ``Show (2025)/``).
         dry_run: When ``True``, report planned fixes without touching
             the filesystem.
+        own: What removes a file of the application's own.
         kept: Files an earlier step of the same pass kept on purpose: never removed as an orphan
             season poster.
 
@@ -474,12 +517,8 @@ def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
                 result.warnings.append(_POSTER_COLLISION_KEPT.format(name=f.name))
                 result.reasons.append(_collision_kept_reason(show_dir, f))
                 continue
-            if not dry_run:
-                try:
-                    f.unlink()
-                except OSError as exc:
-                    log.warning("enforce_structure_orphan_poster_failed", name=f.name, exc_info=True, error=str(exc))
-                    continue
+            if not own.remove(f, "the poster of a season the show no longer holds"):
+                continue
             result.fixes.append(f"Removed orphan season poster: {f.name}")
             result.fix_reasons.append(
                 StepReason(StepReasonCode.ENFORCE_ORPHAN_POSTER_REMOVED, {"name": show_dir.name, "file": f.name})

@@ -29,6 +29,7 @@ from personalscraper.scraper.scraper import (
     _tvdb_series_to_show_data,
 )
 from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 
 # ---------------------------------------------------------------------------
 # Module-level fixtures
@@ -345,7 +346,7 @@ class TestCleanupEmptyReleaseDirs:
 
         from personalscraper.scraper.scraper import _cleanup_empty_release_dirs
 
-        removed = _cleanup_empty_release_dirs(show_dir, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(show_dir, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
         assert removed == 2
         assert not (show_dir / "Show.S01E01.1080p.WEB-GROUP").exists()
@@ -1388,7 +1389,9 @@ class TestCleanupStaleFiles:
 
         from personalscraper.scraper.scraper import _cleanup_stale_files
 
-        _cleanup_stale_files(movie_dir, "Title : Subtitle", "Title Subtitle")
+        _cleanup_stale_files(
+            movie_dir, "Title : Subtitle", "Title Subtitle", written=AllOurs(), journal=RecordingJournal()
+        )
 
         # Old files should be gone
         assert not (movie_dir / "Title : Subtitle-poster.jpg").exists()
@@ -1413,7 +1416,9 @@ class TestCleanupStaleFiles:
 
         from personalscraper.scraper.scraper import _cleanup_stale_files
 
-        _cleanup_stale_files(movie_dir, "Title : Subtitle", "Title Subtitle")
+        _cleanup_stale_files(
+            movie_dir, "Title : Subtitle", "Title Subtitle", written=AllOurs(), journal=RecordingJournal()
+        )
 
         # Should NOT be deleted (no replacement exists)
         assert (movie_dir / "Title : Subtitle-poster.jpg").exists()
@@ -1425,7 +1430,9 @@ class TestCleanupStaleFiles:
 
         from personalscraper.scraper.scraper import _cleanup_stale_files
 
-        _cleanup_stale_files(movie_dir, "Old Name", "New Name")  # No crash
+        _cleanup_stale_files(
+            movie_dir, "Old Name", "New Name", written=AllOurs(), journal=RecordingJournal()
+        )  # No crash
 
 
 # ---------------------------------------------------------------------------
@@ -1471,6 +1478,7 @@ class TestRepairMovieDir:
         bad_nfo.write_text("<movie/>")
         (movie_dir / "Avatar De feu et de cendres.mkv").write_bytes(b"\x00")
 
+        scraper._written = AllOurs()
         repaired = scraper._repair_movie_dir(movie_dir, "Avatar De feu et de cendres")
         assert repaired is True
         assert good_nfo.exists()
@@ -1546,6 +1554,7 @@ class TestRepairTvshowDir:
         residual = show_dir / "random.nfo"
         residual.write_text("<movie/>")
 
+        scraper._written = AllOurs()
         repaired = scraper._repair_tvshow_dir(show_dir)
         assert repaired is True
         assert tvshow_nfo.exists()
@@ -1615,6 +1624,7 @@ class TestRepairTvshowDir:
         (show_dir / "S01E01.nfo").write_text("<episodedetails/>")
         (show_dir / "S01E02.nfo").write_text("<episodedetails/>")
 
+        scraper._written = AllOurs()
         repaired = scraper._repair_tvshow_dir(show_dir)
         assert repaired is True
         assert (show_dir / "tvshow.nfo").exists()

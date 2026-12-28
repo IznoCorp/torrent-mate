@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.scraper.artwork import ArtworkDownloader
+    from personalscraper.written_files import WrittenFiles
 
 # DIRECT-mode capabilities (IDValidator) use ``registry.get("name")``
 # (DESIGN §5.2) — this is the public API for ``Mode.DIRECT``. The return type is
@@ -55,6 +56,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.scraper.episode_manager import (
+    LEFT_BY_A_RENAME,
     create_season_dirs,
     match_episode_files,
     rename_episodes,
@@ -125,6 +127,10 @@ __all__ = [
 ]
 
 
+#: What the destructive journal says of a sheet the repair of a scraped folder removed.
+_RESIDUAL_SHEET = "not the medium's own sheet"
+
+
 class ExistingValidatorMixin:
     """Existing scrape validation and repair helper methods."""
 
@@ -132,6 +138,7 @@ class ExistingValidatorMixin:
     dry_run: bool
     _registry: ProviderRegistry
     _journal: DestructionPort
+    _written: WrittenFiles
     _artwork: ArtworkDownloader
     _generate_episode_nfos: Callable[..., list[str]]  # from TvServiceNfoMixin (Phase 27.2 S3 extraction)
 
@@ -442,7 +449,13 @@ class ExistingValidatorMixin:
             needed_seasons = sorted({info["season"] for info in matched.values()})
             ep_list = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
             create_season_dirs(show_dir, ep_list, self.patterns, self.dry_run)
-            count = rename_episodes(matched, show_dir, self.patterns, self.dry_run)
+            count = rename_episodes(
+                matched,
+                show_dir,
+                self.patterns,
+                self.dry_run,
+                remove_sibling=self._written.remover(self._journal, actor="scrape", detail=LEFT_BY_A_RENAME),
+            )
             if count > 0:
                 log.info("repair_episodes_organized", count=count, show=show_dir.name)
             self._generate_episode_nfos(matched, show_dir, show_data)
@@ -535,10 +548,30 @@ class ExistingValidatorMixin:
         raw = extract_nfo_metadata(nfo_path).get("tvdb_id")
         return _coerce_numeric_nfo_id(raw, nfo_path, "tvdb")
 
+    def _remove_residual_sheet(self, nfo: Path) -> bool:
+        """Remove a sheet that is not the medium's own, when the application wrote it; a dry run only says so.
+
+        Args:
+            nfo: The sheet.
+
+        Returns:
+            Whether it went, or would. One a person or a release put there stays: it keeps nothing from being filed.
+        """
+        try:
+            if self.dry_run:
+                would = self._written.wrote(nfo)
+                if would:
+                    log.info("repair_residual_nfo_would_remove", filename=nfo.name)
+                return would
+            return self._written.remove_own(nfo, self._journal, actor="scrape", detail=_RESIDUAL_SHEET)
+        except OSError as exc:
+            log.warning("repair_residual_nfo_delete_failed", filename=nfo.name, error=str(exc))
+            return False
+
     def _repair_movie_dir(self, movie_dir: Path, title: str) -> bool:
         """Repair a movie directory with valid NFO.
 
-        Removes residual NFOs (keeps only {sanitized_title}.nfo).
+        Removes the residual NFOs the application wrote; {sanitized_title}.nfo and anyone else's stay.
         Does not re-scrape or re-match.
 
         Args:
@@ -558,16 +591,7 @@ class ExistingValidatorMixin:
             # Compared by name key: HFS+ lists every name NFD while the title is NFC,
             # and the movie's own NFO must not read as a residual.
             if name_key(nfo.name) != name_key(expected_nfo):
-                if not self.dry_run:
-                    try:
-                        nfo.unlink()
-                        log.info("repair_residual_nfo_removed", filename=nfo.name)
-                        repaired = True
-                    except OSError as exc:
-                        log.warning("repair_residual_nfo_delete_failed", filename=nfo.name, error=str(exc))
-                else:
-                    log.info("repair_residual_nfo_would_remove", filename=nfo.name)
-                    repaired = True
+                repaired = self._remove_residual_sheet(nfo) or repaired
 
         return repaired
 
@@ -589,7 +613,7 @@ class ExistingValidatorMixin:
     def _repair_tvshow_dir(self, show_dir: Path) -> bool:
         """Repair a TV show directory with valid NFO.
 
-        1. Remove residual NFOs at root (keep only tvshow.nfo).
+        1. Remove the residual NFOs the application wrote at the root (never tvshow.nfo).
         2. Remove root MKV duplicates (same SxxExx in Saison XX/).
         3. Organize new root episodes not yet in Saison XX/ (if TMDB ID available).
            Dedup rule: when multiple root files match the same SxxExx, keep the
@@ -610,16 +634,7 @@ class ExistingValidatorMixin:
                 log.warning("repair_merge_landing_kept", path=str(nfo))
                 continue
             if nfo.name != "tvshow.nfo":
-                if not self.dry_run:
-                    try:
-                        nfo.unlink()
-                        log.info("repair_residual_nfo_removed", filename=nfo.name, show=show_dir.name)
-                        repaired = True
-                    except OSError as exc:
-                        log.warning("repair_residual_nfo_delete_failed", filename=nfo.name, error=str(exc))
-                else:
-                    log.info("repair_residual_nfo_would_remove", filename=nfo.name)
-                    repaired = True
+                repaired = self._remove_residual_sheet(nfo) or repaired
 
         # 2 + 3. Collect organised episodes from season dirs + remove root duplicates
         organized, season_repaired = self._repair_season_dir(show_dir)
@@ -641,6 +656,7 @@ class ExistingValidatorMixin:
                     show_dir,
                     staging_dir=_staging_dir_of(getattr(self, "config", None)),
                     journal=self._journal,
+                    written=self._written,
                 )
                 if cleaned > 0:
                     repaired = True

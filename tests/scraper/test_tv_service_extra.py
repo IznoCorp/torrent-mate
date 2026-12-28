@@ -37,6 +37,7 @@ from personalscraper.api.metadata._base import (
     SeasonDetails,
 )
 from personalscraper.naming_patterns import PATTERNS, NamingPatterns
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.tv_service import (
@@ -48,6 +49,7 @@ from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
 from personalscraper.scraper.tv_service_write import TvServiceWriteMixin
 from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1124,25 +1126,21 @@ def _make_scrape_mocks(
 class TestScrapeTvshowDriftAndFastPath:
     """Drift detection, fast-path branches in scrape_tvshow."""
 
-    def test_drift_unlink_failure_returns_error(self, tmp_path: Path) -> None:
-        """Drift detected, NFO unlink fails → result.error and early return."""
+    def test_a_drifted_sheet_that_cannot_be_set_aside_stops_the_scrape(self, tmp_path: Path) -> None:
+        """The sheet keeps its name and the error says so: no search goes on over it."""
         show = tmp_path / "Show (2020)"
         show.mkdir()
         (show / "tvshow.nfo").write_text("<x/>")
         mixin = _make_scrape_mocks()
         mixin._verify_existing_scrape = MagicMock(return_value=(False, "drifted"))  # type: ignore[assignment]
         with (
-            patch(
-                "personalscraper.scraper.tv_service._is_nfo_complete",
-                return_value=True,
-            ),
-            patch(
-                "pathlib.Path.unlink",
-                side_effect=OSError("perm"),
-            ),
+            patch("personalscraper.scraper.tv_service._is_nfo_complete", return_value=True),
+            patch("pathlib.Path.rename", side_effect=PermissionError("perm")),
         ):
             res = mixin.scrape_tvshow(show)
-        assert res.error is not None and "Cannot delete drifted NFO" in res.error
+        assert res.error is not None and "Cannot set the drifted NFO aside" in res.error
+        assert (res.code, res.error_class) == (StepReasonCode.SCRAPE_NFO_FAILED, "PermissionError")
+        assert (show / "tvshow.nfo").read_text() == "<x/>"
 
     def test_fast_path_artwork_recovered(self, tmp_path: Path) -> None:
         """Valid NFO + missing artwork → ``artwork_recovered`` action."""
@@ -1459,6 +1457,33 @@ class TestScrapeTvshowFullPath:
         assert res.action == "scraped"
         # Real rename ran.
         assert (tmp_path / "Show (2020)").exists()
+
+    @pytest.mark.parametrize(("ours", "left"), [(True, []), (False, ["tvshow.nfo.former"])])
+    def test_a_drifted_show_found_again_keeps_only_a_person_s_former_sheet(
+        self, tmp_path: Path, ours: bool, left: list[str]
+    ) -> None:
+        """Once the new sheet is written, the one set aside goes when it was the application's, and only then."""
+        show = tmp_path / "Show (2020)"
+        show.mkdir()
+        (show / "tvshow.nfo").write_text("<x/>")
+        mixin = _make_scrape_mocks()
+        mixin.config.paths.staging_dir = tmp_path
+        mixin._written = AllOurs() if ours else WrittenFiles(None)
+        mixin._verify_existing_scrape = MagicMock(return_value=(False, "drifted"))  # type: ignore[assignment]
+        mixin._tmdb.get_tv.return_value = MediaDetails(  # type: ignore[union-attr]
+            provider="tmdb", provider_id="100", title="Show"
+        )
+        with (
+            patch("personalscraper.scraper.tv_service._is_nfo_complete", return_value=True),
+            patch(
+                "personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed",
+                return_value=(self._patched_match(), []),
+            ),
+        ):
+            res = mixin.scrape_tvshow(show)
+
+        assert res.action == "scraped"
+        assert [one.name for one in show.glob("tvshow.nfo.former*")] == left
 
     def test_rename_failure_returns_error(self, tmp_path: Path) -> None:
         """Real rename raising OSError sets result.error and short-circuits."""

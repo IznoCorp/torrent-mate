@@ -96,6 +96,7 @@
   },
   "library": {
     "correction_gone": "This correction no longer stands: it was undone, closed, or has left the list. Nothing changed.",
+    "file_not_waiting": "This file is no longer waiting: it was renamed, accepted, or has left the list. Nothing changed.",
     "correction_refused": "This file cannot be renamed so: nothing changed.",
     "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
     "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",

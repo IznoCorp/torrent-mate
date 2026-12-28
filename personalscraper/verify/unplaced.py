@@ -255,6 +255,27 @@ def staged_releases(show: Path) -> dict[str, Episodes]:
     return found
 
 
+def _held_below(unplaced: Iterable[Path]) -> dict[str, tuple[str, Episodes]]:
+    """The folders and the files a show's entries hold, down to their unplaced videos.
+
+    The sort puts a release under a folder named by its title; one that joined the show's folder is an entry named by
+    that title, and the releases are below it.
+
+    Args:
+        unplaced: The unplaced videos, by path below the show's folder.
+
+    Returns:
+        By release key, the name and the episodes of the unplaced videos under it.
+    """
+    found: dict[str, tuple[str, Episodes]] = {}
+    for below in unplaced:
+        for name in below.parts[len(_entry_of(below).parts) :]:
+            if SEASON_DIR_RE.match(name) is None:
+                key = release_key(name)
+                found[key] = (name, found.get(key, (name, Episodes()))[1] | episodes_at(below))
+    return found
+
+
 def releases_left(show: Path, brought: Mapping[str, Episodes]) -> frozenset[str]:
     """The releases of which a filing of a staged show takes no episode: every video they brought stays there.
 
@@ -268,7 +289,8 @@ def releases_left(show: Path, brought: Mapping[str, Episodes]) -> frozenset[str]
             by its own name, and a pack nothing says the episodes of by the seasons it still holds.
 
     Returns:
-        Their release keys; none when nothing is placed, the folder then being filed or refused whole.
+        Their release keys, one that lies deeper than the show's own entries included; none when nothing is placed,
+        the folder then being filed or refused whole.
 
     Raises:
         OSError: A folder of the show cannot be listed.
@@ -277,9 +299,14 @@ def releases_left(show: Path, brought: Mapping[str, Episodes]) -> frozenset[str]
     if not in_place:
         return frozenset()
     placed = Episodes().union(*(episodes_at(below) for below in in_place))
-    names = {release_key(_entry_of(below).name): _entry_of(below).name for below in unplaced_videos(show)}
+    unplaced = unplaced_videos(show)
+    names = {release_key(_entry_of(below).name): _entry_of(below).name for below in unplaced}
+    held = staged_releases(show)
+    for key, (name, episodes) in _held_below(unplaced).items():
+        if key not in held:
+            names[key], held[key] = name, episodes
     left: set[str] = set()
-    for key, there in staged_releases(show).items():
+    for key, there in held.items():
         own = brought.get(key) or episodes_at(Path(names[key]))
         if own:
             taken = own - there if len(own) > 1 else Episodes()

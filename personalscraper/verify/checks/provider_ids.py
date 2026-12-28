@@ -11,6 +11,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from typing import TYPE_CHECKING
 
+from personalscraper._fs_utils import name_key
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
@@ -71,6 +73,9 @@ class EpisodeCanonicalUniqueidPresent:
     default_severity = Severity.ERROR
     description = "Every episode NFO must carry the canonical uniqueid"
 
+    # A sheet with no video of its name describes no episode filed (the episode was renamed beside it, and the
+    # application removes only its own): nothing reads it, and it does not keep the show from being filed.
+
     def run(self, ctx: CheckContext) -> list[CheckResult]:
         """Return ``[CheckResult]``; no-op (``passed=True``) when nothing to inspect.
 
@@ -94,7 +99,7 @@ class EpisodeCanonicalUniqueidPresent:
                     message="",
                 )
             ]
-        episode_nfos = _episode_nfo_paths(show_dir)
+        episode_nfos = [nfo for nfo in _episode_nfo_paths(show_dir) if _has_its_video(nfo)]
         if not episode_nfos:
             return [
                 CheckResult(
@@ -308,6 +313,22 @@ def _episode_nfo_paths(show_dir: Path) -> list[Path]:
         List of episode NFO paths, sorted by path for deterministic order.
     """
     return episode_nfo_paths(show_dir)
+
+
+def _has_its_video(nfo_path: Path) -> bool:
+    """Whether a video of an episode sheet's own name stands beside it.
+
+    Args:
+        nfo_path: The sheet.
+
+    Returns:
+        ``False`` when the sheet is left alone.
+    """
+    stem = name_key(nfo_path.stem)
+    return any(
+        name_key(one.stem) == stem and one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        for one in nfo_path.parent.iterdir()
+    )
 
 
 def _parse_nfo(nfo_path: Path) -> ET.Element | None:

@@ -10367,7 +10367,7 @@
         "operationId": "previewEpisodeCorrection",
         "x-rights": "library.rescrape",
         "summary": "What a correction would rename",
-        "description": "Every name the video and its companions (subtitles, NFO, thumbnail) would take, or `block` saying why it cannot be done. Nothing is touched. The episode must be one the catalogue holds: a file that is right under a number the catalogue lacks is accepted instead. Its own show only: another show is not handled.",
+        "description": "Every name the video and its companions (subtitles, NFO, thumbnail) would take, or `block` saying why it cannot be done. Nothing is touched. The episode must be one the catalogue holds: a file that is right under a number the catalogue lacks is accepted instead. Its own show only: another show is not handled. Refused 404 `library.file_not_waiting` when the file does not wait any more.",
         "tags": [
           "library"
         ],
@@ -10456,7 +10456,7 @@
         "operationId": "correctEpisode",
         "x-rights": "library.rescrape",
         "summary": "Rename a file as the episode it is",
-        "description": "After a preview that shows every new name. The video and its companions are renamed within their show, on their disk, the NFO written again for the episode, the index, the seeding records and Plex follow, the journal keeps each rename. NOTHING IS EVER OVERWRITTEN NOR DELETED, and a step that fails puts everything back; 500 `internal` when it could not, and the correction is listed as `stopped`. Refused 409 `library.folders_changed` when the files are not the ones `seen` names, 409 `library.correction_refused` with `params.reason` (the preview's `block`), 404 `media.not_found` when the file does not wait any more. While a run, a dispatch or a scan holds the folder, `status: queued`: the act waits its turn, and the state `seen` names is compared again then. On `name_taken`, `params.name` is the file that bears the name, when it is known.",
+        "description": "After a preview that shows every new name. The video and its companions are renamed within their show, on their disk, the NFO written again for the episode, the index, the seeding records and Plex follow, the journal keeps each rename. NOTHING IS EVER OVERWRITTEN NOR DELETED, and a step that fails puts everything back; 500 `internal` when it could not, and the correction is listed as `stopped`. Refused 409 `library.folders_changed` when the files are not the ones `seen` names, 409 `library.correction_refused` with `params.reason` (the preview's `block`), 404 `library.file_not_waiting` when the file does not wait any more. While a run, a dispatch or a scan holds the folder, `status: queued`: the act waits its turn, and the state `seen` names is compared again then. On `name_taken`, `params.name` is the file that bears the name, when it is known.",
         "tags": [
           "library"
         ],
@@ -18418,6 +18418,7 @@
           "library.folders_changed",
           "library.correction_refused",
           "library.correction_gone",
+          "library.file_not_waiting",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
@@ -19434,6 +19435,7 @@
           "step.scrape.orphan_video_kept",
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",
+          "step.scrape.join_name_taken",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.episode_nfo_failed",
