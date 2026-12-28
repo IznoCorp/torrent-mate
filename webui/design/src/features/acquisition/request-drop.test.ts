@@ -176,10 +176,12 @@ describe("which card offers « Abandonner la demande »", () => {
     expect(requestDropFoot(ONE_OFF, "Show", ME)?.attributes).toEqual({
       "data-request-drop": "Show",
       "data-follow-key": KEY,
+      "data-one-request": "1",
     });
     expect(requestDropAction(ONE_OFF, "Show", ME)?.target).toEqual({
       "request-drop": "Show",
       "follow-key": KEY,
+      "one-request": "1",
     });
     expect(requestDropAction(undefined, "Show", ME)).toBeNull();
   });
@@ -203,10 +205,11 @@ describe("which card offers « Abandonner la demande »", () => {
  * Taps the act, as the card's foot or a panel draws it.
  *
  * @param key The key the act carries; null when it carries none.
+ * @param once Whether the act carries the mark of a request made once.
  */
-function tap(key: string | null): void {
+function tap(key: string | null, once = false): void {
   verbs.get("request-drop")?.("Show", {
-    dataset: key === null ? {} : { followKey: key },
+    dataset: { ...(key === null ? {} : { followKey: key }), ...(once ? { oneRequest: "1" } : {}) },
   } as unknown as HTMLElement);
 }
 
@@ -214,9 +217,10 @@ function tap(key: string | null): void {
  * Taps the act and runs the action that confirms it, as the dialog's button does.
  *
  * @param key The key the act carries; null when it carries none.
+ * @param once Whether the act carries the mark of a request made once.
  */
-async function confirm(key: string | null = KEY): Promise<void> {
-  tap(key);
+async function confirm(key: string | null = KEY, once = false): Promise<void> {
+  tap(key, once);
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
 }
@@ -251,6 +255,13 @@ describe("dropping the request", () => {
   it("leaves the request by `deleteFollow`, addressed by the key the act carried (mutant: another address)", async () => {
     await confirm();
     expect(addressed).toEqual([ADDRESS]);
+  });
+
+  it("tells the server a request made once is dropped, and says the title is followed now (mutant: the mark dropped)", async () => {
+    refusal = { status: 409, title: "followed", code: "acquisition.now_followed" };
+    await confirm(KEY, true);
+    expect(addressed).toEqual([`${ADDRESS}?requestOnly=1`]);
+    expect(said).toEqual([i18next.t("refusals.acquisition.now_followed")]);
   });
 
   it("reads the queue and the follows again, closes the sheet, and says it (mutant: the refetch dropped)", async () => {

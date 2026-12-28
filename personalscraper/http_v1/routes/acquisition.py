@@ -268,6 +268,13 @@ def delete_follow(
     followed_id: FollowedIdParam,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
+    request_only: Annotated[
+        Literal["1"] | None,
+        Query(
+            alias="requestOnly",
+            description="the caller drops a one-off request: refused `acquisition.now_followed` where a follow stands",
+        ),
+    ] = None,
 ) -> Acknowledgement:
     """Stop following: the caller leaves the follow, which ends with its last requester.
 
@@ -275,6 +282,7 @@ def delete_follow(
         followed_id: The medium's key.
         signed_in: The signed-in actor.
         app_services: The application services.
+        request_only: Whether the caller drops a one-off request, which never ends a follow.
 
     Returns:
         The acknowledgement.
@@ -283,8 +291,11 @@ def delete_follow(
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
         AppNotFound: ``acquisition.not_found`` when no follow holds the key.
         AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
+        AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.
     """
-    app_services.acquisition.follows.remove(signed_in, AcquisitionKey.parse(followed_id))
+    app_services.acquisition.follows.remove(
+        signed_in, AcquisitionKey.parse(followed_id), request_only=request_only is not None
+    )
     return Acknowledgement(ok=True)
 
 

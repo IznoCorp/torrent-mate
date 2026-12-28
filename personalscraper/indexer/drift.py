@@ -31,6 +31,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
+from personalscraper.conf.sandbox_guard import ROOT_MARKERS
 from personalscraper.core.dispatch_marks import DISPATCH_PREFIXES, MERGE_BACKUP_NAME, inside_dispatch_mark
 from personalscraper.core.listed_absent import absence, listed_absent
 from personalscraper.indexer import repair as _repair_mod
@@ -357,7 +358,7 @@ def _soft_delete_file_row(conn: sqlite3.Connection, row: sqlite3.Row, now_second
         row: A row carrying ``id, path_id, filename, oshash, size_bytes, mtime_ns, miss_strikes``.
         now_seconds: Epoch seconds stamped on ``deleted_at`` and the tombstone.
         reason: Why the file is retired (``'n_strikes'`` from the scanner, ``'dispatch_mark'`` for what a
-            dispatch keeps on a disk while it copies,
+            dispatch keeps on a disk while it copies, ``'root_marker'`` for a sandbox's root marker,
             ``'refresh_path'`` from a targeted refresh of a deleted folder, ``'dispatch_replaced'`` for a file a
             filing took the place of).
     """
@@ -495,7 +496,9 @@ def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> 
     A scan running beside a copy indexed the stage, its record or a merge's backup
     (:mod:`personalscraper.core.dispatch_marks`), and the row then outlived the copy: looked for, not found, still
     counted as owned until enough full scans missed it. No walk visits those names now, and none is ever a
-    medium's: nothing is waited for. Only index rows change; no file on a disk is read nor touched.
+    medium's: nothing is waited for. The marker that declares a disk root a sandbox's own
+    (``conf/sandbox_guard.py``) leaves with them: indexed, it was counted among the library's files and listed
+    as one no medium owns. Only index rows change; no file on a disk is read nor touched.
 
     Args:
         conn: Open SQLite connection.
@@ -505,7 +508,8 @@ def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> 
         Number of rows soft-deleted.
     """
     now_seconds = int(time.time())
-    names = (*DISPATCH_PREFIXES, MERGE_BACKUP_NAME)
+    markers = frozenset(ROOT_MARKERS.values())
+    names = (*DISPATCH_PREFIXES, MERGE_BACKUP_NAME, *sorted(markers))
     # The candidates by SQL, wide; the names decide below, path by path.
     wide = " OR ".join("instr(p.rel_path, ?) OR instr(mf.filename, ?)" for _ in names)
     params = [name for name in names for _ in range(2)]
@@ -528,6 +532,9 @@ def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> 
         for row in rows:
             if inside_dispatch_mark(f"{row['rel_path']}/{row['filename']}"):
                 _soft_delete_file_row(conn, row, now_seconds, "dispatch_mark")
+                retired += 1
+            elif row["filename"] in markers:
+                _soft_delete_file_row(conn, row, now_seconds, "root_marker")
                 retired += 1
     if retired:
         log.info("indexer.drift.dispatch_marks_retired", files=retired)

@@ -392,8 +392,9 @@ class Follow:
         """An account follows the medium: it joins as a follower, and the subject becomes a standing follow.
 
         « Suivre » on a one-off request's card (§ 2.7) is this ask on the same subject: the
-        request's season carries on, the row is a follow from now. A requester who asked by
-        request keeps its own ask as it was.
+        request's season carries on, the row is a follow from now. A requester who had asked by
+        request follows from now, its floor, its pause and its date kept: its cards say « suivi par »,
+        and no longer offer to abandon a request, which would end the follow. Another's request stays one.
 
         Args:
             account: The following account.
@@ -403,7 +404,11 @@ class Follow:
         Returns:
             The follow, of scope :attr:`Scope.FOLLOW`, with the account among its requesters.
         """
-        return replace(self.with_requester(account, Via.FOLLOW, now, owner=owner), scope=Scope.FOLLOW)
+        joined = self.with_requester(account, Via.FOLLOW, now, owner=owner)
+        followers = tuple(
+            replace(one, via=Via.FOLLOW) if one.account_id == account else one for one in joined.requesters
+        )
+        return replace(joined, requesters=followers, scope=Scope.FOLLOW)
 
     def requested_by(self, account: AccountId, now: int, *, owner: AccountId) -> Follow:
         """An account asks a one-off request of the medium (§ 2.7): it joins the standing subject.

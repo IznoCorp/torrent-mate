@@ -194,7 +194,7 @@ export function settledNow(): number {
 function settle(
   found: HeldPendingDecision,
   state: DecisionState,
-  chosen?: { provider: string; providerId: number; via: DecisionRoute },
+  chosen?: { provider: string; providerId: number; via: DecisionRoute; title?: string },
 ): unknown {
   const held = mockState();
   held.pendingDecisions = held.pendingDecisions.filter((decision) => decision !== found);
@@ -202,8 +202,7 @@ function settle(
   // gives it its own shape, and the fields it keeps are named here so a reader
   // sees which of them survive the move.
   // The choice names the candidate the decision was OFFERED, found in its own
-  // candidate list: the title comes from the data rather than from the request,
-  // which carries only an identity.
+  // candidate list; one a search found is named by the title the request carries, as the server keeps it.
   const candidate =
     chosen === undefined
       ? undefined
@@ -225,7 +224,9 @@ function settle(
       candidates: found.candidates,
       settledBy: OPERATOR,
       ...(candidate === undefined
-        ? {}
+        ? chosen?.title ? {
+            choice: { title: chosen.title, provider: chosen.provider, id: chosen.providerId, via: chosen.via, poster: null },
+          } : {}
         : {
             choice: {
               title: candidate.title,
@@ -403,7 +404,8 @@ export function decisionRoutes(): MockRoute[] {
       const settled = settle(
         found,
         RESOLVED,
-        provider === "" ? undefined : { provider, providerId, via: via as DecisionRoute },
+        provider === "" ? undefined
+          : { provider, providerId, via: via as DecisionRoute, title: text(request.body, "title") || undefined },
       );
       // THE SERVER'S RESOLVE RESUMES THE FOLDER'S TUNNEL FROM ITS SCRAPE: the card leaves « À traiter » and
       // goes back through the pipeline, as the `continue` of a candidate did. Its title is the candidate's

@@ -818,6 +818,9 @@ class TestReadSuggestions:
 
         assert first["totals"] == {"movies": 12, "shows": 13}
         assert "totals" not in second
+        # The scheduler of the test's configuration is off: nothing rebuilds the deck by itself, and it is told.
+        assert first["refresh"] == {"cron": None}
+        assert "refresh" not in second
 
     def test_the_next_cursor_continues_the_deck_to_its_end(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore

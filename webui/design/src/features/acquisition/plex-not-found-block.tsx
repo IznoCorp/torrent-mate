@@ -18,6 +18,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
 import { actionButton, sheetActions } from "../../ui/variants";
 import { actOffered } from "./act-rights";
+import { plexNoSection } from "./card-markup";
 import { ReleaseCard } from "./resolution-cards";
 
 /**
@@ -40,8 +41,9 @@ export function PlexNotFoundBlock({ folder, held, card }: {
   const [identity] = Object.entries(card?.ids ?? {});
   const named = identity === undefined ? "" : ` · ${identity[0].toUpperCase()} ${identity[1]}`;
   const acts = [
-    { verb: "plex-correct", icon: icons.search, tone: "primary" as const,
-      label: t("screens.acquisition.plexCorrectFoot") },
+    // NO SECTION, NO ITEM TO CORRECT: the act could only be refused.
+    ...(plexNoSection(held) ? [] : [{ verb: "plex-correct", icon: icons.search, tone: "primary" as const,
+      label: t("screens.acquisition.plexCorrectFoot") }]),
     { verb: "journey-requeue", icon: icons.refresh, tone: "plain" as const,
       label: t("screens.acquisition.plexRecheckFoot") },
     { verb: "plex-abandon", icon: icons.trash, tone: "danger" as const,

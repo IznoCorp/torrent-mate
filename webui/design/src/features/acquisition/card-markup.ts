@@ -83,7 +83,7 @@ export type MediumCard = {
    * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
    * held and searched, Plex showing no item for the folder.
    */
-  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean; recognised?: boolean };
+  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean; recognised?: boolean; noSection?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
@@ -199,14 +199,26 @@ export function plexUnrecognised(match: { recognised?: boolean } | null | undefi
 }
 
 /**
+ * Whether no section of Plex covers the filed folder (contract `PlexMatch.noSection`): no scan will show it, so
+ * « Corriger » has nothing to match; the check runs again once a section covers it.
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @returns True when none does.
+ */
+export function plexNoSection(match: { noSection?: boolean } | null | undefined): boolean {
+  return match?.noSection === true;
+}
+
+/**
  * What a Plex check that waits for its reader says beside its rung.
  *
  * @param match The card's Plex match, if it carries one.
  * @param rung The rung's name.
  * @returns The words.
  */
-export function plexChip(match: { found?: boolean; recognised?: boolean } | null | undefined, rung: string): string {
+export function plexChip(match: { found?: boolean; recognised?: boolean; noSection?: boolean } | null | undefined, rung: string): string {
   return i18next.t(plexUnrecognised(match) ? "surfaces.ladder.unrecognised"
+    : plexNoSection(match) ? "surfaces.ladder.noSection"
     : plexFoundNothing(match) ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung });
 }
 
@@ -221,6 +233,19 @@ export function plexTitleSuspect(match: { titleSuspect?: boolean } | null | unde
   return match?.titleSuspect === true;
 }
 
+// What the server joins the names of several silent trackers with, on the one field it serves.
+const TRACKERS_JOINED = ", ";
+
+/**
+ * The trackers a stopped rung names.
+ *
+ * @param rung The rung.
+ * @returns Their names; none where it names none.
+ */
+function trackersOf(rung: Rung): string[] {
+  return rung.tracker ? rung.tracker.split(TRACKERS_JOINED) : [];
+}
+
 /** A door: its words, the right that opens the page it lands on, where it lands. */
 type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<string, string> | undefined };
 
@@ -228,9 +253,13 @@ type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<st
 const TRACKER_DOOR: Door = {
   label: "screens.acquisition.ratioReasonTracker",
   right: "trackers.view",
-  attributes: (rung) => rung.tracker
-    ? { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${rung.tracker}` }
-    : undefined,
+  attributes: (rung) => {
+    const named = trackersOf(rung);
+    if (named.length === 0) return undefined;
+    // SEVERAL ARE NO ONE TRACKER'S PANEL: the tab lists them all, each saying its outage.
+    const dial = named.length === 1 ? `${TRACKERS_TAB}${DIAL_SEPARATOR}${named[0]}` : TRACKERS_TAB;
+    return { "data-go": TRACKERS_PAGE, "data-dial": dial };
+  },
 };
 // To Système, one of its sections in view.
 const systemDoor = (label: string, section: string): Door => ({
@@ -299,8 +328,11 @@ function causeSentence(rung: Rung): string {
   // A RATIO DEFERRAL NAMING NO FLOOR OR NO TRACKER says the torrent's own ratio is under the filing floor, with no
   // name and no figure (row 821): the ingest may read a floor no tracker carries, and an empty placeholder is no word.
   const unset = reason === RATIO_DEFERRAL && (rung.minimumRatio == null || rung.tracker == null);
+  const trackers = trackersOf(rung);
   const values = {
-    tracker: rung.tracker ?? "",
+    tracker: new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(trackers),
+    // THE VERB AGREES WITH THE TRACKERS NAMED: « c411 ne répond pas », « c411 et v3x ne répondent pas ».
+    count: Math.max(1, trackers.length),
     provider: rung.provider ?? "",
     size: rung.size == null ? "" : sizeOf(rung.size),
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
@@ -311,14 +343,14 @@ function causeSentence(rung: Rung): string {
   const figured = unset && rung.minimumRatio != null && rung.ratio != null;
   // NO FLOOR SERVED is never an invented « 0 ».
   // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
-  const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
+  const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`, values);
   const cause = unset
     ? i18next.t(figured ? "surfaces.ladder.ratioUnderFilingFloor" : "surfaces.ladder.ratioWithoutThreshold", values)
     : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
   const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
   const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
-  return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;
+  return i18next.exists(resume, values) ? `${cause} ${i18next.t(resume, values)}` : cause;
 }
 
 /**
@@ -629,6 +661,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.plexMatch
       ? escapeMarkup(i18next.t(
         plexUnrecognised(medium.plexMatch) ? "surfaces.card.plexUnrecognised"
+          : plexNoSection(medium.plexMatch) ? "surfaces.card.plexNoSection"
           : plexFoundNothing(medium.plexMatch) ? "surfaces.card.plexNotFound"
           : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))

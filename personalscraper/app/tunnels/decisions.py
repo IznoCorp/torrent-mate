@@ -45,15 +45,15 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
-from personalscraper.app.tunnels.service import TunnelService, runs, scrape_begun
+from personalscraper.app.tunnels.service import MediumFiling, TunnelService, is_filing, runs, scrape_begun
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
+from personalscraper.scraper.decision_writer import MANUAL_TRIGGER, DecisionWriteError, DecisionWriter, SettledRow
 from personalscraper.scraper.decision_writer import (
     DecisionFolderTaken as FolderTakenWrite,
 )
-from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter, SettledRow
 
 __all__ = [
     "DecisionChoice",
@@ -74,6 +74,9 @@ __all__ = [
 ]
 
 log = get_logger("app.tunnels.decisions")
+
+#: The longest title kept with a choice.
+_TITLE_CHARS: Final = 500
 
 #: The engine's route of a match it made alone (``DecisionWriter.record_engine_match``).
 _ENGINE_VIA: Final = "auto_match"
@@ -218,7 +221,8 @@ class DecisionRow:
         """The choice it holds, parsed.
 
         Returns:
-            ``{provider, provider_id, via}``; ``None`` when it holds none or an unreadable one.
+            ``{provider, provider_id, via}``, and its ``title`` when kept; ``None`` when it holds none or an
+            unreadable one.
         """
         if not self.resolution_json:
             return None
@@ -227,6 +231,15 @@ class DecisionRow:
         except ValueError:
             return None
         return parsed if isinstance(parsed, dict) else None
+
+    @property
+    def awaits_a_person(self) -> bool:
+        """Whether a person sent the folder to arbitration, and no one answered yet.
+
+        Returns:
+            Whether they did: no match of the engine's answers it.
+        """
+        return self.status == "pending" and self.trigger == MANUAL_TRIGGER
 
     @property
     def operator_resolved(self) -> bool:
@@ -318,6 +331,33 @@ class DecisionRecords:
             log.warning("app.tunnels.decisions.choice_unreadable", decision_id=row.id)
             return None
         return OperatorChoice(row.media_kind, provider, provider_id)
+
+    def asked_since(self, tunnel: Tunnel) -> float | None:
+        """Say whether a person settled or reopened a staged medium's identity since its tunnel's last scrape.
+
+        A folder sent back by hand waits for a choice, whenever it was sent. A choice counts from the
+        second the scrape was entered in: read by that scrape already, it costs one scrape more, never a miss.
+
+        Args:
+            tunnel: The tunnel, its scrape behind it.
+
+        Returns:
+            When it was asked; ``None`` for nothing asked, a medium filed, or no ``app.db`` (as the scrape reads it).
+
+        Raises:
+            sqlite3.Error: The store cannot be read: the climb stops there, and files nothing.
+        """
+        if tunnel.staging_path is None or tunnel.filed or not self._db_path.exists():
+            return None
+        row = self.of_folder(tunnel.staging_path)
+        if row is None:
+            return None
+        if row.awaits_a_person:
+            return row.updated_at
+        if not row.operator_resolved or row.resolved_at is None:
+            return None
+        scraped = max((stay.entered_at for stay in tunnel.rungs if stay.rung is Rung.SCRAPE), default=0)
+        return row.resolved_at if row.resolved_at >= scraped else None
 
     def listed(self) -> list[DecisionRow]:
         """Read every decision.
@@ -475,7 +515,10 @@ def _candidates(row: DecisionRow) -> list[DecisionCandidate]:
 
 
 def _choice(row: DecisionRow, candidates: list[DecisionCandidate]) -> DecisionChoice | None:
-    """The choice a decision holds, named by the candidate it picks.
+    """The choice a decision holds, named by its own title: the candidate it picks, else the title kept with it.
+
+    A medium a search found is no candidate, and the folder's title is the medium it was taken for: one settled
+    before the title was kept is named by its provider and its id.
 
     Args:
         row: The decision.
@@ -495,9 +538,22 @@ def _choice(row: DecisionRow, candidates: list[DecisionCandidate]) -> DecisionCh
         provider=provider,
         provider_id=provider_id,
         via=via if isinstance(via, str) else _ENGINE_VIA if row.settled_by == "engine" else _PICKED,
-        title=picked.title if picked is not None else row.extracted_title,
+        title=picked.title if picked is not None else _kept_title(row) or f"{provider.upper()} {provider_id}",
         poster=picked.poster_url if picked is not None else None,
     )
+
+
+def _kept_title(row: DecisionRow) -> str | None:
+    """The title kept with a decision's choice.
+
+    Args:
+        row: The decision.
+
+    Returns:
+        It; ``None`` when none was kept.
+    """
+    title = (row.resolution or {}).get("title")
+    return title if isinstance(title, str) and title else None
 
 
 def _kind(row: DecisionRow) -> Literal["movie", "show"]:
@@ -611,7 +667,14 @@ class DecisionService:
 
     @requires("resolveDecision")
     def resolve(
-        self, actor: Actor, decision_id: str, provider: str, provider_id: int, *, via: str = "pick"
+        self,
+        actor: Actor,
+        decision_id: str,
+        provider: str,
+        provider_id: int,
+        *,
+        via: str = "pick",
+        title: str | None = None,
     ) -> RunAsked | None:
         """Resolve a pending decision with the operator's choice, then send its folder's tunnel on.
 
@@ -629,6 +692,8 @@ class DecisionService:
             provider: ``tmdb`` or ``tvdb`` (a film is TMDB's).
             provider_id: The provider's id of the chosen medium.
             via: ``pick`` (a candidate offered) or ``search_override`` (found by hand).
+            title: The chosen medium's title, as it was shown: kept with the choice, which it names where no
+                candidate does. The scrape reads the id alone.
 
         Returns:
             The request the tunnel's run answers; ``None`` when the tunnels carrying the folder need no
@@ -638,6 +703,7 @@ class DecisionService:
             DecisionNotFound: No such decision.
             DecisionNotPending: It is settled.
             DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing written.
+            MediumFiling: A tunnel is filing the medium: the decision still waits.
             AppBadRequest: ``request.invalid``: an unknown provider or route, or a film named by TVDB.
             AppUnavailable: ``library.unavailable``.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -662,12 +728,21 @@ class DecisionService:
         ]
         if not carriers and not self._staged(row):
             raise DecisionMediumGone(row.id)
-        if not self._write(lambda writer: writer.resolve(row.id, provider, provider_id, via=via)):
+        filing = next((tunnel for tunnel in carriers if is_filing(tunnel)), None)
+        if filing is not None:
+            raise MediumFiling(filing.id)
+        named = (title or "").strip()[:_TITLE_CHARS] or None
+        if not self._write(lambda writer: writer.resolve(row.id, provider, provider_id, via=via, title=named)):
             raise DecisionNotPending(row.id)
         log.info("app.tunnels.decisions.resolved", decision_id=row.id, provider=provider, account_id=actor.account_id)
         if carriers:
             self._announce(row.id)
-            answers = [self._tunnels.settle_identity(actor, tunnel.id) for tunnel in carriers]
+            try:
+                answers = [self._send_on(actor, tunnel) for tunnel in carriers]
+            except MediumFiling:  # it began since: the choice may reach nothing, undone
+                self._write(lambda writer: writer.unresolve(row.id))
+                self._announce(row.id)
+                raise
             return next((answer for answer in answers if answer is not None), None)
         opened = self._open_on(actor, row)
         if opened is None:  # the folder left the staging since: the choice reaches nothing, undone
@@ -675,6 +750,26 @@ class DecisionService:
             raise DecisionMediumGone(row.id)
         self._announce(row.id)
         return opened
+
+    def _send_on(self, actor: Actor, tunnel: Tunnel) -> RunAsked | None:
+        """Send on a tunnel the choice just written must reach.
+
+        Args:
+            actor: Who chose.
+            tunnel: The tunnel, as it was before the choice was written.
+
+        Returns:
+            The request answering the ask; ``None`` when it is not moved.
+
+        Raises:
+            MediumFiling: It is filing the medium, or filed it since: the choice does not reach it.
+        """
+        answer = self._tunnels.settle_identity(actor, tunnel.id)
+        if answer is None and not tunnel.filed:
+            now = self._store.tunnels.get(tunnel.id)
+            if now is not None and now.filed:
+                raise MediumFiling(tunnel.id)
+        return answer
 
     @requires("unresolveDecision")
     def unresolve(self, actor: Actor, decision_id: str) -> None:
@@ -738,6 +833,7 @@ class DecisionService:
         Raises:
             DecisionNotFound: No such decision.
             DecisionNotSettled: It is not resolved nor dismissed.
+            MediumFiling: A tunnel is filing the medium: nothing moved.
             DecisionStarted: A tunnel carrying or filing the medium runs: nothing moved.
             DecisionFolderTaken: Another decision holds the medium's library folder: nothing moved.
             DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing moved.
@@ -761,8 +857,7 @@ class DecisionService:
         else:
             held = [tunnel for tunnel in tunnels if tunnel.state not in _ENDED] if filed is None else []
         filing = [] if filed is None else self._filing_into(filed)
-        if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in [*held, *filing]):
-            raise DecisionStarted(row.id)
+        self._refuse_running(row, held, filing)
         if filed is None and not held and not self._staged(row):
             raise DecisionMediumGone(row.id)
         folder = row.staging_path if filed is None or filed.filed_path is None else filed.filed_path
@@ -794,6 +889,24 @@ class DecisionService:
             account_id=actor.account_id,
         )
         return Reopened(decision_id=row.id, folder=_nfc(folder), candidates_count=len(candidates))
+
+    def _refuse_running(self, row: DecisionRow, held: list[Tunnel], filing: list[Tunnel]) -> None:
+        """Refuse a reopen while a tunnel it would move runs.
+
+        Args:
+            row: The decision.
+            held: The tunnels on the staged folder.
+            filing: The tunnels that filed into the library folder.
+
+        Raises:
+            MediumFiling: One is filing the medium.
+            DecisionStarted: One runs otherwise.
+        """
+        for tunnel in held:
+            if is_filing(tunnel):
+                raise MediumFiling(tunnel.id)
+        if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in [*held, *filing]):
+            raise DecisionStarted(row.id)
 
     @requires("dismissDecision")
     def dismiss(self, actor: Actor, decision_id: str) -> None:
@@ -1165,7 +1278,11 @@ class DecisionService:
         if isinstance(provider, str) and isinstance(provider_id, int):
             self._write(
                 lambda writer: writer.resolve(
-                    row.id, provider, provider_id, via=via if isinstance(via, str) else "pick"
+                    row.id,
+                    provider,
+                    provider_id,
+                    via=via if isinstance(via, str) else "pick",
+                    title=_kept_title(row),
                 )
             )
         for tunnel_id in withheld:

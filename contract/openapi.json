@@ -2584,7 +2584,7 @@
         "operationId": "deleteFollow",
         "x-rights": "acquisition.follow",
         "summary": "Stop following",
-        "description": "The caller leaves the follow; the last one leaving removes it, softly. Its requests holding no torrent are closed, and so are those whose complete download will never be filed; a download on its way is still filed. Sent again on a follow ALREADY removed, it ends such a request left open (« Abandonner la demande »), for whoever held it: the torrent stays in the client and goes on seeding. Refused `acquisition.not_found` when nothing is left to end, `acquisition.still_arriving` when the removed follow's download is still awaited, `acquisition.client_silent` (503) when the torrent client does not answer. A download the client no longer holds, and that no journey files, is awaited by nobody: its request ends.",
+        "description": "The caller leaves the follow; the last one leaving removes it, softly. Its requests holding no torrent are closed, and so are those whose complete download will never be filed; a download on its way is still filed. Sent again on a follow ALREADY removed, it ends such a request left open (« Abandonner la demande »), for whoever held it: the torrent stays in the client and goes on seeding. Refused `acquisition.not_found` when nothing is left to end, `acquisition.still_arriving` when the removed follow's download is still awaited, `acquisition.client_silent` (503) when the torrent client does not answer. A download the client no longer holds, and that no journey files, is awaited by nobody: its request ends. `requestOnly=1` drops a one-off request alone: where the medium is followed, it is refused `acquisition.now_followed` and the follow stands.",
         "tags": [
           "acquisition"
         ],
@@ -2649,6 +2649,18 @@
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "requestOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "present and « 1 » when the caller drops a one-off request, never a follow"
           }
         ],
         "x-unseeded": "an acknowledgement."
@@ -5238,6 +5250,10 @@
                   },
                   "via": {
                     "$ref": "#/components/schemas/DecisionRoute"
+                  },
+                  "title": {
+                    "type": ["string", "null"],
+                    "description": "the title of the medium chosen, as the search or the candidate showed it: what the settled decision names it by (`choice.title`) where it offered no candidate of that id. It is kept, never matched on"
                   }
                 },
                 "required": [
@@ -12537,6 +12553,22 @@
           "year"
         ]
       },
+      "SuggestionsRefresh": {
+        "type": "object",
+        "description": "how the suggestions deck is rebuilt",
+        "properties": {
+          "cron": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the schedule it is rebuilt on, a 5-field cron expression; the interface words it. Null when nothing rebuilds it by itself in this environment"
+          }
+        },
+        "required": [
+          "cron"
+        ]
+      },
       "SuggestionPage": {
         "type": "object",
         "description": "one page of the suggestions deck",
@@ -12583,6 +12615,17 @@
               }
             ],
             "description": "what there is to discover, by kind, counted over the whole deck the reader neither owns, follows nor rejected — not over the page; told on the deck's first page only and absent otherwise (row 939)"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionsRefresh"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the deck is rebuilt, told on the deck's first page only and absent otherwise"
           }
         },
         "required": [
@@ -15155,6 +15198,10 @@
             "type": "boolean",
             "description": "false when Plex LISTS the item and matched it to nothing (its only id is its own `local://` one): `title` is the title HELD, there is nothing to confirm, and a correction matches the item to it. Absent otherwise"
           },
+          "noSection": {
+            "type": "boolean",
+            "description": "true beside `found` false when NO SECTION OF PLEX covers the filed folder: no scan will ever show it, and a correction has nothing to match. The way on is a section over that folder, then the check run again. Absent otherwise"
+          },
           "ids": {
             "oneOf": [
               {
@@ -16277,7 +16324,7 @@
               "unmeasured",
               "unread"
             ],
-            "description": "how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: the figures are a minimum), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made"
+            "description": "how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: what moved while nobody read is counted on the day it was read), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made"
           }
         },
         "required": [
@@ -18392,6 +18439,7 @@
           "acquisition.nothing_sought",
           "acquisition.client_silent",
           "acquisition.still_arriving",
+          "acquisition.now_followed",
           "acquisition.store_quarantined",
           "acquisition.store_unreadable",
           "follow.not_restorable",
@@ -18428,6 +18476,7 @@
           "decision.not_pending",
           "decision.not_settled",
           "decision.started",
+          "decision.filing",
           "decision.folder_taken",
           "decision.medium_gone",
           "tracker.not_found",

@@ -373,14 +373,16 @@ Notes:
 (`personalscraper/scraper/decision_writer.py`), and by the engine's own identification (`record_engine_match`, `via =
 "auto_match"`)
 
-Populated when the operator resolves a decision (the interface's pick or search, or the CLI `scrape-resolve`). Stays
-`NULL` for `pending`, `dismissed` and `superseded` rows; an engine-settled row keeps its choice here.
+Populated when the operator resolves a decision (the interface's pick or search, or the CLI `scrape-resolve`). `NULL`
+for a row never settled; an engine-settled row keeps its choice here, and so does one « Corriger » sent back to
+`pending`, whose candidates mark it.
 
 ```json
 {
   "provider": "tmdb",
   "provider_id": 27205,
-  "via": "pick"
+  "via": "pick",
+  "title": "Inception"
 }
 ```
 
@@ -389,11 +391,12 @@ Populated when the operator resolves a decision (the interface's pick or search,
 | `provider`    | `"tmdb"` or `"tvdb"`            | The metadata provider chosen for the re-scrape.                                                                               |
 | `provider_id` | int                             | Numeric identifier assigned by the chosen provider.                                                                           |
 | `via`         | `"pick"`, `"search_override"` or `"auto_match"` | `"pick"` when the operator selected an existing candidate; `"search_override"` when a live search returned a different match; `"auto_match"` when the engine settled the match itself. |
+| `title`       | str, optional                   | The chosen medium's title as the interface showed it. Absent on an engine-settled row, on the CLI's, and on one written before it was kept. |
 
 Notes:
 
 - This is a **flat dict** written via `json.dumps` — there is no Pydantic
   model enforcing the shape at write time. The interface's
   response models (`personalscraper/http_v1/models/decisions.py`) read it as a choice with a `provider`, a
-  `provider_id` and a `via`.
+  `provider_id`, a `via` and a title (the candidate's, else the one kept, else the provider and its id).
 - `via` says how the choice was reached; the resolve machinery does not branch on it, and the interface reads it back.

@@ -13,7 +13,7 @@ import pytest
 
 from personalscraper.acquire.cadence import Cadence, CadenceTier, is_due_by_cadence
 from personalscraper.acquire.domain import WantedItem
-from personalscraper.app.acquisition.search_schedule import PASS_START_SECONDS, SearchFires, next_search
+from personalscraper.app.acquisition.search_schedule import PASS_START_SECONDS, SearchFires, next_search, scheduled_cron
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
 from personalscraper.core.identity import MediaRef
@@ -109,3 +109,13 @@ def test_the_date_of_several_rows_is_the_first_pass_whose_gate_lets_one_through(
         said = next_search(waiting, cadence, now=int(NOW.timestamp()), search_fire=_fires())
         assert said is not None
         assert datetime.fromtimestamp(said) == walked(waiting)
+
+
+@pytest.mark.parametrize(
+    ("enabled", "job_enabled", "said"), [(True, True, CRON), (False, True, None), (True, False, None)]
+)
+def test_a_job_s_cron_is_said_only_where_something_fires_it(enabled: bool, job_enabled: bool, said: str | None) -> None:
+    """The scheduler off, or the job: a frequency announced there would be a lie."""
+    job = JobId.SUGGESTIONS_REFRESH
+    schedules = SchedulesConfig(enabled=enabled, jobs={job: JobScheduleConfig(enabled=job_enabled, cron=CRON)})
+    assert scheduled_cron(job, Environment.PROD, schedules) == said

@@ -696,7 +696,7 @@
         "day": {
           "whole": "{{date}} : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
           "running": "{{date}}, jusqu'ici : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
-          "partial": "{{date}}, relevés incomplets : au moins {{uploaded}} envoyés et {{downloaded}} téléchargés.",
+          "partial": "{{date}}, relevés incomplets : {{uploaded}} envoyés et {{downloaded}} téléchargés d'après les relevés disponibles.",
           "unmeasured": "{{date}} : pas assez de relevés, volumes inconnus.",
           "unread": "{{date}} : pas de relevé, volumes inconnus."
         },
@@ -1272,6 +1272,7 @@
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé : il n'y a rien à confirmer.",
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu : il n'y a rien à confirmer. « Corriger » demande à Plex de le rattacher au titre ci-dessous.",
+      "plexNoSection": "Aucune section de Plex ne couvre le dossier où ce média est rangé : Plex ne peut pas l'afficher. Ajoutez ce dossier à une section, puis revérifiez.",
       "plexSearched": "Titre cherché",
       "noCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
@@ -3480,6 +3481,7 @@
       "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé. Recherché : « {{title}} ».",
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu. « Corriger » demande à Plex de le rattacher à « {{title}} ».",
+      "plexNoSection": "Aucune section de Plex ne couvre le dossier où « {{title}} » est rangé : Plex ne peut pas l'afficher. Ajoutez ce dossier à une section, puis revérifiez.",
       "stoppedStep": "Arrêté volontairement à l'étape « {{step}} ».",
       "stoppedStepBy": "Arrêté volontairement par {{by}}, à l'étape « {{step}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
@@ -3560,6 +3562,7 @@
       "toConfirm": "{{rung}} — à confirmer",
       "notFound": "{{rung}} — introuvable",
       "unrecognised": "{{rung}} — non reconnu",
+      "noSection": "{{rung}} — aucune section",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio de ce torrent est sous le seuil de rangement.",
       "ratioUnderFilingFloor": "Différé : le ratio de ce torrent ({{ratio}}) est sous le seuil de rangement ({{minimum}}).",
@@ -3573,7 +3576,8 @@
         "insufficient_space": "Différé : pas assez d'espace sur le disque de la zone de tri pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
         "library_full": "Aucun disque de la médiathèque n'a la place de le recevoir ({{size}}).",
-        "tracker_unreachable": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
+        "tracker_unreachable_one": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
+        "tracker_unreachable_other": "{{tracker}} ne répondent pas : le torrent ne peut pas être récupéré.",
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
         "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
@@ -3589,13 +3593,15 @@
         "insufficient_space": "Il repart seul dès que la place est faite.",
         "content_missing": "Il repart seul dès que ce disque est de retour.",
         "library_full": "Il est rangé seul dès qu'un disque a la place.",
-        "tracker_unreachable": "Il repart seul dès que {{tracker}} répond.",
+        "tracker_unreachable_one": "Il repart seul dès que {{tracker}} répond.",
+        "tracker_unreachable_other": "Il repart seul dès que {{tracker}} répondent.",
         "provider_unreachable": "Elle reprend seule dès que {{provider}} répond.",
         "plex_unreachable": "La vérification reprend seule dès que Plex répond.",
         "client_unreachable": "Le suivi reprend seul dès que qBittorrent répond."
       },
       "searchReasons": {
-        "tracker_unreachable": "{{tracker}} ne répond pas : la recherche attend."
+        "tracker_unreachable_one": "{{tracker}} ne répond pas : la recherche attend.",
+        "tracker_unreachable_other": "{{tracker}} ne répondent pas : la recherche attend."
       },
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",
@@ -5066,8 +5072,10 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
-      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
-      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
+      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
+      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
+      "rebuilt": "La liste est refaite {{schedule}}.",
+      "notRebuilt": "La liste n'est pas refaite automatiquement : sa tâche est désactivée.",
       "leaves": "Un titre quitte la liste quand vous le suivez, quand il arrive dans la médiathèque, ou quand vous touchez « Pas intéressé »."
     },
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
@@ -5323,6 +5331,7 @@
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
       "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
       "still_arriving": "Son téléchargement est encore attendu : rien n'a changé.",
+      "now_followed": "Ce titre est maintenant suivi : sa demande ne s'abandonne plus seule. Pour l'arrêter, retirez-le de vos suivis.",
       "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
       "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
     },
@@ -5380,6 +5389,7 @@
       "not_pending": "Cette décision est déjà réglée.",
       "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
       "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "filing": "Ce média est en train d'être rangé : rien n'a été changé. Corrigez-le depuis sa fiche une fois qu'il est dans la médiathèque.",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
     },

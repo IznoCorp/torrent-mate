@@ -24,14 +24,14 @@ import i18next from "i18next";
 import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
 import { registerVerb } from "../../lib/verbs";
-import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome } from "../../lib/queue";
+import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome, type Subject } from "../../lib/queue";
 import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle, folderTitle } from "../../lib/titles";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
-import { pendingMediumOf } from "./decision-queries";
+import { filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
 
 /**
  * Takes the medium a `data-take` value names.
@@ -64,9 +64,13 @@ registerVerb("take", (value, element) => {
 /**
  * Opens the arbitration: a folder's, or the first stuck one when none is named.
  */
-// The card's own staged medium rides on its act (`data-staged-medium`, row 106).
-registerVerb("resolution", (folder, element) =>
-  screens.resolution(folder || undefined, undefined, stagedMediumOf(element)));
+// The card's own staged medium rides on its act (`data-staged-medium`, row 106). A FILED MEDIUM HAS NONE: its
+// screen opens on the library folder its decision names, which its card's journey finds.
+registerVerb("resolution", (folder, element) => {
+  const medium = stagedMediumOf(element);
+  const filed = typeof medium === "string" ? undefined : filedFolderOf(idOn(element, "journeyId"));
+  return screens.resolution(filed ?? (folder || undefined), undefined, medium);
+});
 
 /**
  * Names the folder an exit of the arbitration answers: the one its screen is drawn for.
@@ -127,13 +131,31 @@ export function sayResolved(outcome: ResolveOutcome | undefined, target: string,
 export function resolveMedium(): string | null | undefined {
   const { resolveTarget, resolveMedium: carried } = store.read().state;
   if (carried !== undefined) return carried as string | null;
+  return pendingMediumOf(String(resolveTarget), heldCards());
+}
+
+/**
+ * The cards of every list the arbitration reads; a list a caller's cache does not hold is empty.
+ *
+ * @returns The cards.
+ */
+function heldCards() {
   const lists = queueNow();
-  // The cards of every list the screen reads; a list a caller's cache does not hold is empty.
-  const cards = [
+  return [
     ...(lists.stuck ?? []), ...(lists.moving ?? []), ...(lists.settled ?? []),
     ...(lists.arrivals ?? []), ...(lists.blocked ?? []), ...(lists.inFlight ?? []),
   ];
-  return pendingMediumOf(String(resolveTarget), cards);
+}
+
+/**
+ * What the arbitration answers: the decision of a filed medium in correction, which no staged medium names, else
+ * the staged medium (`resolveMedium`).
+ *
+ * @returns The subject; undefined where neither a card nor a decision names one.
+ */
+export function resolveSubject(): Subject | undefined {
+  const { resolveTarget, resolveMedium: carried } = store.read().state;
+  return filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards()) ?? resolveMedium();
 }
 
 /**
@@ -164,10 +186,10 @@ registerVerb("resolve", (choice, element) => {
   const providerId = Number(element?.dataset.providerId);
   const provider = element?.dataset.provider;
   const identity: Identity | undefined =
-    provider && Number.isInteger(providerId) ? { provider, providerId, via: "pick" } : undefined;
+    provider && Number.isInteger(providerId) ? { provider, providerId, via: "pick", ...(choice ? { title: choice } : {}) } : undefined;
   // « IDENTIFIÉ » IS SAID ONCE THE SERVER ANSWERED: the choice waits out its undo first, and it was announced as done
   // for those seconds, a refusal after them bringing the card back without a word.
-  const undo = queueActions?.pick(target, choice, resolveMedium(), identity,
+  const undo = queueActions?.pick(target, choice, resolveSubject(), identity,
     (outcome) => sayResolved(outcome, target, choice || target));
   store.touch();
   const message = i18next.t("verbs.acquisition.chosen", { choice: choice || folderTitle(target) });
@@ -203,16 +225,17 @@ registerVerb("leave", (named, element) => {
     return;
   }
   // THE KEY IS THE FOLDER'S OWN where it is known: two folders can share a title.
-  const folder = resolveMedium();
+  const folder = resolveSubject();
+  const key = typeof folder === "object" && folder !== null ? folder.decisionId : folder ?? target;
   // « MIS DE CÔTÉ » IS SAID ONCE THE SERVER HAS TAKEN IT, never at the tap: over a refusal it announced what had
   // not happened. The tap is said by the standing words, since the screen and its button leave with it.
-  return whileTaken(`leave-staged:${folder ?? target}`, i18next.t("verbs.acquisition.leaving", { title: folderTitle(target) }), null,
+  return whileTaken(`leave-staged:${key}`, i18next.t("verbs.acquisition.leaving", { title: folderTitle(target) }), null,
     async () => {
       const answered = queueActions?.leave(target, folder) ?? null;
       store.touch();
       // NO CARD WAITS UNDER IT: said, and why — it was left already, or nothing asks about it any more.
       if (answered === null) return void toast?.show({ message: i18next.t(
-        `verbs.acquisition.${leftAlready(target, folder) ? "leftAlready" : "leftNothing"}`, { title: folderTitle(target) }) });
+        `verbs.acquisition.${leftAlready(target, resolveMedium()) ? "leftAlready" : "leftNothing"}`, { title: folderTitle(target) }) });
       if (await answered !== "left") return;
       toast?.show({ message: i18next.t("verbs.acquisition.left", { title: folderTitle(target) }) });
     });

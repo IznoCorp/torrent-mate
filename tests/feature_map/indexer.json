@@ -45,6 +45,7 @@
     },
     "the-dispatchs-own-folders": {
       "tests": [
+        "tests/indexer/test_dispatch_marks.py::test_a_sandbox_s_root_marker_is_no_medium",
         "tests/indexer/test_dispatch_marks.py::test_a_scan_beside_a_copy_indexes_the_media_alone",
         "tests/indexer/test_dispatch_marks.py::test_the_rows_an_earlier_scan_wrote_for_a_copy_go_at_the_next"
       ]

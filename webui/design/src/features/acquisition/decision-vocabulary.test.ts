@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import "../../lib/unit-words";
 import {
   REASON_TONE,
+  choiceWords,
   decisionState,
   decisionStateDetail,
   reasonDetail,
@@ -51,5 +52,18 @@ describe("a settled decision's state and how its choice was reached", () => {
     expect(viaLabel("pick")).toBe("choisi dans la liste"); // french-ok: the engine's own output, asserted
     expect(viaLabel("search_override")).toBe("trouvé par une recherche manuelle"); // french-ok: the engine's own output, asserted
     expect(viaLabel("telepathy")).toBe("telepathy");
+  });
+});
+
+describe("the medium a decision chose", () => {
+  const nameless = { title: "TMDB 334", provider: "tmdb", id: 334 };
+
+  it("is its title and its provider's id", () => {
+    expect(choiceWords({ ...nameless, title: "Magnolia" }, "Crash")).toBe("Magnolia · TMDB 334");
+  });
+
+  it("is named by the sheet of that id where its title was never kept, and by the id alone elsewhere", () => {
+    expect(choiceWords(nameless, "Magnolia")).toBe("Magnolia · TMDB 334");
+    expect(choiceWords(nameless)).toBe("TMDB 334");
   });
 });

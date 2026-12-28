@@ -18,6 +18,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import replace
 
 from personalscraper.acquire._store_rows import _row_to_requester
 from personalscraper.acquire.domain import FollowRequester, FollowScope
@@ -64,6 +65,10 @@ class _RequesterSubStore:
     def list_for(self, followed_id: int) -> list[FollowRequester]:
         """Return the requesters of one follow, the oldest ask first.
 
+        A follow somebody follows by its scope alone is followed by them all: a season asked once, then the
+        show followed, kept ``via`` « request » before ``Follow.followed_by`` moved it, and its cards offered
+        to abandon a request where the act ends the whole follow. Read right here, for every reader.
+
         Args:
             followed_id: Rowid of the ``followed_series`` row.
 
@@ -82,7 +87,32 @@ class _RequesterSubStore:
             """,
             (followed_id,),
         ).fetchall()
-        return [_row_to_requester(r) for r in rows]
+        asked = [_row_to_requester(r) for r in rows]
+        if not asked or any(one.via == "follow" for one in asked):
+            return asked
+        scope = self._conn.execute("SELECT scope FROM followed_series WHERE id = ?", (followed_id,)).fetchone()
+        if scope is None or scope[0] != "follow":
+            return asked
+        return [replace(one, via="follow") for one in asked]
+
+    def align_vias(self) -> int:
+        """Write what :meth:`list_for` reads: a standing follow no requester follows is followed by them all.
+
+        Returns:
+            How many requesters were rewritten.
+        """
+        with self._write_tx(self._conn):
+            return self._conn.execute(
+                """
+                UPDATE acquisition_requester SET via = 'follow'
+                WHERE via = 'request'
+                  AND followed_id IN (SELECT id FROM followed_series WHERE scope = 'follow')
+                  AND NOT EXISTS (
+                    SELECT 1 FROM acquisition_requester other
+                    WHERE other.followed_id = acquisition_requester.followed_id AND other.via = 'follow'
+                  )
+                """
+            ).rowcount
 
     def upsert(self, requester: FollowRequester) -> None:
         """Insert a requester, or replace the row of its (follow, account).

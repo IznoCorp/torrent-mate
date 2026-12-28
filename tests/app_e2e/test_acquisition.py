@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pytest
 
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app import torrent_session
@@ -20,7 +20,7 @@ from personalscraper.conf.models.api_config import TorrentClientEntry
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
-from tests.app_e2e.conftest import AppServer
+from tests.app_e2e.conftest import OWNER_EMAIL, AppServer
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -265,3 +265,65 @@ def test_a_request_whose_follow_was_removed_is_ended_from_its_card(
     act.wait_for(state="hidden")
     assert re.sub(r"\D", "", tab.inner_text()) == "", "the counter left with the card"
     assert _statuses(db) == ["abandoned"]
+
+
+def test_a_request_dropped_after_the_show_was_followed_leaves_the_follow(
+    app_server: AppServer, signed_in_page: Page, test_config: Config
+) -> None:
+    """The preprod's chain of 2026-12-28: a season asked once, the show followed, « Drop the request » on the old card.
+
+    The follow was ended with it. The server refuses, the words say the title is followed, and the card read
+    again offers no request to drop.
+    """
+    ref = MediaRef(tvdb_id=700_002)
+    with closing(sqlite3.connect(test_config.app_db_path)) as conn:
+        (account,) = conn.execute("SELECT id FROM account WHERE email = ?", (OWNER_EMAIL,)).fetchone()
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        followed = store.follow.add(FollowedSeries(media_ref=ref, title="Harbour Lights", added_at=100, kind="show"))
+        store.requesters.save_follow(
+            followed,
+            [FollowRequester(followed, account, via="request", floor=None, paused=False, since=100)],
+            removed_at=None,
+            min_resolution=None,
+            active=True,
+            scope="request",
+        )
+        store.wanted.add(
+            WantedItem(
+                media_ref=ref,
+                kind="season",
+                status="pending",
+                enqueued_at=100,
+                followed_id=followed,
+                season=2,
+                trigger="manual",
+            )
+        )
+    page = signed_in_page
+    page.goto(app_server.origin + "/acquisition")
+    page.get_by_role("tab", name=re.compile("^In progress")).or_(
+        page.get_by_role("button", name=re.compile("^In progress"))
+    ).click()
+    act = page.get_by_role("button", name="Drop the request")
+    act.first.wait_for()
+    # Followed from another device: this page's card is the one drawn before.
+    answer = page.request.post(
+        app_server.origin + "/api/v1/acquisition/followed",
+        data={"title": "Harbour Lights", "kind": "show", "year": 2020, "provider": "tvdb", "providerId": 700_002},
+        headers={"Origin": app_server.origin, "Idempotency-Key": "follow-harbour-lights"},
+    )
+    assert answer.ok, answer.text()
+
+    act.first.click()
+    page.wait_for_timeout(_READ_MS)
+    with page.expect_response(lambda response: response.request.method == "DELETE") as refused:
+        page.get_by_role("dialog").get_by_role("button", name="Drop the request").click()
+
+    assert refused.value.status == 409
+    page.get_by_text(re.compile("This title is followed now")).wait_for()
+    act.first.wait_for(state="hidden")
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        row = store.follow.get(followed)
+        assert row is not None
+        assert (row.active, row.removed_at, row.scope) == (True, None, "follow")
+        assert [one.status for one in store.wanted.list_for_followed(followed, kind="season")] == ["pending"]

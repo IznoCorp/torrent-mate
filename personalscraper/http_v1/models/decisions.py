@@ -307,11 +307,13 @@ class ResolveAsk(ContractModel):
         provider_id: The provider's id of the chosen medium.
         via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,
             ``pick`` (the default) for one the decision offered (row 141).
+        title: The chosen medium's title, as it was shown: kept, never matched on.
     """
 
     provider: str
     provider_id: int
     via: _DecisionRoute = "pick"
+    title: str | None = None
 
 
 class SearchAsk(ContractModel):

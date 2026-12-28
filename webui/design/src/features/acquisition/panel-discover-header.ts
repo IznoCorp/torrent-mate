@@ -8,6 +8,7 @@
 // a tap opens this panel, which says what the sentence cannot: where these titles come from and how one leaves.
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
+import { scheduleInWords } from "../../lib/setting-words";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { suggestionsQuery } from "./queries";
@@ -49,11 +50,17 @@ function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   const from = source == null
     ? i18next.t("discover.about.from")
     : i18next.t("discover.about.fromSource", { provider: i18next.t(`settings.labels.${source}`, { defaultValue: source }) });
+  // HOW OFTEN IT IS REBUILT IS THE SCHEDULE'S TO SAY, as Système says it: a fixed « chaque semaine » stood over a
+  // daily job. A read that does not tell it says nothing of it.
+  const schedule = read?.refresh;
+  const rebuilt = schedule == null ? undefined
+    : schedule.cron === null ? i18next.t("discover.about.notRebuilt")
+      : i18next.t("discover.about.rebuilt", { schedule: scheduleInWords(schedule.cron) });
   return {
     title: i18next.t("screens.acquisition.headerTitle"),
     blocs: [
       { type: "note", text: sentence },
-      { type: "note", text: from },
+      { type: "note", text: rebuilt === undefined ? from : `${from} ${rebuilt}` },
       { type: "note", text: i18next.t("discover.about.leaves") },
     ],
   };
