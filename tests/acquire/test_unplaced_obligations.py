@@ -262,3 +262,29 @@ def test_an_unreadable_show_is_no_film_s_and_a_readable_sheet_beside_an_unreadab
 
     assert _authority(store).may_delete(show) is ALLOW
     assert _authority(store).may_delete(known) is ALLOW
+
+
+@pytest.mark.parametrize("named", [403245, 403999], ids=["grabbed-for", "corrected-to"])
+def test_a_corrected_folder_s_torrent_holds_both_media(store: ConcreteAcquireStore, tmp_path: Path, named: int) -> None:
+    """Its files may lie under either identity while its filing is not known: neither folder is free.
+
+    Args:
+        store: The store.
+        tmp_path: The test's directory.
+        named: The medium the library folder's sheet names.
+    """
+    staged = tmp_path / "staging" / "Drift"
+    _lost(store, staged)
+    store.provenance.set_scraped_ref(str(staged), MediaRef(tvdb_id=403999))
+    folder = _show(tmp_path / "library", "Another Title (2020)", named)
+
+    assert _authority(store).may_delete(folder) is not ALLOW
+
+
+def test_a_corrected_folder_s_kind_is_not_its_grab_s(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Grabbed as a film and said to be a show: the show's folder is held, whatever the grab was."""
+    staged = tmp_path / "staging" / "Drift"
+    _lost(store, staged, kind="movie", ref=MediaRef(tmdb_id=5))
+    store.provenance.set_scraped_ref(str(staged), MediaRef(tvdb_id=403999))
+
+    assert _authority(store).may_delete(_show(tmp_path / "library", "Another (2020)", 403999)) is not ALLOW

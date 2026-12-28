@@ -19,6 +19,7 @@ import { CancelledError } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { refusalWords } from "../../lib/refusal";
+import { folderTitle } from "../../lib/titles";
 import { undoable } from "../../lib/undo";
 import { sendVerb, type VerbOutcome } from "./verb-outcome";
 import { bridge, icons, panel, toast } from "../../lib/shell-doors";
@@ -61,7 +62,7 @@ function choicePanel(subject?: string): PanelDescriptor | null {
   const folder = subject.slice(at + SEPARATOR.length);
   return {
     title: i18next.t("panels.notMedia.title"),
-    meta: i18next.t("panels.notMedia.meta", { folder }),
+    meta: i18next.t("panels.notMedia.meta", { folder: folderTitle(folder) }),
     blocs: [
       {
         type: "actions",
@@ -114,7 +115,7 @@ async function reclassify(folder: string, destination: string, mediaId: string):
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   await readAgain();
   toast?.show(undoable({
-    said: i18next.t("verbs.acquisition.reclassified", { title: folder, destination: sent.answer?.destination ?? destination }),
+    said: i18next.t("verbs.acquisition.reclassified", { title: folderTitle(folder), destination: sent.answer?.destination ?? destination }),
     // THE UNDO IS ADDRESSED BY THE ID THE FILING ANSWERED (row 106): the medium is no longer at
     // the folder's old address, and its id where it was filed hashes a path the client cannot compose.
     // An answer that names none leaves nothing to address, and the undo says it failed.
@@ -126,7 +127,7 @@ async function reclassify(folder: string, destination: string, mediaId: string):
       await readAgain();
       return "done";
     },
-    undone: i18next.t("verbs.acquisition.reclassifyUndone", { title: folder }),
+    undone: i18next.t("verbs.acquisition.reclassifyUndone", { title: folderTitle(folder) }),
   }));
 }
 

@@ -58,6 +58,7 @@ import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
+import { folderTitle } from "../../lib/titles";
 import { correctable } from "./correct-verb";
 import { asMediaKind } from "../../lib/held-identity";
 
@@ -66,6 +67,7 @@ export function ResolutionScreen() {
   // Defensive: `__screens.resolution` already normalises on write, but an entry
   // reached by a typed/bookmarked URL did not necessarily go through it.
   const folder = raw.normalize("NFC");
+  const title = folderTitle(folder);
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
   // THE DECISIONS COME FROM THE CACHE (invariant 4). `decisionPending` and
@@ -110,8 +112,9 @@ export function ResolutionScreen() {
     leftDecisionOf(decisions?.settled ?? [], medium);
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
+  const settledName = folder.startsWith("/") ? folderName(folder) : folder;
   const settledHere = decision || held ? undefined
-    : settledDecisions.find((one) => one.state === "resolved" && folderName(one.folder).normalize("NFC") === folder);
+    : settledDecisions.find((one) => one.state === "resolved" && folderName(one.folder).normalize("NFC") === settledName);
   // THE STAGED MEDIUM « Ce n'est pas un média » files: the opening card's, else the waiting
   // decision's; unsaid where neither speaks, and the verb then asks the folder's own cards. A medium
   // the door kept for another screen's target says nothing here. WHERE IT IS NAMED AS NONE, the
@@ -137,7 +140,7 @@ export function ResolutionScreen() {
       data-part="screen"
       data-open=""
       data-key={`resolution:${folder}`}
-      aria-label={folder}
+      aria-label={title}
     >
       <div className={screenBar()} data-part="screen/bar">
         <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
@@ -148,7 +151,7 @@ export function ResolutionScreen() {
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="surface/body">
           <h2 className={sectionHeading()} data-part="heading">
-            <code>{folder}</code>
+            <code>{title}</code>
           </h2>
           {/* DECISIONS THAT COULD NOT BE READ are not « aucun média identifié »: the read says so, and is asked again. */}
           {decisions === undefined && decisionsFailed ? (

@@ -62,6 +62,7 @@ from personalscraper.indexer.destructive_journal import AppDestructionJournal, r
 from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
+from personalscraper.written_files import WrittenFiles, media_named_by
 from tests.unit.app.library.test_delete_media import Shelf, _sandboxed, shelf
 from tests.unit.app.library.world import catalogued
 
@@ -248,6 +249,7 @@ def desk(shelf: Shelf, tmp_path: Path) -> Iterator[Desk]:
         records=records,
         torrents=torrents,
         bus=shelf.bus,
+        written=WrittenFiles(tmp_path / "app.db"),
     )
     made = Desk(shelf, queue, corrections, store, acquire_db)
     shelf.bus.subscribe(LibraryEpisodesCorrected, lambda event: made.said.append(event.files))
@@ -2775,3 +2777,15 @@ def test_the_journal_says_both_names_of_a_rename(desk: Desk, orbit: int) -> None
     said = {Path(one.path).name: one.renamed_to for one in rows if one.op == "move" and not one.unconfirmed}
     assert said["S01E12 - Wrong.mkv"] == "S01E05 - S1E5.mkv"
     assert said["S01E12 - Wrong.fr.srt"] == "S01E05 - S1E5.fr.srt"
+
+
+def test_the_sheet_a_correction_writes_is_known_as_the_application_s(desk: Desk, orbit: int) -> None:
+    """A show corrected later into another one loses it, as it loses every sheet the application wrote."""
+    (_season(desk).parent / "tvshow.nfo").write_text(
+        '<tvshow><title>Orbit</title><uniqueid type="tvdb" default="true">501</uniqueid></tvshow>'
+    )
+    _corrected(desk, orbit)
+
+    sheet = _season(desk) / "S01E05 - S1E5.nfo"
+    app_db = desk.shelf.data_dir / "app.db"
+    assert WrittenFiles(app_db)._written_for(sheet) == media_named_by(_season(desk).parent) != frozenset()

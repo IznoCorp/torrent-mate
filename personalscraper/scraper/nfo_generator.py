@@ -18,6 +18,7 @@ from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
+from personalscraper.written_files import WrittenFiles
 
 log = get_logger("scraper.nfo_generator")
 
@@ -213,14 +214,16 @@ class NFOGenerator:
             outbox publish on :meth:`write_nfo`.  ``None`` disables publishing.
     """
 
-    def __init__(self, db_path: Path | None = None) -> None:
+    def __init__(self, db_path: Path | None = None, written: WrittenFiles | None = None) -> None:
         """Initialise the NFO generator.
 
         Args:
             db_path: Resolved ``Config.indexer.db_path`` passed through from
                 the caller.  When ``None``, the write-through outbox publish
                 in :meth:`write_nfo` is silently skipped (best-effort contract).
+            written: Remembers each sheet as the application's; ``None`` remembers none.
         """
+        self._written = written or WrittenFiles(None)
         self._db_path = db_path
 
     def generate_movie_nfo(
@@ -619,6 +622,7 @@ class NFOGenerator:
             path: Destination file path.
         """
         atomic_write_text(path, xml_content)
+        self._written.note(path)
 
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
         # Skipped when _db_path is None (no config available at construction time).

@@ -58,6 +58,7 @@ from personalscraper.maintenance.plex_guard import (
     check_folder,
     norm_path,
 )
+from personalscraper.nfo_utils import glob_nfo_candidates
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
@@ -137,7 +138,7 @@ def _held(folder: Path) -> _Held:
     show = nfo_path_for(folder, "tvshow")
     if show is not None and show.is_file():
         return _Held("show", read_nfo_metadata(show))
-    for path in sorted(folder.glob("*.nfo")):
+    for path in glob_nfo_candidates(folder):
         metadata = read_nfo_metadata(path)
         if metadata.provider_ids:
             return _Held("movie", metadata)

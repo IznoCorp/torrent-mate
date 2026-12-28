@@ -1603,11 +1603,15 @@ def rescrape_library(
     scraper_config = config.scraper
     # Pass db_path so write-through outbox publishes land in the user-configured
     # DB rather than the default IndexerConfig().db_path (DESIGN §9.4).
-    nfo_gen = NFOGenerator(db_path=config.indexer.db_path)
+    from personalscraper.written_files import WrittenFiles  # noqa: PLC0415
+
+    written = WrittenFiles(config.app_db_path)
+    nfo_gen = NFOGenerator(db_path=config.indexer.db_path, written=written)
     artwork_dl = ArtworkDownloader(
         dry_run=dry_run,
         artwork_language=scraper_config.artwork_language,
         db_path=config.indexer.db_path,
+        written=written,
     )
     patterns = NamingPatterns()
 
