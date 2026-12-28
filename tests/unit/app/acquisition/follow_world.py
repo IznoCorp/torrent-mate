@@ -34,6 +34,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -337,6 +338,7 @@ class FollowWorld:
             cadence=CADENCE,
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
+            journeys=FilmJourneys(tmp_path / "app.db"),
         )
         self.seasons = SeasonAsk(
             open_store=self.open_store,

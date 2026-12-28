@@ -49,6 +49,7 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
     source_criteria_to_json,
 )
+from personalscraper.acquire.detect import MOVIE_DEDUP_STATUSES, FilmJourneys, filed_since_asked
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_OFF_PROFILE,
     HOLD_REASONS,
@@ -351,6 +352,8 @@ class FollowView:
         release_date: A film's release date while it is still ahead, ISO-8601 (row 813), paused or not;
             ``None`` for a show, a film that is out, or one whose date is not known.
         release_undated: The provider announces the film and names no date for it.
+        filed_since_asked: A journey filed the film since it was asked and nothing seeks it: deleted from the
+            library, it is not searched again, and its follow ends.
         subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
             subtitled in French be taken when no French one is offered.
         profile_override: What this acquisition changes in the quality profile for itself; empty when nothing.
@@ -391,6 +394,7 @@ class FollowView:
     search_key_refused: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    filed_since_asked: bool = False
     subtitles_accepted: bool = False
     grab_failed: str | None = None
     rule: RuleAsk | None = None
@@ -524,6 +528,7 @@ class FollowService:
         held_films: HeldFilms | None = None,
         never_taken: NeverTakenReader | None = None,
         titles: OneTitle | None = None,
+        journeys: FilmJourneys | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -550,8 +555,10 @@ class FollowService:
                 Without it a removal closes no grabbed ask.
             titles: The titles the library says (row 811): a follow whose medium the library holds reads the
                 library's title. Without it every follow reads its own.
+            journeys: What the journeys say of a film; without it no film reads filed since it was asked.
         """
         self._titles = titles
+        self._journeys = journeys
         self._never_taken = never_taken
         self._cadence = cadence
         self._search_fire = search_fire
@@ -2029,6 +2036,7 @@ class FollowService:
             pick_held=self._pick_held(store, row),
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
+            filed_since_asked=self._filed_since_asked(store, row),
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
             rule=self._rule_of(store, follow, actor, owner),
             profile_override=override_of(row.quality_profile_json),
@@ -2039,6 +2047,27 @@ class FollowService:
             else 0,
             grab_failed=self._grab_failed(store, row),
         )
+
+    def _filed_since_asked(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a film deleted from the library now would not be searched again (the detection's own rule).
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            True for a film a journey filed since it was asked, no replacement nor request of it standing; false
+            when the journeys cannot be read (logged).
+        """
+        if self._journeys is None or row.kind != "movie" or row.replace_owned:
+            return False
+        if any(item.status in MOVIE_DEDUP_STATUSES for item in self._rows(store, row, "movie")):
+            return False
+        try:
+            return filed_since_asked(self._journeys, store.requesters, row)
+        except Exception:  # an unread journey only loses this reading
+            log.warning("app.follows.film_journey_unread", followed_id=row.id, exc_info=True)
+            return False
 
     def _awaited(self, row: FollowedSeries, card: FollowCard | None) -> Awaited | None:
         """Whether a film follow's film is not out yet, from the release kept on its row (row 813).

@@ -2897,6 +2897,8 @@ export interface components {
             releaseDate?: string;
             /** @description the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813) */
             releaseUndated?: boolean;
+            /** @description a film the application filed since it was asked, that no request seeks any more: deleted from the library it is not searched again, and its follow ends. The deletion's confirmation says so. Left out otherwise. */
+            filedSinceAsked?: boolean;
             /** @description the follow rule that asked for it, told to the rule's account and to a holder of `acquisition.see.others`. Left out when a person asked for it directly. */
             rule?: components["schemas"]["FollowRuleRef"];
             /** @description what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is. */

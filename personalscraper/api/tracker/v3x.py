@@ -75,6 +75,9 @@ if TYPE_CHECKING:
 #: Host of the JSON API (the site itself lives on ``v3x.club``).
 V3X_BASE_URL = "https://api.v3x.club"
 
+#: The hosts its torrents announce to, the second one a reserve (``docs/reference/v3x-api.md`` « Hosts »).
+V3X_ANNOUNCE_HOSTS = ("announce.v3x.club", "tk.v3x.tw")
+
 #: Path of the search endpoint — known from the capture only, the wiki does not document it.
 V3X_SEARCH_PATH = "/indexer/search"
 
@@ -405,6 +408,7 @@ class V3xClient(TorrentSearchable, CategoryListable, AccountStatsReadable):
 
 __all__ = [
     "V3X_ACCOUNT_PATH",
+    "V3X_ANNOUNCE_HOSTS",
     "V3X_BASE_URL",
     "V3X_CATEGORIES",
     "V3X_SEARCH_LIMIT",

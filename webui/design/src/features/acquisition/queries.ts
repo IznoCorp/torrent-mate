@@ -388,7 +388,10 @@ export function installFollowActions(queryClient: QueryClient): void {
   const held = () => queryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
   const write = (follows: Follow[]) => queryClient.setQueryData(followsQuery().queryKey, follows);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: FOLLOWS_KEY });
-  fillFollowedTitlesDoor(() => held().map((follow) => follow.title));
+  fillFollowedTitlesDoor(
+    () => held().map((follow) => follow.title),
+    () => held().filter((follow) => follow.filedSinceAsked === true).map((follow) => follow.title),
+  );
   // WHETHER A SEARCH IS SCHEDULED, for the same reader: its warning promises no « prochaine recherche »
   // where the scheduler names none. Undefined while unread — nothing is asserted of an answer not held.
   fillSearchScheduledDoor(() => {

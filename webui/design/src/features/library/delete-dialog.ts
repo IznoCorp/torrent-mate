@@ -24,7 +24,7 @@ import { HELD, quietWhenCancelled, read, sharedQueryClient } from "../../lib/que
 import type { Schemas } from "../../lib/contract-schemas";
 import { keptReason } from "../../lib/kept-reason";
 import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
-import { dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
+import { broughtTitles, dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
@@ -562,6 +562,10 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // The follow is the acquisition's, named by title — it is stopped, never deleted.
   const followedDoomed = going.filter((one) => followedAs(followingNow, one.title) !== undefined);
   const followed = followedDoomed.map((one) => one.title);
+  // A FILM FILED SINCE IT WAS ASKED IS NOT ASKED AGAIN: once deleted, the engine ends its follow and searches nothing.
+  const broughtNow = broughtTitles?.() ?? [];
+  const brought = followed.filter((title) => followedAs(broughtNow, title) !== undefined);
+  const comesBack = brought.length < followed.length;
   // A MEDIUM ONE OF WHOSE FOLDERS STAYS WAS MEASURED WITH IT: its figures are not what goes, and none is stated.
   const counts = going.map((one) => ((verdictOf(one)?.foldersOfAnotherMedium.length ?? 0) > 0 ? null : filesOf(one, measured)));
   const files = counts.reduce<number>((total, count) => total + (count ?? 0), 0);
@@ -635,7 +639,12 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
           ? say("followedOne", { title: followed[0] })
           : say("followedMany", { count: followed.length }),
       // NO « PROCHAINE RECHERCHE » IS PROMISED WHERE NONE IS SCHEDULED: the sentence says the search is stopped.
-      text: say(searchScheduled?.() === false ? "followedTextStopped" : "followedText"),
+      // NOR A RETURN WHERE NONE WILL COME: what was filed since it was asked is said apart, by its name beside others.
+      text: [
+        ...(comesBack ? [say(searchScheduled?.() === false ? "followedTextStopped" : "followedText")] : []),
+        ...(brought.length === 0 ? []
+          : [say(comesBack ? "followedBroughtNamed" : "followedBrought", { count: brought.length, titles: brought.join(", ") })]),
+      ].join(" "),
     });
 
   // WHAT WOULD COME BACK IS SAID BEFORE IT IS CONFIRMED, and can be set aside with it: a new copy on its way files
@@ -675,7 +684,8 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       tone: "danger",
       run: removeSaying(say("followStopped"), true),
     });
-    actions.push({ text: say("deleteAndKeep"), run: removeSaying(say("followKept")) });
+    // NO FOLLOW IS KEPT THAT ENDS WITH ITS FILM: the choice is offered only where one stays.
+    if (comesBack) actions.push({ text: say("deleteAndKeep"), run: removeSaying(say("followKept")) });
   } else {
     actions.push({ text: say("delete"), tone: "danger", run: removeSaying() });
   }

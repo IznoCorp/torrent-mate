@@ -89,6 +89,9 @@ _UTF8_BOM = b"\xef\xbb\xbf"
 #: Host of the JSON API (the site itself lives there too).
 DIGITALCORE_BASE_URL = "https://digitalcore.club"
 
+#: The host its torrents announce to, distinct from the site's (``docs/reference/digitalcore-api.md``).
+DIGITALCORE_ANNOUNCE_HOST = "tracker.digitalcore.club"
+
 #: Path of the search endpoint.
 DIGITALCORE_SEARCH_PATH = "/api/v1/torrents"
 
@@ -421,6 +424,7 @@ def _rows(body: Any) -> list[Mapping[str, Any]]:
 
 __all__ = [
     "DIGITALCORE_ADDED_TZ",
+    "DIGITALCORE_ANNOUNCE_HOST",
     "DIGITALCORE_BASE_URL",
     "DIGITALCORE_CATEGORIES",
     "DIGITALCORE_DOWNLOAD_PATH",

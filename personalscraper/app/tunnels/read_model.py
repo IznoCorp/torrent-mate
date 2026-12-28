@@ -1067,7 +1067,8 @@ def _laid(
     The rung the tunnel stands on lends its state (running → ``now``, queued → ``waiting``, blocked
     → ``blocked`` with its block); the element reads ``done`` once a rung of ``done_on`` passed; any
     other ``pending``. A closed tunnel's rung stays ``blocked`` when a block was named on it,
-    ``pending`` otherwise. A tunnel at its end reads ``done`` only the rungs it really left done (or
+    ``pending`` otherwise. A filed medium's correction reads the filing's rungs it never climbed ``done``,
+    undated, whichever rung it stands on. A tunnel at its end reads ``done`` only the rungs it really left done (or
     the filing's, once its medium is filed); the rung it ended on without passing it reads ``aside``,
     dated when it ended, and the rungs it never reached stay ``pending``.
 
@@ -1110,7 +1111,9 @@ def _laid(
             )
         return Stage(token, StageState.PENDING, blocks=lifted)
     passed = _left(tunnel, finished)
-    if passed is not None:
+    # A correction scrapes its medium where it is filed: from its first rung, the filing it never climbs is behind it.
+    behind = tunnel.filed_path is not None and finished <= _FILING
+    if passed is not None or behind:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
 
@@ -2385,9 +2388,9 @@ class CardReads:
                 # A tunnel opens on its torrent's completion: the download is behind a grab that is known.
                 _dated(LadderRung.DOWNLOADING, grabbed_at),
             )
-        # The metadata and the posters are the scrape's own writes: fetched once it passed.
+        # The metadata and the posters are the scrape's own writes: fetched once it passed, and held by a filed medium.
         scraped_at = _left(tunnel, _IDENTIFIED)
-        scraped = scraped_at is not None or (tunnel.state is TunnelState.DONE and tunnel.filed_path is not None)
+        scraped = scraped_at is not None or tunnel.filed_path is not None
         fetched = StageState.DONE if scraped else StageState.PENDING
         enriched = _carrying(
             LadderRung.ENRICHED,

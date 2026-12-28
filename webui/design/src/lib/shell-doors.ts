@@ -48,6 +48,8 @@ export let panel: Window["__panel"];
 export let dialog: Window["__dialog"];
 /** The titles followed right now — asked by a feature that may not import acquisition. */
 export let followedTitles: (() => string[]) | undefined;
+/** Those of them that are films already filed since they were asked: deleted, they are not searched again. */
+export let broughtTitles: (() => string[]) | undefined;
 /**
  * Whether the environment schedules any automatic search — asked by a feature that may not import acquisition.
  * False once the scheduler has answered that none is; undefined while its answer is unread.
@@ -125,9 +127,11 @@ export function fillDialogDoor(verbs: Window["__dialog"]): void {
  * Fills the followed-titles door, from the follows' install.
  *
  * @param read What answers the titles followed right now.
+ * @param brought What answers those of them that are films filed since they were asked.
  */
-export function fillFollowedTitlesDoor(read: () => string[]): void {
+export function fillFollowedTitlesDoor(read: () => string[], brought: () => string[]): void {
   followedTitles = read;
+  broughtTitles = brought;
 }
 
 /**

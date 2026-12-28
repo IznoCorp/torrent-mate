@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.api.tracker._factory import _TRACKER_CLASSES
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS, EntryTracker
@@ -150,3 +152,17 @@ def test_the_reserve_host_names_no_tracker_when_c411_is_not_configured() -> None
 
     assert EntryTracker(config).of(_item(tracker_url="https://tk.c411.tw/announce/PASSKEY")) is None
     assert EntryTracker(_config()).of(_item(tracker_url="https://evil.c411.tw/announce/PASSKEY")) is None
+
+
+@pytest.mark.parametrize(
+    ("tracker", "host"),
+    [("digitalcore", "tracker.digitalcore.club"), ("v3x", "announce.v3x.club"), ("v3x", "tk.v3x.tw")],
+)
+def test_a_torrent_added_by_hand_is_matched_by_the_host_it_really_announces_to(tracker: str, host: str) -> None:
+    """These trackers announce on a host of their own: unmatched, the torrent got no seeding record.
+
+    Its film could then never be deleted (« L'état de son partage n'est pas enregistré », replay of 2026-12-28).
+    """
+    config = Config.model_construct(tracker=TrackerConfig(providers={tracker: TrackerProviderConfig(enabled=True)}))
+
+    assert EntryTracker(config).of(_item(tracker_url=f"https://{host}/announce/PASSKEY")) == tracker
