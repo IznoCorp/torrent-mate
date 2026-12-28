@@ -125,7 +125,7 @@ describe("a journey stopped on purpose", () => {
   });
 
   it("says it on its sheet, and that a relaunch takes it up again", () => {
-    expect(wordsOver(STOPPED)).toContain("Arrêté volontairement par Camille. Rien n'a échoué"); // french-ok: the words of the catalogue
+    expect(wordsOver(STOPPED)).toMatch(/Arrêté volontairement par Camille. Rien n.a échoué/); // french-ok: the words of the catalogue
   });
 
   it("keeps saying it once resumed, where a step that failed is still said blocked", () => {

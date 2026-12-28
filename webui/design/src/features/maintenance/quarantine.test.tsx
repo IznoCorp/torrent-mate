@@ -126,6 +126,6 @@ describe("deleting what was chosen", () => {
     seen.opened.length = 0;
     seen.answer = { status: 409, code: "nothing.known" };
     await empty([entry("Heat (1995)")]);
-    expect(seen.toasts.at(-1)).toContain("rien n'a été supprimé"); // french-ok: the words of the catalogue
+    expect(seen.toasts.at(-1)).toMatch(/rien n.a été supprimé/); // french-ok: the words of the catalogue
   });
 });

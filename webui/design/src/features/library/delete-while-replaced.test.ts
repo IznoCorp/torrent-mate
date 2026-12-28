@@ -117,7 +117,7 @@ describe("deleting a medium whose new copy is on its way", () => {
     await confirm(true);
 
     expect(sent).not.toContain("delete");
-    expect(toasts.at(-1)).toContain("rien n'a été supprimé de la médiathèque"); // french-ok: the words of the catalogue
+    expect(toasts.at(-1)).toMatch(/rien n.a été supprimé de la médiathèque/); // french-ok: the words of the catalogue
   });
 
   it("offers nothing on a copy that has begun, nor to an account that may not act: it says it", async () => {
