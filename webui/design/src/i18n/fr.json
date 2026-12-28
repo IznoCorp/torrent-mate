@@ -1752,6 +1752,7 @@
         "written_absent": "obligations reconstituées, torrent absent",
         "backfill_skipped": "torrents sans obligation possible",
         "backfill_error": "reconstitution en échec",
+        "files_unknown": "torrents aux fichiers illisibles",
         "refreshed": "rafraîchis",
         "failed": "en échec",
         "remaining": "restants",
@@ -2255,6 +2256,16 @@
         "cause": "{{tracker}} ne répond pas : les acquisitions qui passent par lui attendent.",
         "causeSince": "{{tracker}} ne répond pas depuis {{time}} : les acquisitions qui passent par lui attendent.",
         "lift": "Elles repartent seules dès qu'il répond, et cette carte part."
+      },
+      "lostSeed": {
+        "subtitle": "Partage dû à {{tracker}}, interrompu",
+        "cause": "Les fichiers ne sont plus sur le disque alors que qBittorrent a toujours le torrent : le partage dû à {{tracker}} est en infraction depuis {{time}}.",
+        "lift": "Remettez les fichiers à leur place, ou retirez le torrent. Rien n'est retiré tout seul.",
+        "chip": "fichiers absents",
+        "backCause": "Les fichiers sont revenus sur le disque, mais qBittorrent ne les partage pas encore : le partage dû à {{tracker}} est en infraction depuis {{time}}.",
+        "backLift": "Lancez une vérification du torrent dans qBittorrent. L'infraction sera levée dès que le partage reprend.",
+        "backChip": "à vérifier",
+        "door": "Voir le torrent"
       },
       "triggerHold": {
         "title": "Traitement automatique coupé",
@@ -5254,7 +5265,11 @@
       },
       "breached": {
         "title": "Obligation rompue",
-        "body": "{{title}} sur {{tracker}} : l'échéance est passée sans que l'obligation soit tenue."
+        "body": "{{title}} sur {{tracker}} : l'échéance est passée sans que l'obligation soit tenue.",
+        "files_gone": {
+          "title": "Obligation rompue",
+          "body": "{{title}} sur {{tracker}} : ses fichiers ne sont plus sur le disque, le partage dû est interrompu."
+        }
       }
     },
     "tracker": {
@@ -5399,7 +5414,7 @@
         },
         "breached": {
           "label": "Obligation rompue",
-          "description": "L'échéance d'un torrent est passée sans que son obligation soit tenue."
+          "description": "L'échéance d'un torrent est passée sans que son obligation soit tenue, ou ses fichiers ont quitté le disque alors que son partage était dû."
         }
       },
       "tracker": {

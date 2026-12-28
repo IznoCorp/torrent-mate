@@ -1693,7 +1693,8 @@ class _SeedSubStore:
     def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
         """Set ``satisfied_at`` (and why) on an open ``seed_obligation`` row.
 
-        Guarded so a satisfied or released row is never re-stamped: the first judgement stands.
+        Guarded so a satisfied, released or broken row is never stamped: the first judgement stands, and a row is
+        never both broken and met.
 
         Args:
             obligation_id: Rowid of the obligation.
@@ -1710,7 +1711,7 @@ class _SeedSubStore:
         with _write_tx(self._conn):
             cur = self._conn.execute(
                 "UPDATE seed_obligation SET satisfied_at = ?, satisfied_by = ? "
-                "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL",
+                "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL AND breached_at IS NULL",
                 (satisfied_at, by, obligation_id),
             )
             return cur.rowcount
@@ -1854,6 +1855,19 @@ class _SeedSubStore:
                 (since, obligation_id),
             )
             return cur.rowcount
+
+    def clear_breach(self, obligation_id: int) -> None:
+        """Withdraw a breach: the torrent's files are back, its obligation runs again.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE seed_obligation SET breached_at = NULL, breach_seen_at = NULL "
+                "WHERE id = ? AND released_at IS NULL",
+                (obligation_id,),
+            )
 
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on a ``seed_obligation`` row.

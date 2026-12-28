@@ -1751,6 +1751,7 @@
         "written_absent": "obligations rebuilt, torrent missing",
         "backfill_skipped": "torrents with no possible obligation",
         "backfill_error": "rebuild failed",
+        "files_unknown": "torrents whose files cannot be read",
         "refreshed": "refreshed",
         "failed": "failed",
         "remaining": "remaining",
@@ -2255,6 +2256,16 @@
         "cause": "{{tracker}} is not answering: the acquisitions that go through it wait.",
         "causeSince": "{{tracker}} has not answered since {{time}}: the acquisitions that go through it wait.",
         "lift": "They resume on their own once it answers, and this card leaves."
+      },
+      "lostSeed": {
+        "subtitle": "Seeding owed to {{tracker}}, stopped",
+        "cause": "The files are no longer on the disk while qBittorrent still has the torrent: the seeding owed to {{tracker}} has been in breach since {{time}}.",
+        "lift": "Put the files back, or remove the torrent. Nothing is removed on its own.",
+        "chip": "files missing",
+        "backCause": "The files are back on the disk, but qBittorrent does not share them yet: the seeding owed to {{tracker}} has been in breach since {{time}}.",
+        "backLift": "Run a recheck of the torrent in qBittorrent. The breach is lifted as soon as it seeds again.",
+        "backChip": "to recheck",
+        "door": "See the torrent"
       },
       "triggerHold": {
         "title": "Automatic processing off",
@@ -5254,7 +5265,11 @@
       },
       "breached": {
         "title": "Obligation breached",
-        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met."
+        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met.",
+        "files_gone": {
+          "title": "Obligation breached",
+          "body": "{{title}} on {{tracker}}: its files are no longer on the disk, the seeding owed has stopped."
+        }
       }
     },
     "tracker": {
@@ -5399,7 +5414,7 @@
         },
         "breached": {
           "label": "Obligation breached",
-          "description": "A torrent's deadline passed without its obligation being met."
+          "description": "A torrent's deadline passed without its obligation being met, or its files left the disk while its seeding was owed."
         }
       },
       "tracker": {

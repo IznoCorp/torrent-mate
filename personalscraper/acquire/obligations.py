@@ -24,6 +24,9 @@ One pass asks the torrent client ONCE about every unreleased obligation
 * a running pair whose entry has no unreleased obligation is looked up in the same call
   and confirmed gone the same way, on its own ``absent_since``. An entry with an
   obligation is timed by the obligation alone;
+* a torrent the client lists while its files left the disk is judged by the table of
+  :mod:`personalscraper.acquire.lost_files`: its row is broken once the loss is confirmed, and runs again once
+  the client seeds the files put back. The row stays unreleased, the torrent and the files untouched;
 * a client error ends the pass with no write (fail-soft, logged).
 
 Pure of any clock: the caller passes ``now``. After each write that changed a row
@@ -37,9 +40,15 @@ Import direction: acquire/ only; the client arrives through the narrow
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
-from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, SeedObligationSatisfied
+from personalscraper.acquire.events import (
+    LostSeedMoved,
+    SeedObligationBreached,
+    SeedObligationReleased,
+    SeedObligationSatisfied,
+)
+from personalscraper.acquire.lost_files import Disk, Loss, LossMarks, client_says, disk_says, judge_loss
 from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
@@ -607,6 +616,81 @@ def owed_now(
     return True
 
 
+def _follow_loss(
+    store: AcquireStore,
+    marks: LossMarks,
+    obligation: SeedObligation,
+    item: TorrentItem,
+    economies: Mapping[str, TrackerEconomyConfig],
+    *,
+    met: bool,
+    now: int,
+    confirm_after_s: int,
+    event_bus: EventBus,
+) -> bool:
+    """Write what :data:`~personalscraper.acquire.lost_files.JUDGEMENT` says of one listed torrent's files.
+
+    A row met, or not known owed, has nothing to lose: its files are not read, and a doubt it had is dropped. A
+    row this loss broke is judged whatever its figures say, so it is never met while it is broken.
+
+    Args:
+        store: The acquire store.
+        marks: The stages of the rows, as this pass found them.
+        obligation: The unreleased row.
+        item: Its torrent, as the client lists it.
+        economies: Each tracker's economy now.
+        met: Whether the row is met, now or before.
+        now: Unix epoch seconds of the pass.
+        confirm_after_s: How long the files must stay absent before the row is broken.
+        event_bus: Where what changed is said.
+
+    Returns:
+        Whether the disk could not say.
+    """
+    assert obligation.id is not None  # a row read back from the store always has one
+    stage, since = marks.stage_of(obligation), marks.doubted_since(obligation)
+    if stage in (Loss.NONE, Loss.DOUBTED) and (
+        met or not owed_now(obligation, economies, now if since is None else since, leaving=leaving_of(item))
+    ):
+        marks.write(obligation, Loss.NONE, now)
+        return False
+    disk = disk_says(item)
+    if disk is Disk.UNKNOWN:
+        log.info("acquire.obligations.files_unknown", info_hash=obligation.info_hash, stage=stage.value)
+        return True
+    confirmed = since is not None and now - since >= confirm_after_s
+    after = judge_loss(stage, client_says(item), disk, confirmed=confirmed)
+    if after is stage:
+        return False
+    if stage in (Loss.BROKEN, Loss.BACK) and after is Loss.NONE:
+        store.seed.clear_breach(obligation.id)
+    marks.write(obligation, after, now)
+    log.info("acquire.obligations.files_read", info_hash=obligation.info_hash, stage=after.value, previous=stage.value)
+    if stage is Loss.DOUBTED and after is Loss.BROKEN:
+        store.seed.mark_breached(obligation.id, now)
+        event_bus.emit(
+            SeedObligationBreached(
+                info_hash=obligation.info_hash,
+                source_tracker=obligation.source_tracker,
+                dispatched_path=obligation.dispatched_path,
+                files_gone=True,
+            )
+        )
+    elif stage in (Loss.BROKEN, Loss.BACK):
+        event_bus.emit(
+            LostSeedMoved(info_hash=obligation.info_hash, source_tracker=obligation.source_tracker, files=_FILES[after])
+        )
+    return False
+
+
+#: What :class:`LostSeedMoved` says of each stage a broken row moves to.
+_FILES: Final[Mapping[Loss, Literal["gone", "back", "seeding"]]] = {
+    Loss.BROKEN: "gone",
+    Loss.BACK: "back",
+    Loss.NONE: "seeding",
+}
+
+
 @dataclass(frozen=True)
 class ObligationSweepReport:
     """What one sweep pass did.
@@ -623,6 +707,8 @@ class ObligationSweepReport:
         backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
         backfill_error: ``True`` when the back-fill failed (a store read raised): it wrote what it
             had written, and the pass judged the rows as before.
+        files_unknown: Obligations whose files could not be told there or gone (a volume not mounted, a save
+            folder gone, a listing refused, a lost seed the client did not list): left as they were.
     """
 
     open: int
@@ -634,6 +720,7 @@ class ObligationSweepReport:
     written_absent: int = 0
     backfill_skipped: int = 0
     backfill_error: bool = False
+    files_unknown: int = 0
 
 
 def _running_pairs(store: AcquireStore) -> list[CrossSeedPair]:
@@ -789,6 +876,8 @@ def sweep_obligations(
         backfill_skipped=backfill.skipped,
         backfill_error=backfill_error,
     )
+    marks = LossMarks(store)
+    marks.forget_closed([row.id for row in open_rows if row.id is not None])
     if not wanted:
         return tally
 
@@ -799,10 +888,14 @@ def sweep_obligations(
         return replace(tally, open=len(open_rows), client_error=True)
     by_hash = {i.hash.lower(): i for i in items}
 
-    satisfied = marked_absent = released = 0
+    satisfied = marked_absent = released = files_unknown = 0
     for obligation in open_rows:
         if obligation.id is None:  # a row read back from the store always has one
             continue
+        if marks.stage_of(obligation) is not Loss.NONE and obligation.info_hash.lower() not in by_hash:
+            # Not listed by this pass, or under another category: nothing is known of its files.
+            log.info("acquire.obligations.files_unknown", info_hash=obligation.info_hash, stage="unlisted")
+            files_unknown += 1
         if obligation.info_hash.lower() in foreign:
             continue
         item = by_hash.get(obligation.info_hash.lower())
@@ -821,7 +914,9 @@ def sweep_obligations(
                 figures=Figures(item.ratio, item.seeding_time_s),
                 margins=rule,
             )
-            by = verdict.by if obligation.satisfied_at is None else None
+            # A broken row is judged under the rule written on it: once its breach is withdrawn, the next pass
+            # judges it under the tracker's rule of today, and only that one may say it met.
+            by = verdict.by if obligation.satisfied_at is None and obligation.breached_at is None else None
             if not verdict.met and not verdict.unwritten:
                 # The one deadline's origin (migration 050): written once, and again only when the date it
                 # gives has passed with the row still owed (a row stamped under a looser rule included).
@@ -830,6 +925,18 @@ def sweep_obligations(
                 )
                 if since is not None:
                     store.seed.set_seeding_since(obligation.id, since)
+            # The files first, so that no row is both broken and met.
+            files_unknown += _follow_loss(
+                store,
+                marks,
+                obligation,
+                item,
+                economies,
+                met=by is not None or obligation.satisfied_at is not None,
+                now=now,
+                confirm_after_s=confirm_absent_after_s,
+                event_bus=event_bus,
+            )
             if by is not None and store.seed.mark_satisfied(obligation.id, now, by):
                 satisfied += 1
                 event_bus.emit(
@@ -837,7 +944,8 @@ def sweep_obligations(
                         info_hash=obligation.info_hash, source_tracker=obligation.source_tracker, satisfied_by=by
                     )
                 )
-        elif obligation.absent_since is None:
+            continue
+        if obligation.absent_since is None:
             marked_absent += store.seed.mark_absent(obligation.id, now)
         elif now - obligation.absent_since >= confirm_absent_after_s:
             # The torrent is confirmed gone. Owed at the moment it left (the wall clock read up to the first
@@ -885,5 +993,13 @@ def sweep_obligations(
         written_absent=tally.written_absent,
         backfill_skipped=tally.backfill_skipped,
         backfill_error=tally.backfill_error,
+        files_unknown=files_unknown,
     )
-    return replace(tally, open=len(open_rows), satisfied=satisfied, marked_absent=marked_absent, released=released)
+    return replace(
+        tally,
+        open=len(open_rows),
+        satisfied=satisfied,
+        marked_absent=marked_absent,
+        released=released,
+        files_unknown=files_unknown,
+    )

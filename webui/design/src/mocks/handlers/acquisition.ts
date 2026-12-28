@@ -18,6 +18,7 @@ import { stagesOf } from "./acquisition-verbs";
 import { chooseProfile, withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason, whileQueued } from "./season-recovery";
 import { mockState } from "../state";
+import { servedLostSeeds } from "../trackers-state";
 import { newFollow } from "./new-follow";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
@@ -553,6 +554,8 @@ export function acquisitionRoutes(): MockRoute[] {
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
         outages: [],
+        // None for an account without `trackers.view`, as the server serves it.
+        lostSeeds: signedInRights().holds("trackers.view") ? servedLostSeeds() : [],
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the
