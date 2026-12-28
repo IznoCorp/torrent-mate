@@ -834,6 +834,21 @@ def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | Non
     return (root.findtext("title") or "").strip() or None
 
 
+def valid_nfo_title(media_dir: Path, is_tvshow: bool) -> str | None:
+    """Read the title a media folder's NFO names, when that NFO speaks for the medium.
+
+    Args:
+        media_dir: The media folder.
+        is_tvshow: Whether it is a TV show.
+
+    Returns:
+        The title; ``None`` when the folder has no valid NFO, or one that names no title.
+    """
+    title, _year = parse_title_year(media_dir.name)
+    _meta, status = _nfo_metadata_for_dir(media_dir, title, is_tvshow)
+    return _nfo_title(media_dir, is_tvshow, title) if status == "valid" else None
+
+
 def idless_reason(nfo_status: NfoStatus | None, legacy_ids_conflict: bool = False, nfo_unreadable: bool = False) -> str:
     """Name why a media directory gives no provider id.
 

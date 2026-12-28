@@ -91,6 +91,36 @@ describe("one medium's passage", () => {
   });
 });
 
+describe("a maintenance command's page", () => {
+  const run: Schemas["RunDetail"] = {
+    runUid: "c", trigger: "web", dryRun: true, startedAt: "2026-08-14T05:08:22+00:00",
+    endedAt: "2026-08-14T05:09:00+00:00", outcome: "success", durationS: 3, kind: "maintenance",
+    command: "library-gc", steps: [], error: null, subject: null, optionsJson: null,
+    outputTail: '{"dry_run": true, "rows_to_delete": 4, "flux_capacitor": 3}',
+  };
+  const page = (extra: object = {}) => renderToStaticMarkup(createElement(RunBody, { run: { ...run, ...extra } as typeof run }));
+  const result = (markup: string) => markup.split('data-part="run/log-toggle"')[0];
+
+  it("says the result in words above the raw log, which stays whole", () => {
+    const markup = page();
+    expect(result(markup)).toContain(i18next.t("panels.maintenance.result.fact", { label: i18next.t("panels.maintenance.result.fields.rows_to_delete"), value: 4 }));
+    expect(result(markup)).not.toContain("rows_to_delete");
+    expect(markup.split('data-part="run/log"')[1]).toContain("rows_to_delete");
+  });
+
+  it("sends what has no words to the log below, never to the page the reader is on", () => {
+    expect(result(page())).toContain(i18next.t("panels.maintenance.result.moreHere"));
+    expect(page()).not.toContain(i18next.t("panels.maintenance.result.more"));
+    expect(page({ outputTail: '{"flux_capacitor": 3}' })).toContain(i18next.t("panels.maintenance.result.untoldHere"));
+  });
+
+  it("draws no result for a pipeline passage, a run still going or one that wrote nothing", () => {
+    for (const extra of [{ kind: "pipeline" }, { outcome: "running" }, { outputTail: null }, { outputTail: "[info     ] quiet" }]) {
+      expect(page(extra)).not.toContain('data-part="run/result"');
+    }
+  });
+});
+
 describe("a run whose options name no medium", () => {
   it("prints no raw options: no JSON, no engine key (row 845)", () => {
     const run: Schemas["RunDetail"] = {

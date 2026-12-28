@@ -8522,12 +8522,13 @@
         "type": "string"
       },
       "RunOutcome": {
-        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).\n\n``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or\ncould not read a disk.",
+        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).\n\n``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or\ncould not read a disk. ``warned`` is a check that ran to its end and found something to look at.",
         "enum": [
           "success",
           "error",
           "killed",
           "incomplete",
+          "warned",
           "running",
           "paused",
           "queued"
@@ -9746,7 +9747,7 @@
       },
       "SettingModel": {
         "additionalProperties": false,
-        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    exclusive_minimum: The number it must stay strictly above; left out when its field declares none.\n    exclusive_maximum: The number it must stay strictly under; left out when its field declares none.\n    integer: Whether it takes whole numbers only; left out when it does not.\n    required: Whether it cannot be emptied; left out when it can.\n    absolute: Whether its path must be absolute; left out when it need not.\n    choices: The only values it, or each item of a list, may take; left out when any value is taken.\n    fallback: The schedule that applies when it is emptied; left out for every other setting.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
+        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    exclusive_minimum: The number it must stay strictly above; left out when its field declares none.\n    exclusive_maximum: The number it must stay strictly under; left out when its field declares none.\n    integer: Whether it takes whole numbers only; left out when it does not.\n    required: Whether it cannot be emptied; left out when it can.\n    absolute: Whether its path must be absolute; left out when it need not.\n    choices: The only values it, or each item of a list, may take; left out when any value is taken.\n    fallback: The schedule that applies when it is emptied; left out for every other setting.\n    default_number: The number that applies while no file writes it, for a number that may be emptied.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
         "properties": {
           "absolute": {
             "default": false,
@@ -9760,6 +9761,11 @@
             },
             "title": "Choices",
             "type": "array"
+          },
+          "defaultNumber": {
+            "default": 0,
+            "title": "Defaultnumber",
+            "type": "number"
           },
           "exclusiveMaximum": {
             "default": 0,

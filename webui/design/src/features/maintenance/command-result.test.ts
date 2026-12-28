@@ -9,7 +9,7 @@ import i18next from "../../lib/unit-words";
 
 vi.mock("../../lib/shell-doors", () => ({ toast: { show: vi.fn() }, panel: { redraw: vi.fn() }, dialog: undefined }));
 
-import { resultInWords } from "./command-result";
+import { resultInWords } from "../../lib/command-result";
 import { CommandOutcomeView } from "./panel-outcome";
 import { RealRunView } from "./panel-run-for-real";
 
@@ -58,6 +58,93 @@ describe("a command's result", () => {
     const lines = said({ skipped: { nfo_missing: 2, nfo_parse_error: 0, no_provider_id: 1 } }).split("\n");
     expect(lines[0]).toBe(`${field("skipped")} : 3`);
     expect(lines).toHaveLength(3);
+  });
+});
+
+describe("the things a result names", () => {
+  it("draws a diagnosis' problems first, each with what was found, and never a check's code", () => {
+    const text = said({ checks: [
+      { check: "integrity_check", status: "ok", count: null },
+      { check: "nfo_missing", status: "warn", count: 3 },
+      { check: "phantom_paths", status: "skip", count: null },
+    ] });
+    const name = (check: string) => i18next.t(`panels.maintenance.result.check.${check}.name`);
+    expect(text.split("\n")).toEqual([
+      `${field("checks_problems")} : 1`, `  · ${name("nfo_missing")}`,
+      `    ${i18next.t("panels.maintenance.result.check.nfo_missing.found", { count: 3 })}`,
+      `${field("checks_ok")} : 1`, `  · ${name("integrity_check")}`,
+      `${field("checks_skipped")} : 1`, `  · ${name("phantom_paths")}`,
+    ]);
+  });
+
+  it("names each medium to improve with its size, its priority and the reasons", () => {
+    const text = said({ recommendations: [{ title: "Un film", priority: "high", size_bytes: 1024 ** 3, notes: ["trop gros"] }] });
+    expect(text).toContain("  · Un film");
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.priority.high"));
+    expect(text).toContain("trop gros");
+    expect(text).not.toMatch(/high|size_bytes/);
+  });
+
+  it("says a failed check in words, and an instant in the reader's zone", () => {
+    const text = said({ problems: [{ title: "Un film", year: 2001, checks: ["dir_naming"], to_improve: [] }], last_scan_at: 1780000000 });
+    expect(text).toContain("Un film (2001)");
+    expect(text).toContain(i18next.t("checks.dir_naming"));
+    expect(text).not.toMatch(/dir_naming|1780000000/);
+  });
+
+  it("says a file not found, that it is kept, and when it goes", () => {
+    const text = said({ files_not_found: { count: 12, first: [{ title: "a.mkv", passes_left: 1 }, { title: "b.mkv", passes_left: 2 }] } });
+    expect(text.split("\n")[0]).toBe(`${field("files_not_found")} : 12`);
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.passesLeft", { count: 1 }));
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.passesLeft", { count: 2 }));
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.others", { count: 10 }));
+  });
+
+  it("bounds a long list, the rest one tap away and counted", () => {
+    const facts = { recommendations: Array.from({ length: 25 }, (_, at) => ({ title: `Film ${at}`, notes: [] })) };
+    const run = { runUid: "u1", dryRun: false, outcome: "warned", outputTail: JSON.stringify(facts), error: null, steps: [] } as never;
+    const html = renderToStaticMarkup(createElement(CommandOutcomeView, { uid: "u1", run })).replaceAll("&#x27;", "'");
+    expect(html).toContain(i18next.t("panels.maintenance.outcome.warned"));
+    const [open, folded] = html.split(i18next.t("panels.maintenance.result.seeOthers", { count: 17 }));
+    expect(open).toContain("Film 7<");
+    expect(open).not.toContain("Film 8<");
+    expect(folded).toContain("Film 24<");
+  });
+});
+
+describe("a diagnosis that could not read everything", () => {
+  const line = (key: string, params = {}) => i18next.t(`panels.maintenance.result.check.${key}`, params);
+
+  it("names the disk away, and counts no missing folder when it found none", () => {
+    const text = said({ checks: [{ check: "phantom_paths", status: "warn", count: 0, disks: ["Films"] }] });
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.disksAway", { count: 1, disks: "Films" }));
+    expect(text).not.toContain(line("phantom_paths.found", { count: 0 }));
+    const both = said({ checks: [{ check: "phantom_paths", status: "warn", count: 2, disks: ["Films"] }] });
+    expect(both).toContain(line("phantom_paths.found", { count: 2 }));
+    expect(both).toContain("Films");
+  });
+
+  it("says a store it could not read, never that it holds nothing", () => {
+    const text = said({ checks: [{ check: "index_outbox_failed", status: "warn", count: null, unread: true }] });
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.checkUnread"));
+    expect(text).not.toContain(line("index_outbox_failed.found", { count: 0 }));
+  });
+});
+
+describe("a validation's corrections", () => {
+  const corrected = [
+    { title: "Un film", year: 2001, removed: ["Extras/vide"], renamed: [] },
+    { title: "Autre 2002", year: null, removed: [], renamed: [{ from: "Autre 2002", to: "Autre (2002)" }] },
+  ];
+  const entry = (key: string, params: Record<string, string>) => i18next.t(`panels.maintenance.result.entry.${key}`, params);
+
+  it("are named by a trial as what would be done, and by the real run as done", () => {
+    const [trial, real] = [said({ apply: false, corrected }), said({ apply: true, corrected })];
+    for (const [text, tense] of [[trial, "would"], [real, "did"]] as const) {
+      expect(text).toContain(entry(`${tense}Remove`, { name: "Extras/vide" }));
+      expect(text).toContain(entry(`${tense}Rename`, { from: "Autre 2002", to: "Autre (2002)" }));
+    }
+    expect(trial).not.toContain(entry("didRemove", { name: "Extras/vide" }));
   });
 });
 

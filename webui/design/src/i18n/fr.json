@@ -589,6 +589,12 @@
           "both": "Films et séries"
         }
       }
+    },
+    "emptied": {
+      "tracker.providers.*.economy.alert_threshold": "Laisser ce champ vide coupe l'alerte de ratio de ce tracker : plus aucune notification ne la signale."
+    },
+    "withoutValue": {
+      "tracker.providers.*.economy.alert_threshold": "alerte coupée"
     }
   },
   "screens": {
@@ -1273,7 +1279,7 @@
       "noteRest": "la liste qu'on lisait : au téléphone, on ne la voyait jamais.",
       "noMediaIdentified": "Aucun média identifié. Voici ce que les fournisseurs proposent pour ce nom.",
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
-      "plexNotFound": "Plex ne montre aucun élément pour ce dossier : il n'y a rien à confirmer.",
+      "plexNotFound": "Plex ne montre pas ce qui a été rangé : il n'y a rien à confirmer.",
       "plexSearched": "Titre cherché",
       "noCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
@@ -1564,6 +1570,7 @@
       "lastPass": "dernier passage entier : {{when}}",
       "lastPassFailed": "dernier passage en échec : {{when}}",
       "lastPassIncomplete": "dernier passage incomplet : {{when}}",
+      "lastPassWarned": "dernier passage avec des alertes : {{when}}",
       "noPassYet": "dernier passage : aucun, le premier est à venir",
       "noPassOff": "dernier passage : aucun",
       "schedulerOffBy": {
@@ -1594,6 +1601,7 @@
       },
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
+      "schedulerWarned": "dernier passage avec alertes",
       "outboxWaiting": "en attente",
       "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
@@ -1663,6 +1671,7 @@
         "paused": "en pause",
         "queued": "en attente",
         "incomplete": "incomplet",
+        "warned": "avec alertes",
         "blocked": "bloqué",
         "lateFailure": "réussi, puis {{step}} a échoué",
         "lateFailureAt": "réussi, puis {{step}} a échoué, {{time}}",
@@ -1671,6 +1680,7 @@
       },
       "triggeredBy": "déclenchement : {{trigger}}",
       "dryRun": "à blanc",
+      "result": "Résultat",
       "steps": "Étapes",
       "step": {
         "ingest": "Copie dans la zone de tri",
@@ -1695,7 +1705,8 @@
         "unknown": "—",
         "blocked": "bloquée",
         "unfinished": "non terminée",
-        "incomplete": "incomplète"
+        "incomplete": "incomplète",
+        "warned": "avec alertes"
       },
       "endedAfterRun": {
         "success": "terminée après le passage, {{time}}",
@@ -2585,11 +2596,11 @@
         },
         "library-ghost-audit": {
           "title": "Audit des fichiers fantômes",
-          "description": "Détecte les entrées fantômes NTFS-via-macFUSE sur les disques."
+          "description": "Cherche les fichiers que les disques listent mais ne peuvent pas ouvrir."
         },
         "library-relink": {
           "title": "Relier les fichiers orphelins",
-          "description": "Relit le chemin de chaque fichier sans release pour retrouver son média, puis le rattache ; relie aussi les fichiers d'une saison lus comme des épisodes."
+          "description": "Relit le chemin de chaque fichier sans fiche pour retrouver son média, puis le rattache ; relie aussi les fichiers d'une saison lus comme des épisodes."
         },
         "library-analyze": {
           "title": "Analyser la médiathèque",
@@ -3178,7 +3189,7 @@
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
-      "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
+      "plexNotFound": "Plex ne montre pas ce qui a été rangé. Recherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
@@ -3314,6 +3325,8 @@
         "not_own": "torrent hors de cette instance"
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint.",
+      "verifiedEpisode": "épisode vérifié dans Plex",
+      "verifiedSeason": "épisodes vérifiés dans Plex",
       "yearUnsaid": "année non dite"
     },
     "withheld": {
@@ -3537,6 +3550,7 @@
         "successDry": "Terminée à blanc : rien n'a été modifié.",
         "error": "Échouée.",
         "incomplete": "Terminée sans tout traiter : une partie a été reportée. Relancez-la pour la suite.",
+        "warned": "Terminée, avec des points à regarder. Rien n'a échoué.",
         "killed": "Interrompue avant la fin.",
         "paused": "En pause.",
         "wroteNothing": "La commande n'a rien écrit.",
@@ -3552,7 +3566,13 @@
       "result": {
         "fact": "{{label}} : {{value}}",
         "more": "Le reste du résultat est dans le passage.",
+        "moreHere": "Le reste du résultat est dans le journal brut, ci-dessous.",
         "untold": "La commande a rendu un résultat technique : il est dans le passage.",
+        "untoldHere": "La commande a rendu un résultat technique : il est dans le journal brut, ci-dessous.",
+        "seeOthers_one": "Voir {{count}} de plus",
+        "seeOthers_other": "Voir les {{count}} autres",
+        "seeLines_one": "Voir {{count}} ligne de plus",
+        "seeLines_other": "Voir les {{count}} autres lignes",
         "fields": {
           "older_than_days": "Ancienneté minimale, en jours",
           "rows_to_delete": "Écritures traitées qui seraient supprimées",
@@ -3651,7 +3671,76 @@
           "budget_exhausted": "Le temps accordé s'est écoulé avant la fin.",
           "ghost_items_lower_bound": "À blanc, les fiches dont le dossier n'existe plus peuvent être plus nombreuses que ce compte.",
           "interrupted": "Le parcours a été interrompu avant la fin.",
-          "frozen": "Ce disque n'a pas été vérifié : il ne répondait pas comme d'habitude."
+          "frozen": "Ce disque n'a pas été vérifié : il ne répondait pas comme d'habitude.",
+          "checks_problems": "À regarder",
+          "checks_ok": "En ordre",
+          "checks_skipped": "Sans objet ici",
+          "library_disks": "Disques de la médiathèque",
+          "last_scan_at": "Dernière indexation",
+          "never_scanned": "La médiathèque n'a pas encore été indexée.",
+          "pending_repairs": "Réparations en attente",
+          "outbox_pending": "Changements pas encore portés à l'index",
+          "enrich_pending": "Fichiers dont les pistes restent à lire",
+          "category_orphans": "Fiches dans une catégorie inconnue",
+          "deleted_items": "Traces de suppression gardées",
+          "total_findings": "Écarts entre l'index et les disques",
+          "path_missing_count": "Dossiers de l'index absents des disques",
+          "dispatch_path_missing_count": "Fiches dont le dossier n'existe plus",
+          "items_without_files_count": "Fiches sans aucun fichier",
+          "files_without_release": "Fichiers rattachés à aucune fiche",
+          "release_orphans_count": "Versions sans aucun fichier",
+          "season_count_drift_count": "Saisons au compte d'épisodes faux",
+          "enrich_stale": "Fichiers modifiés depuis leur dernière lecture",
+          "drifted_disks": "Disques dont l'index a changé depuis leur dernière indexation",
+          "nfo_missing_count": "Fiches sans NFO valide",
+          "broken_links": "Lignes de l'index rattachées à rien",
+          "disks_checked": "Disques vérifiés",
+          "unread_disks": "Disques illisibles",
+          "ghost_entries": "Fichiers listés par un disque mais introuvables",
+          "linked": "Fichiers rattachés à leur fiche",
+          "would_link": "Fichiers qui seraient rattachés à leur fiche",
+          "unmatched": "Fichiers dont aucune fiche ne correspond",
+          "span_repaired": "Fichiers de plusieurs épisodes dont le dernier est complété",
+          "rebound": "Fichiers rattachés à leur épisode au lieu de la série",
+          "analysed_items": "Médias analysés",
+          "analysed_files": "Fichiers analysés",
+          "never_enriched": "Aucun fichier n'a encore été lu en détail : la tâche d'enrichissement le fera à son prochain passage.",
+          "codecs": "Codecs vidéo, en fichiers",
+          "audio_profiles": "Langues audio, en fichiers",
+          "estimated_savings_bytes": "Place qui serait gagnée, estimée",
+          "recommendations": "Médias à améliorer",
+          "rescraped": "Médias complétés",
+          "left_as_is": "Médias laissés tels quels",
+          "rescrape_failures": "Médias en échec",
+          "library_items": "Médias",
+          "library_size_bytes": "Place occupée",
+          "disk_space": "Disques",
+          "categories": "Catégories, en médias",
+          "nfo_invalid_count": "Médias sans NFO valide",
+          "poster_missing_count": "Médias sans affiche",
+          "hygiene": "Dossiers à nettoyer, par motif",
+          "validated_ok": "Médias conformes",
+          "validated_with_problems": "Médias à corriger",
+          "problems_by_check": "Vérifications en défaut, en médias",
+          "warnings_by_check": "Vérifications à améliorer, en médias",
+          "recommendations_known": "Médias à améliorer",
+          "largest": "Les plus gros médias",
+          "removed": "Éléments supprimés",
+          "would_remove": "Éléments qui seraient supprimés",
+          "freed_bytes": "Place libérée",
+          "would_free_bytes": "Place qui serait libérée",
+          "kept_for_sharing": "Gardés, car encore à partager",
+          "not_removed": "Éléments qui n'ont pas pu être supprimés",
+          "corrected": "Médias corrigés",
+          "problems": "Médias à corriger",
+          "copies_deleted": "Copies supprimées",
+          "copies_to_delete": "Copies à supprimer",
+          "copies_not_deleted": "Copies dont la suppression a échoué",
+          "kept_whole": "Médias dont toutes les copies sont gardées",
+          "copy_groups": "Médias en plusieurs copies",
+          "files_not_found": "Fichiers introuvables, encore comptés comme possédés",
+          "reprojected": "Suivis recalculés",
+          "follows": "Suivis concernés"
         },
         "trial": {
           "items_updated": "Fiches qui seraient complétées",
@@ -3662,7 +3751,12 @@
           "external_ids_seeded_alone": "Identifiants qui seraient renseignés seuls",
           "plan": "Groupes qui seraient traités",
           "episode_level_fixed": "Fichiers qui seraient rattachés à un épisode",
-          "item_level_fixed": "Fichiers qui seraient rattachés à une fiche"
+          "item_level_fixed": "Fichiers qui seraient rattachés à une fiche",
+          "rescraped": "Médias qui seraient complétés",
+          "corrected": "Médias qui seraient corrigés",
+          "span_repaired": "Fichiers de plusieurs épisodes dont le dernier serait complété",
+          "rebound": "Fichiers qui seraient rattachés à leur épisode au lieu de la série",
+          "files_not_found": "Fichiers introuvables aux indexations précédentes, encore comptés comme possédés"
         },
         "reasons": {
           "no_dispatch_path": "sans dossier connu",
@@ -3674,7 +3768,94 @@
           "nfo_legacy_ids_conflict": "NFO aux identifiants contradictoires",
           "no_provider_id": "NFO sans identifiant",
           "no_default_uniqueid": "NFO sans identifiant principal",
-          "unsupported_no_fallback": "identifiant d'un fournisseur non pris en charge"
+          "unsupported_no_fallback": "identifiant d'un fournisseur non pris en charge",
+          "actors_dir_present": "photos d'acteurs inutilisées",
+          "bad_dir_naming": "nom de dossier sans année",
+          "empty_subdir": "sous-dossiers vides",
+          "junk_files": "fichiers parasites",
+          "ntfs_unsafe_name": "noms interdits sur le disque",
+          "release_group_artifact": "restes de téléchargement"
+        },
+        "entry": {
+          "diskSpace_one": "{{count}} média, {{size}}",
+          "diskSpace_other": "{{count}} médias, {{size}}",
+          "free": "{{size}} libres",
+          "mounted": "branché",
+          "unmounted": "non branché",
+          "seen": "vu {{moment}}",
+          "neverSeen": "jamais vu",
+          "priority": {
+            "high": "priorité haute",
+            "medium": "priorité moyenne",
+            "low": "priorité basse"
+          },
+          "failing": "contrôles non passés : {{checks}}",
+          "toImprove": "contrôles à améliorer : {{checks}}",
+          "passesLeft_one": "retiré de la médiathèque si la prochaine indexation complète ne le retrouve pas",
+          "passesLeft_other": "retiré de la médiathèque après {{count}} autres indexations complètes sans le retrouver",
+          "others_one": "et {{count}} autre",
+          "others_other": "et {{count}} autres",
+          "didRemove": "dossier vide supprimé : {{name}}",
+          "wouldRemove": "dossier vide qui serait supprimé : {{name}}",
+          "didRename": "« {{from}} » renommé en « {{to}} »",
+          "wouldRename": "« {{from}} » serait renommé en « {{to}} »",
+          "disksAway_one": "disque non branché, ses dossiers n'ont pas été vérifiés : {{disks}}",
+          "disksAway_other": "disques non branchés, leurs dossiers n'ont pas été vérifiés : {{disks}}",
+          "checkUnread": "n'a pas pu être lu : rien n'a été compté. Relancez le diagnostic"
+        },
+        "check": {
+          "integrity_check": {
+            "name": "Intégrité de la base",
+            "found": "la base est abîmée : restaurez une sauvegarde"
+          },
+          "foreign_keys_pragma": {
+            "name": "Protection des liens de la base",
+            "found": "la base n'est pas protégée contre les liens cassés"
+          },
+          "foreign_key_check": {
+            "name": "Liens entre les fiches",
+            "found": "{{count}} lignes rattachées à rien"
+          },
+          "schema_version_coherent": {
+            "name": "Version de la base",
+            "found": "la base n'est pas à la version attendue"
+          },
+          "no_stuck_scan_run": {
+            "name": "Indexations en cours",
+            "found": "indexations commencées et jamais terminées : {{count}}"
+          },
+          "repair_queue_backlog": {
+            "name": "File des réparations",
+            "found": "réparations en attente : {{count}}"
+          },
+          "index_outbox_lag": {
+            "name": "Changements à porter à l'index",
+            "found": "le plus ancien attend depuis trop longtemps"
+          },
+          "index_outbox_failed": {
+            "name": "Changements perdus",
+            "found": "changements jamais arrivés à l'index : {{count}}. Une indexation complète les rattrape"
+          },
+          "merkle_drift": {
+            "name": "Index inchangé depuis la dernière indexation",
+            "found": "disques dont l'index a changé depuis leur dernière indexation : {{count}}. Une indexation complète les remet d'accord"
+          },
+          "canonical_provider_populated": {
+            "name": "Fournisseur de référence des fiches",
+            "found": "fiches sans fournisseur de référence : {{count}}"
+          },
+          "phantom_paths": {
+            "name": "Dossiers de l'index présents sur les disques",
+            "found": "dossiers absents des disques : {{count}}"
+          },
+          "nfo_missing": {
+            "name": "NFO des médias",
+            "found": "médias sans NFO valide : {{count}}. « Identifier à nouveau toute la médiathèque » les refait"
+          },
+          "acquire_quarantine": {
+            "name": "Base des acquisitions",
+            "found": "une base est en quarantaine ou illisible : restaurez une sauvegarde"
+          }
         }
       },
       "runForRealMention": "après l'essai",
@@ -3764,7 +3945,8 @@
       "restartToast": "Redémarrage nécessaire pour en tenir compte.",
       "keptByServerToast": "{{files}} n'est pas encore enregistré. {{reason}} Les modifications restent en attente.",
       "namedIn": "{{settings}}, dans {{file}}",
-      "rankingElsewhere": "Les critères et leurs poids se règlent sur l'écran « Classement des releases »."
+      "rankingElsewhere": "Les critères et leurs poids se règlent sur l'écran « Classement des releases ».",
+      "backToDefault": "Pour revenir à la valeur par défaut, saisissez {{value}}."
     },
     "sort": {
       "title": "Trier la médiathèque",
@@ -4030,7 +4212,7 @@
         "bodyFollow": " Le suivi continue : une autre release sera cherchée.",
         "confirm": "Mettre en quarantaine",
         "cancel": "Annuler",
-        "done": "« {{title}} » mis en quarantaine : {{path}}",
+        "done": "« {{title}} » mis en quarantaine : rien n'est supprimé.",
         "refused": "La mise en quarantaine a été refusée : le dossier n'a pas bougé.",
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
@@ -4161,7 +4343,9 @@
       "replaceRefused": "La clé n'a pas pu être remplacée.",
       "replaceEmpty": "Saisir la nouvelle valeur avant de valider.",
       "removeDone": "Clé retirée.",
-      "removeRefused": "La clé n'a pas pu être retirée."
+      "removeRefused": "La clé n'a pas pu être retirée.",
+      "addDone": "Clé ajoutée.",
+      "addRefused": "La clé n'a pas pu être ajoutée."
     },
     "system": {
       "watchLaunched": "Vérification lancée — ce qu'elle détecte est cherché et récupéré aussitôt, son résultat s'affichera ici et dans Système.",
@@ -4660,7 +4844,7 @@
       "current": "Cette session est celle que vous utilisez : déconnectez-vous pour la fermer."
     },
     "plex_correction": {
-      "no_match": "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
+      "no_match": "La correction n'a pas été faite : Plex ne montre pas ce qui a été rangé.",
       "plex_unreachable": "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",
       "identity_not_held": "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
       "ambiguous": "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",
@@ -4674,7 +4858,7 @@
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier du staging.",
-      "nothing_to_confirm": "Rien à confirmer : Plex ne montre aucun élément pour ce dossier."
+      "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
       "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans le staging."

@@ -11422,6 +11422,10 @@
           "fallback": {
             "type": "string",
             "description": "the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting."
+          },
+          "defaultNumber": {
+            "type": "number",
+            "description": "the number that applies while no file writes the key, for a number that may be emptied and has such a default (a tracker's `economy.alert_threshold`). Emptied, the setting holds none, which is another thing: the alert is switched off. Left out for every other setting."
           }
         },
         "required": [
@@ -12433,11 +12437,12 @@
           "error",
           "killed",
           "incomplete",
+          "warned",
           "running",
           "paused",
           "queued"
         ],
-        "description": "How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
+        "description": "How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
       },
       "RunErrorCode": {
         "type": "string",
@@ -13237,7 +13242,7 @@
           },
           "found": {
             "type": "boolean",
-            "description": "false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
+            "description": "false when Plex shows no item for the filed folder after the wait, or knows the show and not the episode filed (`title` then names it): nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
           },
           "titleSuspect": {
             "type": "boolean",

@@ -19,6 +19,7 @@ import { SETTINGS_STATE } from "./state";
 type Open = { resolve: (answer: unknown) => void; reject: (failure: unknown) => void };
 
 const net = vi.hoisted(() => ({
+  held: undefined as unknown,
   sent: [] as string[],
   open: [] as Open[],
   status: [] as (() => unknown)[],
@@ -52,7 +53,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
     return next();
   },
   sharedQueryClient: {
-    invalidateQueries: async () => undefined, refetchQueries: async () => undefined, getQueryData: () => undefined,
+    invalidateQueries: async () => undefined, refetchQueries: async () => undefined, getQueryData: () => net.held,
   },
 }));
 vi.mock("./queries", async (importOriginal) => ({
@@ -269,6 +270,16 @@ describe("a secret's act", () => {
     expect(net.toasts).toEqual([i18next.t("verbs.secret.replaceDone")]);
     expect(net.closed).toBe(1);
     expect(acts().replace.desactive).toBe(false);
+  });
+
+  it("says a key that was absent added, never replaced", async () => {
+    net.held = [{ key: SECRET, defined: false }];
+    net.verbs.get("replacesecret")!(SECRET, {} as HTMLElement);
+    net.open[0].resolve({ restartRequired: false });
+    await vi.waitFor(() => expect(net.toasts).toHaveLength(1));
+    net.held = undefined;
+
+    expect(net.toasts).toEqual([i18next.t("verbs.secret.addDone")]);
   });
 
   it("says a removal under way on the removal, and gives both acts back when it is refused", async () => {

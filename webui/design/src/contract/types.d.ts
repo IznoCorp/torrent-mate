@@ -2854,6 +2854,8 @@ export interface components {
             choices?: string[];
             /** @description the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting. */
             fallback?: string;
+            /** @description the number that applies while no file writes the key, for a number that may be emptied and has such a default (a tracker's `economy.alert_threshold`). Emptied, the setting holds none, which is another thing: the alert is switched off. Left out for every other setting. */
+            defaultNumber?: number;
         };
         SettingsTopic: {
             /** @description the topic, by the address the page opens it at; the interface words it */
@@ -3162,10 +3164,10 @@ export interface components {
          */
         DecisionRoute: "pick" | "search_override";
         /**
-         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
+         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
          * @enum {string}
          */
-        RunOutcome: "success" | "error" | "killed" | "incomplete" | "running" | "paused" | "queued";
+        RunOutcome: "success" | "error" | "killed" | "incomplete" | "warned" | "running" | "paused" | "queued";
         /**
          * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
          * @enum {string}
@@ -3390,7 +3392,7 @@ export interface components {
         /** @description the medium Plex matched a shelved folder to — what « Confirmer » and « Corriger » act on */
         PlexMatch: {
             title: string;
-            /** @description false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
+            /** @description false when Plex shows no item for the filed folder after the wait, or knows the show and not the episode filed (`title` then names it): nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
             found?: boolean;
             /** @description true when Plex's item carries the identifier held under ANOTHER TITLE: the match is the right one, a correction would change nothing, and the card offers « Confirmer » alone. Absent otherwise (a match on another identifier, or nothing found) */
             titleSuspect?: boolean;

@@ -9,9 +9,8 @@ Walked by finger on the tunnel-error card of « À traiter »:
 
 1. a tap on « Abandonner » opens the confirmation, its text naming the card's
    medium, and the network has not been asked anything yet;
-2. confirming is ANSWERED by the discard operation, the answer carrying the
-   place the folder was put, which the confirmation's message says; the card
-   leaves « À traiter »;
+2. confirming is ANSWERED by the discard operation, and the message names the
+   medium set aside, never the server's path; the card leaves « À traiter »;
 3. cancelling sends nothing, and the card stays.
 
 ON A FOLLOW'S CARD the follow goes on (a series' follow never ends alone; §14.1
@@ -96,8 +95,8 @@ async def main():
         journal.check("confirming is answered by the discard operation",
                       await page.evaluate(DISCARDS) == before + 1, OPERATION)
         toast = await page.evaluate(TOAST)
-        journal.check("and its message says where the folder was put",
-                      TUNNEL_ERROR in toast and "/" in toast, repr(toast))
+        journal.check("and its message names the medium, with no server path",
+                      TUNNEL_ERROR in toast and "/" not in toast, repr(toast))
         journal.check("and the card leaves « À traiter »",
                       not await page.evaluate(ON_TAB, TUNNEL_ERROR), "")
 

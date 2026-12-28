@@ -21,6 +21,18 @@ from personalscraper.logger import get_logger
 log = get_logger("cli.output")
 
 
+def for_interface() -> bool:
+    """Whether a run asked from the interface reads this output, and words the result itself.
+
+    Such a command prints its result as one JSON line and none of its terminal sentences: a flag to
+    add, a file's path on the server or a table drawn in characters says nothing on a page.
+
+    Returns:
+        ``True`` for a child of the worker that prints for a person.
+    """
+    return bool(os.environ.get(RUN_UID_ENV)) and state["format"] == "rich"
+
+
 def print_payload(payload: dict[str, Any] | str) -> None:
     """Print a payload no renderer words, in the readable format.
 
@@ -30,7 +42,7 @@ def print_payload(payload: dict[str, Any] | str) -> None:
     Args:
         payload: The payload.
     """
-    if os.environ.get(RUN_UID_ENV) and not isinstance(payload, str):
+    if for_interface() and not isinstance(payload, str):
         typer.echo(json.dumps(payload, default=str))
     else:
         state["console"].print(payload)

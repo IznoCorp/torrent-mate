@@ -104,7 +104,7 @@ _PLEXMATCH_TMDB = re.compile(r"^\s*tmdbid\s*:\s*(\d+)\s*$", re.IGNORECASE | re.M
 _PLEXMATCH_TVDB = re.compile(r"^\s*tvdbid\s*:", re.IGNORECASE | re.MULTILINE)
 
 
-def _norm_path(path: str) -> str:
+def norm_path(path: str) -> str:
     """Fold a path for comparison: NFC + casefold.
 
     The indexer stores NFC while macFUSE/NTFS directories can surface NFD
@@ -165,6 +165,8 @@ class PlexGuardFinding:
             title. An informational flag, NOT a repair target: the id is the
             identity, and the repair API could not fix a title that already
             carries the right guid. The operator decides.
+        plex_files: The media files Plex lists for the item, a show's being its episodes': what tells
+            an episode Plex shows from one it has not scanned.
     """
 
     item_id: int
@@ -177,6 +179,7 @@ class PlexGuardFinding:
     plex_title: str | None = None
     dispatch_path: str | None = None
     title_suspect: bool = False
+    plex_files: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass
@@ -465,7 +468,7 @@ def _plex_item_for(
     wanted = str(target.dispatch_path)
     if not wanted:
         return None
-    wanted_norm = _norm_path(wanted)
+    wanted_norm = norm_path(wanted)
 
     section = client.section_for(target.dispatch_path)
     if section is None:
@@ -474,7 +477,7 @@ def _plex_item_for(
         items = client.section_show_items(section) if target.kind == "show" else client.section_items(section)
         for item in items:
             for path in [*item.files, *item.locations]:
-                path_index.setdefault(_norm_path(path), item)
+                path_index.setdefault(norm_path(path), item)
         if not items:
             # An empty listing is the fail-soft shape of every failure
             # (unreachable, 401, unparseable): remember it so the same
@@ -554,6 +557,7 @@ def _check_target(
         base.state = STATE_NOT_FOUND
         return base
     base.rating_key = item.rating_key
+    base.plex_files = tuple(item.files)
 
     # The path index entry may come from a LISTING (movies), which carries the
     # rating_key but never the provider guids — the item endpoint is the only

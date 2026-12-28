@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import typer
 
 from personalscraper import cli_helpers
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
+from personalscraper.cli_helpers.output import for_interface, print_payload
 from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, would_delete
 from personalscraper.core.unread import Unread
 from personalscraper.i18n import Language, t
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.insights.reporter import LibraryReport
 
 log = get_logger("cli")
 
@@ -70,7 +74,8 @@ def library_analyze(
     console = state["console"]
     config = ctx.obj.config
 
-    console.print("[bold]" + t("cli_library.analyze.analyzing") + "[/bold]")
+    if not for_interface():
+        console.print("[bold]" + t("cli_library.analyze.analyzing") + "[/bold]")
     db_path = config.indexer.db_path
     migrations_dir = Path(_migrations_pkg.__file__).parent
     conn: sqlite3.Connection = open_db(db_path, event_bus=bundle.event_bus)
@@ -95,6 +100,18 @@ def library_analyze(
             profile = media_file.audio_profile or t("units.unknown")
             audio_counts[profile] = audio_counts.get(profile, 0) + 1
 
+    if for_interface():
+        print_payload(
+            {
+                "analysed_items": result.item_count,
+                "analysed_files": result.file_count,
+                "never_enriched": result.item_count == 0,
+                "codecs": _by_count("codec", codec_counts),
+                "audio_profiles": _by_count("audio", audio_counts),
+            }
+        )
+        return
+
     console.print(
         "[green]"
         + t("cli_library.analyze.analysis_complete_label")
@@ -114,6 +131,24 @@ def library_analyze(
     if audio_counts:
         audio = ", ".join(f"{p}={n}" for p, n in sorted(audio_counts.items(), key=lambda kv: -kv[1]))
         console.print(t("cli_library.analyze.audio_profiles_line", profiles=audio))
+
+
+def _bytes(size_gb: float) -> int:
+    """A size the insights count in gigabytes of 1024s, as the bytes the interface writes a unit for."""
+    return round(size_gb * 1024**3)
+
+
+def _by_count(name: str, counts: dict[str, int]) -> list[dict[str, Any]]:
+    """The files of each value, the most common first.
+
+    Args:
+        name: The key each value is carried under.
+        counts: Files by value.
+
+    Returns:
+        One entry per value.
+    """
+    return [{name: value, "files": files} for value, files in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
 @app.command(help=t("cli_library.analyze.recommend_help"))
@@ -175,7 +210,8 @@ def library_recommend(
         )
         raise typer.Exit(1)
 
-    console.print("[bold]" + t("cli_library.analyze.analyzing") + "[/bold]")
+    if not for_interface():
+        console.print("[bold]" + t("cli_library.analyze.analyzing") + "[/bold]")
     db_path = config.indexer.db_path
     migrations_dir = Path(_migrations_pkg.__file__).parent
     conn: sqlite3.Connection = open_db(db_path, event_bus=bundle.event_bus)
@@ -189,7 +225,7 @@ def library_recommend(
     finally:
         conn.close()
 
-    if analysis.item_count == 0:
+    if analysis.item_count == 0 and not for_interface():
         # Same no-enrich guidance as ``library-analyze``: recommendations are
         # derived from enriched media streams, so an empty analysis means
         # ``library-index --mode enrich`` has not populated ``media_stream``.
@@ -248,6 +284,25 @@ def library_recommend(
                     ]
                 )
         console.print("[green]" + t("cli_library.analyze.csv_exported_label") + "[/green] " + str(csv_path))
+
+    if for_interface():
+        # THE ITEMS THEMSELVES, never the name of the file they were written to on the server.
+        print_payload(
+            {
+                "never_enriched": analysis.item_count == 0,
+                "estimated_savings_bytes": _bytes(result.estimated_total_savings_gb),
+                "recommendations": [
+                    {
+                        "title": one.title,
+                        "priority": one.priority,
+                        "size_bytes": _bytes(one.current.size_gb),
+                        "notes": one.reasons,
+                    }
+                    for one in result.items
+                ],
+            }
+        )
+        return
 
     console.print(
         "[green]"
@@ -410,7 +465,8 @@ def _rescrape(
         if dry_run
         else "[bold green]" + t("cli_library.analyze.mode_live") + "[/bold green]"
     )
-    console.print("[bold]" + t("cli_library.analyze.rescraping", mode=mode) + "[/bold]")
+    if not for_interface():
+        console.print("[bold]" + t("cli_library.analyze.rescraping", mode=mode) + "[/bold]")
 
     from contextlib import nullcontext  # noqa: PLC0415
 
@@ -524,7 +580,17 @@ def _rescrape(
         output_path = config.paths.data_dir / "library_rescrape.json"
         write_json(result, output_path)
         summary += f" → {output_path}"
-    console.print(summary)
+    if for_interface():
+        print_payload(
+            {
+                "dry_run": dry_run,
+                "rescraped": [{"title": one.title} for one in result.items if one.actions_taken],
+                "left_as_is": result.skipped_count,
+                "rescrape_failures": [{"title": one.title, "notes": one.errors} for one in result.items if one.errors],
+            }
+        )
+    else:
+        console.print(summary)
     from personalscraper.maintenance.rescraper import episodes_kept_lines  # noqa: PLC0415
 
     for line in [*_id_mismatch_lines(result.items), *episodes_kept_lines(result.items)]:
@@ -650,7 +716,43 @@ def library_report(
 
     # Defer ``asdict`` evaluation: rich mode never needs the dict and the
     # report may be a non-dataclass MagicMock in unit tests.
-    if state["format"] == "rich":
+    if for_interface():
+        print_payload(_report_facts(report))
+    elif state["format"] == "rich":
         console.print(format_report_text(report))
     else:
         emit(dataclasses.asdict(report))
+
+
+def _report_facts(report: LibraryReport) -> dict[str, Any]:
+    """The library report as the interface words it: figures and codes, in the order they are read.
+
+    Args:
+        report: The aggregated report.
+
+    Returns:
+        The payload. What an earlier command found is dated by that command's own run, not here.
+    """
+    return {
+        "library_items": report.total_items,
+        "library_size_bytes": _bytes(report.total_size_gb),
+        "disk_space": [
+            {
+                "disk": disk,
+                "items": count,
+                "size_bytes": _bytes(report.size_per_disk_gb.get(disk, 0)),
+                "free_bytes": None if report.disk_free_gb.get(disk) is None else _bytes(report.disk_free_gb[disk]),
+            }
+            for disk, count in sorted(report.items_per_disk.items())
+        ],
+        "categories": _by_count("category", report.items_per_category),
+        "nfo_invalid_count": report.nfo_invalid_count,
+        "poster_missing_count": report.poster_missing_count,
+        "hygiene": _by_count("hygiene", report.scan_issues),
+        "validated_ok": report.validation_valid,
+        "validated_with_problems": report.validation_issues,
+        "problems_by_check": _by_count("failed_check", report.validation_errors),
+        "warnings_by_check": _by_count("failed_check", report.validation_warnings),
+        "recommendations_known": report.recommendation_count,
+        "largest": [{"title": title, "size_bytes": _bytes(size)} for title, size in report.top_largest],
+    }

@@ -30,6 +30,7 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -644,6 +645,41 @@ def soft_delete_live_files_under(
 # ---------------------------------------------------------------------------
 # apply_soft_deletes
 # ---------------------------------------------------------------------------
+
+
+#: How many of the files not found are named; the count says them all.
+_MISSES_NAMED = 20
+
+
+def pending_misses(
+    conn: sqlite3.Connection, disk_ids: Sequence[int], n_strikes_for_softdelete: int
+) -> dict[str, object]:
+    """The files looked for and not found, which the index still holds as owned.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_ids: PKs of the ``disk`` rows asked about.
+        n_strikes_for_softdelete: How many misses in a row take a file out of the index.
+
+    Returns:
+        ``count``, and ``first``: the files closest to being taken out, each with its name and how
+        many more passes without it do that.
+    """
+    if not disk_ids:
+        return {"count": 0, "first": []}
+    where = (
+        "FROM media_file mf JOIN path p ON p.id = mf.path_id "
+        f"WHERE mf.miss_strikes > 0 AND mf.deleted_at IS NULL AND p.disk_id IN ({','.join('?' * len(disk_ids))})"  # noqa: S608
+    )
+    (count,) = conn.execute(f"SELECT COUNT(*) {where}", tuple(disk_ids)).fetchone()  # noqa: S608
+    rows = conn.execute(
+        f"SELECT mf.filename, mf.miss_strikes {where} ORDER BY mf.miss_strikes DESC, mf.filename LIMIT ?",  # noqa: S608
+        (*disk_ids, _MISSES_NAMED),
+    ).fetchall()
+    return {
+        "count": count,
+        "first": [{"title": row[0], "passes_left": max(1, n_strikes_for_softdelete - row[1])} for row in rows],
+    }
 
 
 def apply_soft_deletes(conn: sqlite3.Connection, disk_id: int, n_strikes_for_softdelete: int) -> int:

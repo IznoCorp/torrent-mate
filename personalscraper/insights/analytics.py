@@ -24,6 +24,7 @@ from typing import Any
 
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
+from personalscraper.core.video_codecs import video_codec_name
 from personalscraper.indexer.repos import item_repo
 from personalscraper.insights.models import (
     AnalysisResult,
@@ -518,7 +519,7 @@ def _file_analysis_from_index(conn: sqlite3.Connection, file_row: sqlite3.Row) -
         size_gb=size_gb,
         duration_seconds=duration_seconds,
         video=VideoInfo(
-            codec=video_row["codec"] or "",
+            codec=video_codec_name(video_row["codec"] or ""),
             width=video_row["width"] or 0,
             height=video_row["height"] or 0,
             bitrate_kbps=bitrate_kbps,

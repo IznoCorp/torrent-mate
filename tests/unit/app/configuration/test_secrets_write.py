@@ -102,10 +102,11 @@ def test_a_value_is_written_and_the_other_lines_are_kept(
 
 
 def test_an_empty_value_clears_one(secrets: ConfigurationSecrets, env_path: Path, writer: Actor) -> None:
-    """Cleared, the secret reads as not defined."""
-    secrets.update(writer, {"TMDB_API_KEY": ""})
+    """Cleared, the secret reads as not defined, and no empty ``NAME=`` line stays behind."""
+    secrets.update(writer, {"TMDB_API_KEY": "", "C411_API_KEY": ""})
 
-    assert dotenv_values(env_path)["TMDB_API_KEY"] == ""
+    assert env_path.read_text(encoding="utf-8") == "# kept as it is\nUNRELATED=1\n"
+    assert "TMDB_API_KEY" not in dotenv_values(env_path)
     assert [state.defined for state in secrets.read(writer) if state.key == "TMDB_API_KEY"] == [False]
 
 

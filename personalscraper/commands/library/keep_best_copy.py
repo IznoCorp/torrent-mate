@@ -25,9 +25,9 @@ import typer
 
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
-from personalscraper.cli_helpers.output import emit
-from personalscraper.commands.library._trial import would_delete
-from personalscraper.i18n import t, t_code
+from personalscraper.cli_helpers.output import emit, for_interface, print_payload
+from personalscraper.commands.library._trial import echo_trial, would_delete
+from personalscraper.i18n import format_decimal, t, t_code
 
 if TYPE_CHECKING:
     from personalscraper.app.library.copies import FileFacts, GroupReport
@@ -82,7 +82,46 @@ def library_keep_best_copy(
         "kept_whole": sum(1 for group in groups if group.reason is not None),
         "groups": [_group(group) for group in groups],
     }
-    emit(payload, rich_renderer=lambda: _print(groups, apply=apply, count=payload[counted]))
+
+    def _render() -> None:
+        """Print the groups: as facts the interface words, or as a terminal's lines."""
+        if not for_interface():
+            _print(groups, apply=apply, count=payload[counted])
+            return
+        print_payload(
+            {
+                "apply": apply,
+                "copies_deleted" if apply else "copies_to_delete": payload[counted],
+                "copies_not_deleted": payload["failed"],
+                "kept_whole": payload["kept_whole"],
+                "copy_groups": [{"title": group.title, "notes": _group_lines(group)} for group in groups],
+            }
+        )
+        if not groups:
+            echo_trial([], [])
+
+    emit(payload, rich_renderer=_render)
+
+
+def _group_lines(group: GroupReport) -> list[str]:
+    """What becomes of each copy of one medium, and why, one sentence each."""
+    lines: list[str] = []
+    for copy in group.copies:
+        size = format_decimal(sum(one.size_bytes or 0 for one in copy.files) / 1024**3)
+        seen = sorted({" ".join(filter(None, (one.resolution, one.codec))) for one in copy.files} - {""})
+        facts = ", ".join([*seen, f"{size} {t('units.gb')}"])
+        label = t_code("cli_library.keep_best_copy.verdict", copy.verdict)
+        lines.append(t("cli_library.keep_best_copy.copy_told", verdict=label, folder=copy.folder, facts=facts))
+    lines.extend(would_delete(parent) for parent in group.emptied)
+    if group.reason is None:
+        lines.append(t("cli_library.keep_best_copy.why_deleted"))
+    else:
+        reason = t_code("cli_library.keep_best_copy.reason", group.reason)
+        lines.append(t("cli_library.keep_best_copy.kept_whole", reason=reason))
+    if group.plex is not None:
+        outcome = t_code("cli_maintenance.keep_best_copy.plex_outcome", group.plex)
+        lines.append(t("cli_library.keep_best_copy.plex", outcome=outcome))
+    return lines
 
 
 def _group(group: GroupReport) -> dict[str, Any]:

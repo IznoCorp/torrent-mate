@@ -8,7 +8,7 @@
 // THE OUTPUT IS TEXT. The server stores it with no escape and no object repr; this block prints what the command
 // wrote, and says so when it wrote nothing. The program's own log is parted from it by `command-output.tsx`.
 // A COMMAND'S OWN SENTENCES (« 12 fichiers sans NFO ») are printed as they are; a result it returned as data is worded
-// by `command-result.ts`.
+// by `lib/command-result.ts`.
 import { useEffect, type ReactElement } from "react";
 import i18next from "i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

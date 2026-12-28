@@ -25,7 +25,7 @@ from personalscraper.app.errors import AppForbidden
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
-from personalscraper.conf.models.api_config import MetadataPriorities
+from personalscraper.conf.models.api_config import DEFAULT_ALERT_THRESHOLD, MetadataPriorities
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.preferences import RESOLUTIONS, VIDEO_CODECS
 from personalscraper.conf.models.schedules import JobId
@@ -501,6 +501,23 @@ def test_a_schedule_says_what_applies_when_it_is_emptied(config_dir: Path, actor
     assert setting.raw == "5 4 * * *"
     assert setting.fallback == JOBS[JobId.HEALTH_CHECK].default(Environment.DEV).cron
     assert found["schedules.enabled"][1].fallback is None
+
+
+def test_a_number_that_may_be_emptied_says_its_default(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """An alert threshold emptied is switched off, not put back: the number that puts it back is served beside it."""
+    (config_dir / "tracker.json5").write_text(
+        "{ tracker: { providers: { c411: { enabled: true, economy: "
+        "{ target_ratio: 2, min_seed_time: '72h', alert_threshold: null } } } } }",
+        encoding="utf-8",
+    )
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    economy = "tracker.providers.c411.economy."
+    threshold = found[f"{economy}alert_threshold"][1]
+    assert (threshold.raw, threshold.written, threshold.default_number) == (None, True, DEFAULT_ALERT_THRESHOLD)
+    assert found[f"{economy}account_min_ratio"][1].default_number is None
+    assert found[f"{economy}min_ratio"][1].default_number is None
 
 
 _TRACKER_NO_ECONOMY = """{

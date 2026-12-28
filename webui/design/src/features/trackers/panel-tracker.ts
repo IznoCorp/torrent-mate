@@ -15,7 +15,7 @@ import { icons, panel } from "../../lib/shell-doors";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { registerProducer, type Action, type FactLine, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { written } from "../../lib/byte-size";
-import { settingInWords } from "../../lib/setting-words";
+import { settingInWords, withoutValue } from "../../lib/setting-words";
 import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
@@ -154,10 +154,11 @@ export function policyActions(tracker: string, settings: Setting[]): Action[] {
     const key = `tracker.providers.${tracker}.economy.${field}`;
     // BY ITS KEY, IN WHICHEVER FILE THE CATALOGUE SERVES IT: the local override holds it on some environments.
     const setting = settings.find((candidate) => candidate.key === key);
+    const emptied = setting?.raw === null ? withoutValue(key) : undefined;
     return setting === undefined
       ? []
       : [{
-          text: say("panel.policyRow", { label: i18next.t(label), value: settingInWords(setting.type, setting.raw, setting.precision) }),
+          text: say("panel.policyRow", { label: i18next.t(label), value: emptied ?? settingInWords(setting.type, setting.raw, setting.precision) }),
           target: { setting: `${setting.file}:${key}` },
         }];
   });
