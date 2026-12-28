@@ -75,8 +75,8 @@ async function quarantine(mediaId: string, { label: title, videos }: StagedFolde
 /**
  * Opens the confirmation that lists what moves; nothing is sent before it is confirmed.
  *
- * A CARD NO STAGED FOLDER BACKS, or a folder whose read failed, has nothing that can be listed: it says so, and
- * nothing is offered.
+ * A CARD NO STAGED FOLDER BACKS, or a folder whose read failed, has nothing that can be listed: each says its own
+ * cause, and nothing is offered.
  *
  * SENT ONCE: while the server has not answered, the act tapped again asks nothing and says it is under way.
  *
@@ -91,8 +91,9 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
   if (actIsTaken(act)) {
     return void toast?.show({ message: i18next.t("message.underWay", { act: say("confirm") }), standing: true });
   }
-  const answer = mediaId === null ? null : await readStagedFolder(mediaId);
-  if (mediaId === null || answer === null || "failed" in answer) return void toast?.show({ message: say("failed") });
+  if (mediaId === null) return void toast?.show({ message: say("noFolder") });
+  const answer = await readStagedFolder(mediaId);
+  if ("failed" in answer) return void toast?.show({ message: say("failed") });
   if ("refusal" in answer) {
     return void toast?.show({ message: refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
   }
@@ -122,5 +123,5 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
 }
 
 // THE CARD'S OWN MEDIUM rides on the tapped act (`data-staged-medium`); an act drawn from no card
-// names none, and the act says it failed rather than guess a folder.
+// names none, and the act says there is no folder rather than guess one.
 registerVerb("journey-abandon", (title, element) => void openAbandonConfirm(title, stagedMediumOf(element) ?? null, element));
