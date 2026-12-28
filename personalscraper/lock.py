@@ -47,7 +47,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from personalscraper.core.path_forms import path_key
+from personalscraper.core.path_forms import fold_text, path_key
 from personalscraper.core.sqlite import SqliteLockError, db_lock
 from personalscraper.logger import get_logger
 
@@ -437,7 +437,11 @@ def any_tunnel_active(tunnel_locks_dir: Path) -> bool:
 
 
 def _item_lock_path(staging_path: Path, locks_dir: Path) -> Path:
-    """The lock file of one staging item: ``<sha1(str(staging_path))>.lock`` in *locks_dir*.
+    """The lock file of one staging item: ``<sha1(its path)>.lock`` in *locks_dir*.
+
+    The path is read in the guards' one spelling (:func:`~personalscraper.core.path_forms.fold_text`): macOS spells
+    an accented folder in either Unicode form, and names it in any letter case, so a key made of the bytes gave one
+    folder two locks. It is not made absolute: a tunnel's own key is no path.
 
     Args:
         staging_path: The staging directory of the item.
@@ -446,7 +450,7 @@ def _item_lock_path(staging_path: Path, locks_dir: Path) -> Path:
     Returns:
         The item's lock file path (it need not exist).
     """
-    digest = hashlib.sha1(str(staging_path).encode()).hexdigest()  # non-cryptographic key derivation
+    digest = hashlib.sha1(fold_text(str(staging_path)).encode()).hexdigest()  # non-cryptographic key derivation
     return locks_dir / f"{digest}.lock"
 
 
@@ -455,7 +459,7 @@ def _acquire_item_lock(
 ) -> Path | None:
     """Register a per-staging-item lock in *locks_dir*, fail-closed against the writer.
 
-    Claim-first-then-verify: the item lock ``<sha1(str(staging_path))>.lock`` is acquired
+    Claim-first-then-verify: the item lock ``<sha1(staging_path)>.lock`` is acquired
     FIRST, then *writer_running* is asked; a live writer makes the just-acquired item lock
     released before returning. The writer is the store's (a pipeline-lane request the supervisor
     admitted, a hand command holding the lease): this module stays engine-level and is told how to ask, never where.
@@ -506,7 +510,7 @@ def acquire_scrape_resolve_lock(
     the writer's claim fail-closed — if a writer races us, at most one side passes
     its post-claim check; if both race, both back off (safe).
 
-    The item lock name is ``<sha1(str(staging_path))>.lock`` so two resolves on
+    The item lock name is ``<sha1(staging_path)>.lock`` so two resolves on
     DISTINCT staging paths take distinct locks (parallel), while a second resolve
     on the SAME path collides on the identical name and is refused (idempotent
     guard).
@@ -575,7 +579,7 @@ def acquire_tunnel_lock(staging_path: Path, writer_running: Callable[[], bool], 
     """Register a tunnel's per-staging-item lock, fail-closed against the writer.
 
     The scrape-resolve family (:func:`acquire_scrape_resolve_lock`): the lock is
-    ``<sha1(str(staging_path))>.lock`` in *tunnel_locks_dir*, claimed first and then
+    ``<sha1(staging_path)>.lock`` in *tunnel_locks_dir*, claimed first and then
     checked against the writer. Tunnels on distinct items run in parallel; a
     second tunnel on the same item is refused; a lock left by a dead worker is
     reclaimed. A pipeline-lane worker backs off while any tunnel lock is live.
@@ -627,6 +631,19 @@ def release_tunnel_locks_of(pid: int, tunnel_locks_dir: Path) -> int:
             release_lock(item_lock)
             released += 1
     return released
+
+
+def tunnel_lock_file(staging_path: Path, tunnel_locks_dir: Path) -> Path:
+    """The file a tunnel's lock of one staging item is kept in: two spellings of one folder have the same.
+
+    Args:
+        staging_path: The key the lock is taken under (a medium folder, or a tunnel's own key).
+        tunnel_locks_dir: The directory holding the tunnel locks (``<data_dir>/locks/tunnel/``).
+
+    Returns:
+        Its path, which :func:`acquire_tunnel_lock` answers.
+    """
+    return _item_lock_path(staging_path, tunnel_locks_dir)
 
 
 def is_tunnel_lock_held(staging_path: Path, tunnel_locks_dir: Path) -> bool:

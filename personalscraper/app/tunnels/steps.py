@@ -103,6 +103,7 @@ from personalscraper.lock import (
     clear_tunnel_wait,
     record_tunnel_wait,
     release_tunnel_lock,
+    tunnel_lock_file,
     tunnel_locks_dir_for,
 )
 from personalscraper.logger import get_logger
@@ -191,10 +192,10 @@ class RungWaiting(Exception):
 
 
 class PlacementChanged(Exception):
-    """A placed rung refused to move the medium: its real destination is not the folder it holds.
+    """A rung refused to move the medium: its real destination is not the folder it holds.
 
     Attributes:
-        folder: The media folder the real move would have filed the medium into.
+        folder: The media folder the real move would have put the medium into.
     """
 
     def __init__(self, folder: Path) -> None:
@@ -203,7 +204,7 @@ class PlacementChanged(Exception):
         Args:
             folder: It.
         """
-        super().__init__(f"the sort would file into {folder}, not the folder held")
+        super().__init__(f"the medium would go into {folder}, not the folder held")
         self.folder = folder
 
 
@@ -499,9 +500,11 @@ def _hold_medium(medium: Path, held: dict[Path, Path], ctx: TunnelRunContext) ->
     Returns:
         ``True`` when the lock is held; ``False`` when another tunnel holds it, or a writer runs.
     """
-    if medium in held:
+    # By its lock, never by its path: the rename that only respells a folder leaves it under the lock held.
+    locks_dir = tunnel_locks_dir_for(ctx.data_dir)
+    if tunnel_lock_file(medium, locks_dir) in held.values():
         return True
-    lock = acquire_tunnel_lock(medium, ctx.writer_running, tunnel_locks_dir_for(ctx.data_dir))
+    lock = acquire_tunnel_lock(medium, ctx.writer_running, locks_dir)
     if lock is None:
         return False
     held[medium] = lock

@@ -36,12 +36,15 @@ from personalscraper.lock import (
     any_tunnel_active,
     dispatch_disk_lock,
     is_dispatch_disk_lock_held,
+    is_tunnel_lock_held,
     library_folder_lock,
     library_folders_lock,
+    record_tunnel_wait,
     release_tunnel_lock,
     release_tunnel_locks_of,
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
+    tunnel_waits_on_held,
 )
 from tests.conftest import LoggedEvents
 
@@ -67,6 +70,21 @@ def test_tunnel_locks_dir_for_computes_path(tmp_path: Path) -> None:
     assert result == tmp_path / "locks" / "tunnel"
     assert result.parent == scrape_locks_dir_for(tmp_path).parent
     assert not result.exists()
+
+
+@pytest.mark.parametrize("respelled", ["NFD", "case"])
+def test_two_spellings_of_one_folder_have_one_tunnel_lock(tmp_path: Path, respelled: str) -> None:
+    """MacOS spells an accented folder in either Unicode form: held in one, it was locked again in the other."""
+    tunnel_dir = tunnel_locks_dir_for(tmp_path)
+    folder = tmp_path / unicodedata.normalize("NFC", "Am\u00e9lie (2001)")
+    name = unicodedata.normalize("NFD", folder.name) if respelled == "NFD" else folder.name.upper()
+
+    assert acquire_tunnel_lock(folder.with_name(name), lambda: False, tunnel_dir) is not None
+
+    assert acquire_tunnel_lock(folder, lambda: False, tunnel_dir) is None
+    assert is_tunnel_lock_held(folder, tunnel_dir)
+    record_tunnel_wait("tunnel-1", folder, tunnel_dir)
+    assert tunnel_waits_on_held("tunnel-1", tunnel_dir)
 
 
 def test_a_stale_tunnel_lock_is_reclaimed(tmp_path: Path) -> None:
