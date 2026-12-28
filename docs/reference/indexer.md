@@ -197,6 +197,13 @@ site exists in production code:
    `media_item` **and** `AND deleted_at IS NULL` guards in every dispatch query,
    for no benefit on a cache rebuilt on demand from the filesystem.
 
+### The dispatch's own folders
+
+A copy that runs keeps `.tmp_copy_*`, `.tmp_dispatch_*` and `.tmp_replace_*` at a disk's root, and `.merge_backup` in a
+show's folder. No walk enters them, in any mode (`scanner/_exclusions.py`, names from `core/dispatch_marks.py`). The rows
+a scan wrote for them before that rule leave at the start of the next full, incremental or quick scan, without the wait of
+the N strikes (`drift.retire_dispatch_marks`): only rows under such a name go, and no file is touched.
+
 ### Repair queue
 
 Any rename ambiguity, or manual `library verify` finding is

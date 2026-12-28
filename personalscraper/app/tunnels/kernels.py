@@ -28,7 +28,7 @@ a port.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
@@ -909,6 +909,7 @@ class EngineKernels:
                 f"verify {result.status}: {checks}",
                 code=RunErrorCode.VERIFY_BLOCKED,
                 params={"status": result.status, "checks": checks},
+                step_reason=_verify_reason(folder, result.error_codes),
             )
         self._follow(folder, result.media_path)
         return result.media_path
@@ -1004,6 +1005,7 @@ class EngineKernels:
                 f"verify {verified.status} at dispatch: {checks}",
                 code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
                 params={"status": verified.status, "checks": checks},
+                step_reason=_verify_reason(verified.media_path, verified.error_codes),
             )
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(
@@ -1360,6 +1362,19 @@ def _no_response_names() -> frozenset[str]:
         names.add(root.__name__)
         roots.extend(root.__subclasses__())
     return frozenset(names)
+
+
+def _verify_reason(folder: Path, checks: Iterable[str]) -> StepReason:
+    """Name what a verification refused a medium for, as the pipeline's own step does.
+
+    Args:
+        folder: The medium's folder.
+        checks: The names of the checks it fails.
+
+    Returns:
+        The reason its card and its journey say.
+    """
+    return StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": folder.name, "checks": list(dict.fromkeys(checks))})
 
 
 def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> StepReason | None:

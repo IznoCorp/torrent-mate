@@ -4,7 +4,7 @@
 // refused half-way keeps what was asked, a refusal is put back when the server says no, and nothing is asked for before
 // the question « Tout demander » opens was answered.
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Sent = { method: string; address: string; body: unknown };
 type Action = { text: string; run?: () => unknown; dismiss?: boolean };
@@ -42,7 +42,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
 
 const { default: i18next } = await import("../../i18n");
 await import("./rule-acts");
-const { changeRule, requestAll } = await import("./rule-acts");
+const { changeRule, creationFailure, requestAll, settleDeletion } = await import("./rule-acts");
 const { ruleMatchesQuery, rulePreviewQuery } = await import("./queries");
 const { isSaving, requestingOf } = await import("./requesting");
 const { followRulesQuery } = await import("../../lib/follow-rules");
@@ -68,6 +68,8 @@ const LOST: [string, unknown][] = [
 ];
 /** A refusal the server did answer: nothing was written. */
 const REFUSED = { status: 409, code: "rule.not_found" };
+/** What the server answers of a rule that is no more. */
+const GONE = { status: 404, title: "Not found", detail: "no such rule", code: "rule.not_found" };
 const asked = (sent: Sent) => (sent.body as { matchIds: string[] }).matchIds;
 
 beforeEach(async () => {
@@ -182,8 +184,18 @@ describe("one proposal", () => {
     expect(net.sent.map((one) => [one.method, one.address])).toEqual([["POST", address], ["DELETE", address]]);
   });
 
+  it.each(LOST.flatMap(([how, lost]) => [["rule-refuse", "refuseUnknown", how, lost], ["rule-propose-again", "proposeUnknown", how, lost]] as const))(
+    "%s: « %s » is said on %s, and the title is read again", async (verb, words, _how, lost) => {
+      net.answer = () => { throw lost; };
+      await tap(verb, `7|${id(3)}`);
+      expect(net.toasts[0].message).toBe(i18next.t(`verbs.rules.${words}`, { title: "Film 3" }));
+      expect(net.toasts[0].message).toContain("Film 3");
+      expect(net.toasts[0].undo).toBeUndefined();
+      expect(held()).toBeUndefined();
+    });
+
   it("is proposed again when its refusal is not taken", async () => {
-    net.answer = () => { throw new Error("down"); };
+    net.answer = () => { throw REFUSED; };
     await tap("rule-refuse", `7|${id(3)}`);
     expect(stateOf(3)).toBe("proposed");
     expect(net.toasts[0].undo).toBeUndefined();
@@ -233,6 +245,70 @@ describe("the rule itself", () => {
     expect(held().rule.autoPerWeek).toBe(2);
   });
 
+  it.each(LOST)("%s to its deletion: it is not said to stand, its screen stays, and it is read again", async (_how, lost) => {
+    const stated = rulePreviewQuery({ criterion: "studio", value: "1", kinds: "both", sinceYear: null });
+    net.client!.setQueryData(stated.queryKey, { existingRuleId: 7 } as never);
+    net.answer = () => { throw lost; };
+    tap("rule-delete", "7");
+    await net.asked!.actions[0].run!();
+    expect(net.toasts[0].message).toBe(i18next.t("verbs.rules.deleteUnknown", { label: "A24" }));
+    expect(net.toasts[0].message).toContain("A24");
+    expect(net.back).toBe(0);
+    expect([held(), net.client!.getQueryData(followRulesQuery.queryKey), net.client!.getQueryData(stated.queryKey)])
+      .toEqual([undefined, undefined, undefined]);
+  });
+
+  describe("its deletion left without an answer, then found done", () => {
+    const deleted = () => i18next.t("verbs.rules.deleted", { label: "A24" });
+    /** Deletes the rule from its own screen, over a server that answers its next read as told. */
+    const deleting = async (read: () => Promise<Response>) => {
+      vi.stubGlobal("location", { pathname: "/acquisition/rules/7" });
+      vi.stubGlobal("fetch", read);
+      tap("rule-delete", "7");
+      await net.asked!.actions[0].run!();
+    };
+    const down = async () => { throw new TypeError("Failed to fetch"); };
+    afterEach(() => { vi.unstubAllGlobals(); settleDeletion(7, GONE); });
+
+    it.each(LOST)("%s, and the read finds it gone: it is said deleted, and its screen closes", async (_how, lost) => {
+      net.answer = () => { throw lost; };
+      await deleting(async () => new Response(JSON.stringify(GONE), { status: 404 }));
+      expect(net.toasts.at(-1)!.message).toBe(deleted());
+      expect(net.back).toBe(1);
+    });
+
+    it("is said deleted by a later read, once", async () => {
+      net.answer = () => { throw new TypeError("Failed to fetch"); };
+      await deleting(down);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([0, i18next.t("verbs.rules.deleteUnknown", { label: "A24" })]);
+      expect(settleDeletion(7, { status: 502 })).toBe(false);
+      expect(settleDeletion(7, GONE)).toBe(true);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([1, deleted()]);
+      expect(settleDeletion(7, GONE)).toBe(false);
+    });
+
+    it("is said deleted when deleted again: the first one had gone through", async () => {
+      net.answer = () => { throw new TypeError("Failed to fetch"); };
+      await deleting(down);
+      net.answer = () => { throw GONE; };
+      await deleting(down);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([1, deleted()]);
+    });
+
+    it("without a lost answer, a rule not found keeps the refusal's own sentence", async () => {
+      net.answer = () => { throw GONE; };
+      await deleting(down);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([0, i18next.t("refusals.rule.not_found")]);
+    });
+  });
+
+  it("stands, and is drawn, when its deletion was refused", async () => {
+    net.answer = () => { throw REFUSED; };
+    tap("rule-delete", "7");
+    await net.asked!.actions[0].run!();
+    expect(held().rule.id).toBe(7);
+  });
+
   it("deleted, no longer keeps the form from stating it again: its previews are read anew", async () => {
     const stated = rulePreviewQuery({ criterion: "studio", value: "1", kinds: "both", sinceYear: null });
     net.client!.setQueryData(stated.queryKey, { existingRuleId: 7 } as never);
@@ -253,5 +329,23 @@ describe("the rule itself", () => {
     vi.unstubAllGlobals();
     expect(net.sent).toEqual([{ method: "DELETE", address: "/api/v1/acquisition/rules/7", body: undefined }]);
     expect(net.back).toBe(1);
+  });
+});
+
+describe("a creation that failed", () => {
+  const stated = rulePreviewQuery({ criterion: "studio", value: "1", kinds: "both", sinceYear: null });
+  beforeEach(() => { net.client!.setQueryData(stated.queryKey, { existingRuleId: null } as never); });
+
+  it.each(LOST)("%s: the rule may stand, and whether the account has it is read again", async (_how, lost) => {
+    expect(await creationFailure(lost)).toEqual({ words: i18next.t("verbs.rules.createUnknown"), known: false });
+    expect(i18next.exists("verbs.rules.createUnknown")).toBe(true);
+    expect(net.client!.getQueryData(stated.queryKey)).toBeUndefined();
+    expect(net.client!.getQueryData(followRulesQuery.queryKey)).toBeUndefined();
+  });
+
+  it("refused, says why, and what was read stays", async () => {
+    const { words, known } = await creationFailure({ status: 409, code: "rule.too_many", params: { count: 30 } });
+    expect([known, words.includes("30")]).toEqual([true, true]);
+    expect(net.client!.getQueryData(stated.queryKey)).toEqual({ existingRuleId: null });
   });
 });

@@ -30,7 +30,6 @@ __all__ = [
     "MetadataConfig",
     "MetadataEpisodeScrapingPolicy",
     "MetadataPriorities",
-    "MetadataProviderConfig",
     "MetadataSeasonPackPolicy",
     "NotifyConfig",
     "NotifyProviderConfig",
@@ -53,16 +52,6 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # Metadata config (DESIGN S8.2)
 # ---------------------------------------------------------------------------
-
-
-class MetadataProviderConfig(_StrictModel):
-    """Per-provider toggle in metadata.json5.
-
-    Attributes:
-        enabled: Whether this provider is active.
-    """
-
-    enabled: bool = True
 
 
 class MetadataPriorities(_StrictModel):
@@ -160,15 +149,14 @@ class MetadataConfig(_StrictModel):
     """Top-level metadata.json5 model.
 
     Attributes:
-        providers: Per-provider enable/disable toggles.
         priorities: Per-use-case priority ordering.
         episode_scraping_policy: Provider-lock and rename-on-unmatched contract.
         season_pack_policy: Whole-season single-file (Integrale) handling.
     """
 
-    retired_keys: ClassVar[frozenset[str]] = frozenset({"defaults"})
+    #: ``providers``: a provider runs because ``providers.json5`` lists it and its key is provisioned.
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"providers", "defaults"})
 
-    providers: dict[str, MetadataProviderConfig] = Field(default_factory=dict)
     priorities: MetadataPriorities = Field(default_factory=MetadataPriorities)
     episode_scraping_policy: MetadataEpisodeScrapingPolicy = Field(default_factory=MetadataEpisodeScrapingPolicy)
     season_pack_policy: MetadataSeasonPackPolicy = Field(default_factory=MetadataSeasonPackPolicy)

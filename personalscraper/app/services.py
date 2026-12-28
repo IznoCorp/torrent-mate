@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.service import DownloadService, TrackerService
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
+    from personalscraper.app.tunnels.quarantine import Quarantine
     from personalscraper.app.tunnels.read_model import CardReads
     from personalscraper.app.tunnels.service import TunnelService
     from personalscraper.app.tunnels.staging import StagedMedia
@@ -116,6 +117,7 @@ class TunnelServices:
     Attributes:
         tunnels: Start, resume, requeue, rescrape and abandon a tunnel.
         staged: The staged medium's verbs.
+        quarantine: What the staging's quarantine holds, and its deletion.
         cards: Builds the card reads for one call (the owner is named, and the stores read, then).
         levers: The pipeline's state and its global levers over every lane: pause, resume, kill and the
             automatic trigger.
@@ -126,6 +128,7 @@ class TunnelServices:
 
     tunnels: TunnelService
     staged: StagedMedia
+    quarantine: Quarantine
     cards: Callable[[], CardReads]
     levers: PipelineLevers
     decisions: DecisionService

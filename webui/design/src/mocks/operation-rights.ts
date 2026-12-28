@@ -165,6 +165,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
 
   runDetection: "pipeline.control",
   deleteStagedMedia: "pipeline.control",
+  deleteQuarantined: "pipeline.control",
   continueStagedMedia: "pipeline.control",
   discardStagedMedia: "pipeline.control",
   reclassifyStagedMedia: "pipeline.control",
@@ -196,6 +197,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readDisks: "system.view",
   readIndexHealth: "system.view",
   readMaintenanceActions: "system.view",
+  readQuarantine: "system.view",
   readDeletionJournal: "system.view",
   readLocks: "system.view",
 

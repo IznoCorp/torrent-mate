@@ -359,6 +359,7 @@ def build_acquire_context(
             orchestrator=orchestrator,
             event_bus=event_bus,
             config=config,
+            ownership=ownership,
         )
         grab = GrabCore(service=service, orchestrator=orchestrator)
 
@@ -471,6 +472,7 @@ def build_search_service(
         orchestrator=orchestrator,
         event_bus=event_bus,
         config=config,
+        ownership=acquire.ownership,
     )
 
 

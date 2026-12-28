@@ -72,7 +72,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
@@ -90,13 +91,14 @@ from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries, WantedItem
-    from personalscraper.acquire.orchestrator import GrabOrchestrator
+    from personalscraper.acquire.orchestrator import GrabOrchestrator, UnreadCause
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.service")
 
@@ -168,6 +170,7 @@ class SearchRunSummary:
         unverified: Items whose search did NOT conclude (outage / open circuit /
             dead swarm) → stay ``'pending'`` with ``found=NULL``. Never counted
             as waiting: we do not know that there is nothing.
+        unverified_causes: How many of those each cause stopped (``UnreadCause``); a cause that stopped none is absent.
         abandoned: Season rows past the cadence cutoff that fell back to their
             episodes (no request is abandoned otherwise, operator 2026-12-12).
         absorbed: Episode items absorbed into the open season wanted covering
@@ -180,6 +183,7 @@ class SearchRunSummary:
     available: int = 0
     waiting: int = 0
     unverified: int = 0
+    unverified_causes: Mapping[UnreadCause, int] = field(default_factory=dict)
     abandoned: int = 0
     skipped: int = 0
     absorbed: int = 0
@@ -272,6 +276,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         orchestrator: GrabOrchestrator,
         event_bus: EventBus,
         config: Config,
+        ownership: OwnershipChecker | None = None,
     ) -> None:
         """Initialise the service with injected narrow deps (NOT AppContext).
 
@@ -283,14 +288,18 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             config: Typed JSON5 configuration; the service reads
                 ``config.acquire.cadence`` to build the global cadence policy
                 (DESIGN §7) — the per-run cadence-gating + cutoff floor.
+            ownership: What the library holds, so a season split into its episodes leaves out the held ones;
+                ``None`` splits it into every aired one.
         """
         self._store = store
         self._orchestrator = orchestrator
         self._event_bus = event_bus
         self._config = config
+        self._ownership = ownership
         # F3 run-linkage: the grab-stage run_uid, set per-run at run() entry from the
         # command's CliRunRecorder (grab's ContextVar is a misaligned fresh uuid).
         self._grab_run_uid: str | None = None
+        self._unread_causes: Counter[UnreadCause] = Counter()  # per-search-pass (run_search)
         self._auth_signalled = False  # per-search-pass TrackerAuthFailed latch (run_search)
 
     def run(
@@ -668,6 +677,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         skipped = pass_queue.paused + unreleased
         # One search-time TrackerAuthFailed per pass, however many rows it refuses.
         self._auth_signalled = False
+        self._unread_causes = Counter()
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
@@ -715,6 +725,13 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 unverified += 1
             elif outcome_tag == "abandoned":
                 abandoned += 1
+                # Read by ``_each`` as the list grows: what the split queued is searched in this very pass. Left
+                # to the next one, a person's « Chercher » split the season and asked no tracker anything.
+                try:
+                    queue.extend(self._split_rows(item, queue, limit=limit))
+                except sqlite3.OperationalError as exc:
+                    # The split is written: its episodes wait for the next pass, and this one goes on.
+                    log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(exc))
             elif outcome_tag == "absorbed":
                 absorbed += 1
             else:  # "skipped"
@@ -736,7 +753,28 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             abandoned=abandoned,
             skipped=skipped,
             absorbed=absorbed,
+            unverified_causes=dict(self._unread_causes),
         )
+
+    def _split_rows(self, season: WantedItem, queue: list[WantedItem], *, limit: int | None) -> list[WantedItem]:
+        """The episode rows a season just split into, that the pass does not hold yet.
+
+        Args:
+            season: The season row, closed by its split.
+            queue: The pass's rows, the ones done with included.
+            limit: The most items the pass attempts; the split season gives its own place back.
+
+        Returns:
+            The pending episode rows of that season, in the order of their numbers.
+        """
+        held = {row.id for row in queue}
+        rows = [
+            row
+            for row in self._store.wanted.list_for_followed(season.followed_id, kind="episode")
+            if row.season == season.season and row.status == "pending" and row.id not in held
+        ]
+        rows.sort(key=lambda row: row.episode or 0)
+        return rows if limit is None else rows[: max(0, limit + 1 - len(queue))]
 
     def _without_unreleased_films(
         self, head: list[WantedItem], today: date, *, lead_days: int

@@ -72,6 +72,7 @@ class QueuedActModel(ContractModel):
         tracker: On ``seed_rules_unwritten``, the tracker.
         folders_deleted: On ``kept``, how many of its folders went all the same.
         folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.
+        plex_follows: Whether folders went that Plex is told of apart, after the act ended.
         ref: The library medium it acts on; ``None`` for any other act.
         media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.
         journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.
@@ -94,6 +95,7 @@ class QueuedActModel(ContractModel):
     tracker: str | None
     folders_deleted: int
     folders_partly_deleted: int
+    plex_follows: bool
     ref: MediaRefModel | None
     media_id: str | None
     journey_id: str | None
@@ -113,7 +115,8 @@ class QueuedActModel(ContractModel):
         """
         request, act = view.request, view.act
         said = act.confirmed
-        settled = request.state is RequestState.SETTLED
+        # ITS END SAID, it is over: its request runs on only to tell Plex.
+        settled = request.state is RequestState.SETTLED or (view.end is not None and view.end.said)
         end = view.end if settled else None
         params = {} if end is None else end.params
         provider = said.get("provider")
@@ -126,9 +129,9 @@ class QueuedActModel(ContractModel):
             uid=request.uid,
             verb=act.verb,
             title=act.title,
-            state=request.state,
+            state=RequestState.SETTLED if settled else request.state,
             asked_at=request.asked_at,
-            settled_at=request.settled_at,
+            settled_at=(end.ended_at if end is not None else None) or request.settled_at,
             wait_reason=view.wait_reason,
             outcome=_outcome(end) if settled else None,
             reason=reason,
@@ -137,6 +140,7 @@ class QueuedActModel(ContractModel):
             tracker=params.get("tracker"),
             folders_deleted=params.get("foldersDeleted", 0),
             folders_partly_deleted=params.get("foldersPartlyDeleted", 0),
+            plex_follows=params.get("plexFollows", False),
             ref=ref,
             media_id=said.get("media_id"),
             journey_id=act.tunnel_id,

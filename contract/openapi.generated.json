@@ -350,7 +350,8 @@
           "abandon_journey",
           "correct_episode",
           "undo_correction",
-          "close_correction"
+          "close_correction",
+          "delete_quarantined"
         ],
         "title": "ActVerb",
         "type": "string"
@@ -2077,6 +2078,43 @@
           "media"
         ],
         "title": "DeleteLibraryItemsResult",
+        "type": "object"
+      },
+      "DeleteQuarantinedAsk": {
+        "additionalProperties": false,
+        "description": "``deleteQuarantined``'s ask.\n\nAttributes:\n    entries: The entries chosen.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantinedChoice"
+            },
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "DeleteQuarantinedAsk",
+        "type": "object"
+      },
+      "DeleteQuarantinedResult": {
+        "additionalProperties": false,
+        "description": "``deleteQuarantined``'s answer.\n\nAttributes:\n    entries: What became of each, in request order.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantinedDeletion"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "DeleteQuarantinedResult",
         "type": "object"
       },
       "DeletedModel": {
@@ -4860,7 +4898,7 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library, ``queued`` when something\n        holds it: the deletion waits its turn (``act``) and is judged again then.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.\n    folders_of_another_medium: Its media folders left in place because their NFO names another medium,\n        ``<category>/<media folder>``; on ``deleted`` as on ``kept``.\n    act: On ``queued``, the act that waits, as ``readQueuedActs`` lists it; ``None`` otherwise.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library, ``queued`` when something\n        holds it: the deletion waits its turn (``act``) and is judged again then.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.\n    folders_of_another_medium: Its media folders left in place because their NFO names another medium,\n        ``<category>/<media folder>``; on ``deleted`` as on ``kept``.\n    plex_follows: Whether Plex is told apart that folders went, after this answer.\n    act: On ``queued``, the act that waits, as ``readQueuedActs`` lists it; ``None`` otherwise.",
         "properties": {
           "act": {
             "anyOf": [
@@ -4908,6 +4946,10 @@
             ],
             "title": "Oweduntil"
           },
+          "plexFollows": {
+            "title": "Plexfollows",
+            "type": "boolean"
+          },
           "reason": {
             "enum": [
               "seed_rules_unwritten",
@@ -4948,6 +4990,7 @@
           "foldersDeleted",
           "foldersPartlyDeleted",
           "foldersOfAnotherMedium",
+          "plexFollows",
           "act"
         ],
         "title": "LibraryDeletion",
@@ -5399,7 +5442,7 @@
       },
       "LiftedBlockModel": {
         "additionalProperties": false,
-        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.",
+        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.",
         "properties": {
           "reason": {
             "enum": [
@@ -5432,6 +5475,17 @@
           "since": {
             "title": "Since",
             "type": "number"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
           }
         },
         "required": [
@@ -7996,6 +8050,200 @@
         "title": "PushWebConfigurationModel",
         "type": "object"
       },
+      "QuarantineKept": {
+        "description": "Why an entry of the quarantine is not deleted.",
+        "enum": [
+          "torrent_held",
+          "linked_elsewhere",
+          "client_unreadable",
+          "unreadable",
+          "changed",
+          "failed"
+        ],
+        "title": "QuarantineKept",
+        "type": "string"
+      },
+      "QuarantineModel": {
+        "additionalProperties": false,
+        "description": "``readQuarantine``'s answer.\n\nAttributes:\n    entries: What the quarantine holds, the heaviest first.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantinedModel"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "QuarantineModel",
+        "type": "object"
+      },
+      "QuarantinedChoice": {
+        "additionalProperties": false,
+        "description": "One entry chosen.\n\nAttributes:\n    id: Its name.\n    state: Its ``state`` as it was shown.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "title": "QuarantinedChoice",
+        "type": "object"
+      },
+      "QuarantinedDeletion": {
+        "additionalProperties": false,
+        "description": "What became of one entry.\n\nAttributes:\n    id: Its name.\n    outcome: ``deleted``; ``gone``, it was there no more; ``kept``; ``queued``, it waits its turn;\n        ``not_tried``, the request stopped before it and nothing of it was touched.\n    reason: Why it was kept; ``None`` otherwise.\n    act: On ``queued``, the act that waits; ``None`` otherwise.\n    refusal: On ``not_tried``, the refusal that stopped the request; ``None`` otherwise.",
+        "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "deleted",
+              "gone",
+              "kept",
+              "queued",
+              "not_tried"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "torrent_held",
+              "linked_elsewhere",
+              "client_unreadable",
+              "unreadable",
+              "changed",
+              "failed",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          }
+        },
+        "required": [
+          "id",
+          "outcome",
+          "reason",
+          "act",
+          "refusal"
+        ],
+        "title": "QuarantinedDeletion",
+        "type": "object"
+      },
+      "QuarantinedModel": {
+        "additionalProperties": false,
+        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.",
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "enum": [
+              "torrent_held",
+              "linked_elsewhere",
+              "client_unreadable",
+              "unreadable",
+              "changed",
+              "failed",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "setAsideAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "epoch seconds",
+            "title": "Setasideat"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "origin",
+          "setAsideAt",
+          "sizeBytes",
+          "files",
+          "state",
+          "kept"
+        ],
+        "title": "QuarantinedModel",
+        "type": "object"
+      },
       "QueueCardModel": {
         "additionalProperties": false,
         "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
@@ -8461,7 +8709,7 @@
       },
       "QueuedActModel": {
         "additionalProperties": false,
-        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
         "properties": {
           "askedAt": {
             "description": "epoch seconds",
@@ -8568,6 +8816,10 @@
             ],
             "title": "Oweduntil"
           },
+          "plexFollows": {
+            "title": "Plexfollows",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -8657,6 +8909,7 @@
           "tracker",
           "foldersDeleted",
           "foldersPartlyDeleted",
+          "plexFollows",
           "ref",
           "mediaId",
           "journeyId",
@@ -9296,6 +9549,7 @@
           "staging.place_taken",
           "staging.not_enqueueable",
           "staging.in_tunnel",
+          "staging.quarantine_unreadable",
           "plex_correction.no_match",
           "plex_correction.plex_unreachable",
           "plex_correction.identity_not_held",
@@ -12484,6 +12738,7 @@
           "step.more",
           "step.crashed",
           "step.skipped",
+          "step.stopped",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",
@@ -29205,6 +29460,195 @@
           }
         },
         "summary": "Reclassify Staged Media"
+      }
+    },
+    "/staging/quarantine": {
+      "delete": {
+        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,\n    or not tried once something stopped the request after its first entry.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.",
+        "operationId": "deleteQuarantined",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteQuarantinedAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteQuarantinedResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Delete Quarantined"
+      },
+      "get": {
+        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, and why it would be kept if anything needs it.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
+        "operationId": "readQuarantine",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuarantineModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Quarantine"
       }
     },
     "/system/dependencies": {

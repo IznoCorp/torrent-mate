@@ -37,11 +37,14 @@ class ActEnd:
         result: Where it stands.
         code: Why it was kept (a ``KeptReason``), refused or interrupted (a refusal code); ``None`` when it is done.
         params: The facts its words name.
+        ended_at: When it ended, epoch seconds; ``None`` when its worker did not say. Its request settles later, once
+            Plex was told.
     """
 
     result: ActResult
     code: str | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
+    ended_at: float | None = None
 
     @classmethod
     def of(cls, request: RunRequest) -> ActEnd | None:
@@ -56,7 +59,18 @@ class ActEnd:
         if request.outcome_json is None:
             return None
         data = json.loads(request.outcome_json)
-        return cls(result=ActResult(data["result"]), code=data["code"], params=data["params"])
+        return cls(
+            result=ActResult(data["result"]), code=data["code"], params=data["params"], ended_at=data.get("endedAt")
+        )
+
+    @property
+    def said(self) -> bool:
+        """Whether the act is over: its worker said what became of it, begun being no end.
+
+        Returns:
+            Whether it did.
+        """
+        return self.result is not ActResult.STARTED
 
     @property
     def settlement(self) -> Settlement:
@@ -73,4 +87,7 @@ class ActEnd:
         Returns:
             Its JSON.
         """
-        return json.dumps({"result": self.result.value, "code": self.code, "params": dict(self.params)}, sort_keys=True)
+        data: dict[str, Any] = {"result": self.result.value, "code": self.code, "params": dict(self.params)}
+        if self.ended_at is not None:
+            data["endedAt"] = self.ended_at
+        return json.dumps(data, sort_keys=True)

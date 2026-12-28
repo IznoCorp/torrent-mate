@@ -32,6 +32,7 @@ from personalscraper.app.acts.service import HandActs
 from personalscraper.app.composition import LazyProviders
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
+from personalscraper.app.supervisor.events import RunProgressed
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import HELD_EXIT, kill_mark, mark_killed
 from personalscraper.app.supervisor.model import (
@@ -244,6 +245,35 @@ class TestAQueuedDeletion:
             None,
             False,
         )
+
+    def test_its_end_is_said_before_plex_is_told(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf
+    ) -> None:
+        """The folder gone, the act has ended: Plex's scan, long during a copy, is said to follow."""
+        client = v1_client(rights=_DELETE)
+        while_plex_is_told: list[dict[str, Any]] = []
+
+        class _Plex:
+            """A Plex server that looks at the acts while it is asked."""
+
+            def section_for(self, _path: Path) -> None:
+                """Read the acts once the worker said the end, as the interface does meanwhile."""
+                until = time.monotonic() + 5
+                while time.monotonic() < until and not while_plex_is_told:
+                    while_plex_is_told.extend(one for one in _acts(client) if one["state"] == "settled")
+
+        _services(client).deletion._plex = _Plex()  # type: ignore[assignment]
+        heard: list[RunKind] = []
+        _services(client).event_bus.subscribe(RunProgressed, lambda event: heard.append(event.kind))
+        with shelf.held():
+            [answer] = _delete(client, _FILM)
+
+        assert _run(client, test_config, answer["act"]) == 0
+
+        [ended] = while_plex_is_told
+        assert (ended["outcome"], ended["plexFollows"], ended["cancellable"]) == ("done", True, False)
+        assert ended["settledAt"] is not None
+        assert heard == [RunKind.ACT]
 
     def test_several_asks_are_one_act(self, v1_client: Callable[..., TestClient], shelf: _Shelf) -> None:
         """A second ask of the same deletion joins the first."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import merge_identity_conflict
 from personalscraper.dispatch._item import (
@@ -201,7 +202,7 @@ def merge(
     Returns:
         True if successful.
     """
-    backup_dir = dest / ".merge_backup"
+    backup_dir = dest / MERGE_BACKUP_NAME
     if backup_dir.exists() or backup_dir.is_symlink():
         log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
         return False

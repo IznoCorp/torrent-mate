@@ -654,6 +654,7 @@ def make_seed_obligation_breached() -> SeedObligationBreached:
         info_hash="b" * 40,
         source_tracker="c411",
         dispatched_path="/Volumes/Disk1/TV Shows/Breaking Bad (2008)",
+        cause="goneFromClient",
     )
 
 

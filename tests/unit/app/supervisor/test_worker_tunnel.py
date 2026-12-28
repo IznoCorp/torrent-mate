@@ -34,6 +34,7 @@ from personalscraper.app.supervisor.launcher import (
     mark_killed,
 )
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
+from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.events import TunnelAdmitted, TunnelBlocked, TunnelDone, TunnelProgressed
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, Resumes, Rung, RungState, Tunnel, TunnelId, TunnelState
@@ -56,6 +57,7 @@ from personalscraper.lock import (
     release_tunnel_lock,
     tunnel_locks_dir_for,
 )
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
 
 
@@ -528,6 +530,29 @@ def test_a_sigterm_mid_rung_blocks_its_tunnel_killed_on_that_rung(store: AppStor
     assert tunnel.resumes is Resumes.HAND
     assert signal.getsignal(signal.SIGTERM) == previous, "the body left its SIGTERM handler installed"
     assert not any_tunnel_active(tunnel_locks_dir_for(test_config.paths.data_dir))
+
+
+@pytest.mark.usefixtures("sigterm_net")
+@pytest.mark.parametrize("by", ["Camille", None])
+def test_a_tunnel_stopped_by_hand_says_so_and_by_whom(store: AppStore, test_config: Config, by: str | None) -> None:
+    """The block keeps the stop as its reason, with who asked it when the mark names them: nothing failed."""
+    request = _running_tunnel(store)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+
+    def killed(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        mark_killed(test_config.paths.data_dir, request.uid, by=by)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return None  # pragma: no cover — the handler raises before this line
+
+    body = worker.tunnel_body(_opener({Rung.INGEST: killed}))
+
+    assert body(test_config, None, request, store) == KILLED_EXIT  # type: ignore[arg-type] — the fake opener ignores the settings
+
+    tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+    assert tunnel is not None
+    assert step_reason_kept(tunnel.block_details) == StepReason(
+        StepReasonCode.STOPPED, {} if by is None else {"by": by}
+    )
 
 
 @pytest.mark.usefixtures("sigterm_net")

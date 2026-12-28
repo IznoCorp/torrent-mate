@@ -56,15 +56,15 @@ describe("addVerb", () => {
 });
 
 describe("resultLine", () => {
-  it("says the year, the kind and the source of a result that has a year", () => {
+  it("says the year, the kind and the provider each result comes from", () => {
     expect(resultLine(film)).toBe("2021 · Film · TMDB"); // french-ok: the interface's own output, asserted
-    expect(resultLine(series)).toBe("2021 · Série · TMDB"); // french-ok: the interface's own output, asserted
+    expect(resultLine(series)).toBe("2021 · Série · TVDB"); // french-ok: the interface's own output, asserted
   });
 
   it("leaves the year out when the provider gives none, rather than printing the absence (K3-G8)", () => {
     const undated = { ...film, year: null } as SearchResult;
     expect(resultLine(undated)).toBe("Film · TMDB"); // french-ok: the interface's own output, asserted
-    expect(resultLine({ ...series, year: null } as SearchResult)).toBe("Série · TMDB"); // french-ok: the interface's own output, asserted
+    expect(resultLine({ ...series, year: null } as SearchResult)).toBe("Série · TVDB"); // french-ok: the interface's own output, asserted
     expect(resultLine(undated)).not.toMatch(/null|undefined|^\s*·/);
   });
 });

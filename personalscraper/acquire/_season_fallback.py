@@ -56,7 +56,7 @@ class SeasonFallback:
             a concurrent pass won the guarded UPDATE; nothing was announced.
         reenqueued: Episode rows actually created by this call.
         kept: Whether the season row was left as it is because no episode carries its request on:
-            nothing was queued and none of its episodes holds an open row (row 727).
+            nothing was queued, none of its episodes holds an open row (row 727), and one is still awaited.
     """
 
     claimed: bool
@@ -97,7 +97,8 @@ def fall_back_to_episodes(
     A fallback with no episode to hand the request to closes nothing: when it
     queues no row and none of the season's episodes holds an open one (the aired
     cache knows no episode of the season), a terminal season row would end the
-    request in silence. The season row is then left as it is and logged.
+    request in silence. The season row is then left as it is and logged. Unless nothing of the season is
+    awaited any more: the episodes named are all set aside and the library holds the others.
 
     Args:
         store: The acquire store.
@@ -106,8 +107,9 @@ def fall_back_to_episodes(
         now: Unix epoch seconds, stamped on the re-enqueued rows.
         event_bus: The bus the announcement fires on (REQUIRED — project
             contract: every emission site takes the bus explicitly).
-        episodes: The episode numbers to re-queue. ``None`` means « every aired
-            episode of the season », read from the follow's catalog cache.
+        episodes: The episode numbers to re-queue, the aired ones the library
+            does not hold. ``None`` means « every aired episode of the season »,
+            read from the follow's catalog cache.
 
     Returns:
         Whether this call claimed the transition, and how many episode rows it
@@ -130,7 +132,11 @@ def fall_back_to_episodes(
         episode_numbers = sorted(set(episodes))
 
     reenqueued = _reenqueue_episodes(store, item, episode_numbers, now=now)
-    if reenqueued == 0 and not _carried_by_an_open_episode(store, item, episode_numbers):
+    if (
+        reenqueued == 0
+        and not _carried_by_an_open_episode(store, item, episode_numbers)
+        and not (episodes is not None and _is_answered(store, item, set(episode_numbers), now=now))
+    ):
         log.warning(
             "acquire.season_fallback.nothing_to_requeue",
             wanted_id=season_wanted_id,
@@ -156,6 +162,29 @@ def fall_back_to_episodes(
         ),
     )
     return SeasonFallback(claimed=True, reenqueued=reenqueued)
+
+
+def _is_answered(store: AcquireStore, item: WantedItem, missing: set[int], *, now: int) -> bool:
+    """Say whether nothing of a season is awaited any more: some of it is held, and the rest set aside.
+
+    A season set aside WHOLE is not answered: its row waits for « Reprendre », and no pass claims it meanwhile.
+
+    Args:
+        store: The acquire store.
+        item: The season ``wanted`` row (``season`` non-None).
+        missing: The aired episodes the library does not hold, none of which was queued.
+        now: Unix epoch seconds: the day the episodes are aired by.
+
+    Returns:
+        ``True`` when the library holds an aired episode that no mark covers.
+    """
+    assert item.season is not None
+    aired = aired_of_season(store.aired.list_for_followed(item.followed_id), item.season, date.fromtimestamp(now))
+    return any(
+        not store.set_aside.holds(item.followed_id, item.season, int(row.episode))
+        for row in aired
+        if int(row.episode) not in missing
+    )
 
 
 def _carried_by_an_open_episode(store: AcquireStore, item: WantedItem, episode_numbers: Iterable[int]) -> bool:

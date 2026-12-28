@@ -114,6 +114,17 @@ function refusedBecause({ reason: code, correctionBlock }: QueuedAct): string {
 }
 
 /**
+ * Why an entry of the staging's quarantine stays there, in the interface's words.
+ *
+ * @param reason The server's reason.
+ * @returns The sentence.
+ */
+export function quarantineKeptWords(reason: string | null): string {
+  const key = `screens.maintenance.quarantine.kept.${reason ?? "failed"}`;
+  return i18next.t(i18next.exists(key) ? key : "screens.maintenance.quarantine.kept.failed");
+}
+
+/**
  * What became of an act, in one sentence.
  *
  * @param act An act that ended.
@@ -125,8 +136,10 @@ export function endWords(act: QueuedAct): string {
   if (state === "done") {
     // GONE FROM THE STAGING IS NOT ALWAYS GONE: a run or a tunnel may have filed it meanwhile.
     const left = verb === "discard_staged" || verb === "delete_staged" ? "end.nothingLeftStaged" : "end.nothingLeft";
-    return say(reason === null ? `end.${verb}` : left, { title });
+    // PLEX IS SAID APART: the folders are gone, and its own scan may outlast a large copy.
+    return `${say(reason === null ? `end.${verb}` : left, { title })}${act.plexFollows ? say("end.plexFollows") : ""}`;
   }
+  if (state === "kept" && verb === "delete_quarantined") return say("end.kept", { title, reason: quarantineKeptWords(reason) });
   if (state === "kept") {
     const kept = keptReason({
       reason: reason as Schemas["LibraryDeletion"]["reason"], owedUntil: act.owedUntil, tracker: act.tracker,
@@ -176,8 +189,8 @@ export function endedSince(before: readonly QueuedAct[] | undefined, now: readon
 /** The reads an act's end moves: what left the library or the staging, and what was filed. */
 const MOVED: readonly string[] = [
   "/api/v1/library/items", "/api/v1/library/index", "/api/v1/library/categories", "/api/v1/library/incomplete", "/api/v1/library/membership",
-  "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/media", "/api/v1/acquisition/followed", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
-  "/api/v1/staging/media", "/api/v1/decisions/",
+  "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
+  "/api/v1/staging/media", "/api/v1/staging/quarantine", "/api/v1/decisions/",
 ];
 
 /**

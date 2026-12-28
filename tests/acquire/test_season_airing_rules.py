@@ -21,7 +21,7 @@ from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.airing import poll_catalog
 from personalscraper.acquire.detect import DetectOutcome
 from personalscraper.acquire.domain import FollowedSeries, WantedItem, aired_of_season
-from personalscraper.acquire.reconcile import _season_ownership
+from personalscraper.acquire.reconcile import season_ownership
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -90,7 +90,7 @@ def test_an_announced_episode_is_no_gap_of_a_landed_pack(store: ConcreteAcquireS
     season = _season_row(store, fid)
     ownership = SimpleNamespace(owns=lambda _ref, *, kind, season, episode: episode in (1, 2))
 
-    answer = _season_ownership(store, ownership, season)  # type: ignore[arg-type]
+    answer = season_ownership(store, ownership, season)  # type: ignore[arg-type]
 
     assert (answer.aired, answer.missing) == (2, ())
 

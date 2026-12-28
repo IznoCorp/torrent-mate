@@ -118,8 +118,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readPipelineHistory",
             "readPipeline",
         ),
-        # A check that runs says what it detected, found and took as it goes.
-        "RunProgressed": ("readPipelineHistory",),
+        # A check that runs says what it detected, found and took as it goes; an act, that it ended.
+        "RunProgressed": ("readPipelineHistory", "readQueuedActs"),
         "RunSettled": (
             "readQueuedActs",
             "readMaintenanceActions",
@@ -163,7 +163,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "ConfigurationChanged": ("readSettings", "readConfigurationStatus", "readConfigurationFile"),
         # The writes made by hand that no engine event names.
         "DecisionsChanged": ("readDecisions",),
-        "StagingChanged": ("readStaging", "readDeletionJournal"),
+        "StagingChanged": ("readStaging", "readDeletionJournal", "readQuarantine"),
         "LibraryItemsDeleted": (
             "readLibraryItems",
             "readLibraryIndex",
@@ -247,6 +247,7 @@ EVENT_FIELDS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "RunQueued": ("kind",),
         "RunAdmitted": ("kind",),
         "RunSettled": ("kind",),
+        "RunProgressed": ("kind",),
     }
 )
 

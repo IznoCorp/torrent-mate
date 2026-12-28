@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 
 from personalscraper._fs_utils import is_apple_double
+from personalscraper.core.dispatch_marks import is_dispatch_mark
 
 # ---------------------------------------------------------------------------
 # Excluded names
@@ -76,7 +77,9 @@ def _should_exclude(name: str) -> bool:
     """Return True if a filesystem entry should be skipped during the walk.
 
     An entry is excluded if its bare name is in :data:`EXCLUDED_NAMES`, in the
-    per-scan :data:`_category_excluded` set (non-video category roots), or if
+    per-scan :data:`_category_excluded` set (non-video category roots), if it is
+    what a dispatch writes there while it copies (its stages, its record, a merge's
+    backup: :func:`~personalscraper.core.dispatch_marks.is_dispatch_mark`), or if
     it is a macOS AppleDouble metadata file (delegates to
     :func:`personalscraper._fs_utils.is_apple_double` — single source of truth).
 
@@ -86,7 +89,7 @@ def _should_exclude(name: str) -> bool:
     Returns:
         ``True`` if the entry must be skipped; ``False`` if it should be walked.
     """
-    return name in EXCLUDED_NAMES or name in _category_excluded or is_apple_double(name)
+    return name in EXCLUDED_NAMES or name in _category_excluded or is_apple_double(name) or is_dispatch_mark(name)
 
 
 # ---------------------------------------------------------------------------

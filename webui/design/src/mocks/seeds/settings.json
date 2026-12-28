@@ -958,30 +958,6 @@
     "settings": [
       {
         "file": "metadata",
-        "key": "metadata.providers.tmdb.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.providers.tvdb.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.providers.omdb.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.providers.trakt.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
         "key": "metadata.priorities.episode_scraping.tvdb",
         "type": "number",
         "raw": 1

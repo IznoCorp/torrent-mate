@@ -21,6 +21,7 @@ from personalscraper.app.errors import (
     RefusalCode,
 )
 from personalscraper.app.tunnels.model import IllegalMove, MediumFiled
+from personalscraper.app.tunnels.quarantine import QuarantineUnreadable
 from personalscraper.app.tunnels.service import (
     ClosureNotDue,
     JourneyEnded,
@@ -108,6 +109,10 @@ _STAGED_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], 
         lambda: AppUnavailable("The library cannot be read or written.", code=RefusalCode.LIBRARY_UNAVAILABLE),
     ),
     (
+        QuarantineUnreadable,
+        lambda: AppUnavailable("The quarantine cannot be read.", code=RefusalCode.STAGING_QUARANTINE_UNREADABLE),
+    ),
+    (
         StagingMoveFailed,
         lambda: AppInternalError("The staged folder could not be moved.", code=RefusalCode.INTERNAL),
     ),
@@ -130,6 +135,7 @@ def staged_answers() -> Iterator[None]:
         AppBadRequest: ``request.invalid`` naming ``destination`` or ``mediaKind``.
         AppForbidden: ``instance.forbidden_write``, a sandbox path outside its roots.
         AppUnavailable: ``library.unavailable``, the library or its deletion journal does not answer.
+        AppUnavailable: ``staging.quarantine_unreadable``, what the quarantine holds is not known.
         AppInternalError: ``internal``, the move or the removal failed on the disk.
     """
     try:

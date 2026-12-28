@@ -105,12 +105,10 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
   // THE WHOLE LIST, as the field just above names it: « x265, x264, av1 +1 » under four listed members was a cut.
   const words = (value: unknown): string => settingSaid(setting, value, true);
   const note = settingNote(setting.key);
-  // DOIT-2: an enabled provider that lacks its key says it cannot run, here as on the row.
+  // DOIT-2: a provider that lacks its key says it cannot run, here as on the row.
   const lacks = missingKeyOf(
     setting,
-    flattenSettings(cache.held<SettingsTopic[]>(settingsQuery.queryKey) ?? []),
     cache.held<Secret[]>(secretsQuery.queryKey) ?? [],
-    pending,
   );
   // THE MASTER AND THE LOCAL OVERRIDE are no file a save writes: no field is offered.
   const byHand = !savedFile(setting.file);

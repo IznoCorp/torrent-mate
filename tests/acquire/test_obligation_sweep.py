@@ -800,6 +800,7 @@ def test_a_torrent_confirmed_gone_while_owed_is_stamped_broken_and_announced(sto
     row = _row(store, oid)
     assert (row["breached_at"], row["released_at"]) == (_NOW + _CONFIRM_S, _NOW + _CONFIRM_S)
     assert [type(event) for event in seen] == [SeedObligationBreached, SeedObligationReleased]
+    assert isinstance(seen[0], SeedObligationBreached) and seen[0].cause == "goneFromClient"
 
 
 def test_a_torrent_confirmed_gone_with_unwritten_rules_is_never_stamped_broken(store: ConcreteAcquireStore) -> None:

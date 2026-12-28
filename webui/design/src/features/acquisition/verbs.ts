@@ -24,6 +24,7 @@ import { idOn } from "../../lib/act-ids";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
 import { runSettled } from "./run-settled";
+import { saySearched } from "./search-outcome";
 import { sharedQueryClient } from "../../lib/query-client";
 import { queueActions } from "../../lib/queue";
 import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
@@ -104,7 +105,7 @@ async function askSearch(title: string, key: string): Promise<void> {
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   toast?.show({ message: i18next.t("verbs.acquisition.searchQueued", { title: baseTitle(title) }) });
-  if (sent.answer !== undefined) void readResultsOnceSettled(sent.answer.runUid);
+  if (sent.answer !== undefined) void readResultsOnceSettled(sent.answer.runUid).then(() => saySearched(sent.answer?.runUid ?? "", title));
 }
 
 /**

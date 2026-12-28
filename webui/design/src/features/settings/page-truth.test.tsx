@@ -1,7 +1,7 @@
 // The Réglages page: the ranking card opens the ranking editor, and the search reads the secrets too.
 //
 // WHAT MAKES THIS NON-VACUOUS. The card carried `data-profile="global"` and opened the default quality profile; the
-// search counted « N réglages sur M » over the settings alone, so « tmdb » found the provider's switch and never its
+// search counted « N réglages sur M » over the settings alone, so « tmdb » found the provider's setting and never its
 // key. The rows are read off the page's own markup.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,8 +13,8 @@ const TOPICS = [{
   id: "identite",
   files: [],
   settings: [
-    { file: "metadata", key: "metadata.providers.tmdb.enabled", type: "boolean", raw: true },
-    { file: "metadata", key: "metadata.providers.omdb.enabled", type: "boolean", raw: true },
+    { file: "metadata", key: "metadata.priorities.episode_scraping.tmdb", type: "number", raw: 1 },
+    { file: "metadata", key: "metadata.priorities.episode_scraping.omdb", type: "number", raw: 2 },
   ],
 }];
 
@@ -103,7 +103,7 @@ describe("the settings search", () => {
     SETTINGS_STATE.q = "tmdb";
     const html = await page();
 
-    expect(html).toContain('data-setting="metadata:metadata.providers.tmdb.enabled"');
+    expect(html).toContain('data-setting="metadata:metadata.priorities.episode_scraping.tmdb"');
     expect(html).toContain('data-secret="TMDB_API_KEY"');
     expect(html).not.toContain('data-secret="QBITTORRENT_PASSWORD"');
     // TWO FOUND OVER FOUR: two settings and two secrets are searched.

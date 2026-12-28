@@ -249,6 +249,8 @@ class ActVerb(StrEnum):
     UNDO_CORRECTION = "undo_correction"
     #: Close a correction whose undo will not go: its files stay where they are.
     CLOSE_CORRECTION = "close_correction"
+    #: Delete one entry of the staging's quarantine for good.
+    DELETE_QUARANTINED = "delete_quarantined"
 
 
 @dataclass(frozen=True)

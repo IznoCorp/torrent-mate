@@ -21,6 +21,7 @@ act queued while the last other one is taken back never loses its stop, nor leav
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,11 +33,11 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppConflict, AppRefusal, RefusalCode
 from personalscraper.app.library.deleting import ConfirmedDeletion
-from personalscraper.app.library.deletion import KeptReason, MediaDeletion
+from personalscraper.app.library.deletion import KeptReason, MediaDeletion, PlexOutcome
 from personalscraper.app.library.episode_correction import EpisodeTarget
 from personalscraper.app.library.identity import parse_media_ref, ref_key
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
-from personalscraper.app.supervisor.events import RunSettled
+from personalscraper.app.supervisor.events import RunProgressed, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import kill_mark, mark_killed
 from personalscraper.app.supervisor.model import (
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
+    from personalscraper.app.tunnels.quarantine import Quarantine, QuarantinedEnd
     from personalscraper.app.tunnels.service import TunnelService
     from personalscraper.app.tunnels.staging import Deleted, Discarded, Enqueued, StagedMedia
     from personalscraper.core.event_bus import EventBus
@@ -119,6 +121,30 @@ class QueuedDeletion:
 
 
 @dataclass(frozen=True)
+class NotTried:
+    """An entry the request stopped before: nothing of it was touched.
+
+    Attributes:
+        code: What stopped the request.
+    """
+
+    code: RefusalCode
+
+
+@dataclass(frozen=True)
+class QuarantinedAnswer:
+    """One entry of the quarantine whose deletion was asked.
+
+    Attributes:
+        entry: Its name there.
+        end: What became of it, the act that waits, or what stopped the request before it.
+    """
+
+    entry: str
+    end: QuarantinedEnd | QueuedAct | NotTried
+
+
+@dataclass(frozen=True)
 class ActView:
     """One act asked by hand, as a screen reads it.
 
@@ -152,6 +178,7 @@ class HandActs:
         corrections: EpisodeCorrections,
         tunnels: TunnelService,
         staged: StagedMedia,
+        quarantine: Quarantine,
         sessions: SessionService,
         data_dir: Path,
         bus: EventBus,
@@ -167,6 +194,7 @@ class HandActs:
             corrections: The episode files renamed as what they are.
             tunnels: The tunnels' verbs.
             staged: The staged media's verbs.
+            quarantine: The staging's quarantine.
             sessions: Reads who asked an act, as the account stands at its turn.
             data_dir: The pipeline data directory, where a tunnel's stop is marked.
             bus: The process's bus, where an act taken back is published.
@@ -179,6 +207,7 @@ class HandActs:
         self._corrections = corrections
         self._tunnels = tunnels
         self._staged = staged
+        self._quarantine = quarantine
         self._sessions = sessions
         self._data_dir = data_dir
         self._bus = bus
@@ -423,6 +452,67 @@ class HandActs:
             confirmed,
         )
 
+    @requires("deleteQuarantined")
+    def delete_quarantined(self, actor: Actor, chosen: Sequence[tuple[str, str]]) -> tuple[QuarantinedAnswer, ...]:
+        """Delete entries of the staging's quarantine, each now or once nothing holds the staging.
+
+        A refusal met once an entry was answered stops there: the answers given stand, and this entry and the ones
+        after it are said not tried.
+
+        Args:
+            actor: Who asks.
+            chosen: Each entry's name, and the ``state`` it was shown in.
+
+        Returns:
+            Per entry, in request order: what became of it, the act that waits, or what stopped before it.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``, at the first entry: nothing was deleted.
+            sqlite3.Error: ``app.db`` failed at the first entry: nothing was deleted.
+        """
+        answers: list[QuarantinedAnswer] = []
+        asked = dict(chosen)
+        for entry_id, seen in asked.items():
+            try:
+                answers.append(QuarantinedAnswer(entry_id, self._delete_one_quarantined(actor, entry_id, seen)))
+            except (AppRefusal, sqlite3.Error) as exc:
+                if not answers:
+                    raise
+                refused = exc.code if isinstance(exc, AppRefusal) else None
+                stopped = NotTried(refused or RefusalCode.LIBRARY_UNAVAILABLE)
+                log.warning("app.acts.quarantine_stopped", answered=len(answers), code=stopped.code, error=str(exc))
+                return (*answers, *(QuarantinedAnswer(name, stopped) for name in list(asked)[len(answers) :]))
+        return tuple(answers)
+
+    def _delete_one_quarantined(self, actor: Actor, entry_id: str, seen: str) -> QuarantinedEnd | QueuedAct:
+        """Delete one entry of the quarantine, now or at its turn.
+
+        Args:
+            actor: Who asks.
+            entry_id: Its name.
+            seen: The ``state`` it was shown in.
+
+        Returns:
+            What became of it, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``: nothing of it was touched.
+        """
+        try:
+            with staged_answers():
+                return self._quarantine.delete(actor, entry_id, seen=seen)
+        except AppConflict as exc:
+            if exc.code not in _HELD:
+                raise
+        act = HandAct(
+            verb=ActVerb.DELETE_QUARANTINED,
+            target=entry_id,
+            title=self._quarantine.title_of(entry_id),
+            confirmed={"entry": entry_id, "state": seen},
+            paths=(str(self._quarantine.root / entry_id),),
+        )
+        return self._queue(actor, act)
+
     @requires("enqueueForResolution")
     def enqueue_staged(self, actor: Actor, media_id: str, media_kind: str | None) -> Enqueued | QueuedAct:
         """File a decision for a staged medium, now or once nothing holds the staging.
@@ -497,9 +587,10 @@ class HandActs:
             for one in self._store.runs.acts(self._clock() - SETTLED_SHOWN_S)
             if (sees_all or one.asked_by == actor.account_id) and one.settlement is not Settlement.ABANDONED
         ]
-        still = [one for one in requests if one.state is not RequestState.SETTLED]
-        ended = [one for one in requests if one.state is RequestState.SETTLED]
-        ended.sort(key=lambda one: one.settled_at or 0.0, reverse=True)
+        # AN ACT WHOSE END IS SAID HAS ENDED, its request running on while Plex is told.
+        still = [one for one in requests if not _is_over(one)]
+        ended = [one for one in requests if _is_over(one)]
+        ended.sort(key=lambda one: one.settled_at or _said_at(one), reverse=True)
         lease = self._store.lease.read()
         supervised = lease is not None and lease.supervised(self._clock())
         return tuple(self._view(actor, one, supervised=supervised) for one in (*still, *ended)[:MAX_LISTED])
@@ -520,6 +611,18 @@ class HandActs:
             request = self._runs.cancel_act(actor, RunUid(uid))
             self._let_go(actor, request)
         self._bus.emit(RunSettled(uid=request.uid, kind=RunKind.ACT, settlement=Settlement.ABANDONED))
+
+    def say_ended(self, request: RunRequest) -> None:
+        """Publish that an act's end is recorded, its request still running: what is read of it moved.
+
+        Args:
+            request: Its request.
+        """
+        self._bus.emit(RunProgressed(uid=request.uid, kind=RunKind.ACT))
+
+    def wait_for_plex(self) -> None:
+        """Wait until Plex was told of what the acts deleted: the worker exits after it."""
+        self._deletion.wait_for_plex()
 
     def perform(self, request: RunRequest, begin: Callable[[], None]) -> ActEnd:
         """Run an act whose turn has come, judged again on what is there now.
@@ -544,7 +647,7 @@ class HandActs:
             return self._perform(actor, act, begin)
         except AppRefusal as exc:
             if exc.code in _HELD:
-                self._stop_at_its_turn(request)
+                self._stop_at_its_turn(actor, request)
                 raise ActHeld from exc
             if (
                 exc.code is RefusalCode.MEDIA_NOT_FOUND
@@ -642,6 +745,13 @@ class HandActs:
             with journey_answers():
                 self._tunnels.abandon_filed(actor, TunnelId(said["journey_id"]))
             return ActEnd(ActResult.DONE)
+        if act.verb is ActVerb.DELETE_QUARANTINED:
+            begin()
+            with staged_answers():
+                gone = self._quarantine.delete(actor, said["entry"], seen=said["state"])
+            if gone.kept is not None:
+                return ActEnd(ActResult.KEPT, gone.kept.value)
+            return ActEnd(ActResult.DONE, None if gone.deleted else RefusalCode.MEDIA_NOT_FOUND.value)
         return self._perform_staged(actor, act, begin)
 
     def _perform_staged(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
@@ -736,7 +846,7 @@ class HandActs:
                 tunnel_id=carrier,
             )
             queued = self._queue(actor, act)
-            self._stop(carrier)
+            self._stop(actor, carrier)
         return queued
 
     def _queue(self, actor: Actor, act: HandAct) -> QueuedAct:
@@ -813,24 +923,26 @@ class HandActs:
             if any(not kill_mark(self._data_dir, uid).exists() for uid in self._running_uids(sharing))
         )
 
-    def _stop(self, tunnel_id: str | None) -> None:
+    def _stop(self, actor: Actor, tunnel_id: str | None) -> None:
         """Stop the running tunnels of a staged folder at their next step: the step under way ends whole.
 
         Args:
+            actor: Whose act stops them: the stopped journey names it.
             tunnel_id: The tunnel the act names, if any.
         """
         for sharing in self._sharing(tunnel_id):
             for uid in self._running_uids(sharing):
-                mark_killed(self._data_dir, uid)
+                mark_killed(self._data_dir, uid, by=actor.name)
                 log.info("app.acts.tunnel_stops_at_its_next_step", tunnel_id=sharing, uid=uid)
 
-    def _stop_at_its_turn(self, request: RunRequest) -> None:
+    def _stop_at_its_turn(self, actor: Actor, request: RunRequest) -> None:
         """Stop the tunnels that hold a staged act at its turn, and record them as its own stops.
 
         One that began to run since the act was queued was never written on it: taken back, the act left that
         tunnel stopped.
 
         Args:
+            actor: Who asked the act.
             request: The act's request, running.
         """
         act = request.hand_act
@@ -842,7 +954,7 @@ class HandActs:
                 stopped = sorted(stops.union(act.confirmed.get("stopped") or ()))
                 request.stops_also(stopped)
                 self._store.runs.save(request)
-            self._stop(act.tunnel_id)
+            self._stop(actor, act.tunnel_id)
 
     def _let_go(self, actor: Actor, request: RunRequest) -> None:
         """Set going again the tunnels an act had stopped: the act does not take their medium after all.
@@ -932,7 +1044,32 @@ def _is_judged(request: RunRequest) -> bool:
         Whether it is.
     """
     end = ActEnd.of(request)
-    return end is not None and end.result is not ActResult.STARTED
+    return end is not None and end.said
+
+
+def _is_over(request: RunRequest) -> bool:
+    """Whether an act has ended for whoever asked it: settled, or its end said.
+
+    Args:
+        request: Its request.
+
+    Returns:
+        Whether it has.
+    """
+    return request.state is RequestState.SETTLED or _is_judged(request)
+
+
+def _said_at(request: RunRequest) -> float:
+    """When an act whose request still runs said its end.
+
+    Args:
+        request: Its request.
+
+    Returns:
+        Epoch seconds; 0 when it did not say.
+    """
+    end = ActEnd.of(request)
+    return 0.0 if end is None or end.ended_at is None else end.ended_at
 
 
 def _end_of(deletion: MediaDeletion) -> ActEnd:
@@ -945,9 +1082,11 @@ def _end_of(deletion: MediaDeletion) -> ActEnd:
         ``done`` when the medium went, else ``kept`` and why, with what of it is gone all the same.
     """
     reason = deletion.kept_reason
+    follows = {"plexFollows": True} if deletion.plex is PlexOutcome.FOLLOWING else {}
     if reason is None:
-        return ActEnd(ActResult.DONE)
+        return ActEnd(ActResult.DONE, params=follows)
     params: dict[str, Any] = {
+        **follows,
         "foldersDeleted": deletion.folders_deleted,
         "foldersPartlyDeleted": deletion.folders_partial,
     }
@@ -958,4 +1097,4 @@ def _end_of(deletion: MediaDeletion) -> ActEnd:
     return ActEnd(ActResult.KEPT, KeptReason(reason).value, params)
 
 
-__all__ = ["ActHeld", "ActView", "HandActs", "QueuedAct", "QueuedDeletion"]
+__all__ = ["ActHeld", "ActView", "HandActs", "QuarantinedAnswer", "QueuedAct", "QueuedDeletion"]

@@ -33,6 +33,7 @@ DESTROYING = frozenset(
         "deleteAccount",
         "deleteFollow",
         "deleteLibraryItems",
+        "deleteQuarantined",
         "deleteRole",
         "deleteStagedMedia",
         "discardCrossSeedDraft",

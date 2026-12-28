@@ -30,7 +30,7 @@ from personalscraper.app.acquisition.follows import RefusedSearch
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
-from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage
+from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage, was_stopped
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, SearchRefusalsModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
@@ -116,11 +116,13 @@ class LiftedBlockModel(ContractModel):
         reason: Why it was blocked.
         since: When it was blocked, epoch seconds.
         resumed_at: When it was resumed, epoch seconds.
+        stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.
     """
 
     reason: _BlockReason
     since: float
     resumed_at: float
+    stopped: bool | None = None
 
     @classmethod
     def from_block(cls, block: LiftedBlock) -> LiftedBlockModel:
@@ -132,7 +134,9 @@ class LiftedBlockModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(reason=block.reason.value, since=block.blocked_at, resumed_at=block.resumed_at)
+        served = cls(reason=block.reason.value, since=block.blocked_at, resumed_at=block.resumed_at)
+        # Set only when it was: a field never set is left out of the answer, as the cards' other optional facts are.
+        return served.model_copy(update={"stopped": True}) if was_stopped(block.details) else served
 
 
 #: The contract's ``ReplacementWithheld.reason``: the codes of a pass that holds the replacement of a dead download
