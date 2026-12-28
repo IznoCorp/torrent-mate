@@ -100,6 +100,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACQUISITION_RELEASE_UNAVAILABLE: "The picked release's row cannot take it now.",
     RefusalCode.ACQUISITION_SEASON_UNKNOWN: "The episode list of that show is not known yet.",
     RefusalCode.ACQUISITION_NOTHING_SOUGHT: "No ask of this follow waits on a search.",
+    RefusalCode.ACQUISITION_STILL_ARRIVING: "The removed follow's download is still awaited.",
     RefusalCode.ACQUISITION_STORE_QUARANTINED: "The acquisition store was set aside as damaged.",
     RefusalCode.ACQUISITION_STORE_UNREADABLE: "The acquisition store cannot be read.",
     RefusalCode.FOLLOW_NOT_RESTORABLE: "Nothing removed under this acquisition key can be put back.",

@@ -4608,6 +4608,7 @@
         "confirm": "Abandonner la demande",
         "cancel": "Garder la demande",
         "done": "Demande de « {{title}} » abandonnée : rien n'a été téléchargé.",
+        "gone": "La demande de « {{title}} » était déjà terminée.",
         "refused": "L'abandon de la demande a été refusé : elle continue.",
         "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
@@ -5305,6 +5306,7 @@
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
+      "still_arriving": "Son téléchargement est encore attendu, ou qBittorrent ne répond pas : rien n'a changé.",
       "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
       "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
     },

@@ -667,11 +667,13 @@ class NeverTaken:
         self._tunnel_of = tunnel_of
         self._ingested = ingested
 
-    def __call__(self, hashes: Collection[str]) -> set[str]:
+    def __call__(self, hashes: Collection[str], grabbed_at: Mapping[str, int] | None = None) -> set[str]:
         """Read which of *hashes* will never arrive.
 
         Args:
             hashes: The torrents' hashes.
+            grabbed_at: When the ask took each, by lowercase hash: one its own journey filed since is not refused
+                (``watch_refusal``). Without it every journey ended filed is a refusal.
 
         Returns:
             Those, lowercase; a torrent the client does not hold or still downloads is never one.
@@ -682,7 +684,11 @@ class NeverTaken:
             download = held.get(info_hash.lower())
             if download is None or download.progress < 1.0:
                 continue
-            refused = download.kept or watch_refusal(self._tunnel_of(info_hash), partial(self._ingested, info_hash))
+            refused = download.kept or watch_refusal(
+                self._tunnel_of(info_hash),
+                partial(self._ingested, info_hash),
+                (grabbed_at or {}).get(info_hash.lower()),
+            )
             if refused is not None:
                 stranded.add(info_hash.lower())
         return stranded

@@ -25,7 +25,7 @@ from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.acquire.desired import quality_profile_from_json
-from personalscraper.acquire.domain import FollowRequester
+from personalscraper.acquire.domain import FollowRequester, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.app.accounts.actor import Actor
@@ -44,7 +44,7 @@ from personalscraper.app.acquisition.follows import (
     account_rights,
 )
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
-from personalscraper.app.errors import AppForbidden, AppNotFound, AppRefusal, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -52,6 +52,7 @@ from personalscraper.core.units import ByteSize
 from tests.conftest import LoggedEvents
 from tests.fixtures.acquire_rows import cadence_json
 from tests.unit.app.acquisition.follow_world import (
+    ACCOUNTS,
     ALICE,
     BOB,
     CAROL,
@@ -1566,6 +1567,131 @@ class TestRemovalEndsWhatWillNeverArrive:
         world.follows.remove(actor(ALICE), SHOW)
 
         assert world.status(kept) == "grabbed"
+
+
+class TestAnAskWhoseFollowIsAlreadyGone:
+    """« Abandonner la demande » on a follow removed before: its card stood for ever, the act answered 404."""
+
+    @staticmethod
+    def _left(world: FollowWorld, key: AcquisitionKey = SHOW) -> tuple[int, int]:
+        """A follow removed while its download ran, the download then kept for seeding only.
+
+        Args:
+            world: The stores.
+            key: The medium.
+
+        Returns:
+            The follow's row and its grabbed ask's.
+        """
+        row = _create(world, ALICE, key)
+        ask = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="available")
+        world.grabbed(ask, "k" * 40)
+        world.follows.remove(actor(ALICE), key)
+        assert world.status(ask) == "grabbed"
+        world.never_taken = {"k" * 40}
+        return row, ask
+
+    def test_the_act_ends_the_ask_and_says_so_on_the_bus(self, world: FollowWorld) -> None:
+        """The ask is closed, the follow stays removed, and the queue hears it."""
+        row, ask = self._left(world)
+        removed_at = world.row(row).removed_at
+        heard: list[str] = []
+        world.bus.subscribe(WantedAbandoned, lambda event: heard.append(event.reason))
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert world.status(ask) == "abandoned"
+        assert world.row(row).removed_at == removed_at
+        assert heard == ["follow_removed"]
+
+    def test_a_second_time_finds_nothing_left_and_changes_nothing(self, world: FollowWorld) -> None:
+        """The answer is « nothing here », as for any follow gone, and nothing is said twice."""
+        _row, ask = self._left(world)
+        world.follows.remove(actor(ALICE), SHOW)
+        heard: list[object] = []
+        world.bus.subscribe(WantedAbandoned, heard.append)
+
+        with pytest.raises(AppNotFound):
+            world.follows.remove(actor(ALICE), SHOW)
+
+        assert world.status(ask) == "abandoned"
+        assert heard == []
+
+    def test_a_download_still_awaited_is_left_and_the_act_says_so(self, world: FollowWorld) -> None:
+        """A right download is still filed; a client that does not answer reads the same: refused, never « done »."""
+        _row, ask = self._left(world)
+        world.never_taken = set()
+
+        with pytest.raises(AppConflict) as refusal:
+            world.follows.remove(actor(ALICE), SHOW)
+
+        assert refusal.value.code is RefusalCode.ACQUISITION_STILL_ARRIVING
+        assert world.status(ask) == "grabbed"
+
+    def test_another_account_is_told_nothing_of_it(self, world: FollowWorld) -> None:
+        """Rights as they were: whoever does not hold the ask reads « not found », and nothing moves."""
+        _row, ask = self._left(world)
+
+        with pytest.raises(AppNotFound):
+            world.follows.remove(actor(BOB), SHOW)
+
+        assert world.status(ask) == "grabbed"
+
+    def test_the_sweep_ends_the_ask_with_no_hand(self, world: FollowWorld) -> None:
+        """A download marked after the removal leaves no orphan: the next look closes its ask, once, aloud."""
+        _row, ask = self._left(world)
+        world.store.provenance.upsert_grab(
+            "k" * 40, followed_id=None, media_ref=SHOW.ref(), kind="season", grabbed_at=NOW - 60
+        )
+        heard: list[str] = []
+        world.bus.subscribe(WantedAbandoned, lambda event: heard.append(event.reason))
+
+        assert (world.follows.end_left_asks(), world.follows.end_left_asks()) == (1, 0)
+
+        assert world.status(ask) == "abandoned"
+        assert heard == ["follow_removed"]
+        assert world.asked_since[-1] == {"k" * 40: NOW - 60}, "the row's own journey, ended filed, is no refusal"
+
+    def test_the_sweep_leaves_a_standing_follow_and_a_download_on_its_way(self, world: FollowWorld) -> None:
+        """A standing follow's card waits for a person; a removed one's right download is still filed."""
+        standing = world.searched_row(
+            _create(world, ALICE), 1, last_search_at=NOW - 3_600, status="grabbed", outcome="available"
+        )
+        world.grabbed(standing, "k" * 40)
+        world.never_taken = {"k" * 40}
+
+        assert world.follows.end_left_asks() == 0
+        assert world.asked_of_client == [], "nothing is asked of the client while no removed follow holds a torrent"
+
+        world.never_taken = set()
+        world.follows.remove(actor(ALICE), SHOW)
+        assert world.follows.end_left_asks() == 0
+        assert world.status(standing) == "grabbed"
+
+    def test_a_replacement_ends_with_its_ask(self, world: FollowWorld) -> None:
+        """A film's replacement flag left raised would ask the film again at each detection."""
+        row = world.legacy_follow(FILM.ref(), kind="movie", title="Matrix")
+        ask = world.store.wanted.add(
+            WantedItem(
+                media_ref=FILM.ref(),
+                kind="movie",
+                status="grabbed",
+                enqueued_at=NOW,
+                followed_id=row,
+                trigger="automatic",
+            )
+        )
+        world.grabbed(ask, "k" * 40)
+        world.store.follow.set_replace_owned(row)
+        holder = actor(OWNER, role=ACCOUNTS[ALICE])
+        world.follows.remove(holder, FILM)
+        assert world.row(row).replace_owned
+        world.never_taken = {"k" * 40}
+
+        world.follows.remove(holder, FILM)
+
+        assert world.status(ask) == "abandoned"
+        assert not world.row(row).replace_owned
 
 
 class TestADeletedAccount:

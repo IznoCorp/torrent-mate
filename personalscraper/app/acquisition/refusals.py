@@ -31,6 +31,7 @@ __all__ = [
     "refuse_release_unavailable",
     "refuse_season_unknown",
     "refuse_shared",
+    "refuse_still_arriving",
 ]
 
 #: The fact every acquisition refusal carries: the key it was asked by.
@@ -201,6 +202,22 @@ def refuse_not_released(key: AcquisitionKey) -> AppConflict:
     return AppConflict(
         "The film is not out: no release of it can exist yet.",
         code=RefusalCode.FOLLOW_NOT_RELEASED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_still_arriving(key: AcquisitionKey) -> AppConflict:
+    """An end asked of a removed follow whose download is still awaited, or that the client does not say.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 acquisition.still_arriving`` refusal.
+    """
+    return AppConflict(
+        "The removed follow's download is still awaited.",
+        code=RefusalCode.ACQUISITION_STILL_ARRIVING,
         params={_KEY_PARAM: key.wire},
     )
 

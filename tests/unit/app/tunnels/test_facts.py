@@ -31,7 +31,7 @@ from personalscraper.app.tunnels.facts import (
     queued_follow_passes,
     searches_under_way,
 )
-from personalscraper.app.tunnels.model import TunnelKind
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import CadenceConfig
@@ -1333,3 +1333,21 @@ def test_never_taken_names_only_the_complete_downloads_the_watch_passes_by() -> 
     reader = NeverTaken(torrents.downloads_of, lambda info_hash: None, lambda info_hash: info_hash == "i" * 40)
 
     assert reader(["K" * 40, "i" * 40, "d" * 40, "t" * 40, "a" * 40]) == {"k" * 40, "i" * 40}
+
+
+def test_a_download_its_own_journey_filed_is_taken_not_passed_by() -> None:
+    """Told when it was grabbed, the reader names a torrent filed before that grab, never one filed since."""
+    done = Tunnel(
+        id=TunnelId("tunnel-1"),
+        kind=TunnelKind.MOVIE,
+        info_hash="f" * 40,
+        state=TunnelState.DONE,
+        chosen_at=100,
+        created_at=100,
+        updated_at=100,
+    )
+    reader = NeverTaken(_Torrents({"f" * 40: Download(progress=1.0)}).downloads_of, lambda _: done, lambda _: True)
+
+    assert reader(["f" * 40]) == {"f" * 40}
+    assert reader(["f" * 40], {"f" * 40: 50}) == set()
+    assert reader(["f" * 40], {"f" * 40: 150}) == {"f" * 40}

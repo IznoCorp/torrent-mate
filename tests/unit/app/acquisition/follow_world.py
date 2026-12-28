@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
@@ -314,6 +314,8 @@ class FollowWorld:
         #: The hashes whose complete download the arrival watch will never take, and each read asked of the client.
         self.never_taken: set[str] = set()
         self.asked_of_client: list[set[str]] = []
+        #: When the torrents of each of those reads were grabbed, where the reader was told.
+        self.asked_since: list[dict[str, int]] = []
         #: The search pass a due time is served by, as the scheduler fires it; the due time itself by default.
         self.search_fire: Callable[[float], int | None] = int
         self.follows = FollowService(
@@ -359,15 +361,17 @@ class FollowWorld:
         with self.app_store.immediate():
             self.app_store.accounts.delete_account(RemovedAccount.of(row, role), now=2.0)
 
-    def _never_taken(self, hashes: Collection[str]) -> set[str]:
+    def _never_taken(self, hashes: Collection[str], grabbed_at: Mapping[str, int] | None = None) -> set[str]:
         """Answer, of the hashes asked, those the arrival watch will never take; the ask is recorded.
 
         Args:
             hashes: The hashes asked.
+            grabbed_at: When each was grabbed, recorded beside the ask.
 
         Returns:
             Those among ``never_taken``.
         """
+        self.asked_since.append(dict(grabbed_at or {}))
         self.asked_of_client.append(set(hashes))
         return set(hashes) & self.never_taken
 

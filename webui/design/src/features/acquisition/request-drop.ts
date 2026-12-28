@@ -15,7 +15,7 @@ import { registerVerb } from "../../lib/verbs";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { dialog, icons, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
-import { refusalWords } from "../../lib/refusal";
+import { refusalCode, refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
@@ -43,6 +43,9 @@ function leftMark(card: RequestCard): Record<string, string> {
 
 /** Where a one-off asked: the contract's own `via` token. */
 const ASKED_ONCE = "request";
+
+/** Where a request stands whose follow, or whose one-off, was removed: the contract's own `via` tokens. */
+const REMOVED: ReadonlySet<string> = new Set(["followRemoved", "requestRemoved"]);
 
 /** The rungs a grabbed torrent has reached: from « attrapé » on, something was taken. */
 const TAKEN_RUNGS: ReadonlySet<string> = new Set(["grabbed", "downloading", "arrived", "identified", "shelved", "verified"]);
@@ -79,8 +82,11 @@ export function droppableRequestKey(card: RequestCard, accountId: string | undef
   // A DOWNLOAD COMPLETE THE ARRIVAL WATCH WILL NEVER TAKE (kept for seeding only, not this instance's, taken once
   // already, superseded): its request ends by this act too. The server closes the ask and leaves the torrent as
   // it is in the client. A film's follow is its one ask, as a one-off is; a SHOW's follow is more than the
-  // episode on the card, and is ended from its own panel (« Ne plus suivre »), never from one episode.
-  if (leftByTheTriage(card)) return card.kind === "movie" || viaOf(card) === ASKED_ONCE ? followKeyOf(card) : null;
+  // episode on the card, and is ended from its own panel (« Ne plus suivre »), never from one episode. A follow
+  // ALREADY REMOVED holds nothing but this request, a show's included: no other act could end it.
+  if (leftByTheTriage(card)) {
+    return card.kind === "movie" || viaOf(card) === ASKED_ONCE || askRemoved(card) ? followKeyOf(card) : null;
+  }
   if (viaOf(card) !== ASKED_ONCE) return null;
   if ((card.ladder ?? []).some((rung) => TAKEN_RUNGS.has(rung.rung) && !UNREACHED.has(rung.state))) return null;
   return followKeyOf(card);
@@ -93,7 +99,7 @@ export function droppableRequestKey(card: RequestCard, accountId: string | undef
  * @param card The card.
  * @returns The contract's `via` token, or undefined.
  */
-function viaOf(card: RequestCard): string | null | undefined {
+function viaOf(card: Pick<RequestCard, "requester" | "requesters">): string | null | undefined {
   return (card.requesters ?? [])[0]?.via ?? card.requester?.via;
 }
 
@@ -105,6 +111,16 @@ function viaOf(card: RequestCard): string | null | undefined {
  */
 export function askedOnce(card: RequestCard): boolean {
   return viaOf(card) === ASKED_ONCE;
+}
+
+/**
+ * Whether the follow, or the one-off, that asked for the card was removed: an act on that follow finds none.
+ *
+ * @param card The card.
+ * @returns True when nothing standing asks for it.
+ */
+export function askRemoved(card: Pick<RequestCard, "requester" | "requesters">): boolean {
+  return REMOVED.has(viaOf(card) ?? "");
 }
 
 /**
@@ -165,7 +181,13 @@ async function dropRequest(title: string, key: string | null, left = false): Pro
   // HELD: the outbox keeps the leave, the request goes on until it is sent, and nothing is read again.
   if (sent.kind === "held") return void toast?.show({ message: say("held") });
   if (sent.kind === "refused") {
-    return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.requestDrop.refused") });
+    // NOTHING LEFT TO END: it was ended already, here or by the server's own look, so the sheet of a card that is gone
+    // leaves. Any other refusal is said. Both read the queue again: the card the act was tapped on may be out of date.
+    const gone = refusalCode(sent.failure) === "acquisition.not_found";
+    if (gone) closePanelOf(tappedIn);
+    for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+    const words = gone ? say("gone") : refusalWords(sent.failure, "verbs.acquisition.requestDrop.refused");
+    return void toast?.show({ message: words });
   }
   if (sent.kind === "failed") {
     // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so the reads are marked stale and

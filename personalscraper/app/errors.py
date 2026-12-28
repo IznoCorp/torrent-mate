@@ -102,6 +102,7 @@ class RefusalCode(StrEnum):
     ACQUISITION_RELEASE_UNAVAILABLE = "acquisition.release_unavailable"
     ACQUISITION_SEASON_UNKNOWN = "acquisition.season_unknown"
     ACQUISITION_NOTHING_SOUGHT = "acquisition.nothing_sought"
+    ACQUISITION_STILL_ARRIVING = "acquisition.still_arriving"
     ACQUISITION_STORE_QUARANTINED = "acquisition.store_quarantined"
     ACQUISITION_STORE_UNREADABLE = "acquisition.store_unreadable"
     FOLLOW_NOT_RESTORABLE = "follow.not_restorable"

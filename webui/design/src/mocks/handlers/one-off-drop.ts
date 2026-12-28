@@ -11,8 +11,9 @@ import { acquisitionKey } from "../../lib/arrival-slots";
 // The flight lists of both worlds, where a season asked once stands.
 const FLIGHT_LISTS = ["inFlight", "inFlightReel"] as const;
 
-// Where a one-off asked: the contract's own `via` token.
-const ASKED_ONCE = "request";
+// Where a request asks that no standing follow of the layer holds: a one-off, and one whose follow or request was
+// removed (the contract's own `via` tokens).
+const ENDED_ALONE: ReadonlySet<string> = new Set(["request", "followRemoved", "requestRemoved"]);
 
 /**
  * Takes the signed-in asker off the one-off request a key names, its card out of the flights.
@@ -25,7 +26,7 @@ export function dropOneOffRequest(key: string): boolean {
   const dropped = new Set<string>();
   for (const list of FLIGHT_LISTS) {
     state[list] = state[list].filter((card) => {
-      const leaves = card.requester?.via === ASKED_ONCE && keyOfMedium(card) === key;
+      const leaves = ENDED_ALONE.has(card.requester?.via ?? "") && keyOfMedium(card) === key;
       if (leaves) dropped.add(acquisitionKey(card));
       return !leaves;
     });
