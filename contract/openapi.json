@@ -18089,13 +18089,13 @@
           "step.dispatch.seed_rules_unwritten",
           "step.dispatch.seed_client_unread",
           "step.dispatch.aside_left",
+          "step.dispatch.removal_unfinished",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
           "step.dispatch.failed",
           "step.dispatch.orphans_cleaned",
           "step.dispatch.would_clean_orphans",
-          "step.dispatch.merge_backup_left",
-          "step.dispatch.removal_unfinished"
+          "step.dispatch.merge_backup_left"
         ],
         "description": "why a step did what it did (K8-G8); the interface words each, with its parameters"
       },

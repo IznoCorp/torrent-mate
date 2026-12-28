@@ -78,7 +78,8 @@ def _set_aside(client: TestClient, config: Config, name: str, size: int = 1000) 
     folder = config.paths.staging_dir / folder_name(entry) / name
     folder.mkdir(parents=True)
     (folder / "video.mkv").write_bytes(b"x" * size)
-    answer = client.post(f"/staging/media/{media_id_for(f'{folder_name(entry)}/{name}')}/discard")
+    address = f"/staging/media/{media_id_for(f'{folder_name(entry)}/{name}')}"
+    answer = client.post(f"{address}/discard", json={"videos": client.get(f"{address}/copies").json()["videos"]})
     assert answer.status_code == 200, answer.text
     return Path(answer.json()["quarantine_path"]), folder_name(entry)
 
