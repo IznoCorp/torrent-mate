@@ -73,8 +73,8 @@ on a pull request into `prod` or carrying the label `full-suite`.
 
 ## The machine
 
-- `rg` ALWAYS with `--type py` or a `-g '*.ext'` glob: `tests/e2e/perf/.fixture/` is 14 GB of binary
-  media and an unfiltered `rg` crashes the machine.
+- `rg` over a directory ALWAYS with `--type py` or a `-g '*.ext'` glob: `tests/e2e/perf/.fixture/` is
+  14 GB of binary media and an unfiltered `rg` crashes the machine. A pipe or named source files need none.
 - qBittorrent: NEVER enable « Bypass authentication for clients on localhost » (nor any whitelist
   variant) — behind the reverse proxy it exposes the WebUI to the Internet (`docs/reference/qbittorrent-api.md`).
 - NEVER start a server on 8710/8711 (Caddy routes `tm.`/`tm-staging.` there), nor on 8712/8899 by
