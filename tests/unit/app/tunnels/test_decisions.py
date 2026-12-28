@@ -539,31 +539,6 @@ class TestCorrectAFiledMedium:
     def test_a_correction_its_scrape_refused_is_corrected_again(
         self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
     ) -> None:
-        """Another folder had the name: a second choice opens a correction of its own, still held as the film was."""
-        decision_id, library = film
-        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
-        refused = _tunnel(store, "opened-1")
-        for request in store.runs.open_for_tunnel(refused.id):
-            request.abandon(2000.0)
-            store.runs.save(request)
-        refused.advance(Rung.SCRAPE, 2001)
-        refused.block(BlockReason.STEP_ERROR, {"error": "taken"}, 2002)
-        store.tunnels.save(refused)
-
-        service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
-
-        again = _tunnel(store, "opened-2")
-        assert (again.state, again.media_key, again.filed_path) == (
-            TunnelState.QUEUED,
-            "movie:tmdb:27205",
-            str(library),
-        )
-        assert _tunnel(store, "opened-1").state is TunnelState.DONE
-        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
-
-    def test_a_correction_its_scrape_refused_is_corrected_again(
-        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
-    ) -> None:
         """Another folder had the name: a second choice opens a correction of its own, and the first one ends."""
         decision_id, library = film
         service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
