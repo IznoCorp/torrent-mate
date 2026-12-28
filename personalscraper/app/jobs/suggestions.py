@@ -1,7 +1,7 @@
 """The ``suggestions-refresh`` job: rebuild the suggestions deck from the providers' recommendations.
 
 What it has left of its bound on provider calls, once the deck's cards are complete, fills the library's synopses
-in the metadata language (``acquire.library_synopses``).
+in the metadata language (``acquire.library_synopses``). The follow rules are matched again by the same run.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from personalscraper.acquire.suggestions_refresh import (
     refresh_suggestions,
 )
 from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
+from personalscraper.app.acquisition.follow_rules import MIN_INTERVAL_S
 from personalscraper.app.acquisition.held_titles import held_titles
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.core.event_bus import EventBus
@@ -69,7 +70,8 @@ def run(
         index_factory: Opens the library index the seeds are read through.
         on_warning: Told that no recommendation provider is configured, in words.
         on_report: Told the run's summary (asked, failed, stored, remaining, fresh, details_remaining,
-            synopses_stored, synopses_remaining).
+            synopses_stored, synopses_remaining; rules_matched, rules_failed, rules_requested and rules_unread
+            when a follow rule was due).
 
     Returns:
         Code 0 with the summary's figures; 1 with them when calls were made and none answered; 1
@@ -109,6 +111,7 @@ def run(
             )
         finally:
             store.close()
+        rules = _match_rules(config, settings, app_context.event_bus, app_context.provider_registry)
 
         summary: dict[str, int | bool] = {
             "asked": report.asked,
@@ -119,6 +122,7 @@ def run(
             "details_remaining": report.details_remaining,
             "synopses_stored": synopses_stored,
             "synopses_remaining": synopses_remaining,
+            **rules,
         }
         if on_report is not None:
             on_report(summary)
@@ -127,6 +131,45 @@ def run(
             row.record_counts(counts)
     # Every call refused or unreachable: the run settles "error" with its counts (row 916).
     return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
+
+
+def _match_rules(
+    config: Config, settings: Settings, event_bus: EventBus, providers: ProviderRegistry
+) -> dict[str, int | bool]:
+    """Match the follow rules due again, and ask for what those allowed to may ask for.
+
+    The run costs nothing where no rule is due: the application's services are built only for one.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: The bus the screens hear.
+        providers: The job's provider registry.
+
+    Returns:
+        ``rules_matched``, ``rules_failed``, ``rules_requested``, and ``rules_unread``, the shows left out for want
+        of their record; empty where no rule is due.
+    """
+    store = build_acquire_store(config.acquire)
+    now = int(time.time())
+    try:
+        if not store.rules.any_due(now - MIN_INTERVAL_S, now=now):
+            return {}
+    finally:
+        store.close()
+    from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — loads only when a rule is due
+
+    services = build_app_services(config, settings, event_bus=event_bus, providers=providers)
+    try:
+        done = services.acquisition.rules.refresh()
+    finally:
+        services.close()
+    return {
+        "rules_matched": done.matched,
+        "rules_failed": done.failed,
+        "rules_requested": done.requested,
+        "rules_unread": done.unread,
+    }
 
 
 def lacks_first_fill(config: Config) -> bool:

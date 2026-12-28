@@ -7,6 +7,8 @@ import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
 
 /** What is proposed. */
 const SUGGESTIONS_KEY = ["/api/v1/acquisition/suggestions"];
+/** The follow rules and what they propose: a rule's titles follow in the key. */
+const RULES_KEY = ["/api/v1/acquisition/rules"];
 /** What is followed. */
 const FOLLOWED_KEY = ["/api/v1/acquisition/followed"];
 /** What is waiting to be handled. Its scenario follows in the key. */
@@ -64,13 +66,21 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "it, was taken, failed to be taken, or was swapped for another release",
   },
   {
+    types: ["SeedObligationBreached", "LostSeedMoved", "SeedObligationReleased"],
+    keys: [QUEUE_KEY],
+    because:
+      "a torrent whose files left the disk while it was owed is a card of the "
+      + "blocked list, until the client seeds them again or lets the torrent go",
+  },
+  {
     types: ["SeriesFollowed", "SeriesUnfollowed"],
-    keys: [FOLLOWED_KEY, SUGGESTIONS_KEY, QUEUE_KEY],
+    keys: [FOLLOWED_KEY, SUGGESTIONS_KEY, QUEUE_KEY, RULES_KEY],
     because:
       "following a series removes it from what is proposed and adds it to what "
       + "is followed — one event, two lists, and a rule naming only the first "
       + "would leave a followed series still being suggested. The queue moves "
-      + "too: a removed follow's waiting cards leave it, a restored one's come back",
+      + "too: a removed follow's waiting cards leave it, a restored one's come back. "
+      + "And a followed title is no longer one a rule proposes",
   },
   {
     types: ["RunSettled"],
@@ -104,9 +114,10 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["SuggestionsChanged"],
-    keys: [SUGGESTIONS_KEY],
+    keys: [SUGGESTIONS_KEY, RULES_KEY],
     because:
-      "the account rejected a card or took the rejection back, on another "
+      "the account rejected a card or took the rejection back, or its follow rules "
+      + "moved (matched again, answered, changed), here or on another "
       + "screen of its own: the server delivers it to that account alone",
   },
   {

@@ -1,7 +1,7 @@
 """A scheduled job run by the worker: which ``app/jobs`` body each one calls, and its row's command.
 
-Each body is given the parameters PM2's app gives the command today, and a bus of its own that
-nothing listens to: a body attaches its own push relay and live stream. It is handed no row: the
+Each body is given the parameters PM2's app gives the command today, and the bus the worker streams to
+the open applications while it runs; a body attaches its own push relay. It is handed no row: the
 worker records its figures once it knows how the job ended.
 """
 
@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.jobs.base import JobResult
 from personalscraper.conf.models.schedules import JobId
-from personalscraper.core.event_bus import EventBus
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
+    from personalscraper.core.event_bus import EventBus
 
 
 @dataclass(frozen=True)
@@ -27,146 +27,158 @@ class ScheduledBody:
 
     Attributes:
         command: The ``pipeline_run`` command its pass is recorded under, as the CLI records it.
-        run: Calls the job's body.
+        run: Calls the job's body, over the bus given.
+        streams_itself: The body publishes its own bus to the live stream: published by the worker too, each of its
+            events would reach the applications twice.
     """
 
     command: str
-    run: Callable[[Config, Settings], JobResult]
+    run: Callable[[Config, Settings, EventBus], JobResult]
+    streams_itself: bool = False
 
 
-def _index_full(config: Config, settings: Settings) -> JobResult:
+def _index_full(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run the full index scan, with no wall-clock cap, waiting ten minutes for the writer lock.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The scan's result.
     """
     from personalscraper.app.jobs import index  # noqa: PLC0415 — a body loads only when its job runs
 
-    return index.run(config, settings, event_bus=EventBus(), row=None, mode="full", no_budget=True, wait_for_lock=600)
+    return index.run(config, settings, event_bus=event_bus, row=None, mode="full", no_budget=True, wait_for_lock=600)
 
 
-def _index_enrich(config: Config, settings: Settings) -> JobResult:
+def _index_enrich(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one enrichment pass of half an hour at most, skipped when the writer lock is held.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The scan's result.
     """
     from personalscraper.app.jobs import index  # noqa: PLC0415
 
-    return index.run(config, settings, event_bus=EventBus(), row=None, mode="enrich", budget=1800, wait_for_lock=0)
+    return index.run(config, settings, event_bus=event_bus, row=None, mode="enrich", budget=1800, wait_for_lock=0)
 
 
-def _backfill_ids(config: Config, settings: Settings) -> JobResult:
+def _backfill_ids(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one id backfill.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The pass's result.
     """
     from personalscraper.app.jobs import backfill_ids  # noqa: PLC0415
 
-    return backfill_ids.run(config, settings, event_bus=EventBus(), row=None)
+    return backfill_ids.run(config, settings, event_bus=event_bus, row=None)
 
 
-def _suggestions(config: Config, settings: Settings) -> JobResult:
+def _suggestions(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one suggestions refresh.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The refresh's result.
     """
     from personalscraper.app.jobs import suggestions  # noqa: PLC0415
 
-    return suggestions.run(config, settings, event_bus=EventBus(), row=None)
+    return suggestions.run(config, settings, event_bus=event_bus, row=None)
 
 
-def _health_check(config: Config, settings: Settings) -> JobResult:
+def _health_check(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one health check.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The check's result.
     """
     from personalscraper.app.jobs import health_check  # noqa: PLC0415
 
-    return health_check.run(config, settings, event_bus=EventBus(), row=None)
+    return health_check.run(config, settings, event_bus=event_bus, row=None)
 
 
-def _seed_sweep(config: Config, settings: Settings) -> JobResult:
+def _seed_sweep(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one seed-obligation sweep.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The sweep's result.
     """
     from personalscraper.app.jobs import seed_sweep  # noqa: PLC0415
 
-    return seed_sweep.run(config, settings, event_bus=EventBus(), row=None)
+    return seed_sweep.run(config, settings, event_bus=event_bus, row=None)
 
 
-def _seed_purge(config: Config, settings: Settings) -> JobResult:
+def _seed_purge(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one preprod purge; its body refuses any other environment.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The purge's result.
     """
     from personalscraper.app.jobs import seed_purge  # noqa: PLC0415
 
-    return seed_purge.run(config, settings, event_bus=EventBus(), row=None)
+    return seed_purge.run(config, settings, event_bus=event_bus, row=None)
 
 
-def _catalogue(config: Config, settings: Settings) -> JobResult:
+def _catalogue(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Run one aired-catalogue refresh.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The refresh's result.
     """
     from personalscraper.app.jobs import catalogue  # noqa: PLC0415
 
-    return catalogue.run(config, settings, event_bus=EventBus(), row=None)
+    return catalogue.run(config, settings, event_bus=event_bus, row=None)
 
 
-def _cross_seed_sweep(config: Config, settings: Settings) -> JobResult:
+def _cross_seed_sweep(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
     """Ask the publications' follow-ups and the back-catalogue's next torrents of the cross-seed lane.
 
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
+        event_bus: Hears what the job emits.
 
     Returns:
         The pass's result.
     """
     from personalscraper.app.jobs import cross_seed_sweep  # noqa: PLC0415
 
-    return cross_seed_sweep.run(config, settings, event_bus=EventBus(), row=None)
+    return cross_seed_sweep.run(config, settings, event_bus=event_bus, row=None)
 
 
 #: Every job the worker runs, by id: all but the acquisition passes.
@@ -177,7 +189,7 @@ SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
         JobId.BACKFILL_IDS: ScheduledBody("library-backfill-ids", _backfill_ids),
         JobId.SUGGESTIONS_REFRESH: ScheduledBody("acquisition-suggestions-refresh", _suggestions),
         JobId.HEALTH_CHECK: ScheduledBody("health-check", _health_check),
-        JobId.SEED_SWEEP: ScheduledBody("seed-sweep", _seed_sweep),
+        JobId.SEED_SWEEP: ScheduledBody("seed-sweep", _seed_sweep, streams_itself=True),
         JobId.SEED_PURGE: ScheduledBody("seed-purge", _seed_purge),
         JobId.CATALOGUE_REFRESH: ScheduledBody("library-catalogue-refresh", _catalogue),
         JobId.CROSS_SEED_SWEEP: ScheduledBody("cross-seed-sweep", _cross_seed_sweep),

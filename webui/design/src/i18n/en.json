@@ -1751,6 +1751,7 @@
         "written_absent": "obligations rebuilt, torrent missing",
         "backfill_skipped": "torrents with no possible obligation",
         "backfill_error": "rebuild failed",
+        "files_unknown": "torrents whose files cannot be read",
         "refreshed": "refreshed",
         "failed": "failed",
         "remaining": "remaining",
@@ -2255,6 +2256,16 @@
         "cause": "{{tracker}} is not answering: the acquisitions that go through it wait.",
         "causeSince": "{{tracker}} has not answered since {{time}}: the acquisitions that go through it wait.",
         "lift": "They resume on their own once it answers, and this card leaves."
+      },
+      "lostSeed": {
+        "subtitle": "Seeding owed to {{tracker}}, stopped",
+        "cause": "The files are no longer on the disk while qBittorrent still has the torrent: the seeding owed to {{tracker}} has been in breach since {{time}}.",
+        "lift": "Put the files back, or remove the torrent. Nothing is removed on its own.",
+        "chip": "files missing",
+        "backCause": "The files are back on the disk, but qBittorrent does not share them yet: the seeding owed to {{tracker}} has been in breach since {{time}}.",
+        "backLift": "Run a recheck of the torrent in qBittorrent. The breach is lifted as soon as it seeds again.",
+        "backChip": "to recheck",
+        "door": "See the torrent"
       },
       "triggerHold": {
         "title": "Automatic processing off",
@@ -3191,6 +3202,142 @@
       "datesUntil": "→ {{end}}",
       "datesEstimated": "≈ {{dates}}",
       "duration": "Duration: {{duration}}"
+    },
+    "rules": {
+      "back": "Back",
+      "title": "Follow rules",
+      "one": "Follow rule",
+      "subject": "the follow rules",
+      "subjectOne": "the rule",
+      "lead": "A rule follows a studio, a director, a collection or a title. What matches is proposed to you: nothing is downloaded without your agreement.",
+      "new": "New rule",
+      "emptyTitle": "No rule.",
+      "emptyBody": "Create one: you will see the matching titles before saving it.",
+      "toAnswer_one": "{{count}} to see",
+      "toAnswer_other": "{{count}} to see",
+      "entry": "Follow rules",
+      "entryNone": "Follow a studio, a director, a collection or a title",
+      "entryFailed": "Your rules could not be read",
+      "entryCount_one": "{{count}} rule",
+      "entryCount_other": "{{count}} rules",
+      "criteria": {
+        "studio": "Studio",
+        "director": "Director",
+        "collection": "Collection",
+        "title": "Title",
+        "imdb": "IMDb identifier"
+      },
+      "kinds": {
+        "both": "Films and series",
+        "movie": "Films",
+        "show": "Series"
+      },
+      "since": "from {{year}}",
+      "pausedMark": "paused",
+      "readAt": "Titles read on {{when}}.",
+      "neverRead": "Titles not read in full yet: they will be at the next daily refresh.",
+      "partOf_one": "{{count}} title read out of {{total}}: the most popular and the coming releases.",
+      "partOf_other": "{{count}} titles read out of {{total}}: the most popular and the coming releases.",
+      "partOfWords_one": "{{count}} title read of the {{total}} TMDB finds: use more precise words if one is missing.",
+      "partOfWords_other": "{{count}} titles read of the {{total}} TMDB finds: use more precise words if one is missing.",
+      "unread_one": "{{count}} show could not be read from TMDB and is missing from this list: it will be read again at the next daily refresh.",
+      "unread_other": "{{count}} shows could not be read from TMDB and are missing from this list: they will be read again at the next daily refresh.",
+      "possessionUnknown": "The library could not be read: a proposed title may already be yours. Nothing is requested automatically meanwhile.",
+      "failure": {
+        "refused": "TMDB refuses our key: new titles are no longer read. The key must be replaced in Configuration.",
+        "unreachable": "TMDB did not answer the last refresh: it will run again tomorrow.",
+        "gone": "TMDB no longer knows this studio, director or franchise: the rule finds nothing any more. Delete it and create another one."
+      },
+      "proposals_one": "{{count}} title proposed",
+      "proposals_other": "{{count}} titles proposed",
+      "sizeAbout": "about {{size}}",
+      "sizeUnknown": "Unknown size: the library gives no reference.",
+      "sizeLeavesOut_one": "(not counting {{count}} title of unknown size)",
+      "sizeLeavesOut_other": "(not counting {{count}} titles of unknown size)",
+      "nothingProposed": "Nothing to propose.",
+      "nothingProposedBody": "The rule stays active: a new title will show here.",
+      "nothingProposedPaused": "The rule is paused: it no longer looks for new titles.",
+      "undated": "date unknown",
+      "releasedOn": "due on {{date}}",
+      "openSheet": "See the sheet of {{title}}",
+      "askedByItself": "Requested automatically by the rule",
+      "waiting": "Waiting for a place in this week's limit",
+      "seasonsBeyond_one": "{{count}} season already out, more than the weekly limit: request it yourself",
+      "seasonsBeyond_other": "{{count}} seasons already out, more than the weekly limit: request it yourself",
+      "autoFailure": {
+        "no_tvdb_id": "Cannot be requested automatically: TMDB gives no TVDB identifier for this show. Request it yourself.",
+        "ids_unread": "Automatic request failed: TMDB did not answer. Trying again tomorrow.",
+        "seasons_unread": "Automatic request failed: the seasons already out could not be read. Trying again tomorrow.",
+        "request_failed": "Automatic request failed: the follow could not be created. Trying again tomorrow.",
+        "not_out": "No episode is out yet: the automatic request will go once the show has started.",
+        "not_allowed": "Automatic requests stopped: your account may no longer create follows through a rule."
+      },
+      "request": "Request",
+      "refuse": "Refuse",
+      "proposeAgain": "Propose again",
+      "requestAll_one": "Request this title",
+      "requestAll_other": "Request all ({{count}})",
+      "requesting": "Requesting: {{done}} of {{total}}",
+      "requested": "Already requested",
+      "held": "Already in the library",
+      "refused": "Refused",
+      "settings": "Rule settings",
+      "pause": "Pause",
+      "automatic": "Request automatically",
+      "automaticHint": "Only titles released from now on, once they are out, and within the limit you choose. Your size, freeleech, ratio and language limits always apply.",
+      "weekly": "At most, per week",
+      "unit": "A film counts as one; a show counts as one per season already out, then as one each time a season starts. The limit covers all your rules together. A requested show is then followed like any other: a new season counts, but does not wait.",
+      "perWeek_one": "{{count}} a week",
+      "perWeek_other": "{{count}} a week",
+      "thisWeek_one": "{{count}} of {{bound}} in the last seven days, all your rules counted.",
+      "thisWeek_other": "{{count}} of {{bound}} in the last seven days, all your rules counted.",
+      "kindsLabel": "Films, series or both",
+      "yearLabel": "From the year",
+      "yearInvalid": "A year is written with four digits.",
+      "yearSave": "Save the year",
+      "saving": "Saving…",
+      "delete": "Delete the rule",
+      "create": {
+        "title": "New rule",
+        "lead": "Say what you want to follow, then look at the titles found.",
+        "criterion": "Follow by",
+        "hints": {
+          "studio": "The films and series produced by this studio.",
+          "director": "The films directed by this person.",
+          "collection": "The films of this collection, announced ones included.",
+          "title": "The titles that hold all these words, in the interface's language or the original one.",
+          "imdb": "A single title, even one not announced yet: the rule waits for it."
+        },
+        "typed": {
+          "studio": "Studio's name",
+          "director": "Director's name",
+          "collection": "Collection's name",
+          "title": "Words of the title",
+          "imdb": "IMDb identifier or link"
+        },
+        "find": "Search",
+        "see": "See the titles",
+        "choose": "Results to choose from",
+        "change": "Tap to choose another",
+        "noSubject": "Check the spelling, or try the original name.",
+        "yearHint": "Optional. Titles with no date stay proposed.",
+        "previewSubject": "the preview",
+        "noneNow": "No title to propose for now",
+        "unread_one": "{{count}} show could not be read from TMDB and is missing from this preview. Try again in a moment, or create the rule: it will read it again.",
+        "unread_other": "{{count}} shows could not be read from TMDB and are missing from this preview. Try again in a moment, or create the rule: it will read them again.",
+        "answered_one": "{{count}} title already requested, owned or refused",
+        "answered_other": "{{count}} titles already requested, owned or refused",
+        "asksNothing": "Creating the rule downloads nothing: you choose afterwards.",
+        "asksLater_one": "Creating the rule downloads nothing now. It will then request titles by itself as they come out, at most {{count}} a week.",
+        "asksLater_other": "Creating the rule downloads nothing now. It will then request titles by itself as they come out, at most {{count}} a week.",
+        "exists": "You already have a rule on this: change that one instead.",
+        "whole_one": "See the title",
+        "whole_other": "See the {{count}} titles",
+        "go": "Create the rule",
+        "going": "Creating…"
+      },
+      "askedByRule": "Requested by the rule {{label}}",
+      "askedByRuleItself": "Requested automatically by the rule {{label}}"
     }
   },
   "surfaces": {
@@ -4693,6 +4840,49 @@
       "asked": "Replacement of “{{title}}” asked — the version in place stays until the new one is filed.",
       "refused": "The server refused the replacement: nothing was asked.",
       "unread": "The version in place could not be read: nothing was asked."
+    },
+    "rules": {
+      "refused": "Nothing was changed: the request was refused.",
+      "cancel": "Cancel",
+      "one": {
+        "requested": "{{title}} is requested.",
+        "already_requested": "{{title}} was already requested.",
+        "held": "{{title}} is already in the library.",
+        "failed": "{{title}} could not be requested: it stays proposed.",
+        "unknown": "The server did not confirm: it is not known whether {{title}} was requested. The rule is being read again."
+      },
+      "all": {
+        "done_one": "{{count}} title requested.",
+        "done_other": "{{count}} titles requested.",
+        "already_one": "{{count}} title was already requested.",
+        "already_other": "{{count}} titles were already requested.",
+        "held_one": "{{count}} title is already in the library.",
+        "held_other": "{{count}} titles are already in the library.",
+        "unknown_one": "For {{count}} title, the server did not confirm: it is not known whether it was requested. The rule is being read again.",
+        "unknown_other": "For {{count}} titles, the server did not confirm: it is not known whether they were requested. The rule is being read again.",
+        "left_one": "{{count}} title could not be and stays proposed.",
+        "left_other": "{{count}} titles could not be and stay proposed."
+      },
+      "confirmAll": {
+        "heading_one": "Request {{count}} title?",
+        "heading_other": "Request {{count}} titles?",
+        "body": "They join your follows and are searched at the next scheduled passes, within your size, freeleech, ratio and language limits.",
+        "go_one": "Request",
+        "go_other": "Request the {{count}} titles"
+      },
+      "refusedOne": "{{title}} is refused.",
+      "proposedAgain": "{{title}} is proposed again.",
+      "changed": "Rule {{label}} changed.",
+      "changeUnknown": "The server did not confirm: it is not known whether the rule {{label}} changed. It is being read again: check its settings.",
+      "paused": "Rule {{label}} paused.",
+      "resumed": "Rule {{label}} resumed.",
+      "created": "Rule {{label}} created.",
+      "deleted": "Rule {{label}} deleted.",
+      "confirmDelete": {
+        "heading": "Delete the rule {{label}}?",
+        "body": "Its proposals go. What it already requested stays in your follows.",
+        "go": "Delete"
+      }
     }
   },
   "acts": {
@@ -5120,6 +5310,11 @@
     "act": {
       "unknown": "This request is no longer queued: it was cancelled, or it is no longer kept.",
       "started": "Too late to cancel: this request already started."
+    },
+    "rule": {
+      "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
+      "already_exists": "You already have the rule {{label}} on this: change that one instead.",
+      "too_many": "You already have {{count}} rules, the most allowed: delete one to create another."
     }
   },
   "push": {
@@ -5164,7 +5359,11 @@
       },
       "breached": {
         "title": "Obligation breached",
-        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met."
+        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met.",
+        "files_gone": {
+          "title": "Obligation breached",
+          "body": "{{title}} on {{tracker}}: its files are no longer on the disk, the seeding owed has stopped."
+        }
       }
     },
     "tracker": {
@@ -5309,7 +5508,7 @@
         },
         "breached": {
           "label": "Obligation breached",
-          "description": "A torrent's deadline passed without its obligation being met."
+          "description": "A torrent's deadline passed without its obligation being met, or its files left the disk while its seeding was owed."
         }
       },
       "tracker": {

@@ -69,7 +69,19 @@ class _Client:
             The torrent, or nothing.
         """
         return (
-            [SimpleNamespace(hash=_HASH, seeding_time_s=self.seeding_time_s, ratio=0.0, error_code=None)]
+            [
+                SimpleNamespace(
+                    hash=_HASH,
+                    seeding_time_s=self.seeding_time_s,
+                    ratio=0.0,
+                    error_code=None,
+                    state="uploading",
+                    progress=1.0,
+                    completion_on=None,
+                    content_path=None,
+                    save_path="",
+                )
+            ]
             if _HASH in hashes
             else []
         )
