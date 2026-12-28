@@ -96,7 +96,9 @@ def library_index(
     # « Jamais exécuté » (§1: les autos visibles au même endroit). Self-launched
     # (cron/CLI) → owns + finalizes the row; a no-op when no indexer DB is
     # configured (the recorder is fail-soft).
-    run_cm = cli_run_row(loaded_config, "library-index") if loaded_config is not None else nullcontext()
+    run_cm = (
+        cli_run_row(loaded_config, "library-index", dry_run=dry_run) if loaded_config is not None else nullcontext()
+    )
 
     with run_cm as run_rec:
         result = index_job.run(

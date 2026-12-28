@@ -526,6 +526,7 @@ def _run_fix_season_counts(config: Config, *, scopes: list[_Scope] | None = None
         Number of season rows whose ``episode_count`` was corrected.
     """
     from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.season_counts import wrong_season_counts
 
     db_path = config.indexer.db_path
     assert db_path is not None, "indexer.db_path must be resolved"
@@ -558,15 +559,7 @@ def _run_fix_season_counts(config: Config, *, scopes: list[_Scope] | None = None
                  WHERE ia.key = '{_ATTR_DISPATCH_PATH}' AND {abs_sql}
               )"""  # noqa: S608 — only placeholders are interpolated
             params = [*path_params, *path_params, *abs_params]
-        cur = conn.execute(
-            f"""
-            UPDATE season
-            SET episode_count = (SELECT COUNT(*) FROM episode WHERE episode.season_id = season.id)
-            WHERE episode_count != (SELECT COUNT(*) FROM episode WHERE episode.season_id = season.id){item_filter}
-            """,  # noqa: S608 — only placeholders are interpolated
-            params,
-        )
-        fixed = cur.rowcount if cur.rowcount >= 0 else 0
+        fixed = len(wrong_season_counts(conn, only=item_filter, params=params, correct=True))
         conn.commit()
         _log.info("post_maintenance_fix_season_counts_done", fixed=fixed)
     except Exception:

@@ -3775,6 +3775,7 @@
           },
           "failing": "contrôles non passés : {{checks}}",
           "toImprove": "contrôles à améliorer : {{checks}}",
+          "seasonCount": "saison {{season}} : {{before}} épisodes mémorisés, {{after}} dans l'index",
           "passesLeft_one": "retiré de la médiathèque si la prochaine indexation complète ne le retrouve pas",
           "passesLeft_other": "retiré de la médiathèque après {{count}} autres indexations complètes sans le retrouver",
           "others_one": "et {{count}} autre",

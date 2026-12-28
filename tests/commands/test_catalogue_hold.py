@@ -121,10 +121,19 @@ def test_every_option_the_registry_declares_is_an_option_of_the_command(name: st
         ("library-gc", {"dry_run": False}, True),
         ("library-rescrape-item", {}, True),
         ("library-verify", {}, True),
+        ("library-reconcile", {}, False),
+        ("library-reconcile", {"read_only": True}, False),
+        ("library-reconcile", {"dry_run": True, "clean_fk_orphans": True}, False),
+        ("library-reconcile", {"read_only": True, "clean_fk_orphans": True}, False),
+        ("library-reconcile", {"enqueue_repairs": True}, True),
+        ("library-reconcile", {"clean_fk_orphans": True}, True),
     ],
 )
 def test_typed_for_real_follows_the_registrys_dry_run_style(name: str, params: dict[str, bool], expected: bool) -> None:
-    """``flag``: real unless ``--dry-run``; ``apply``: real only with ``--apply``; no dry run: always real."""
+    """``flag``: real unless ``--dry-run``; ``apply``: real only with ``--apply``; no dry run: always real.
+
+    ``library-reconcile`` reads unless a flag asks it to write.
+    """
     assert typed_for_real(GUARDED[name], params) is expected
 
 
@@ -202,6 +211,17 @@ def test_a_dry_run_takes_nothing_and_runs_beside_a_supervisor(store: AppStore) -
     assert "does not write beside it" not in " ".join(result.output.split())
     lease = store.lease.read()
     assert lease is not None and lease.holder_kind != COMMAND_HOLDER
+
+
+@pytest.mark.parametrize("typed", [[], ["--read-only"], ["--dry-run"]])
+def test_a_reading_reconcile_is_not_refused_beside_a_supervisor(store: AppStore, typed: list[str]) -> None:
+    """``library-reconcile --read-only`` writes nothing: nothing is held, and it runs beside a supervisor."""
+    _supervisor(store)
+
+    with patch(_HOLD) as held:
+        runner.invoke(app, ["library-reconcile", *typed])
+
+    held.assert_not_called()
 
 
 def test_a_real_run_is_held_under_its_own_name_with_the_exit_busy_of_a_library_command() -> None:

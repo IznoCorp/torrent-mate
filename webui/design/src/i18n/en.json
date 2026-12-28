@@ -3775,6 +3775,7 @@
           },
           "failing": "checks not passed: {{checks}}",
           "toImprove": "checks to improve: {{checks}}",
+          "seasonCount": "season {{season}}: {{before}} episodes remembered, {{after}} in the index",
           "passesLeft_one": "removed from the library if the next full index scan does not find it",
           "passesLeft_other": "removed from the library after {{count}} more full index scans without finding it",
           "others_one": "and {{count}} other",
