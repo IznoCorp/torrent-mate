@@ -106,18 +106,6 @@ class TestCheckRecentErrors:
             out = hc._check_recent_errors(90)
         assert any("cli.failed.run" in o for o in out)
 
-    def test_benign_event_ignored(self, tmp_path: Path) -> None:
-        """A benign event (macFUSE spotlight) is not an anomaly."""
-        from datetime import datetime
-
-        now = datetime.now().isoformat()
-        self._write_log(
-            tmp_path,
-            [{"level": "error", "event": "indexer.spotlight.flag_ignored_macfuse", "timestamp": now}],
-        )
-        with patch.object(hc, "LOGS_DIR", tmp_path):
-            assert hc._check_recent_errors(90) == []
-
     def test_old_error_outside_window_ignored(self, tmp_path: Path) -> None:
         """An error older than the lookback window is ignored."""
         from datetime import datetime, timedelta

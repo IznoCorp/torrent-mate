@@ -320,23 +320,6 @@ def held_copy_of(criteria_json: str | None) -> HeldCopy | None:
     return source_criteria_from_json(criteria_json).held_copy
 
 
-def cadence_to_json(cadence: Cadence) -> str:
-    """Serialize a :class:`~personalscraper.acquire.cadence.Cadence` to JSON.
-
-    Args:
-        cadence: The cadence to serialize.
-
-    Returns:
-        Compact JSON string for storage in ``FollowedSeries.cadence_json``.
-    """
-    return json.dumps(
-        {
-            "tiers": [{"max_age_s": t.max_age_s, "interval_s": t.interval_s} for t in cadence.tiers],
-            "cutoff_s": cadence.cutoff_s,
-        }
-    )
-
-
 def cadence_from_json(blob: str | None) -> Cadence | None:
     """Deserialize a :class:`~personalscraper.acquire.cadence.Cadence` from JSON.
 
@@ -351,7 +334,7 @@ def cadence_from_json(blob: str | None) -> Cadence | None:
     ``cadence_json`` column never crashes a poll.
 
     Args:
-        blob: JSON string produced by :func:`cadence_to_json`, or ``None``.
+        blob: JSON object ``{"tiers": [{"max_age_s", "interval_s"}], "cutoff_s"}``, or ``None``.
 
     Returns:
         The reconstructed :class:`Cadence`, ``None`` if blob is ``None``, or
@@ -456,7 +439,6 @@ __all__ = [
     "accepts_subtitles",
     "cadence_from_config",
     "cadence_from_json",
-    "cadence_to_json",
     "effective_cadence",
     "effective_quality",
     "held_copy_of",

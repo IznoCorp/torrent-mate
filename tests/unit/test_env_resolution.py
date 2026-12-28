@@ -92,20 +92,20 @@ class TestOverlaySemantics:
         # OS env vars outrank env_file in pydantic-settings; clear the two under
         # test so only the .env files decide (the host really exports PLEX_TOKEN).
         monkeypatch.delenv("PLEX_TOKEN", raising=False)
-        monkeypatch.delenv("QBIT_USERNAME", raising=False)
+        monkeypatch.delenv("TMDB_API_KEY", raising=False)
         canonical = tmp_path / "canonical.env"
         local = tmp_path / "local.env"
         # canonical carries the token the local one lacks, plus a shared key.
-        canonical.write_text("PLEX_TOKEN=from_canonical\nQBIT_USERNAME=canon_user\n", encoding="utf-8")
+        canonical.write_text("PLEX_TOKEN=from_canonical\nTMDB_API_KEY=canon_user\n", encoding="utf-8")
         # local overrides the shared key and has NO PLEX_TOKEN.
-        local.write_text("QBIT_USERNAME=local_user\n", encoding="utf-8")
+        local.write_text("TMDB_API_KEY=local_user\n", encoding="utf-8")
 
         settings = Settings(_env_file=(str(canonical), str(local)))  # type: ignore[call-arg]
 
         # Gap filled from the canonical .env — the exact bug this closes.
         assert settings.plex_token == "from_canonical"
         # Shared key: the LOCAL value wins (deploy/staging keep their own secrets).
-        assert settings.qbit_username == "local_user"
+        assert settings.tmdb_api_key == "local_user"
 
 
 class TestExplicitEnvFileIsolation:
@@ -118,19 +118,19 @@ class TestExplicitEnvFileIsolation:
         _clear_env(monkeypatch)
         # OS env vars outrank env_file in pydantic-settings; clear the keys under test.
         monkeypatch.delenv("TVDB_API_KEY", raising=False)
-        monkeypatch.delenv("QBIT_USERNAME", raising=False)
+        monkeypatch.delenv("TMDB_API_KEY", raising=False)
         local = tmp_path / "checkout" / ".env"
         local.parent.mkdir()
-        local.write_text("TVDB_API_KEY=from_local\nQBIT_USERNAME=local_user\n", encoding="utf-8")
+        local.write_text("TVDB_API_KEY=from_local\nTMDB_API_KEY=local_user\n", encoding="utf-8")
         monkeypatch.setattr(config_module, "_local_env_path", lambda: local)
         explicit = tmp_path / "env-staging"
-        explicit.write_text("QBIT_USERNAME=preprod_user\n", encoding="utf-8")
+        explicit.write_text("TMDB_API_KEY=preprod_user\n", encoding="utf-8")
         monkeypatch.setenv("PERSONALSCRAPER_ENV_FILE", str(explicit))
 
         settings = Settings(_env_file=_resolve_env_files())  # type: ignore[call-arg]
 
         assert settings.tvdb_api_key == ""
-        assert settings.qbit_username == "preprod_user"
+        assert settings.tmdb_api_key == "preprod_user"
 
     def test_without_env_file_the_local_env_still_loads(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """No PERSONALSCRAPER_ENV_FILE: the checkout's .env is read, as before."""

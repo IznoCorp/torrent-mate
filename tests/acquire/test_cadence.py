@@ -202,15 +202,6 @@ def test_cadence_config_rejects_empty_and_nonpositive_tiers():
         CadenceConfig(tiers=[CadenceTierConfig(max_age_hours=72, interval_minutes=0)])
 
 
-def test_cadence_round_trip_json():
-    """cadence_to_json → cadence_from_json round-trips all fields."""
-    from personalscraper.acquire.cadence import Cadence, CadenceTier
-    from personalscraper.acquire.desired import cadence_from_json, cadence_to_json
-
-    c = Cadence(tiers=(CadenceTier(max_age_s=100, interval_s=10),), cutoff_s=200)
-    assert cadence_from_json(cadence_to_json(c)) == c
-
-
 def test_cadence_from_json_none_returns_none():
     """cadence_from_json(None) returns None (use global default)."""
     from personalscraper.acquire.desired import cadence_from_json

@@ -37,6 +37,7 @@ from personalscraper.conf.models.api_config import (
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import file_journey
 
 _NOW = 1_800_000_000
 _ADDED = datetime.fromtimestamp(_NOW - 7_200)
@@ -283,7 +284,7 @@ def test_the_permit_vetoes_the_folder_of_a_grab_with_no_economy_with_no_owed_unt
     store.provenance.upsert_grab(
         "b2b20002", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=7
     )
-    store.provenance.set_dispatch("b2b20002", dispatch_path=str(folder), dispatched_at=9)
+    file_journey(store, "b2b20002", dispatch_path=str(folder), dispatched_at=9)
 
     decision = _authority(store, FakeClient([])).may_delete(folder)
 

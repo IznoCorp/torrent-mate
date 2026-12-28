@@ -56,7 +56,7 @@ def _seed_path(c: sqlite3.Connection) -> int:
             unreachable_strikes=0,
         ),
     )
-    path_id = disk_repo.insert_path(
+    path_id = disk_repo.upsert_path(
         c,
         PathRow(id=0, disk_id=disk_id, rel_path="001-MOVIES/TestMovie", dir_mtime_ns=None, last_walked_at=None),
     )

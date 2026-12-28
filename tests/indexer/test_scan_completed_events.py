@@ -27,7 +27,6 @@ import pytest
 
 from personalscraper.core.event_bus import (
     EventBus,
-    event_from_envelope,
     event_to_envelope,
 )
 from personalscraper.indexer.db import apply_migrations
@@ -36,6 +35,7 @@ from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.schema import DiskRow
 from tests.fixtures.event_bus import CollectingSubscriber, assert_event_round_trip
+from tests.fixtures.event_decoder import event_from_envelope
 from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
 if TYPE_CHECKING:

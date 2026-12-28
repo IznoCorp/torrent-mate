@@ -8,6 +8,7 @@ Logging is initialized once per session so that all pipeline steps
 in logs/personalscraper.json — same as the real CLI.
 """
 
+import os
 import uuid
 from pathlib import Path
 
@@ -73,14 +74,14 @@ def e2e_qbit_client():
         pytest.skip("qbittorrent-api not installed")
 
     try:
-        from personalscraper.config import get_settings
+        from personalscraper.conf.loader import load_config, resolve_config_path
 
-        settings = get_settings()
+        entry = load_config(resolve_config_path()).torrent.clients["qbittorrent"]
         client = qbittorrentapi.Client(
-            host=settings.qbit_host,
-            port=settings.qbit_port,
-            username=settings.qbit_username,
-            password=settings.qbit_password,
+            host=entry.host,
+            port=entry.port,
+            username=os.environ.get("QBIT_USERNAME", ""),
+            password=os.environ.get("QBIT_PASSWORD", ""),
         )
         client.auth_log_in()
         return client
