@@ -65,7 +65,7 @@ describe("a row of the deletion journal", () => {
   it("is seeded as facts: no sentence in the seed", () => {
     expect(JOURNAL.rows.length).toBeGreaterThan(0);
     for (const row of JOURNAL.rows) {
-      const optional = ["rewritten", "partial", "unconfirmed", "removed"];
+      const optional = ["rewritten", "partial", "unconfirmed", "removed", "renamedTo"];
       expect(Object.keys(row).filter((key) => !optional.includes(key)).sort()).toEqual(["actor", "at", "op", "path", "runUid", "title"]);
     }
   });

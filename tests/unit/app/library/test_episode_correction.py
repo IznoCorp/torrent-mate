@@ -2683,7 +2683,7 @@ def _held_by(desk: Desk) -> dict[str, tuple[int, ...]]:
     Returns:
         Its episodes, by name.
     """
-    with LibraryIndex(desk.shelf.index._path).reader() as reader:
+    with LibraryIndex(desk.shelf.index.path).reader() as reader:
         return {one.name: tuple(one.numbers) for one in reader.episode_files() if one.season == 2}
 
 
