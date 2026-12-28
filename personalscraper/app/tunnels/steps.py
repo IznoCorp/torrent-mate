@@ -722,8 +722,7 @@ def _filed_by_sibling(tunnel: Tunnel, ctx: TunnelRunContext) -> bool:
     whichever reaches the dispatch files the whole folder, and records each episode with the tunnel
     whose release brought it (§ 2.8). The tunnel that did not file has nothing left to run on: its
     folder is gone, and the rungs after the sort would fail on it. Its medium is in place, as a medium
-    the library owns (§ 2.6) is, so it ends ``done``, saying the library folder its files are in; the filing
-    tunnel's Plex check reads the folder.
+    the library owns (§ 2.6) is, so it ends ``done``; the filing tunnel's Plex check reads the folder.
 
     Args:
         tunnel: The tunnel, queued or running.
@@ -737,13 +736,7 @@ def _filed_by_sibling(tunnel: Tunnel, ctx: TunnelRunContext) -> bool:
     # A record a third tunnel's filing replaced moved to the history: the release was filed all the same.
     if not (ctx.tunnels.filed_by(tunnel.id) or ctx.tunnels.replaced_by(tunnel.id)):
         return False
-    beside = () if tunnel.staging_path is None else ctx.tunnels.on_staging_path(tunnel.staging_path)
-    filing = max((other for other in beside if other.filed), key=lambda other: other.updated_at, default=None)
-    if filing is not None:
-        # The library folder its files went to, and the medium it holds: a correction of it starts from either tunnel.
-        tunnel.filed_path = filing.filed_path
-        tunnel.media_key, tunnel.kind = tunnel.media_key or filing.media_key, tunnel.kind or filing.kind
-    log.info("tunnel.filed_by_sibling", tunnel_id=tunnel.id, rung=tunnel.rung, filed_path=tunnel.filed_path)
+    log.info("tunnel.filed_by_sibling", tunnel_id=tunnel.id, rung=tunnel.rung)
     return True
 
 
@@ -767,7 +760,7 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     """
     from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
 
-    if tunnel.filed or tunnel.staging_path is None:
+    if tunnel.filed or tunnel.staging_path is None or tunnel.chosen_at is None:
         return None
     if not isinstance(ctx.tunnels, FiledRecords):
         return None
@@ -776,7 +769,7 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     if filing is None or filing.media_key is None or not covered:
         return None
     holders = [ctx.tunnels.filed(FilingUnit(filing.media_key, season, episode)) for season, episode in sorted(covered)]
-    if any(held is None or held.chosen_at <= tunnel.judged_at for held in holders):
+    if any(held is None or held.chosen_at <= tunnel.chosen_at for held in holders):
         return None
     assert holders[0] is not None  # every holder was checked above
     return holders[0].release_name

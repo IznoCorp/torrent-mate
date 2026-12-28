@@ -97,8 +97,4 @@ describe("the « Relancer » foot « À traiter » draws on a failed step", () =
     expect(carriedBy(markup, "journey-requeue")).toHaveLength(2);
     expect(carriedBy(markup, "journey-abandon")).toHaveLength(3);
   });
-
-  it("gives « Abandonner » each card's own journey, and none where the card serves none", () => {
-    expect(carriedBy(markup, "journey-abandon").sort()).toEqual(["", "tunnel-6", "tunnel-7"]);
-  });
 });

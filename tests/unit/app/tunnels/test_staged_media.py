@@ -29,10 +29,9 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.blocks import removal_unfinished
 from personalscraper.app.tunnels.events import StagingChanged
-from personalscraper.app.tunnels.folder_parts import Confirmed, videos_in
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -43,7 +42,8 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.read_model import media_id_for
-from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.service import TunnelNotFound, TunnelService
+from personalscraper.app.tunnels.staged_contents import Confirmed, videos_in
 from personalscraper.app.tunnels.staging import (
     Copies,
     Destination,
@@ -58,6 +58,7 @@ from personalscraper.app.tunnels.staging import (
     OutsideSandbox,
     PlaceTaken,
     StagedMedia,
+    StagedMediumChanged,
     StagedMediumNotFound,
     StagingMoveFailed,
     UnknownDestination,
@@ -271,6 +272,7 @@ def _media(
         tracker_path=tracker,
         grabs=MagicMock(),
         bus=bus if bus is not None else EventBus(),
+        askers=lambda _folder, _journeys: [],
         clock=lambda: 3000.0,
     )
 
@@ -353,6 +355,15 @@ def _journal_rows(config: Config) -> list[dict[str, object]]:
         Its rows, newest first.
     """
     return list_recent(config.app_db_path)
+
+
+def _denied(*_args: object, **_kwargs: object) -> None:
+    """A disk that refuses.
+
+    Raises:
+        OSError: Always.
+    """
+    raise OSError(errno.EACCES, "denied")
 
 
 class _DownJournal:
@@ -1517,32 +1528,95 @@ class TestDeleteSafety:
         assert [row["path"] for row in rows] == [str(folder)]
         assert "failed part way" in str(rows[0]["detail"])
 
-    @pytest.mark.parametrize("act", ["delete", "discard"])
-    def test_what_a_failed_removal_leaves_is_still_its_journey_s(
-        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch, act: str
+    def test_what_a_failed_deletion_leaves_is_still_its_journey_s(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Ended before its files went, the journey left the rejected folder for the next watch to file."""
+        """Ended before its files went, the journey left the rejected folder to nobody; it now waits for a person."""
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
         tunnel = _tunnel_on(store, folder, state=TunnelState.BLOCKED)
         media = _media(config, store, tracker)
 
-        def fails(*_args: object, **_kwargs: object) -> None:
-            raise OSError(errno.EACCES, "denied")
-
         with monkeypatch.context() as patched:
-            patched.setattr(staging_module.shutil, "rmtree", fails)
-            patched.setattr(staging_module.os, "rename", fails)
+            patched.setattr(staging_module.shutil, "rmtree", _denied)
             with pytest.raises(StagingMoveFailed):
-                getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
+                media.delete(_OPERATOR, media_id, _whole(config, media_id))
 
         owner = store.tunnels.get(tunnel.id)
         assert folder.is_dir() and owner is not None
         assert owner.carries_staged_folder and removal_unfinished(owner) is not None
 
-        getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
+        media.delete(_OPERATOR, media_id, _whole(config, media_id))
 
         ended = store.tunnels.get(tunnel.id)
         assert not folder.exists() and ended is not None and ended.state is TunnelState.DONE
+
+    def test_a_quarantine_that_did_not_move_gives_the_journeys_back_and_is_read_again(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Nothing left: the journey stands where it stood, its request still in the queue, and the screens read."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        tunnel = _tunnel_on(store, folder, state=TunnelState.QUEUED)
+        before = store.tunnels.get(tunnel.id)
+        request = RunRequest.ask(
+            RunKind.TUNNEL, RunTrigger.SYSTEM, TunnelJob(TunnelAction.START, tunnel.id), AccountId("account-1"), 1000.0
+        )
+        store.runs.insert(request)
+        bus, moved = EventBus(), []
+        bus.subscribe(StagingChanged, moved.append)
+        monkeypatch.setattr(staging_module.os, "rename", _denied)
+
+        with pytest.raises(StagingMoveFailed):
+            _media(config, store, tracker, bus=bus).discard(_OPERATOR, media_id, _whole(config, media_id))
+
+        assert (folder / "video.mkv").is_file()
+        assert store.tunnels.get(tunnel.id) == before
+        assert [one.uid for one in store.runs.open_for_tunnel(tunnel.id)] == [request.uid]
+        assert [one.media_id for one in moved] == [media_id]
+
+    @pytest.mark.parametrize("act", ["delete", "discard"])
+    def test_what_fails_after_the_removal_never_turns_its_answer(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch, act: str
+    ) -> None:
+        """« Not found » was answered for files that had just gone; the journal holds them, and the rest is written."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        tunnel = _tunnel_on(store, folder, state=TunnelState.BLOCKED)
+        bus, moved = EventBus(), []
+        bus.subscribe(StagingChanged, moved.append)
+        media = _media(config, store, tracker, bus=bus)
+
+        def lost(*_args: object) -> None:
+            raise TunnelNotFound("no such tunnel")
+
+        monkeypatch.setattr(media._tunnels, "abandon", lost)
+        done = getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
+
+        assert done.journaled and not folder.exists()
+        assert [row["path"] for row in list_recent(config.app_db_path)] == [str(folder)]
+        assert [one.media_id for one in moved] == [media_id]
+        assert store.tunnels.get(tunnel.id) is not None
+
+    @pytest.mark.parametrize("shown", ["unreadable", "readable"])
+    def test_an_unreadable_folder_is_quarantined_whole_only_when_shown_as_such(
+        self, config: Config, store: AppStore, tracker: Path, shown: str
+    ) -> None:
+        """Nothing is destroyed, so it may go; one that was readable when it was shown is not what was confirmed."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        readable = _whole(config, media_id)
+        locked = folder / "Season 02"
+        locked.mkdir()
+        locked.chmod(0)
+        media = _media(config, store, tracker)
+        try:
+            if shown == "readable":
+                with pytest.raises(StagedMediumChanged):
+                    media.discard(_OPERATOR, media_id, readable)
+                assert (folder / "video.mkv").is_file()
+                return
+            place = media.discard(_OPERATOR, media_id, _whole(config, media_id)).quarantine_path
+            locked = place / "Season 02"
+            assert (place / "video.mkv").is_file() and locked.is_dir() and not folder.exists()
+        finally:
+            locked.chmod(0o755)
 
     def test_a_trace_lost_is_said(self, config: Config, store: AppStore, tracker: Path) -> None:
         """The journal answered but the write did not land: ``journaled`` is false, for discard and delete."""

@@ -31,7 +31,7 @@ vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   read: async (address: string) => {
     if (folder instanceof Error || (folder as { status?: number } | null)?.status !== undefined) throw folder;
-    return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, parts: [], holdsOthers: false };
+    return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, holdsOthers: false };
   },
   send: async (method: string, address: string, body: unknown) => {
     addressed.push(`${method} ${address}`);
@@ -67,10 +67,9 @@ vi.mock("../../lib/queue", async (original) => {
  *
  * @param title The card's title, the verb's value.
  * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
- * @param journeyId The card's journey; empty when it serves none.
  */
-function tap(title: string, carried?: string, journeyId = ""): void {
-  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried, journeyId };
+function tap(title: string, carried?: string): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
   verbs.get("journey-abandon")?.(title, { dataset } as unknown as HTMLElement);
 }
 
@@ -82,10 +81,9 @@ const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
  *
  * @param title The card's title.
  * @param carried The card's staged medium as its act carries it; by default its served id.
- * @param journeyId The card's journey; empty when it serves none.
  */
-async function confirm(title: string, carried: string | undefined = `staged-${title}`, journeyId = ""): Promise<void> {
-  tap(title, carried, journeyId);
+async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
+  tap(title, carried);
   await new Promise((settle) => setTimeout(settle, 5));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
@@ -164,7 +162,8 @@ describe("abandoning a tunnel error", () => {
     refusal = new TypeError("network down");
     await confirm("Lucky");
     expect(escaped).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    // THE FOLDER MAY BE GONE: never said still there.
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.unconfirmed", { title: "Lucky" })]);
     // NEVER HELD, AND NO ANSWER: the request may have been delivered, so the reads are asked again.
     expect(invalidated).toHaveLength(3);
   });
@@ -209,23 +208,15 @@ describe("abandoning a tunnel error", () => {
   it("sends exactly the videos it listed", async () => {
     await confirm("Lucky");
     expect(opened[0]?.body.find((block) => block.type === "manifest")).toMatchObject({ entries: [{ text: "Lucky.mkv" }] });
-    expect(bodies).toEqual([{ videos: VIDEOS, journeyId: null }]);
+    expect(bodies).toEqual([{ videos: VIDEOS }]);
   });
 
-  it("opens a shared folder on one episode, and moves it alone", async () => {
-    const [E01, E02] = [1, 2].map((at) => ({ name: `Silo.S01E0${at}.mkv`, sizeBytes: at }));
-    folder = {
-      case: "unknown", label: "Silo · S01E01, S01E02", videos: [E01, E02],
-      parts: [{ journeyId: "late", label: "Silo · S01E02", case: "unknown", videos: [E02] }], holdsOthers: false,
-    };
-    // FROM A CARD THAT IS NOT THAT EPISODE'S, nothing is chosen, so nothing goes.
-    await confirm("Silo", undefined, "early");
+  it("offers nothing where the folder holds another account's files, and says it does", async () => {
+    folder = { case: "unknown", label: "Silo", videos: null, holdsOthers: true };
+    await confirm("Silo");
+    expect(opened[0]?.body).toEqual([{ type: "paragraph", runs: [{ text: i18next.t("verbs.acquisition.stagedRemoval.holdsOthers") }] }]);
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
     expect(bodies).toEqual([]);
-    opened.length = 0;
-    await confirm("Silo", undefined, "late");
-    expect(opened[0]?.body[0]?.type).toBe("choice");
-    expect(bodies).toEqual([{ videos: [E02], journeyId: "late" }]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Silo · S01E02" })]);
   });
 
   it("opens nothing and says it failed when the folder cannot be asked about", async () => {

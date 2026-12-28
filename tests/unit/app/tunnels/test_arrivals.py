@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import dataclasses
 import errno
-import json
 import os
 import shutil
 import sqlite3
@@ -50,7 +49,6 @@ from personalscraper.app.tunnels import arrivals
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.arrivals import ArrivalWatch, Footprint, StagingTree, footprint
 from personalscraper.app.tunnels.facts import ProvenanceGrabDates
-from personalscraper.app.tunnels.folder_parts import Confirmed, videos_in
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -74,6 +72,7 @@ from personalscraper.app.tunnels.read_model import (
     staging_media_id,
 )
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.staged_contents import Confirmed, videos_in
 from personalscraper.app.tunnels.staging import (
     Copies,
     InTunnel,
@@ -1306,6 +1305,7 @@ def _staged_media(config: Config, store: AppStore, *, at: float = 4500.0) -> Sta
         tracker_path=config.paths.data_dir / "ingested_torrents.json",
         grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         bus=EventBus(),
+        askers=lambda _folder, _journeys: [],
         clock=lambda: at,
     )
 
@@ -1322,6 +1322,18 @@ def _removed(media: StagedMedia, config: Config, verb: str, media_id: str) -> No
     staging = config.paths.staging_dir
     [folder] = [one for one in staging.glob("*/*") if media_id_for(one.relative_to(staging).as_posix()) == media_id]
     getattr(media, verb)(_ADMIN, media_id, Confirmed(videos_in(folder)))
+
+
+def _whole(folder: Path) -> Confirmed:
+    """A removal of a staged folder, confirmed on every video it holds now.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        The confirmation.
+    """
+    return Confirmed(videos_in(folder))
 
 
 def _media_id_of(config: Config, folder: Path) -> str:
@@ -1955,10 +1967,10 @@ class _SharedFolder:
     """One case of two or more tunnels whose releases are sorted into ONE staged show folder.
 
     Attributes:
-        releases: The open tunnels' releases: hash letter, release name, choice date; 0 for one nobody dated.
+        releases: The open tunnels' releases: hash letter, release name, choice date.
         staged: The episodes in the folder (all of season 1).
         files: The letter of the release whose tunnel reaches the dispatch.
-        in_place: The episodes already in place, each chosen at ``in_place_at`` by a third release.
+        in_place: The episodes already in place, each chosen at 250 by a third release.
         records: Per episode, who it is recorded with after the filing: the letter of its release
             (``c`` for the third release in place) and its choice date.
         kept: The episodes that stay the copy in place.
@@ -1969,9 +1981,6 @@ class _SharedFolder:
             record carries them), each with the release line in place: they close ``superseded`` with it.
         carried: Per letter, the episodes of season 1 the release's sort read from its files, for a release
             whose name covers none (a season pack).
-        in_place_at: When the release in place was chosen.
-        torrents_kept: Whether the client holds the grabbed torrents the staged files were copied from; without, a
-            staged file may be the only one there is.
     """
 
     releases: tuple[tuple[str, str, int], ...]
@@ -1983,8 +1992,6 @@ class _SharedFolder:
     ends: tuple[str, ...] = ()
     superseded: dict[str, str] = dataclasses.field(default_factory=dict)
     carried: dict[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
-    in_place_at: int = 250
-    torrents_kept: bool = False
 
 
 #: Spelled-out release names, whose coverage the dispatch reads as unknown.
@@ -1992,9 +1999,6 @@ _SPELLED_1_2 = "Silo Saison 1 Episode 1 & Episode 2"  # french-ok: a spelled-out
 _SPELLED_3_4 = "Silo Saison 1 Episode 3 & Episode 4"  # french-ok: a spelled-out French release name under test
 
 _A_EPISODE, _B_EPISODE = ("a", "Silo.S01E01.1080p.a", 100), ("b", "Silo.S01E02.1080p.b", 400)
-#: The same two with no torrent and no choice: a person put them in the folder, at ``_ADDED``.
-_A_DROPPED, _B_DROPPED = ("a", "Silo.S01E01.a", 0), ("b", "Silo.S01E02.b", 0)
-_ADDED = 2000
 
 _SHARED_FOLDERS = {
     # The older release's tunnel files the whole folder; each episode keeps the release that brought it.
@@ -2073,53 +2077,6 @@ _SHARED_FOLDERS = {
         ends=("r",),
         superseded={"b": "Silo.S01E02.REPACK.r"},
     ),
-    # The same, the client still holding the torrent the older episode was copied from: nothing of it stays.
-    "later-tunnel-files-and-a-torrent-keeps-the-older": _SharedFolder(
-        (_A_EPISODE, _B_EPISODE),
-        (1, 2),
-        "b",
-        (1,),
-        {1: ("c", 250), 2: ("b", 400)},
-        kept=(1,),
-        superseded={"a": "Silo.S01E01.2160p.c"},
-        torrents_kept=True,
-    ),
-    # Two episodes dropped by hand (0: nobody dated them): each counts as chosen the day it was added. The one that
-    # did not file the folder ended ``files_absent``, its episode in the library: no record was written for either.
-    "two-dropped-by-hand": _SharedFolder(
-        (_A_DROPPED, _B_DROPPED), (1, 2), "a", (), {1: ("a", _ADDED), 2: ("b", _ADDED)}, ends=("b",)
-    ),
-    # Dropped after the copy in place was chosen (250): it replaces it, beside the new episode that files the folder.
-    "dropped-by-hand-over-an-earlier-copy": _SharedFolder(
-        (_A_DROPPED, _B_DROPPED), (1, 2), "b", (1,), {1: ("a", _ADDED), 2: ("b", _ADDED)}, ends=("a",)
-    ),
-    # Dropped before the copy in place was chosen: not filed, still on the disk, its journey closed on it.
-    "dropped-by-hand-under-a-later-copy": _SharedFolder(
-        (_A_DROPPED, _B_DROPPED),
-        (1, 2),
-        "b",
-        (1,),
-        {1: ("c", 9000), 2: ("b", _ADDED)},
-        kept=(1,),
-        superseded={"a": "Silo.S01E01.2160p.c"},
-        in_place_at=9000,
-        torrents_kept=True,
-    ),
-    # Beside a grab, the drop is judged at its own date, never at the grab's (400).
-    "dropped-by-hand-beside-a-grab-that-files": _SharedFolder(
-        (_A_DROPPED, _B_EPISODE), (1, 2), "b", (1,), {1: ("a", _ADDED), 2: ("b", 400)}, ends=("a",)
-    ),
-    # And the drop filing the folder leaves the grab's episode its own date: the copy chosen since stays.
-    "dropped-by-hand-files-beside-an-older-grab": _SharedFolder(
-        (_A_DROPPED, _B_EPISODE),
-        (1, 2),
-        "a",
-        (2,),
-        {1: ("a", _ADDED), 2: ("c", 1000)},
-        kept=(2,),
-        superseded={"b": "Silo.S01E02.2160p.c"},
-        in_place_at=1000,
-    ),
 }
 
 
@@ -2176,8 +2133,8 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
                 holder,
                 "c" * 40,
                 f"Silo.S01E0{episode}.2160p.c",
-                chosen_at=shared.in_place_at,
-                filed_at=shared.in_place_at + 10,
+                chosen_at=250,
+                filed_at=260,
             )
         )
     with closing(build_acquire_store(config.acquire)) as acquire:
@@ -2198,10 +2155,6 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     opened = _environment_watch(config, store).tick(_Client(*named), 2000)
     by_hash = {tunnel.info_hash: tunnel for tunnel in map(store.tunnels.get, opened) if tunnel is not None}
     assert {tunnel.chosen_at for tunnel in by_hash.values()} == {at for _, _, at in shared.releases}
-    for tunnel in by_hash.values():
-        if tunnel.chosen_at == 0:  # dropped by hand: no torrent, and nobody dated it
-            tunnel.chosen_at, tunnel.wanted_id = None, None
-            store.tunnels.save(tunnel)
 
     show = config.paths.staging_dir / "002-TVSHOWS" / name
     (show / "Season 01").mkdir(parents=True)
@@ -2253,19 +2206,12 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         "personalscraper.verify.run.verify_one",
         lambda path, *a, **k: VerifyResult(media_path=path, media_type="tvshow", category=CID.TV_SHOWS, status="valid"),
     )
-    client = None
-    if shared.torrents_kept:
-        grabbed = {letter * 40 for letter, _, at in shared.releases if at}
-        client = MagicMock(get_by_hashes=lambda hashes: sorted(hashes & grabbed))
-        (config.paths.data_dir / "ingested_torrents.json").write_text(
-            json.dumps({one: {"name": one, "action": "copied", "date": "x"} for one in grabbed})
-        )
     engine = EngineKernels(
         config=config,
         settings=Settings(),
         event_bus=EventBus(),
         registry=MagicMock(),
-        torrent_client=client,
+        torrent_client=None,
         acquire=None,
         filings=store.tunnels,
         destruction=RecordingJournal(),  # the scrape requires a destructive journal (R-5)
@@ -2286,16 +2232,7 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     for episode in shared.staged:
         expected = b"in-place" if episode in shared.kept else b"\x00" * 16
         assert (in_place / "Season 01" / f"Silo.S01E0{episode}.mkv").read_bytes() == expected
-    # WHAT WAS LEFT OUT AND MAY BE THE ONLY COPY IS STILL ON THE DISK, alone in a folder its closed journey holds.
-    by_letter = {letter: at for letter, _, at in shared.releases}
-    held = {path.name: path.parent.parent for path in show.parent.rglob("Silo.S01E0*.mkv")}
-    only_copies = [] if shared.torrents_kept and all(by_letter.values()) else [*shared.kept]
-    assert sorted(held) == [f"Silo.S01E0{episode}.mkv" for episode in only_copies]
-    for folder in held.values():
-        [holder_of] = [one for one in store.tunnels.listed() if one.staging_path == str(folder)]
-        assert (holder_of.state, holder_of.closure_reason) == (TunnelState.CLOSED, ClosureReason.SUPERSEDED)
-    assert not [one for one in show.parent.iterdir() if one.name.startswith(".kept-newer")]
-    releases = {letter: (release, at) for letter, release, at in shared.releases} | {"c": (None, shared.in_place_at)}
+    releases = {letter: (release, at) for letter, release, at in shared.releases} | {"c": (None, 250)}
     ids = {letter: by_hash[letter * 40].id for letter, _, _ in shared.releases} | {"c": holder}
     recorded = {
         unit.unit.episode: (unit.tunnel_id, unit.release_name, unit.info_hash, unit.chosen_at)
@@ -2326,8 +2263,6 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         ended = store.tunnels.get(sibling.id)
         assert ended is not None
         assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
-        # It says where its file is, and what the medium is: a correction of it can start from it.
-        assert (ended.filed_path, ended.media_key) == (str(in_place), _SHOW_KEY)
         assert {unit.unit.episode for unit in store.tunnels.filed_by(sibling.id)} == {
             episode for episode, (owner, _) in shared.records.items() if owner == letter
         }
@@ -2931,7 +2866,7 @@ def test_a_folder_removed_from_where_an_enqueue_took_the_held_one_keeps_the_hold
     first, folder, passed, media = _enqueued_back(config, store, watch)
     other = _stage(config, "098-AUTRES", passed.name)
 
-    media.delete(_ADMIN, _media_id_of(config, other), Confirmed(videos_in(other)))
+    media.delete(_ADMIN, _media_id_of(config, other), _whole(other))
 
     held = store.tunnels.get(first)
     assert held is not None
@@ -2986,7 +2921,7 @@ def test_enqueuing_another_folder_where_the_held_one_passed_keeps_the_hold(
     media.enqueue(_ADMIN, _media_id_of(config, other), media_kind=kind)
     if kind == "movie":
         # Filed as a film, the other folder lands on the held name: removed there, it is still not the held one.
-        media.delete(_ADMIN, _media_id_of(config, folder), Confirmed(videos_in(folder)))
+        media.delete(_ADMIN, _media_id_of(config, folder), _whole(folder))
 
     _assert_held_after_three_ticks(store, watch, first)
 
@@ -3673,7 +3608,7 @@ def test_the_grab_records_close_on_a_failed_discard_only_with_a_whole_copy(
         monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
 
     with pytest.raises(StagingMoveFailed):
-        _staged_media(config, store).discard(_ADMIN, _media_id_of(config, folder), Confirmed(videos_in(folder)))
+        _staged_media(config, store).discard(_ADMIN, _media_id_of(config, folder), _whole(folder))
 
     assert _grab_row(config).current_path == (str(folder) if refusal == "rename-refused" else None)
 
@@ -3691,7 +3626,7 @@ def test_a_delete_that_fails_keeps_the_grab_records_on_the_folder(
     monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
 
     with pytest.raises(StagingMoveFailed):
-        _staged_media(config, store).delete(_ADMIN, _media_id_of(config, folder), Confirmed(videos_in(folder)))
+        _staged_media(config, store).delete(_ADMIN, _media_id_of(config, folder), _whole(folder))
 
     assert _grab_row(config).current_path == str(folder)
 

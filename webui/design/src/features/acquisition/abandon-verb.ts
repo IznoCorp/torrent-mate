@@ -19,9 +19,7 @@ import { refusalWords } from "../../lib/refusal";
 import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
-import { idOn } from "../../lib/act-ids";
-import type { DialogBlock } from "../../ui/dialog/contract";
-import { readStagedFolder, removalOf, type Removal } from "./staged-removal";
+import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "./staged-removal";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -45,15 +43,15 @@ function askedByFollow(title: string): boolean {
 }
 
 /**
- * Quarantines one folder, or one journey's part of it, then says where it went — or says it is held, refused, or failed.
+ * Quarantines one folder, then says where it went — or says it is held, refused, or failed.
  *
  * @param mediaId The staged medium the tapped card named, never re-found by its title (row 106).
- * @param removal What was confirmed: what it is named, and the videos it listed.
+ * @param folder What was confirmed: what it is named, and the videos it listed.
  * @param tappedIn The panel the act was tapped in, which offers acts on a folder that is no longer there.
  */
-async function quarantine(mediaId: string, { label: title, ask }: Removal, tappedIn: number | null): Promise<void> {
+async function quarantine(mediaId: string, { label: title, videos }: StagedFolder, tappedIn: number | null): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
-  const outcome = await sendVerb("POST", stagedMediaAddress(mediaId, "discard"), ask);
+  const outcome = await sendVerb("POST", stagedMediaAddress(mediaId, "discard"), { videos });
   // HELD: the outbox keeps the quarantine, the folder has not moved, and the reads are not asked again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
@@ -63,7 +61,7 @@ async function quarantine(mediaId: string, { label: title, ask }: Removal, tappe
     // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so what the reader
     // sees is read again and the next answer shows the truth.
     for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "none" });
-    return void toast?.show({ message: say("failed") });
+    return void toast?.show({ message: say("unconfirmed") });
   }
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
   // THE ACT IS TAKEN, now or at its turn: the panel it was tapped in has nothing more to offer.
@@ -99,37 +97,26 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
     return void toast?.show({ message: refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
   }
   const { folder } = answer;
-  const sentence = (before: string, after: string) => (label: string): DialogBlock => ({
-    type: "paragraph",
-    runs: [
-      { text: say(before) },
-      { text: label, strong: true },
-      { text: say(after) },
-      ...(folder.videos === null ? [{ text: say("unreadable") }] : []),
-      ...(askedByFollow(title) ? [{ text: say("bodyFollow") }] : []),
-    ],
-  });
-  const { body, chosen, choice, offered, large } = removalOf(folder, idOn(control, "journeyId"), {
-    whole: sentence("bodyBefore", "bodyAfter"),
-    part: sentence("partBefore", "partAfter"),
-    after: () => null,
-  });
-  if (!offered) {
-    return void dialog?.open({ heading: say("heading"), body, actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }] });
-  }
+  const cancel = { text: say("cancel"), tone: "ghost" as const, dismiss: true };
+  if (folder.holdsOthers) return void dialog?.open({ heading: say("heading"), body: [heldForOthers()], actions: [cancel] });
   dialog?.open({
-    heading: choice ? say("headingChoice") : say("heading", folder.label),
-    ...(large ? { size: "full" as const } : {}),
-    body,
-    actions: [
+    heading: say("heading", folder.label),
+    body: [
       {
-        text: say("confirm"), tone: "danger", afterChoice: true,
-        run: () => {
-          const removal = chosen();
-          return removal === null ? undefined : whileTaken(act, null, control, () => quarantine(mediaId, removal, tappedIn));
-        },
+        type: "paragraph",
+        runs: [
+          { text: say("bodyBefore") },
+          { text: folder.label, strong: true },
+          { text: say("bodyAfter") },
+          ...(folder.videos === null ? [{ text: say("unreadable") }] : []),
+          ...(askedByFollow(title) ? [{ text: say("bodyFollow") }] : []),
+        ],
       },
-      { text: say("cancel"), tone: "ghost", dismiss: true },
+      ...listed(folder.videos ?? []),
+    ],
+    actions: [
+      { text: say("confirm"), tone: "danger", run: () => whileTaken(act, null, control, () => quarantine(mediaId, folder, tappedIn)) },
+      cancel,
     ],
   });
 }

@@ -113,7 +113,7 @@ describe("the follow panel of a card in error", () => {
   it("abandons the one card's own staged medium, never its title", () => {
     const facts = factsOf(TITLE, [failed(5, FIRST)]);
     expect(facts.errorMedium).toBe(FIRST);
-    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": FIRST , "journey-id": "tunnel-5" });
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": FIRST });
   });
 
   it("names no staged medium when two cards of its title name two folders", () => {
@@ -137,7 +137,7 @@ describe("the follow panel of a title whose cards in « À traiter » are not al
     const facts = factsOf(TITLE, cards());
     expect(facts.tunnelError).toBe(true);
     expect(facts.errorMedium).toBeNull();
-    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": "", "journey-id": "" });
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": TITLE, "staged-medium": "" });
   });
 
   it("states no tunnel error from the key of the Plex match, which names that card alone", () => {
@@ -151,7 +151,7 @@ describe("the follow panel of a card set aside", () => {
   it("deletes the card set aside's medium, never the one in error", () => {
     const facts = factsOf(TITLE, [failed(5, FIRST)], [setAside(7, ASIDE)]);
     expect(facts.setAsideMedium).toBe(ASIDE);
-    expect(targetOf(facts, "staging-delete")).toEqual({ "staging-delete": TITLE, "staged-medium": ASIDE , "journey-id": "tunnel-7" });
+    expect(targetOf(facts, "staging-delete")).toEqual({ "staging-delete": TITLE, "staged-medium": ASIDE });
   });
 
   it("names no staged medium when two cards set aside of its title name two folders", () => {
@@ -218,6 +218,6 @@ describe("« Abandonner » beside a closed tunnel of the same title (row 869, ii
   it("stays on the failed card's own panel, carrying its own staged medium", () => {
     const facts = factsOf(cardPanel(openOne), [closedOne, openOne]);
     expect(facts.closure).toBeNull();
-    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": INVENTED, "staged-medium": OPEN_MEDIUM, "journey-id": openOne.journeyId });
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": INVENTED, "staged-medium": OPEN_MEDIUM });
   });
 });

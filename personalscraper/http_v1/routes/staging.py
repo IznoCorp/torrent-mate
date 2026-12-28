@@ -10,8 +10,6 @@ clone never deletes a folder.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from functools import partial
 from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Body, Depends, Path, Query
@@ -21,7 +19,6 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts.service import QueuedAct
 from personalscraper.app.services import AppServices
-from personalscraper.app.tunnels.model import Tunnel
 from personalscraper.app.tunnels.refusals import staged_answers
 from personalscraper.app.tunnels.staging import (
     StagedMediumNotFound,
@@ -74,42 +71,6 @@ def _waits(queued: QueuedAct) -> JSONResponse:
         202, naming it.
     """
     return JSONResponse(ActQueued.of(queued).model_dump(by_alias=True), status_code=202)
-
-
-def _reading(app_services: AppServices, signed_in: Actor) -> Callable[[Tunnel], bool] | None:
-    """Which journeys of a shared folder an actor sees.
-
-    Args:
-        app_services: The application services.
-        signed_in: The actor.
-
-    Returns:
-        The rule of the cards; ``None`` for one who sees them all.
-    """
-    return (
-        None
-        if signed_in.holds(Right.ACQUISITION_SEE_OTHERS)
-        else partial(app_services.tunnels.cards().reads, signed_in)
-    )
-
-
-def _refuse_others(app_services: AppServices, signed_in: Actor, media_id: str, ask: RemovalAsk) -> None:
-    """Refuse a removal that would take files of other requesters the actor does not see.
-
-    Args:
-        app_services: The application services.
-        signed_in: The actor.
-        media_id: The staged medium.
-        ask: The removal.
-
-    Raises:
-        AppNotFound: ``media.not_found``.
-        AppForbidden: ``right.missing``.
-    """
-    reads = _reading(app_services, signed_in)
-    if reads is not None:
-        with staged_answers():
-            app_services.tunnels.staged.refuse_others(media_id, ask.confirmed(), reads)
 
 
 @router.get(
@@ -204,11 +165,11 @@ def discard_staged_media(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> Any:
-    """Move a staged medium, or one journey's part of it, into the quarantine, journaled (« Abandonner »).
+    """Move a staged medium into the quarantine, journaled (« Abandonner »).
 
     Args:
         media_id: The staged medium.
-        ask: The videos shown as going, and whose they are.
+        ask: The videos shown as going.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -219,10 +180,9 @@ def discard_staged_media(
     Raises:
         AppNotFound: ``media.not_found``.
         AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.
-        AppForbidden: ``right.missing`` for a whole folder holding files the actor does not see.
+        AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
     """
-    _refuse_others(app_services, signed_in, media_id, ask)
     discarded = app_services.acts.discard_staged(signed_in, media_id, ask.confirmed())
     if isinstance(discarded, QueuedAct):
         return _waits(discarded)
@@ -281,11 +241,11 @@ def delete_staged_media(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> DeletedModel | JSONResponse:
-    """Remove a staged medium, or one journey's part of it, from the disk, journaled (« Supprimer »).
+    """Remove a staged medium from the disk, journaled (« Supprimer »).
 
     Args:
         media_id: The staged medium.
-        ask: The videos shown as going, and whose they are.
+        ask: The videos shown as going.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -295,11 +255,10 @@ def delete_staged_media(
     Raises:
         AppNotFound: ``media.not_found``.
         AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.
-        AppForbidden: ``right.missing`` for a whole folder holding files the actor does not see.
+        AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
         AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.
     """
-    _refuse_others(app_services, signed_in, media_id, ask)
     deleted = app_services.acts.delete_staged(signed_in, media_id, ask.confirmed())
     if isinstance(deleted, QueuedAct):
         return _waits(deleted)
@@ -409,7 +368,7 @@ def read_staged_media_copies(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> CopiesModel:
-    """What a staged folder holds, whose it is, and whether the staging holds the only copy of it.
+    """What a staged folder holds, and whether the staging holds the only copy of it.
 
     Args:
         media_id: The staged medium.
@@ -417,7 +376,7 @@ def read_staged_media_copies(
         app_services: The application services.
 
     Returns:
-        Its videos, each journey's own part, and ``keeps_files``, ``only_copy`` or ``unknown``.
+        Its videos, and ``keeps_files``, ``only_copy`` or ``unknown``.
 
     Raises:
         AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer
@@ -428,5 +387,5 @@ def read_staged_media_copies(
             staging = app_services.tunnels.cards().staging(signed_in)
             if media_id not in {card.media_id for card in (*staging.stuck, *staging.moving, *staging.settled)}:
                 raise StagedMediumNotFound(media_id)
-        contents = app_services.tunnels.staged.contents(signed_in, media_id, _reading(app_services, signed_in))
+        contents = app_services.tunnels.staged.contents(signed_in, media_id)
     return CopiesModel.from_contents(contents)

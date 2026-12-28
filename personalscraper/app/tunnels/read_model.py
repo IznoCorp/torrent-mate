@@ -53,7 +53,6 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.states import derive_episode_state
 from personalscraper.app.tunnels.blocks import step_reason_kept
-from personalscraper.app.tunnels.folder_parts import own_videos, units_of
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -71,6 +70,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -644,7 +644,7 @@ class Card:
     searched_at: int | None = None
     search_queued: bool = False
     tracker_key_refused: bool = False
-    #: Every episode or video its folder holds, when some of it is not this journey's own; empty else.
+    #: Every episode or video its folder holds, when the folder holds more than the card's release; empty else.
     folder_holds: tuple[str, ...] = ()
 
 
@@ -1875,9 +1875,14 @@ class CardReads:
             and tunnel.folder_left_at is None
         )
         owner = None if owns or media_id is None else self._tunnels.get(TunnelId((owners or {}).get(media_id, "")))
-        # ONE FOLDER, SEVERAL JOURNEYS ON THEIR WAY WITH IT: each one's card names it, or its decision and its
-        # acts are reachable from the latest one's only.
-        shares = owner is not None and self._shares(tunnel, owner)
+        # ONE FOLDER, ONE DECISION: each journey that waits on it names the folder, or it is answered from the latest
+        # one's card only. The path alone does not say they share it: a folder of that name can have come since.
+        shares = owner is not None and all(
+            one.carries_staged_folder
+            and one.state is TunnelState.BLOCKED
+            and one.block_reason is BlockReason.IDENTITY_PENDING
+            for one in (tunnel, owner)
+        )
         # Only the folder the tunnel owns now holds its grabs: never a later folder of the same name.
         carried = self._carried(tunnel) if acquisition is None and owns else ()
         # The acquisition that names the medium: the tunnel's own, else the first its folder carries.
@@ -1919,12 +1924,12 @@ class CardReads:
                 library_folder=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.filed_path is not None,
             )
         series = folder.series if folder is not None else self._directory_of(tunnel.staging_path) in self._show_dirs
-        named_whole = (owns or shares) and series and (reader is None or self._reads_all(reader, tunnel))
-        holds = self._shared_holds(tunnel) if named_whole else ()
+        season = grabbed.season if grabbed is not None else tunnel.season
+        episode = grabbed.episode if grabbed is not None else tunnel.episode
+        holds = self._shared_holds(tunnel, reader, episode) if (owns or shares) and series else ()
         if holds and named is None and tunnel.staging_path is not None:
             # THE FOLDER IS THE SHOW'S, never one release's: its card names the show, and every episode it holds.
             title = _filed_title(tunnel.staging_path) or title
-        season = grabbed.season if grabbed is not None else tunnel.season
         return Card(
             journey_id=tunnel.id,
             title=title,
@@ -1939,7 +1944,7 @@ class CardReads:
             requesters=requesters,
             trigger=named.trigger if named is not None else None,
             season=None if holds else season,
-            episode=None if holds else grabbed.episode if grabbed is not None else tunnel.episode,
+            episode=None if holds else episode,
             folder_holds=holds,
             release=tunnel.release_name,
             taken_instead=next(
@@ -1973,96 +1978,50 @@ class CardReads:
             subtitles_accepted=any(one.subtitles_accepted for one in (acquisition, *carried) if one is not None),
         )
 
-    def _shares(self, tunnel: Tunnel, latest: Tunnel) -> bool:
-        """Whether a tunnel is on the folder the latest one on its path is on, and not on an earlier one of that name.
-
-        THE PATH ALONE DOES NOT SAY IT: a folder of the same name can have come since. Both wait on the folder's one
-        decision, or a video there is this tunnel's own.
+    def folder_askers(self, staging_path: str, journeys: Sequence[Tunnel]) -> list[frozenset[AccountId]]:
+        """Who asked for the files of a staged folder: the accounts each card on it is readable by.
 
         Args:
-            tunnel: The tunnel.
-            latest: The latest opened on its path.
+            staging_path: The folder, absolute.
+            journeys: Those whose files are in it, those stopped before their filing among them.
 
         Returns:
-            Whether they share it.
+            By journey, then by download attached to the folder, its accounts; those of the folder's own card when no
+            journey is on it. Empty for a folder nothing says anything of.
         """
-        if not (latest.carries_staged_folder and tunnel.carries_staged_folder) or tunnel.staging_path is None:
-            return False
-        if all(
-            one.state is TunnelState.BLOCKED and one.block_reason is BlockReason.IDENTITY_PENDING
-            for one in (tunnel, latest)
-        ):
-            return True
-        names = None if self._videos is None else self._videos(Path(self._staging_root) / tunnel.staging_path)
-        return bool(names and own_videos(tunnel, self._on_folder(tunnel.staging_path), names))
+        folder_of = {self._media_id(folder.path): folder for folder in self._folders.staged_folders()}
+        owners = staged_owners(self._tunnels.listed(), folder_of, self._staging_root)
+        cards = [self._tunnel_card(one, owners=owners) for one in journeys]
+        folder = folder_of.get(self._media_id(staging_path))
+        if not cards and folder is not None:
+            cards = [self._folder_card(folder)]
+        # A DOWNLOAD ATTACHED TO THE FOLDER is its requesters' too, whichever journey's card names them.
+        attached = self._acquisitions.acquisitions_in(staging_path)
+        asked = [*(card.requesters for card in cards), *(one.requesters for one in attached)]
+        return [frozenset(asker.account_id for asker in one or (self._owner,)) for one in asked]
 
-    @requires("readStagedMediaCopies")
-    def reads(self, actor: Actor, tunnel: Tunnel) -> bool:
-        """Whether an actor sees a journey, for what a removal of its files shows and takes.
-
-        Args:
-            actor: The reader.
-            tunnel: The journey.
-
-        Returns:
-            Whether they do: the rule of the cards.
-        """
-        return self._sees(actor, tunnel)
-
-    def _sees(self, actor: Actor, tunnel: Tunnel) -> bool:
-        """Whether an actor reads a journey's card.
-
-        Args:
-            actor: The reader.
-            tunnel: The journey.
-
-        Returns:
-            Whether they do.
-        """
-        return actor.holds(Right.ACQUISITION_SEE_OTHERS) or self._readable(actor, self._tunnel_card(tunnel))
-
-    def _reads_all(self, actor: Actor, tunnel: Tunnel) -> bool:
-        """Whether an actor sees every journey of a tunnel's staged folder.
-
-        Args:
-            actor: The reader.
-            tunnel: The tunnel.
-
-        Returns:
-            Whether they do.
-        """
-        return tunnel.staging_path is None or all(
-            self._sees(actor, one) for one in self._on_folder(tunnel.staging_path) if one.id != tunnel.id
-        )
-
-    def _on_folder(self, staging_path: str) -> list[Tunnel]:
-        """The tunnels on their way with a staged folder, or left on it by a person.
-
-        Args:
-            staging_path: The folder.
-
-        Returns:
-            Them.
-        """
-        on_path = self._tunnels.on_staging_path(staging_path)
-        return [one for one in on_path if one.carries_staged_folder or one.holds_set_aside]
-
-    def _shared_holds(self, tunnel: Tunnel) -> tuple[str, ...]:
-        """What a show's staged folder holds, when an act on it takes more than this journey's own episodes.
+    def _shared_holds(self, tunnel: Tunnel, reader: Actor | None, episode: int | None) -> tuple[str, ...]:
+        """What a show's staged folder holds, when it is more than the release of the card says: an act takes it all.
 
         Args:
             tunnel: The tunnel whose card names the folder.
+            reader: Who reads: nothing is named to one who does not see all its requesters; ``None`` sees them.
+            episode: The one episode the card is of, if any.
 
         Returns:
-            Every episode or video of it; none when all of it is this journey's.
+            Every episode or video of it; none when the card says as much.
         """
         if self._videos is None or tunnel.staging_path is None:
             return ()
         names = self._videos(Path(self._staging_root) / tunnel.staging_path) or ()
-        if len(names) < 2:
+        journeys = journeys_on(self._tunnels.on_staging_path(tunnel.staging_path))
+        if len(names) < 2 or (len(journeys) < 2 and episode is None):
             return ()
-        own = own_videos(tunnel, self._on_folder(tunnel.staging_path), names)
-        return () if len(own) == len(names) else units_of(names)
+        if reader is not None and not reader.holds(Right.ACQUISITION_SEE_OTHERS):
+            askers = self.folder_askers(str(Path(self._staging_root) / tunnel.staging_path), journeys)
+            if any(reader.account_id not in one for one in askers):
+                return ()
+        return units_of(names)
 
     def _directory_of(self, staging_path: str | None) -> str | None:
         """The staging directory a tunnel's folder was opened in, by name under the root.

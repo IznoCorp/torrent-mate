@@ -48,10 +48,10 @@ from personalscraper.app.supervisor.model import (
     Settlement,
     WaitReason,
 )
-from personalscraper.app.tunnels.folder_parts import Confirmed, StagedVideo
 from personalscraper.app.tunnels.model import BlockReason, TunnelId, TunnelState
 from personalscraper.app.tunnels.refusals import journey_answers, staged_answers
 from personalscraper.app.tunnels.service import JourneyNotFiled, JourneyRunning, TunnelNotFound
+from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -270,12 +270,12 @@ class HandActs:
 
     @requires("discardStagedMedia")
     def discard_staged(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Discarded | QueuedAct:
-        """Move a staged medium, or one journey's part of it, into the quarantine, now or once its tunnels stopped.
+        """Move a staged medium into the quarantine, now or once its tunnels stopped.
 
         Args:
             actor: Who asks.
             media_id: The medium.
-            confirmed: The videos it was confirmed on, and whose they are.
+            confirmed: The videos it was confirmed on.
 
         Returns:
             Where it was put, or the act that waits.
@@ -294,12 +294,12 @@ class HandActs:
 
     @requires("deleteStagedMedia")
     def delete_staged(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Deleted | QueuedAct:
-        """Remove a staged medium, or one journey's part of it, from the disk, now or once its tunnels stopped.
+        """Remove a staged medium from the disk, now or once its tunnels stopped.
 
         Args:
             actor: Who asks.
             media_id: The medium.
-            confirmed: The videos it was confirmed on, and whose they are.
+            confirmed: The videos it was confirmed on.
 
         Returns:
             Whether the journal holds the deletion, or the act that waits.
@@ -434,13 +434,7 @@ class HandActs:
             self._relaunch_unasked(act)
             return ActEnd(ActResult.REFUSED, RefusalCode.RIGHT_MISSING.value)
         try:
-            end = self._perform(actor, act, begin)
-            if act.confirmed.get("journey_id") is not None and act.verb is not ActVerb.ABANDON_JOURNEY:
-                # ONE JOURNEY'S PART WENT: the others of its folder, stopped with it, go on.
-                with self._store.immediate():
-                    self._store.runs.record_outcome(request.uid, end.to_json())
-                    self._let_go(actor, request)
-            return end
+            return self._perform(actor, act, begin)
         except AppRefusal as exc:
             if exc.code in _HELD:
                 self._stop_at_its_turn(request)
@@ -535,11 +529,9 @@ class HandActs:
         """
         said = act.confirmed
         tunnel_id = None if act.tunnel_id is None else TunnelId(act.tunnel_id)
-        part = said.get("journey_id")
         # A tunnel may have renamed the videos since: their sizes say whether they are those confirmed.
         confirmed = Confirmed(
             videos=None if said["videos"] is None else tuple(StagedVideo("", size) for size in said["videos"]),
-            journey_id=None if part is None else TunnelId(part),
             renamed=True,
         )
         with staged_answers():
@@ -588,20 +580,17 @@ class HandActs:
         with staged_answers():
             shown = self._staged.shown(media_id, confirmed)
         carrier = shown.tunnel_id
-        part = None if confirmed is None else confirmed.journey_id
         # ONE TRANSACTION, as the letting go: the act this one finds waiting cannot be taken back, nor the stop it
         # asked withdrawn, between what is read here and the act queued.
         with self._store.immediate():
             act = HandAct(
                 verb=verb,
                 # A tunnel renames the folder it carries: the medium is the tunnel's, whatever its folder is called.
-                # ONE JOURNEY'S PART is another thing than its whole folder: neither ask joins the other.
-                target=(carrier or media_id) if part is None else f"{part}#own",
+                target=carrier or media_id,
                 title=shown.title,
                 confirmed={
                     **said,
                     "media_id": media_id,
-                    "journey_id": part,
                     "folder_id": shown.folder_id,
                     "videos": None if shown.videos is None else list(shown.videos),
                     # The tunnels an act asked by hand is what stops, this one or one that waits on them
@@ -737,6 +726,7 @@ class HandActs:
         act = request.hand_act
         if act.tunnel_id is None or not act.confirmed.get("stopped"):
             return
+        # EACH FOR ITSELF: the journey this act names may have left the folder an act on its neighbour still waits for.
         for tunnel_id in act.confirmed["stopped"]:
             if not self._waiting_on(tunnel_id, but=request.uid):
                 self._set_going(actor, tunnel_id)

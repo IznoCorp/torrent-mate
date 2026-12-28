@@ -291,10 +291,10 @@ def lift_step_reason(
 
 
 def block_for_removal(tunnel: Tunnel, folder: str, now: int) -> None:
-    """Block a tunnel whose own files are about to leave a folder other tunnels share.
+    """Block a tunnel whose folder is about to be removed.
 
-    Written before the first file goes: whatever stops the removal, the tunnel still owns what remains, and no tunnel
-    files the folder while it stands so (:func:`removal_unfinished`). Removing the rest, or relaunching it, answers it.
+    Written before the first file goes: whatever stops the removal, the tunnel still owns what remains and waits for a
+    person. Removing the rest, or relaunching it, answers it.
 
     Args:
         tunnel: It, not running, on its way or left as it is by a person.
@@ -312,7 +312,7 @@ def block_for_removal(tunnel: Tunnel, folder: str, now: int) -> None:
 
 
 def removal_unfinished(tunnel: Tunnel) -> StepReason | None:
-    """Why a folder is not filed: the removal of a tunnel's own files from it did not finish.
+    """Why a tunnel waits when the removal of its folder did not finish.
 
     Args:
         tunnel: The tunnel.

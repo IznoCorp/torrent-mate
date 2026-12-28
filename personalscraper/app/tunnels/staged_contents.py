@@ -1,23 +1,20 @@
-"""What a staged folder holds, and which of it is one journey's own.
+"""What a staged folder holds: its videos, their names for a person, and whether another copy of them exists.
 
-The episodes of one show share its staged folder: every journey sorted there names the same folder. An act that takes
-the folder takes all of them, so what is shown, confirmed and compared is read here, in one place: every video of the
-folder, and the videos that are one journey's alone. What cannot be told to be one journey's own is no journey's: it
-goes with the whole folder or not at all.
+The episodes of one show share its staged folder, and an act on it takes them all: what is shown, confirmed and
+compared is read here, in one place.
 """
 
 from __future__ import annotations
 
-import os
-import unicodedata
-from collections.abc import Iterable, Sequence
+import itertools
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Final, Protocol
 
 from personalscraper.app.library.copies import read_folder
-from personalscraper.app.tunnels.model import Tunnel, TunnelId
+from personalscraper.app.tunnels.model import ClosureReason, Tunnel
 from personalscraper.core import ApiError
 from personalscraper.ingest.tracker import IngestTracker
 
@@ -27,9 +24,10 @@ __all__ = [
     "StagedVideo",
     "TorrentHolder",
     "copies_of",
-    "files_with",
+    "journeys_on",
     "label_of",
-    "own_videos",
+    "left_superseded",
+    "on_its_folder",
     "unclaimed",
     "units_of",
     "videos_in",
@@ -55,16 +53,14 @@ class StagedVideo:
 
 @dataclass(frozen=True, slots=True)
 class Confirmed:
-    """What a removal was confirmed on: exactly what may go.
+    """What a removal of a staged folder was confirmed on: exactly what may go.
 
     Attributes:
         videos: Every video shown as going; ``None`` when the folder was shown as one that cannot be read.
-        journey_id: The journey whose own videos go, the others staying; ``None`` for the whole folder.
         renamed: Its folder may have been renamed since, and its videos with it: their sizes alone are compared.
     """
 
     videos: tuple[StagedVideo, ...] | None
-    journey_id: TunnelId | None = None
     renamed: bool = False
 
 
@@ -92,6 +88,49 @@ class TorrentHolder(Protocol):
             ApiError: The client does not answer (``TorrentClientError``).
         """
         ...
+
+
+def on_its_folder(tunnel: Tunnel) -> bool:
+    """Whether the folder a tunnel names is its own now: on its way with it, or left on it by a person.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it is.
+    """
+    return tunnel.carries_staged_folder or tunnel.holds_set_aside
+
+
+def left_superseded(tunnel: Tunnel) -> bool:
+    """Whether a journey stopped before its filing (``superseded``) left its files in the folder it names.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it did, the folder neither seen gone nor moved away since.
+    """
+    return (
+        tunnel.closure_reason is ClosureReason.SUPERSEDED
+        and tunnel.folder_left_at is None
+        and tunnel.folder_taken_by is None
+    )
+
+
+def journeys_on(on_path: Sequence[Tunnel]) -> list[Tunnel]:
+    """The journeys whose files are in a staged folder, among those that name it.
+
+    Args:
+        on_path: Every tunnel that names the folder, newest first.
+
+    Returns:
+        Those on their way with it and those a person left on it, then those stopped before their filing: not one
+        older than a journey that filed the folder, which took their files along.
+    """
+    found = [one for one in on_path if on_its_folder(one)]
+    since = itertools.takewhile(lambda one: not one.filed, on_path)
+    return [*found, *(one for one in since if left_superseded(one))]
 
 
 def copies_of(tunnel: Tunnel, tracker_path: Path, client: TorrentHolder | None) -> Copies:
@@ -165,43 +204,20 @@ def _covered(tunnel: Tunnel) -> frozenset[tuple[int, int]]:
     return frozenset(covered_episodes(tunnel.release_name or "") or tunnel.carried)
 
 
-def own_videos(tunnel: Tunnel, on_folder: Sequence[Tunnel], names: Iterable[str]) -> tuple[str, ...]:
-    """The videos of a shared folder that are one journey's alone.
-
-    A video of several episodes is its own only when it covers them all, and an episode another journey of the folder
-    covers too is neither's: the file there may be the other's. Beside a journey whose episodes are not known, which
-    may have brought any of them, nothing is anyone's own.
-
-    Args:
-        tunnel: The journey.
-        on_folder: Every journey of the folder.
-        names: The folder's videos.
-
-    Returns:
-        Its own, in the order given.
-    """
-    others = [_covered(one) for one in on_folder if one.id != tunnel.id]
-    if not all(others):
-        return ()
-    alone = _covered(tunnel).difference(*others)
-    return tuple(name for name in names if (episodes := _episodes(name)) and episodes <= alone)
-
-
-def unclaimed(on_folder: Sequence[Tunnel], names: Iterable[str]) -> bool:
-    """Say whether a folder holds a video that none of its journeys brought, whose other copies nobody can tell.
+def unclaimed(on_folder: Sequence[Tunnel], names: Sequence[str]) -> bool:
+    """Say whether a folder may hold a video that none of its journeys brought: nobody can tell its other copies.
 
     Args:
         on_folder: Every journey of the folder.
         names: The folder's videos.
 
     Returns:
-        Whether it does; never beside a journey whose episodes are not known, which answers for any of them.
+        Whether it may; never for a lone video, nor for a film's, whose files mark no episode.
     """
-    covered = [_covered(one) for one in on_folder]
-    if not covered or not all(covered):
+    if len(names) < 2:
         return False
-    claimed = frozenset[tuple[int, int]]().union(*covered)
-    return any(not (episodes := _episodes(name)) or not episodes <= claimed for name in names)
+    claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder))
+    return any(not episodes <= claimed or bool(claimed and not episodes) for episodes in map(_episodes, names))
 
 
 def units_of(names: Sequence[str]) -> tuple[str, ...]:
@@ -246,92 +262,3 @@ def label_of(title: str, names: Sequence[str]) -> str:
     units = units_of(names)
     # A folder kept for one episode is named after it already.
     return title if len(units) == 1 and title.endswith(units[0]) else f"{title} · {', '.join(units)}"
-
-
-def files_with(folder: Path, own: Sequence[str], every: Sequence[str]) -> tuple[Path, ...]:
-    """The files that go with some videos of a folder: them, and their own companions.
-
-    A companion is named after its video, in the same directory (``<video>.fr.srt``, ``<video>-thumb.jpg``), the
-    longest video name winning; or it is in a directory whose name marks episodes of these videos alone, no other
-    video being there. Any other file is the folder's, and stays.
-
-    Args:
-        folder: The folder.
-        own: The videos that go, by their path below it.
-        every: Every video of the folder.
-
-    Returns:
-        The files, the videos last: what a removal that stops part way leaves is still a video of the journey's.
-
-    Raises:
-        OSError: A directory cannot be read, or one of the videos is not there: nothing may go.
-    """
-
-    def unread(error: OSError) -> None:
-        """Stop at a directory that cannot be read.
-
-        Args:
-            error: Why.
-
-        Raises:
-            OSError: It.
-        """
-        raise error
-
-    going, others = set(own), set(every) - set(own)
-    episodes = frozenset[tuple[int, int]]().union(*(_episodes(name) for name in own))
-    videos: list[Path] = []
-    companions: list[Path] = []
-    for current, _folders, names in os.walk(folder, onerror=unread):
-        for name in names:
-            path = Path(current) / name
-            relative = unicodedata.normalize("NFC", path.relative_to(folder).as_posix())
-            if relative in going:
-                videos.append(path)
-            elif relative not in others and (
-                _named_after(relative, going, others) or _in_own_directory(relative, episodes, others)
-            ):
-                companions.append(path)
-    if len(videos) != len(going):
-        raise FileNotFoundError(f"{len(going) - len(videos)} of the videos to remove are not in {folder.name!r}")
-    return (*sorted(companions), *sorted(videos))
-
-
-def _named_after(relative: str, going: set[str], others: set[str]) -> bool:
-    """Whether a file is named after a video that goes, and after no other more closely.
-
-    Args:
-        relative: The file, by its path below the folder.
-        going: The videos that go.
-        others: The videos that stay.
-
-    Returns:
-        Whether it is.
-    """
-
-    def closest(videos: set[str]) -> int:
-        """The length of the longest video name this file's begins with; 0 for none."""
-        stems = (video.removesuffix(PurePosixPath(video).suffix) for video in videos)
-        return max((len(stem) for stem in stems if relative.startswith((f"{stem}.", f"{stem}-"))), default=0)
-
-    return closest(going) > closest(others)
-
-
-def _in_own_directory(relative: str, episodes: frozenset[tuple[int, int]], others: set[str]) -> bool:
-    """Whether a file is in a directory of the videos that go alone.
-
-    Args:
-        relative: The file, by its path below the folder.
-        episodes: The episodes of the videos that go.
-        others: The videos that stay.
-
-    Returns:
-        Whether one of its directories marks only those episodes and holds no video that stays.
-    """
-    return any(
-        (marked := _episodes(str(directory)))
-        and marked <= episodes
-        and not any(other.startswith(f"{directory}/") for other in others)
-        for directory in PurePosixPath(relative).parents
-        if directory.name
-    )

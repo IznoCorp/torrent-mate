@@ -308,10 +308,7 @@ export function stagingRoutes(): MockRoute[] {
     ),
     // DELETED, NOT QUARANTINED: « Supprimer » on a folder set aside removes it
     // from the disk and journals it; the answer carries no place it went.
-    route("readStagedMediaCopies", GET, "/staging/media/{mediaId}/copies", (request) => {
-      const { journeyId: _whole, ...held } = contentsOf(request.parameters.mediaId);
-      return held;
-    }),
+    route("readStagedMediaCopies", GET, "/staging/media/{mediaId}/copies", (request) => contentsOf(request.parameters.mediaId)),
     route("deleteStagedMedia", DELETE, "/staging/media/{mediaId}", (request) => {
       if (!asShown(request.parameters.mediaId, request.body)) return refused(409, CHANGED, "library.folders_changed");
       const removed = takeOutOfStaging(request.parameters.mediaId);

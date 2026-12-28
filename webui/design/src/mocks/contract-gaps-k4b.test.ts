@@ -315,7 +315,7 @@ describe("a card names its staged medium, its kind when known (row 106)", () => 
         const removed = (mediaId: string) => {
           const path = `/staging/media/${encodeURIComponent(mediaId)}`;
           const { videos } = call("GET", `${path}/copies`, world).payload;
-          return call("DELETE", path, world, { videos, journeyId: null });
+          return call("DELETE", path, world, { videos });
         };
         const elsewhere = removed(`${card.mediaId}-elsewhere`);
         expect(elsewhere.payload.ok, card.title).toBe(false);

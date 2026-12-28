@@ -3071,7 +3071,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
-      "folderHolds": "Son dossier contient : {{held}}. Un acte sur le dossier entier les concerne toutes.",
+      "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -4161,12 +4161,10 @@
         "confirm": "Mettre en quarantaine",
         "cancel": "Annuler",
         "done": "« {{title}} » mis en quarantaine : rien n'est supprimé.",
-        "headingChoice": "Que mettre en quarantaine ?",
-        "partBefore": "Seul ",
-        "partAfter": " sera mis en quarantaine dans le staging, avec ses sous-titres et ses fiches. Le dossier, ses autres vidéos et leurs parcours ne bougent pas. Rien n'est supprimé.",
         "unreadable": " Son contenu n'a pas pu être lu en entier.",
         "refused": "La mise en quarantaine a été refusée : le dossier n'a pas bougé.",
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
+        "unconfirmed": "Le réseau n'a pas répondu : la mise en quarantaine de « {{title}} » n'est pas confirmée.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
       "episodeSetAside": {
@@ -4198,12 +4196,9 @@
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "stagedRemoval": {
-        "choose": "Ce qui part",
-        "partOnly": "{{label}} seulement",
-        "whole": "Tout le dossier",
         "others": "Voir les {{count}} autres vidéos",
         "othersFold": "Replier la liste",
-        "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : ils ne bougent pas, et le dossier entier ne peut pas être retiré d'ici."
+        "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : il ne peut pas être retiré depuis votre compte."
       },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
@@ -4215,13 +4210,10 @@
         "confirm": "Supprimer",
         "cancel": "Annuler",
         "done": "« {{title}} » supprimé du disque.",
-        "headingChoice": "Que supprimer du disque ?",
-        "partBefore": "Seul ",
-        "partAfter": " sera supprimé du disque, avec ses sous-titres et ses fiches. Le dossier, ses autres vidéos et leurs parcours ne bougent pas.",
         "unread": "Le contenu de ce dossier n'a pas pu être lu : rien ne peut être supprimé sans dire quoi. Réessayez dans un instant.",
         "refused": "La suppression a été refusée : le dossier est toujours sur le disque.",
         "held": "Hors connexion : la suppression de « {{title}} » partira au retour du réseau, le dossier est toujours sur le disque.",
-        "failed": "Le réseau n'a pas répondu : le dossier est toujours sur le disque."
+        "failed": "Le réseau n'a pas répondu : la suppression de « {{title}} » n'est pas confirmée."
       },
       "leaving": "Mise de côté de « {{title}} » prise en compte : elle est en cours.",
       "left": "« {{title}} » mis de côté — il vous attend, replié en fin d'« À traiter ».",

@@ -11,9 +11,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
-from personalscraper.app.tunnels.folder_parts import Confirmed, StagedVideo
-from personalscraper.app.tunnels.model import TunnelId
 from personalscraper.app.tunnels.read_model import StagingBuckets
+from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.app.tunnels.staging import Contents, Destination, Discarded, Enqueued
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.cards import QueueCardModel, spelt
@@ -106,11 +105,9 @@ class RemovalAsk(ContractModel):
 
     Attributes:
         videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.
-        journey_id: The journey whose own videos go, the folder and the others staying; null for the whole folder.
     """
 
     videos: list[StagedVideoModel] | None
-    journey_id: str | None
 
     def confirmed(self) -> Confirmed:
         """Map the ask.
@@ -122,7 +119,6 @@ class RemovalAsk(ContractModel):
             videos=None
             if self.videos is None
             else tuple(StagedVideo(unicodedata.normalize("NFC", one.name), one.size_bytes) for one in self.videos),
-            journey_id=None if self.journey_id is None else TunnelId(self.journey_id),
         )
 
 
@@ -264,26 +260,6 @@ class StagingDestinationModel(ContractModel):
         return cls(id=destination.id, name=destination.name, file_type=destination.file_type)
 
 
-#: Whether the staging holds the only copy of some files.
-_Case = Literal["keeps_files", "only_copy", "unknown"]
-
-
-class StagedPartModel(ContractModel):
-    """The contract's ``StagedPart``: what of a shared folder is one journey's own.
-
-    Attributes:
-        journey_id: The journey.
-        label: Its show and its episodes.
-        case: Whether these files are the only copy.
-        videos: Its videos.
-    """
-
-    journey_id: str
-    label: str
-    case: _Case
-    videos: list[StagedVideoModel]
-
-
 class CopiesModel(ContractModel):
     """``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.
 
@@ -291,15 +267,13 @@ class CopiesModel(ContractModel):
         case: ``keeps_files``, ``only_copy`` or ``unknown``.
         label: Its show or film, and every episode or video it holds.
         videos: Every video of it; null when it cannot be read whole.
-        parts: Each journey's own part, the card's first; empty when no journey's files can go alone.
-        holds_others: The folder also holds files other accounts asked for, which the reader does not see: the rest
-            speaks of their own alone, and the whole folder is not theirs to remove.
+        holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing
+            of it is named, and it is not theirs to remove.
     """
 
-    case: _Case
+    case: Literal["keeps_files", "only_copy", "unknown"]
     label: str
     videos: list[StagedVideoModel] | None
-    parts: list[StagedPartModel]
     holds_others: bool
 
     @classmethod
@@ -316,14 +290,5 @@ class CopiesModel(ContractModel):
             case=contents.copies.value,
             label=contents.label,
             videos=None if contents.videos is None else [StagedVideoModel.from_video(one) for one in contents.videos],
-            parts=[
-                StagedPartModel(
-                    journey_id=one.journey_id,
-                    label=one.label,
-                    case=one.copies.value,
-                    videos=[StagedVideoModel.from_video(video) for video in one.videos],
-                )
-                for one in contents.parts
-            ],
             holds_others=contents.holds_others,
         )

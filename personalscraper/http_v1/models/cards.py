@@ -434,8 +434,8 @@ class QueueCardModel(ContractModel):
             on a search that kept none (row 886); left out otherwise.
         search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.
         tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
-        folder_holds: Every episode or video of its staged folder, when the folder holds more than this journey's
-            own; left out otherwise.
+        folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's
+            release; left out otherwise.
     """
 
     journey_id: str | None

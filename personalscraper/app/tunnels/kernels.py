@@ -28,12 +28,12 @@ a port.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol, cast
+from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
@@ -43,11 +43,8 @@ from personalscraper.app.tunnels.blocks import (
     RungRefused,
     RungVanished,
     deferral_block,
-    removal_unfinished,
     volume_of,
 )
-from personalscraper.app.tunnels.folder_parts import copies_of
-from personalscraper.app.tunnels.left_out import FolderTunnels, LeftOut
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -131,6 +128,22 @@ class FilingRecords(FiledReleases, Protocol):
 
         Args:
             release: The record.
+        """
+        ...
+
+
+@runtime_checkable
+class FolderTunnels(Protocol):
+    """Where the tunnels that share a staged folder are read (``TunnelRepository``)."""
+
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a staged folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
         """
         ...
 
@@ -992,7 +1005,6 @@ class EngineKernels:
                 code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
                 params={"status": verified.status, "checks": checks},
             )
-        self._refuse_unfinished_removal(tunnel)
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(
             self.event_bus, self.acquire, on_their_way=FilmJourneys(self.config.app_db_path).on_their_way
@@ -1064,89 +1076,57 @@ class EngineKernels:
             media_type: The medium's type, as the verify read it.
 
         Returns:
-            The bound rule; ``None`` without the records, for a tunnel whose medium is not known, or for a
-            film nobody dated (it files as the batch does). A show nobody dated files by the rule, at the date
-            it was added: its folder may hold other journeys' episodes, each owed its own record.
+            The bound rule; ``None`` without the records, or for a tunnel whose medium or choice date
+            is not known (it files as the batch does).
         """
-        if self.filings is None or tunnel.media_key is None:
+        if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
             return None
-        if tunnel.chosen_at is None and media_type == "movie":
-            return None
-        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.judged_at)
-        if media_type != "movie":
-            sharing = self._sharing(tunnel)
-            brought, otherwise = _owners(tunnel, sharing)
-            bound = replace(bound, brought=brought, otherwise=otherwise, keep=self._left_out(tunnel, sharing))
+        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
+        bound = replace(bound, brought=brought, otherwise=otherwise)
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
 
-    def _refuse_unfinished_removal(self, tunnel: Tunnel) -> None:
-        """Refuse to file a folder another tunnel's rejected files are still being removed from.
-
-        Args:
-            tunnel: The tunnel that files.
-
-        Raises:
-            RungRefused: One of its folder's tunnels stands on a removal that did not finish.
-        """
-        for beside in self._sharing(tunnel):
-            unfinished = None if beside is tunnel else removal_unfinished(beside)
-            if unfinished is not None:
-                raise RungRefused(
-                    f"the removal of tunnel {beside.id}'s files from the folder is not finished",
-                    code=RunErrorCode.DISPATCH_REFUSED,
-                    params={"action": "skipped", "reason": "a removal of a part of the folder is not finished"},
-                    step_reason=unfinished,
-                )
-
-    def _sharing(self, tunnel: Tunnel) -> list[Tunnel]:
-        """The tunnels whose files the folder a tunnel files holds, its own included.
+    def _owners_in_folder(self, tunnel: Tunnel) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:
+        """Name who owns each episode of the folder the tunnel files, when other tunnels share it.
 
         Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN §
         2.3): whichever reaches the dispatch files the whole folder. A journey a person left on the
         folder (« Laisser tel quel ») shares it too: its files are filed with the rest, each judged at
-        its own choice date. So does the one closed ``superseded`` that held the folder until this one came: its
-        files lost to a later choice, and must not file over it at this one's date.
+        its own choice date. An episode belongs to the tunnel on the folder whose release name covers
+        it, or else whose sort read it from its files (``carried``: a season pack, a name without
+        ``SxxExx``), the last chosen when several do. An episode no one covers belongs to the oldest of
+        the filing tunnel and the tunnels that cover none (sorted before the sort learned what a pack
+        carries): the safe side, which never replaces a newer copy in place.
 
         Args:
-            tunnel: The tunnel that files.
+            tunnel: The tunnel that files; its choice date is known.
 
         Returns:
-            Them; the filing tunnel alone when the records cannot say who shares the folder.
+            Each episode a name covers with its owner, and the owner of every other episode; the
+            filing tunnel's own when the records cannot say who shares the folder.
         """
+        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+        assert tunnel.chosen_at is not None  # a precedence is only bound for a dated tunnel
+        own = EpisodeOwner(tunnel, tunnel.chosen_at)
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
-            return [tunnel]
-        others = [one for one in self.filings.on_staging_path(tunnel.staging_path) if one.id != tunnel.id]
-        sharing = [one for one in others if one.state not in _ENDED or one.holds_set_aside]
-        before = next((one for one in others if one not in sharing), None)
-        if before is not None and before.closure_reason is ClosureReason.SUPERSEDED and before.folder_left_at is None:
-            sharing.append(before)
-        return [tunnel, *sharing]
-
-    def _left_out(self, tunnel: Tunnel, sharing: Sequence[Tunnel]) -> Callable[..., dict[tuple[int, int], Path]] | None:
-        """What says where the episodes the filing leaves out stay, when nothing else keeps them.
-
-        Args:
-            tunnel: The tunnel that files.
-            sharing: The tunnels of its folder.
-
-        Returns:
-            It; ``None`` when no journey can be made to hold them.
-        """
-        if not isinstance(self.filings, FolderTunnels):
-            return None
-        claims: dict[tuple[int, int], list[Tunnel]] = {}
-        for one in sharing:
-            for key in _covered(one):
-                claims.setdefault(key, []).append(one)
-        tracker = self.config.paths.data_dir / "ingested_torrents.json"
-        return LeftOut(
-            tunnel,
-            self.filings,
-            lambda one: copies_of(one, tracker, self.torrent_client),
-            self.event_bus,
-            claims,
-            [one for one in sharing if not _covered(one)],
-        ).keep
+            return {}, own
+        open_here = self.filings.on_staging_path(tunnel.staging_path)
+        sharing = {other.id: other for other in open_here if other.state not in _ENDED or other.holds_set_aside} | {
+            tunnel.id: tunnel
+        }
+        brought: dict[tuple[int, int], EpisodeOwner] = {}
+        candidates = [own]
+        for other in sharing.values():
+            if other.chosen_at is None:
+                continue
+            covered = covered_episodes(other.release_name or "") or other.carried
+            if not covered and other is not tunnel:
+                candidates.append(EpisodeOwner(other, other.chosen_at))
+            for key in covered:
+                if key not in brought or brought[key].chosen_at < other.chosen_at:
+                    brought[key] = EpisodeOwner(other, other.chosen_at)
+        return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
     def _record_filed_soft(
         self, tunnel: Tunnel, precedence: ReleasePrecedence, media_type: str, result: object
@@ -1190,48 +1170,6 @@ class EngineKernels:
             )
         _learn_carried(tunnel, media_type, result)
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
-
-
-def _covered(tunnel: Tunnel) -> tuple[tuple[int, int], ...]:
-    """The episodes a tunnel's release covers: its name's, else what its sort read from its files.
-
-    Args:
-        tunnel: The tunnel.
-
-    Returns:
-        Them; none when neither says any.
-    """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
-
-    return tuple(covered_episodes(tunnel.release_name or "") or tunnel.carried)
-
-
-def _owners(tunnel: Tunnel, sharing: Sequence[Tunnel]) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:
-    """Name who owns each episode of the folder a tunnel files.
-
-    An episode belongs to the tunnel on the folder whose release name covers
-    it, or else whose sort read it from its files (``carried``: a season pack, a name without
-    ``SxxExx``), the last chosen when several do. An episode no one covers belongs to the oldest of
-    the filing tunnel and the tunnels that cover none (sorted before the sort learned what a pack
-    carries): the safe side, which never replaces a newer copy in place.
-
-    Args:
-        tunnel: The tunnel that files.
-        sharing: The tunnels of its folder, itself included.
-
-    Returns:
-        Each episode a name covers with its owner, and the owner of every other episode.
-    """
-    brought: dict[tuple[int, int], EpisodeOwner] = {}
-    candidates = [EpisodeOwner(tunnel, tunnel.judged_at)]
-    for other in sharing:
-        covered = _covered(other)
-        if not covered and other is not tunnel:
-            candidates.append(EpisodeOwner(other, other.judged_at))
-        for key in covered:
-            if key not in brought or brought[key].chosen_at < other.judged_at:
-                brought[key] = EpisodeOwner(other, other.judged_at)
-    return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
 
 def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> None:

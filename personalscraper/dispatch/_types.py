@@ -5,7 +5,6 @@ Extracted from ``dispatcher.py`` during the module split so that
 without circular-dependency issues.
 """
 
-from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -136,24 +135,6 @@ class FilingPrecedencePort(Protocol):
         Returns:
             The release line in place when it was chosen later than the one being filed;
             ``None`` when the one being filed goes over it.
-        """
-        ...
-
-    def keep_left_out(
-        self, show: Path, left: Collection[EpisodeKey], filed: Collection[EpisodeKey]
-    ) -> Mapping[EpisodeKey, Path]:
-        """Say where each episode a filing left out stays, when it may be the only copy.
-
-        Args:
-            show: The staged show's folder, filed.
-            left: The episodes left out, a later choice holding their place.
-            filed: The episodes filed.
-
-        Returns:
-            By episode, its folder in the staging; an episode absent from it is kept elsewhere and may be removed.
-
-        Raises:
-            Exception: Whatever keeps it from saying: nothing left out may then be removed.
         """
         ...
 

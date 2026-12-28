@@ -16,10 +16,9 @@ move its state does not allow raises :class:`IllegalMove`, a programming error.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from pathlib import Path
 from typing import NewType, Protocol
 
 __all__ = [
@@ -289,17 +288,6 @@ class Tunnel:
             Whether it did.
         """
         return self.filed_path is not None or self.rung is Rung.PLEX
-
-    @property
-    def judged_at(self) -> int:
-        """The date the filing judges and records its release with (DESIGN § 2.8).
-
-        A torrent carries its grab's or its add date; a folder dropped by hand was chosen the day it was dropped.
-
-        Returns:
-            Its choice date, else when its journey was opened.
-        """
-        return self.created_at if self.chosen_at is None else self.chosen_at
 
     @property
     def carries_staged_folder(self) -> bool:
@@ -708,23 +696,6 @@ class Tunnel:
         self.folder_left_at = now
         self.updated_at = now
 
-    def leave_shared_folder(self, now: int) -> None:
-        """Record that this ended journey's own files left a folder other journeys are still on.
-
-        It names that folder no longer: the folder is the others', and the latest of them says what it is.
-
-        Args:
-            now: When.
-
-        Raises:
-            IllegalMove: The tunnel has not ended.
-        """
-        if self.state is not TunnelState.DONE:
-            self._require("leave_shared_folder", TunnelState.CLOSED)
-        self.staging_path = None
-        self.folder_left_at = now
-        self.updated_at = now
-
     def folder_taken(self, medium: str, now: int) -> None:
         """Record that a reclassification took the folder an ended tunnel holds away from its name.
 
@@ -814,7 +785,7 @@ class FiledRelease:
         tunnel_id: The tunnel that filed it.
         info_hash: Its torrent's hash; ``None`` for a folder dropped by hand.
         release_name: The release's name.
-        chosen_at: The release's choice date; the date it was added for one nobody dated (:attr:`Tunnel.judged_at`).
+        chosen_at: The release's choice date.
         filed_at: When it was filed.
     """
 
@@ -931,15 +902,11 @@ class EpisodeOwner:
 
     Attributes:
         tunnel: The tunnel.
-        chosen_at: Its release's choice date; the date it was added for one nobody dated (:attr:`Tunnel.judged_at`).
+        chosen_at: Its release's choice date.
     """
 
     tunnel: Tunnel
     chosen_at: int
-
-
-#: By episode a filing left out, the owner it was judged with and the release in place.
-type LeftEpisodes = Mapping[tuple[int, int], tuple[EpisodeOwner, str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -955,8 +922,6 @@ class ReleasePrecedence:
         brought: The episodes of a show folder several tunnels share that a release name covers, each
             with the tunnel that owns it: the dispatch of the folder judges and records them under that
             release, not under the one that happens to file the whole folder.
-        keep: Says where each episode left out that may be the only copy stays (``LeftOut.keep``); ``None`` cannot
-            say, and nothing left out is removed.
         otherwise: Who owns an episode no release name covers: the oldest of the filing tunnel and the
             tunnels whose name covers no episode, so that episode never replaces a newer copy in
             place. ``None`` for a film.
@@ -968,9 +933,6 @@ class ReleasePrecedence:
     on_filed: Callable[[object], None] | None = None
     brought: Mapping[tuple[int, int], EpisodeOwner] = field(default_factory=dict)
     otherwise: EpisodeOwner | None = None
-    keep: Callable[[Path, LeftEpisodes, Mapping[tuple[int, int], EpisodeOwner]], dict[tuple[int, int], Path]] | None = (
-        None
-    )
 
     def owner_of(self, season: int | None, episode: int | None) -> EpisodeOwner | None:
         """Name the tunnel whose release owns an episode of a shared folder.
@@ -1000,36 +962,6 @@ class ReleasePrecedence:
         chosen_at = self.chosen_at if owner is None else owner.chosen_at
         in_place = self.precedence.newer_in_place(FilingUnit(self.media_key, season, episode), chosen_at)
         return None if in_place is None else in_place.release_name
-
-    def keep_left_out(
-        self, show: Path, left: Collection[tuple[int, int]], filed: Collection[tuple[int, int]]
-    ) -> dict[tuple[int, int], Path]:
-        """Say where each episode left out that may be the only copy stays, its journey holding it already.
-
-        Args:
-            show: The staged show's folder, filed.
-            left: The episodes left out.
-            filed: The episodes filed.
-
-        Returns:
-            By episode, its folder in the staging; an episode absent from it is kept by a torrent.
-
-        Raises:
-            LookupError: Nothing can say it: none may be removed.
-        """
-        if self.keep is None:
-            raise LookupError("nothing says whose the episodes left out are")
-        held = {key: self.held_by(*key) for key in left}
-        # A video of two episodes is left out whole for the one a later choice holds.
-        winner = next((one for one in held.values() if one is not None), "")
-        owners = {key: self.owner_of(*key) for key in (*left, *filed)}
-        if None in owners.values():
-            raise LookupError("an episode of the folder is no journey's")
-        return self.keep(
-            show,
-            {key: (owner, held[key] or winner) for key in left if (owner := owners[key]) is not None},
-            {key: owner for key in filed if (owner := owners[key]) is not None},
-        )
 
     def filed(self, result: object) -> None:
         """Hand what the dispatch filed to :attr:`on_filed`, under the disk's lock.

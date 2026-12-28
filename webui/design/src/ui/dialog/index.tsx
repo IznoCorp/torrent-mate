@@ -41,7 +41,6 @@ import {
   dialogWarning,
   option,
   optionLabel,
-  optionList,
   optionMark,
 } from "../variants";
 
@@ -74,35 +73,6 @@ function CheckBlock({ block }: { block: Extract<DialogBlock, { type: "check" }> 
       <span className={optionMark({ kind: "check" })} />
       <span className={optionLabel()}>{block.label}</span>
     </button>
-  );
-}
-
-/**
- * One of several acts, and what the one chosen touches.
- *
- * THE CHOICE BELONGS TO THIS BLOCK, like a box's value: the next confirmation opens on its own first option, or on
- * none where its choice is `open`.
- *
- * @param props.block The block.
- * @param props.made Told that a choice was made.
- * @returns The options, then the chosen one's blocks.
- */
-function ChoiceBlock({ block, made }: { block: Extract<DialogBlock, { type: "choice" }>; made?: () => void }): ReactElement {
-  const [held, setHeld] = useState<{ block: DialogBlock; at: number } | null>(null);
-  const chosen = held?.block === block ? held.at : block.open ? null : 0;
-  return (
-    <>
-      <div className={`${optionList()} mb-5`} data-part="dialog/choice" role="radiogroup" aria-label={block.label}>
-        {block.options.map((one, at) => (
-          <button key={at} type="button" className={option()} role="radio" aria-checked={at === chosen}
-            onClick={() => { setHeld({ block, at }); block.choose(at); made?.(); }}>
-            <span className={optionMark({ kind: "radio" })} />
-            <span className={optionLabel()}>{one.label}</span>
-          </button>
-        ))}
-      </div>
-      {chosen === null ? null : block.options[chosen].body.map((inner, at) => <Block key={`${chosen}:${at}`} block={inner} />)}
-    </>
   );
 }
 
@@ -142,7 +112,7 @@ function ManifestBlock({ block }: { block: Extract<DialogBlock, { type: "manifes
   );
 }
 
-function Block({ block, made }: { block: DialogBlock; made?: () => void }): ReactElement {
+function Block({ block }: { block: DialogBlock }): ReactElement {
   switch (block.type) {
     case "paragraph":
       return (
@@ -181,8 +151,6 @@ function Block({ block, made }: { block: DialogBlock; made?: () => void }): Reac
       );
     case "check":
       return <CheckBlock block={block} />;
-    case "choice":
-      return <ChoiceBlock block={block} made={made} />;
     default:
       return refuseDialogBlock(block);
   }
@@ -210,9 +178,6 @@ export function Dialog({
      and the real run, where both buttons act — keeps the default, because
      inventing a way out that the descriptor does not offer would be worse than
      the first-button rule it replaces. */
-  const [decided, setDecided] = useState<DialogDescriptor | null>(null);
-  const made = () => setDecided(descriptor);
-  const undecided = decided !== descriptor && descriptor?.body.some((block) => block.type === "choice" && block.open) === true;
   const entryAt = descriptor
     ? descriptor.actions.findIndex((action) => action.dismiss)
     : -1;
@@ -237,11 +202,11 @@ export function Dialog({
           {descriptor.size === "full" ? (
             <div className={dialogBody()} data-part="dialog/body">
               {descriptor.body.map((block, at) => (
-                <Block key={at} block={block} made={made} />
+                <Block key={at} block={block} />
               ))}
             </div>
           ) : (
-            descriptor.body.map((block, at) => <Block key={at} block={block} made={made} />)
+            descriptor.body.map((block, at) => <Block key={at} block={block} />)
           )}
           {descriptor.footer?.map((block, at) => <Block key={at} block={block} />)}
           <div className={dialogActions()}>
@@ -265,7 +230,6 @@ export function Dialog({
                 {...(at === entryAt ? namedEntry : {})}
                 {...(action.target ?? {})}
                 className={dialogButton({ tone: action.tone ?? "neutral" })}
-                disabled={action.afterChoice === true && undecided}
                 onClick={() => {
                   // THE ORDER IS THE ENGINE'S: close first, act second. A
                   // producer's act may open the next layer on its very next

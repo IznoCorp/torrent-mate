@@ -1702,27 +1702,49 @@ def test_the_card_of_a_shared_folder_names_the_show_and_everything_it_holds(
     held.append("Season 01/Silo.S01E02.mkv")
     repository.save(_beside(first, "Silo.S01E02"))
 
-    assert [(card.title, card.folder_holds, card.media_id) for card in reads.staging(reader).moving] == [
-        ("Silo", ("S01E01", "S01E02"), media_id_for("001-TV Shows/Silo"))
-    ] * 2
+    late = next(card for card in reads.staging(reader).moving if card.journey_id == "t-late")
+    assert (late.title, late.folder_holds, late.media_id) == (
+        "Silo",
+        ("S01E01", "S01E02"),
+        media_id_for("001-TV Shows/Silo"),
+    )
 
 
 def test_the_card_of_a_shared_folder_names_no_file_of_a_requester_its_reader_does_not_see(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
 ) -> None:
-    """Alice's episode and Bob's in one folder: her card is her own release's, not the list of both."""
+    """Alice's episode and one a stopped journey of the owner's left there: her card does not list both."""
     acquisitions.add(_acquisition(1, ALICE))
     mine = _tunnel("t-alice", release_name="Silo.S01E01")
-    theirs = replace(_beside(mine, "Silo.S01E02"), info_hash="d" * 40, wanted_id=None)
+    theirs = replace(mine, id=TunnelId("t-other"), created_at=mine.created_at - 100, info_hash="d" * 40, wanted_id=None)
+    theirs.close(ClosureReason.SUPERSEDED, "another", 200)
     folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
-    repository.save(mine)
     repository.save(theirs)
+    repository.save(mine)
     reads._videos = lambda folder: ["Season 01/Silo.S01E01.mkv", "Season 01/Silo.S01E02.mkv"]
 
-    assert (reads.reads(_actor(ALICE), mine), reads.reads(_actor(ALICE), theirs)) == (True, False)
-    assert [(card.journey_id, card.folder_holds) for card in reads.staging(_actor(ALICE)).moving] == [("t-alice", ())]
-    everything = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).moving
-    assert {card.folder_holds for card in everything} == {("S01E01", "S01E02")}
+    [card] = reads.staging(_actor(ALICE)).moving
+    assert (card.journey_id, card.folder_holds) == ("t-alice", ())
+    [card] = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).moving
+    assert card.folder_holds == ("S01E01", "S01E02")
+    [hers, owners] = reads.folder_askers("/staging/001-TV Shows/Silo", [mine, theirs])
+    assert ALICE in hers and ALICE not in owners
+
+
+def test_a_folder_is_asked_for_by_whoever_its_downloads_were_grabbed_for(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """A journey that names no request carries Alice's download: she was refused her own folder."""
+    wanted = _acquisition(1, ALICE)
+    acquisitions.add(wanted)
+    batch = _tunnel("t-batch", info_hash=None, wanted_id=None, media_key=wanted.media_key)
+    repository.save(batch)
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    acquisitions.staged["/staging/001-TV Shows/Silo"] = [wanted]
+
+    askers = reads.folder_askers("/staging/001-TV Shows/Silo", [batch])
+
+    assert askers and all(ALICE in one for one in askers)
 
 
 def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(

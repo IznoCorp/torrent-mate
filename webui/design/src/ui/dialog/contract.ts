@@ -26,11 +26,7 @@ export type DialogBlock =
   /* ONE CHOICE THE CONFIRMATION CARRIES, with its default: a box the operator
      may uncheck before confirming. The producer keeps the value — `toggle` tells
      it — so the act it confirms reads what the box says. */
-  | { type: "check"; label: string; checked: boolean; toggle: (checked: boolean) => void }
-  /* ONE OF SEVERAL ACTS: what the one chosen touches is drawn under the options. The producer keeps which —
-     `choose` tells it. The first is chosen from the start, unless the choice is `open`: nobody can say which one
-     was meant, and an action that is `afterChoice` waits for it. */
-  | { type: "choice"; label: string; open?: boolean; options: { label: string; body: DialogBlock[] }[]; choose: (index: number) => void };
+  | { type: "check"; label: string; checked: boolean; toggle: (checked: boolean) => void };
 
 export type DialogAction = {
   text: string;
@@ -42,8 +38,6 @@ export type DialogAction = {
    * until it lands: the dialog closes at the tap, and its button with it.
    */
   run?: () => unknown;
-  /** Cannot be taken while an `open` choice of the body is not made. */
-  afterChoice?: boolean;
   /** Closes and does nothing else. */
   dismiss?: boolean;
 };

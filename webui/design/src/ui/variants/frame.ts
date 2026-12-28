@@ -544,7 +544,7 @@ export const dialogActions = cva("dlgacts flex flex-col gap-3");
    drift R80 was written to catch, and caught. */
 export const dialogButton = cva(
   "dlgbtn flex items-center justify-center gap-4 w-full min-h-[44px] py-5 px-6 "
-    + "rounded-3 text-4 font-semibold text-center border disabled:opacity-45",
+    + "rounded-3 text-4 font-semibold text-center border",
   {
     variants: {
       // THE SAME RULE AS `selectionAction` ABOVE, for the same measured reason:

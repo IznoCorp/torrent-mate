@@ -3071,7 +3071,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
-      "folderHolds": "Its folder holds: {{held}}. An act on the whole folder takes them all.",
+      "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -4161,12 +4161,10 @@
         "confirm": "Quarantine",
         "cancel": "Cancel",
         "done": "“{{title}}” put in quarantine: nothing is deleted.",
-        "headingChoice": "What to quarantine?",
-        "partBefore": "Only ",
-        "partAfter": " will be quarantined in staging, with its subtitles and info files. The folder, its other videos and their journeys stay. Nothing is deleted.",
         "unreadable": " Its content could not be read whole.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
+        "unconfirmed": "The network did not answer: the quarantine of “{{title}}” is not confirmed.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
       "episodeSetAside": {
@@ -4198,12 +4196,9 @@
         "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
       },
       "stagedRemoval": {
-        "choose": "What goes",
-        "partOnly": "{{label}} only",
-        "whole": "The whole folder",
         "others": "Show the {{count}} other videos",
         "othersFold": "Fold the list",
-        "holdsOthers": "This folder also holds files other accounts asked for: they stay, and the whole folder cannot be removed from here."
+        "holdsOthers": "This folder also holds files other accounts asked for: it cannot be removed from your account."
       },
       "deleteStaged": {
         "heading": "Delete “{{title}}” from disk?",
@@ -4215,13 +4210,10 @@
         "confirm": "Delete",
         "cancel": "Cancel",
         "done": "“{{title}}” deleted from disk.",
-        "headingChoice": "What to delete from disk?",
-        "partBefore": "Only ",
-        "partAfter": " will be deleted from disk, with its subtitles and info files. The folder, its other videos and their journeys stay.",
         "unread": "This folder's content could not be read: nothing can be deleted without saying what. Try again in a moment.",
         "refused": "The deletion was refused: the folder is still on disk.",
         "held": "Offline: the deletion of “{{title}}” will go out when the network is back, the folder is still on disk.",
-        "failed": "The network did not answer: the folder is still on disk."
+        "failed": "The network did not answer: the deletion of “{{title}}” is not confirmed."
       },
       "leaving": "Setting “{{title}}” aside: taken, it is in progress.",
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",

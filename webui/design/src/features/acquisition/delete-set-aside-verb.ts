@@ -19,9 +19,8 @@ import { refusalWords } from "../../lib/refusal";
 import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
-import { idOn } from "../../lib/act-ids";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { readStagedFolder, removalOf, type Removal } from "./staged-removal";
+import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "./staged-removal";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };
@@ -31,7 +30,7 @@ const UNKNOWN_WORDS = "caseUnknown";
 const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
 
 /**
- * Deletes one folder, or one journey's part of it, then says it is gone — or says it is held, refused, or failed.
+ * Deletes one folder, then says it is gone — or says it is held, refused, or failed.
  *
  * THE REFUSAL IS SAID, NOT THROWN. The confirming action is a promise nothing awaits, and a refusal
  * is a plain problem body: left to escape, it surfaced as an unhandled rejection a browser prints as
@@ -39,11 +38,11 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
  * pipeline's right confirming a dialog another account opened).
  *
  * @param mediaId The staged medium the tapped card named, never re-found by its title (row 106).
- * @param removal What was confirmed: what it is named, and the videos it listed.
+ * @param folder What was confirmed: what it is named, and the videos it listed.
  */
-async function deleteStaged(mediaId: string, { label: title, ask }: Removal): Promise<void> {
+async function deleteStaged(mediaId: string, { label: title, videos }: StagedFolder): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title });
-  const outcome = await sendVerb("DELETE", stagedMediaAddress(mediaId), ask);
+  const outcome = await sendVerb("DELETE", stagedMediaAddress(mediaId), { videos });
   // HELD: the outbox keeps the deletion, the folder is still on the disk, and nothing is read again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
@@ -67,14 +66,13 @@ async function deleteStaged(mediaId: string, { label: title, ask }: Removal): Pr
  * Nothing is sent before it is confirmed. ONE ID FOR THE WHOLE FLOW: the folder is read and the deletion sent on
  * the id the tapped card named, so the confirmation cannot describe one folder and the deletion reach another.
  *
- * WHAT CANNOT BE LISTED IS NOT DELETED: a folder no card named, that could not be read, or that holds none of the
- * reader's own files, opens a confirmation that says so and offers nothing.
+ * WHAT CANNOT BE LISTED IS NOT DELETED: a folder no card named, that could not be read, or that holds files
+ * another account asked for, opens a confirmation that says so and offers nothing.
  *
  * @param title The card's title.
  * @param mediaId The staged medium the tapped card named; null where it named none.
- * @param journeyId The journey of the tapped card, whose own videos come first; null where it named none.
  */
-async function openDeleteConfirm(title: string, mediaId: string | null, journeyId: string | null = null): Promise<void> {
+async function openDeleteConfirm(title: string, mediaId: string | null): Promise<void> {
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title: name });
   const nothing = (body: DialogBlock[]) => void dialog?.open({
     heading: say("heading"), body, actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }],
@@ -84,30 +82,21 @@ async function openDeleteConfirm(title: string, mediaId: string | null, journeyI
   if (mediaId === null || answer === null || "failed" in answer) return sayAlone(say("unread"));
   if ("refusal" in answer) return sayAlone(refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
   const { folder } = answer;
+  if (folder.holdsOthers) return nothing([heldForOthers()]);
   if (folder.videos === null) return sayAlone(say("unread"));
-  const sentence = (before: string, after: string) => (label: string): DialogBlock => ({
-    type: "paragraph", runs: [{ text: say(before) }, { text: label, strong: true }, { text: say(after) }],
-  });
-  const { body, chosen, choice, offered, large } = removalOf(folder, journeyId, {
-    whole: sentence("bodyBefore", "bodyAfter"),
-    part: sentence("partBefore", "partAfter"),
-    after: (copies) => ({ type: "paragraph", runs: [{ text: say(CASE_WORDS[copies] ?? UNKNOWN_WORDS) }] }),
-  });
-  if (!offered) return nothing(body);
   dialog?.open({
-    heading: choice ? say("headingChoice") : say("heading", folder.label),
-    ...(large ? { size: "full" as const } : {}),
-    body,
+    heading: say("heading", folder.label),
+    body: [
+      { type: "paragraph", runs: [{ text: say("bodyBefore") }, { text: folder.label, strong: true }, { text: say("bodyAfter") }] },
+      ...listed(folder.videos),
+      { type: "paragraph", runs: [{ text: say(CASE_WORDS[folder.case] ?? UNKNOWN_WORDS) }] },
+    ],
     actions: [
-      {
-        text: say("confirm"), tone: "danger", afterChoice: true,
-        run: () => { const removal = chosen(); return removal === null ? undefined : deleteStaged(mediaId, removal); },
-      },
+      { text: say("confirm"), tone: "danger", run: () => deleteStaged(mediaId, folder) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
-// THE CARD'S OWN MEDIUM AND JOURNEY ride on the tapped act (`data-staged-medium`, `data-journey-id`).
-registerVerb("staging-delete", (title, element) =>
-  void openDeleteConfirm(title, stagedMediumOf(element) ?? null, idOn(element, "journeyId")));
+// THE CARD'S OWN MEDIUM rides on the tapped act (`data-staged-medium`).
+registerVerb("staging-delete", (title, element) => void openDeleteConfirm(title, stagedMediumOf(element) ?? null));

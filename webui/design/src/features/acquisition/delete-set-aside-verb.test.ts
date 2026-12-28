@@ -7,6 +7,7 @@
 // out as the toast's words, the folder must stay in the reads, and no rejection may escape the act.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import { sizeOf } from "../../lib/byte-size";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 
 // THE RUNNER'S OWN PROCESS, typed by what is used of it: the app's types carry no Node.
@@ -22,7 +23,7 @@ let answer: unknown;
 const addressed: string[] = [];
 // How the copies read ends: its answer, or a refusal it throws.
 const ONE_VIDEO = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
-const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VIDEO, parts: [] as unknown[], holdsOthers: false });
+const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VIDEO, holdsOthers: false });
 let copies: unknown = folderOf("Lucky");
 /** What each write carried. */
 const bodies: unknown[] = [];
@@ -64,8 +65,8 @@ vi.mock("../../lib/queue", async (original) => {
  * @param title The card's title, the verb's value.
  * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
  */
-function tap(title: string, carried?: string, journeyId = ""): void {
-  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried, journeyId };
+function tap(title: string, carried?: string): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
   verbs.get("staging-delete")?.(title, { dataset } as unknown as HTMLElement);
 }
 
@@ -194,76 +195,22 @@ describe("deleting a folder set aside", () => {
 
   const E01 = { name: "Season 01/Silo.S01E01.mkv", sizeBytes: 1_000_000_000 };
   const E02 = { name: "Season 01/Silo.S01E02.mkv", sizeBytes: 2_000_000_000 };
-  /** Two episodes, two journeys, one folder; the later journey first, as the server answers. */
-  const shared = () => ({
-    ...folderOf("Silo · S01E01, S01E02"),
-    videos: [E01, E02],
-    parts: [
-      { journeyId: "late", label: "Silo · S01E02", case: "keeps_files", videos: [E02] },
-      { journeyId: "early", label: "Silo · S01E01", case: "only_copy", videos: [E01] },
-    ],
-  });
 
-  /** Opens the confirmation on the shared folder, from the earlier journey's card unless another is given. */
-  async function openShared(journeyId = "early", answered: unknown = shared()) {
-    copies = answered;
-    tap("Silo", "staged-Silo", journeyId);
-    await vi.waitFor(() => expect(opened).toHaveLength(1));
-    const [block] = opened[0]?.body ?? [];
-    if (block?.type !== "choice") throw new Error("no choice is offered");
-    return { choice: block, sure: opened[0]?.actions.find((action) => action.tone === "danger") };
-  }
-
-  it("sends exactly the videos it listed, and names them in what it says", async () => {
-    copies = { ...shared(), parts: [] };
+  it("names the whole folder and every video of it, asks for exactly those, and says them", async () => {
+    copies = { ...folderOf("Silo · S01E01, S01E02"), videos: [E01, E02] };
     await confirm("Silo.S01E02");
+    expect(opened[0]?.heading).toBe(i18next.t("verbs.acquisition.deleteStaged.heading", { title: "Silo · S01E01, S01E02" }));
     const listed = opened[0]?.body.find((block) => block.type === "manifest");
-    expect(listed).toMatchObject({ entries: [{ text: "Silo.S01E01.mkv" }, { text: "Silo.S01E02.mkv" }] });
-    expect(bodies).toEqual([{ videos: [E01, E02], journeyId: null }]);
+    expect(listed).toMatchObject({ entries: [
+      { text: "Silo.S01E01.mkv", value: sizeOf(E01.sizeBytes) }, { text: "Silo.S01E02.mkv", value: sizeOf(E02.sizeBytes) },
+    ] });
+    expect(bodies).toEqual([{ videos: [E01, E02] }]);
     expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.done", { title: "Silo · S01E01, S01E02" })]);
   });
 
-  it("opens a shared folder on the tapped card's own episode, and takes it alone", async () => {
-    const { choice, sure } = await openShared();
-    expect(choice.options.map((one) => one.label)).toEqual([
-      i18next.t("verbs.acquisition.stagedRemoval.partOnly", { label: "Silo · S01E01" }),
-      i18next.t("verbs.acquisition.stagedRemoval.partOnly", { label: "Silo · S01E02" }),
-      i18next.t("verbs.acquisition.stagedRemoval.whole"),
-    ]);
-    expect(choice.options[0]?.body.find((block) => block.type === "manifest")).toMatchObject({
-      entries: [{ text: "Silo.S01E01.mkv" }],
-    });
-    await sure?.run?.();
-    expect(bodies).toEqual([{ videos: [E01], journeyId: "early" }]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.done", { title: "Silo · S01E01" })]);
-  });
-
-  it.each([["a card whose journey has no part of its own", "third"], ["a card that serves no journey", ""]])(
-    "chooses nothing for %s: another journey's episode is never what it opens on", async (_which, journeyId) => {
-      const { choice, sure } = await openShared(journeyId);
-      expect(choice.open).toBe(true);
-      expect(sure?.afterChoice).toBe(true);
-      await sure?.run?.();
-      expect(bodies).toEqual([]);
-      choice.choose(1);
-      await sure?.run?.();
-      expect(bodies).toEqual([{ videos: [E01], journeyId: "early" }]);
-    },
-  );
-
-  it("never offers the whole folder where it holds another account's files, and says it does", async () => {
-    copies = { ...shared(), label: "Silo · S01E01", videos: [E01], parts: shared().parts.slice(1), holdsOthers: true };
-    tap("Silo", "staged-Silo", "early");
-    await vi.waitFor(() => expect(opened).toHaveLength(1));
-    expect(opened[0]?.body.some((block) => block.type === "choice")).toBe(false);
-    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.stagedRemoval.holdsOthers"));
-    await opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
-    expect(bodies).toEqual([{ videos: [E01], journeyId: "early" }]);
-  });
-
-  it("offers nothing where none of the folder's files are the reader's to remove", async () => {
-    copies = { ...folderOf("Silo"), videos: [], holdsOthers: true };
-    tap("Silo", "staged-Silo", "early");
+  it("offers nothing where the folder holds another account's files, and says it does", async () => {
+    copies = { ...folderOf("Silo"), case: "unknown", videos: null, holdsOthers: true };
+    tap("Silo", "staged-Silo");
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     expect(caseSaid()).toBe(i18next.t("verbs.acquisition.stagedRemoval.holdsOthers"));
     expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
@@ -275,13 +222,6 @@ describe("deleting a folder set aside", () => {
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     expect(caseSaid()).toBe(i18next.t("refusals.media.not_found"));
     expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
-  });
-
-  it("takes the whole folder only once it is chosen", async () => {
-    const { choice, sure } = await openShared();
-    choice.choose(2);
-    await sure?.run?.();
-    expect(bodies).toEqual([{ videos: [E01, E02], journeyId: null }]);
   });
 
   it("folds a long list, and every video of it is there", async () => {

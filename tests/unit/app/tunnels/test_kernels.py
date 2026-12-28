@@ -8,7 +8,6 @@ ran and did not pass raises :class:`RungRefused`, which the rung runner blocks `
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -22,7 +21,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.tunnels.blocks import block_for_removal
 from personalscraper.app.tunnels.kernels import (
     EngineKernels,
     RungBlocked,
@@ -1020,31 +1018,6 @@ def test_the_dispatch_keeps_its_copy_s_progress_under_its_tunnel_and_none_after(
 
     assert during == [[(str(tunnel.id), "disk_a", 7)]]
     assert _rows() == []
-
-
-def test_a_folder_a_neighbour_s_files_are_still_being_removed_from_is_not_filed(
-    config: Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The removal stopped part way: the rejected episode is still there, and would be filed with the folder."""
-    medium = _folder(config, "002-TVSHOWS", "Silo (2023)")
-    seen = _dispatching(monkeypatch, medium)
-    neighbour = Tunnel(id=TunnelId("tunnel-2"), created_at=950, updated_at=950, staging_path=str(medium))
-    block_for_removal(neighbour, medium.name, 1000)
-    filings: Any = SimpleNamespace(on_staging_path=lambda _path: [neighbour], get=MagicMock(), save=MagicMock())
-    tunnel = _tunnel()
-    tunnel.staging_path = str(medium)
-
-    with pytest.raises(RungRefused) as refused:
-        dataclasses.replace(_kernels(config), filings=filings).dispatch(tunnel, medium)
-
-    assert refused.value.step_reason is not None
-    assert refused.value.step_reason.code is StepReasonCode.DISPATCH_REMOVAL_UNFINISHED
-    assert seen.disk_lock == []
-
-    # Taken up again by hand, it goes on: a person kept its files.
-    neighbour.resume(1100)
-    dataclasses.replace(_kernels(config), filings=filings).dispatch(tunnel, medium)
-    assert seen.disk_lock == [True]
 
 
 def test_a_medium_that_no_longer_verifies_is_not_dispatched(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
