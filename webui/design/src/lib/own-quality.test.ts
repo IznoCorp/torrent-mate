@@ -83,6 +83,19 @@ describe("saving a follow's own floor", () => {
     expect(answered).toEqual({ kind: "saved", follow: wire.answer });
   });
 
+  it("writes the whole override at the follow's key, empty to go back to the profile", async () => {
+    const { saveProfileOverride } = await import("./own-quality");
+    wire.answer = { title: "Dune" };
+
+    await saveProfileOverride(client as never, "tmdb:438631", { sources: ["BluRay"] });
+    await saveProfileOverride(client as never, "tmdb:438631", {});
+
+    expect(wire.sent).toEqual([
+      { method: "PUT", path: "/api/v1/acquisition/followed/tmdb%3A438631/profile", body: { override: { sources: ["BluRay"] } } },
+      { method: "PUT", path: "/api/v1/acquisition/followed/tmdb%3A438631/profile", body: { override: {} } },
+    ]);
+  });
+
   it("clears it with null, the contract's « follow the default »", async () => {
     const { saveOwnQuality } = await import("./own-quality");
     wire.answer = { title: "Dune", quality: null, ownQuality: null };

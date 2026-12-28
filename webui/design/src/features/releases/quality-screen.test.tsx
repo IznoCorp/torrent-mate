@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
-const route = vi.hoisted(() => ({ name: "global" }));
+const route = vi.hoisted(() => ({ name: "global", search: {} as { title?: string; kind?: string } }));
 // What the releases read answers: the candidates on record for the title, or nothing while it is out.
 const releases = vi.hoisted(() => ({ data: [] as unknown[] | undefined }));
 // What the follows' read and the catalogue answer, and what the account may do.
@@ -32,6 +32,7 @@ const held = vi.hoisted(() => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ name: route.name }),
+  useSearch: () => route.search,
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("./queries", () => ({ useReleases: () => ({ data: releases.data }) }));
@@ -58,6 +59,7 @@ vi.mock("../../lib/own-quality", () => ({
   }),
   useAcceptedAudio: () => held.audio,
   saveOwnQuality: vi.fn(),
+  saveProfileOverride: vi.fn(),
   setOwnQuality: vi.fn(),
   saveAcceptedAudio: vi.fn(),
 }));
@@ -119,6 +121,7 @@ const DUNE = {
 };
 
 beforeEach(() => {
+  route.search = {};
   held.follow = undefined;
   held.ambiguous = false;
   held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
@@ -155,6 +158,71 @@ describe("a follow's choice not saved yet", () => {
     const idle = i18next.t(exceptionSaved({ subtitlesAccepted: true }));
     expect(idle).not.toContain("de nouveau"); // french-ok: the promise it must not make
     expect(idle).toContain("VOSTFR acceptée"); // french-ok: what was saved
+  });
+});
+
+describe("what one follow alone changes in the profile", () => {
+  const KEPT = { ...DUNE, addedAt: 1, profileOverride: { sources: ["BluRay"], prefers: { resolution: "1080p" } } };
+
+  it("is drawn as the server holds it, and offers the way back to the profile", async () => {
+    route.name = "tmdb:438631";
+    held.follow = KEPT;
+    const { html, text } = await readQualityScreen();
+
+    expect(checked(html, "data-qkeep")).toEqual(["sources:BluRay"]);
+    expect(checked(html, "data-qfirst").filter((one) => !one.endsWith(":"))).toEqual(["resolution:1080p"]);
+    expect(html).toContain("data-profile-reset");
+    expect(text).toContain("BluRay seulement · 1080p d'abord"); // french-ok: screens.profile.only and .first
+    expect(html).toMatch(/<button[^>]*data-save-profile=""[^>]*disabled=""/);
+  });
+
+  it("is a change to save once it is ticked, and once it is cleared", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    route.name = "tmdb:438631";
+    held.follow = KEPT;
+    for (const override of [{}, { ...KEPT.profileOverride, codecs: ["x264"] }]) {
+      keepDraft("/quality/tmdb:438631", { override });
+      expect((await readQualityScreen()).html).not.toMatch(/data-save-profile=""[^>]*disabled/);
+    }
+    // THE LIST CANNOT TELL WHAT A NEW RESTRICTION KEEPS: no figure is made up for it.
+    releases.data = [{ resolution: "1080p" }];
+    expect((await readQualityScreen()).text).toContain(i18next.t("screens.profile.countedAtSearch"));
+    keepDraft("/quality/tmdb:438631", {});
+    expect((await readQualityScreen()).text).not.toContain(i18next.t("screens.profile.countedAtSearch"));
+  });
+
+  it("offers no way back where the follow is the profile's own", async () => {
+    route.name = "tmdb:438631";
+    held.follow = { ...DUNE, ownQuality: null };
+    expect((await readQualityScreen()).html).not.toContain("data-profile-reset");
+  });
+
+  it("says what was saved, and a new search only where a request waits", async () => {
+    await i18next.changeLanguage("fr");
+    const { overrideSaved } = await import("./quality-screen");
+    const waits = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
+
+    const changed = overrideSaved({ profileOverride: { codecs: ["x264"] }, askCounts: waits }, i18next.t);
+    expect(changed).toContain("x264 seulement"); // french-ok: screens.profile.only
+    expect(changed).toContain(i18next.t("screens.profile.searchedAgain"));
+    expect(overrideSaved({}, i18next.t)).toBe(i18next.t("screens.profile.savedNoOverride"));
+  });
+});
+
+describe("the address of a title about to be added", () => {
+  it("is its add's page until the server holds its follow, then the follow's", async () => {
+    route.name = "tmdb:438631";
+    route.search = { title: "Dune", kind: "movie" };
+    expect((await readQualityScreen()).html).toContain('data-follow="Dune"');
+
+    // THE FOLLOWS HOLD IT FROM THE TAP, with no date: the page is not the follow's before the server answered it.
+    held.follow = { title: "Dune", kind: "movie", ids: { tmdb: "438631" } };
+    expect((await readQualityScreen()).html).toContain('data-follow="Dune"');
+
+    held.follow = { ...DUNE, addedAt: 1 };
+    const { html } = await readQualityScreen();
+    expect(html).not.toContain('data-follow="Dune"');
+    expect(html).toContain("data-save-profile");
   });
 });
 
@@ -279,12 +347,12 @@ describe("the quality screen opened on a follow", () => {
     held.follow = DUNE;
     const plain = await readQualityScreen();
     expect(plain.html).toMatch(/<button[^>]*aria-checked="false"[^>]*data-qexception=""/);
-    expect(plain.text).not.toContain(i18next.t("screens.profile.exceptionInForce"));
+    expect(plain.html).toContain('data-part="profile/changes">1080p ou mieux<'); // french-ok: the floor alone
 
     held.follow = { ...DUNE, subtitlesAccepted: true };
     const excepted = await readQualityScreen();
     expect(excepted.html).toMatch(/<button[^>]*aria-checked="true"[^>]*data-qexception=""/);
-    expect(excepted.text).toContain(i18next.t("screens.profile.exceptionInForce"));
+    expect(excepted.html).toContain('data-part="profile/changes">1080p ou mieux · VOSTFR acceptée<'); // french-ok: both
   });
 
   it("offers an Admin who did not ask for it the exception, and no floor the server would refuse", async () => {

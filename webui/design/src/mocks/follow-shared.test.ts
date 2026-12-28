@@ -86,6 +86,8 @@ describe("the settings of a follow somebody else asked for", () => {
     adoptAccount({ ...PILOT_ANY, role: { ...PILOT_ANY.role, rights: [...PILOT_ANY.role.rights, "acquisition.see.others", "acquisition.quality.own"] } });
     expect(write("audio", { subtitlesAccepted: true })).toMatchObject({ subtitlesAccepted: true });
     expect(write("audio", { subtitlesAccepted: false })).not.toHaveProperty("subtitlesAccepted");
+    expect(write("profile", { override: { codecs: ["x264"] } })).toMatchObject({ profileOverride: { codecs: ["x264"] } });
+    expect(write("profile", { override: {} })).not.toHaveProperty("profileOverride");
     expect(settled(200, write("quality", { profile: "1080p" }) as never).status).toBe(403);
   });
 
@@ -93,5 +95,19 @@ describe("the settings of a follow somebody else asked for", () => {
     adoptAccount(PILOT_OWN);
     expect(settled(200, write("audio", { subtitlesAccepted: true }) as never).status).toBe(403);
     expect(settled(200, write("quality", { profile: "1080p" }) as never).status).toBe(403);
+    expect(settled(200, write("profile", { override: {} }) as never).status).toBe(403);
+  });
+
+  it("creates a follow with the profile chosen for it, and refuses one to a role that chooses none", () => {
+    const create = () => resolve(routes(), "POST", "/acquisition/followed")!.route.handle({
+      path: "/acquisition/followed", parameters: {}, query: new URLSearchParams(),
+      body: { title: "Quiet Harbour", kind: "movie", provider: "tmdb", providerId: 9100001,
+        profile: { floor: "1080p", override: { sources: ["BluRay"] } } },
+    });
+    adoptAccount(PILOT_OWN);
+    expect(settled(200, create() as never)).toMatchObject({ status: 403, payload: { code: "right.missing" } });
+
+    adoptAccount({ ...PILOT_OWN, role: { ...PILOT_OWN.role, rights: [...PILOT_OWN.role.rights, "acquisition.quality.own"] } });
+    expect(create()).toMatchObject({ ownQuality: "1080p", profileOverride: { sources: ["BluRay"] } });
   });
 });

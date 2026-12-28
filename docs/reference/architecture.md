@@ -457,10 +457,21 @@ parses the language markers of the release **title** (`\b(VFF|VFQ|VFI|VF2|VOF|TR
 
 **The hard filters, in order** (`_filters.py`, `_screen_one`): the tracker's TMDB identifier (`identity`), a category
 that is no video (`not_video`), adult content (`adult`), the resolution floor (`resolution`), the 3D exclusion
-(`stereo_3d`), the audio (`language`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
+(`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
 the freeleech-only trackers (`not_freeleech`). A release is counted under the first filter that refuses it. Every pick
 goes through the same chain (`rank_candidates`): the search pass, the grab's own choice, a release a person names and
 the `grab --dry-run` preview, which prints the count per cause.
+
+**One acquisition's own changes to the profile** (`desired.py` `ProfileOverride`, `profile_override.py`). Stored in the
+follow's own `quality_profile_json` under `override`, absent when nothing is changed, so every reader of
+`resolve_effective_profile` has it: the search, the automatic grab, a pick, a replacement's floor, the `grab --dry-run`
+preview. It holds only what was changed. *Kept* sources, codecs and French tracks refuse the rest, and a release whose
+name does not say its source or its codec; the tracks measure French releases alone, so they never let another audio in.
+A *preferred* value is worth twice the best points the operator's ranking gives its criterion, under the criterion's
+weight: `ranking_for` edits the ranking for the title and `rank()` stays the one formula. A write that changes the
+profile (the override, the VOSTFR exception, the floor in force) makes the waiting rows the profile refused due again,
+once (`search_refused_again`, `PROFILE_CAUSES`), and asks one pass; a row refused for anything else keeps its clock. A
+person's pick the profile refuses since it was listed is held as `chosen_release_off_profile`.
 
 **Cost limits.** Neither is set by default. `acquire.max_release_size_gb` refuses a release above the ceiling, and one
 whose size the tracker does not state (zero). `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release

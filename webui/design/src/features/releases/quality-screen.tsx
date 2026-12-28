@@ -212,6 +212,12 @@ function FollowProfile({ subject }: { subject: string }) {
   // nor rule of a follow that does not exist.
   const unfollowed = followsRead && follow === undefined && !ambiguous;
 
+  // A NEW CHOICE CLEARS THE LAST ANSWER: « Enregistré » under a change that is not read as its own.
+  const choose = (next: ProfileDraft) => {
+    setOutcome(null);
+    setDraft(next);
+  };
+
   // SAID TAKEN BY THE SAVE ITSELF: false keeps the reader here, the refusal said on the page.
   async function write(): Promise<boolean> {
     if (key === null) return false;
@@ -282,18 +288,18 @@ function FollowProfile({ subject }: { subject: string }) {
       {settable ? (
         <div className={qualityGroup()}>
           {ownFloor ? (
-            <FloorChoice floor={chosen} onChoose={(next) => setDraft({ ...draft, floor: next, ...(underFloor(override, next) === override ? {} : { override: underFloor(override, next) }) })} />
+            <FloorChoice floor={chosen} onChoose={(next) => choose({ ...draft, floor: next, ...(underFloor(override, next) === override ? {} : { override: underFloor(override, next) }) })} />
           ) : (
             <p className={ruleNote()} data-part="profile/floor-not-own">{t("screens.profile.floorNotOwn")}</p>
           )}
-          <OverrideChoices override={override} floor={ownFloor ? chosen : null} onChange={(next) => setDraft({ ...draft, override: next })} />
-          <ExceptionChoice accepted={exception} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
+          <OverrideChoices override={override} floor={ownFloor ? chosen : null} onChange={(next) => choose({ ...draft, override: next })} />
+          <ExceptionChoice accepted={exception} onChoose={(accepted) => choose({ ...draft, exception: accepted })} />
           {changesProfile ? (
             <button
               className={actionButton({ kind: "cardFoot" })}
               data-part="card/foot"
               data-profile-reset=""
-              onClick={() => setDraft({ ...(ownFloor ? { floor: null } : {}), exception: false, override: NOTHING })}
+              onClick={() => choose({ ...(ownFloor ? { floor: null } : {}), exception: false, override: NOTHING })}
             >
               {t("screens.profile.backToProfile")}
             </button>

@@ -99,7 +99,7 @@ export function profileDoor(
   const key = followKeyOf(medium);
   if (key === null || !rights.holds("acquisition.request") || !rights.holds("acquisition.quality.own")) return null;
   return {
-    text: i18next.t("panels.add.chooseProfile"), icone: icons.sliders,
+    text: i18next.t("panels.add.chooseProfile"), icone: icons.sort,
     target: { profile: medium.title, [FOLLOW_KEY]: key, kind: medium.kind === "movie" ? "movie" : "show" },
   };
 }
