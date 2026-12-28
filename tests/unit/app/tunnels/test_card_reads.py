@@ -2997,6 +2997,20 @@ def test_an_item_plex_did_not_recognise_is_no_match(
     assert card.plex_match == PlexMatch("Silo", recognised=False)
 
 
+def test_a_folder_no_plex_section_covers_is_said_so(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """The card names the missing section beside the medium held: nothing was found, and nothing will be."""
+    acquisitions.add(_acquisition(1, ALICE))
+    details = {"cause": "no_section", "held_title": "Silo", "held_key": "tvdb:403245"}
+    blocked = {"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}
+    repository.save(_tunnel("t-no-section", **blocked, block_details=details))
+
+    [card] = reads.queue(_actor(ALICE)).arrivals
+
+    assert card.plex_match == PlexMatch("Silo", None, found=False, no_section=True)
+
+
 _PENDING_MATCH = LiftedBlock(
     Rung.PLEX,
     BlockReason.PLEX_MATCH,

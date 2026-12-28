@@ -174,14 +174,9 @@ def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     page.locator("[data-resolution]").first.click()
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
     page.locator("[data-manual]").click()
-    result = (
-        page.locator("[data-add]")
-        .filter(has_text="Magnolia")
-        .or_(page.locator("[data-part='card']").filter(has_text="Magnolia").locator("[data-add]"))
-    )
-    result.first.wait_for()
+    page.get_by_text("Magnolia", exact=True).click()
     with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
-        result.first.click()
+        page.locator("[data-add]").click()
 
     assert resolved.value.status == 200
     page.get_by_text("identified").first.wait_for()

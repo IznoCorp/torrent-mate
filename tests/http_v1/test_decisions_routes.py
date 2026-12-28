@@ -419,6 +419,25 @@ class TestResolve:
         [settled] = client.get("/decisions/").json()["settled"]
         assert settled["choice"]["via"] == settled_via
 
+    @pytest.mark.parametrize(("sent", "said"), [({"title": "Magnolia"}, "Magnolia"), ({}, "TMDB 334")])
+    def test_a_choice_no_candidate_holds_is_said_by_its_own_title(
+        self, v1_client: Callable[..., TestClient], test_config: Config, sent: dict[str, str], said: str
+    ) -> None:
+        """The title sent names it, else its provider's id: never the title the folder had."""
+        client = v1_client(rights=_CONTROL)
+        folder, _ = _movie_folder(test_config)
+        _awaiting(client, folder)
+        decision_id = _pending(test_config, folder)
+
+        response = client.post(
+            f"/decisions/{decision_id}/resolve",
+            json={"provider": "tmdb", "providerId": 334, "via": "search_override", **sent},
+        )
+
+        assert response.status_code == 200
+        [settled] = client.get("/decisions/").json()["settled"]
+        assert (settled["choice"]["title"], settled["choice"]["id"]) == (said, 334)
+
     def test_a_route_the_contract_does_not_name_is_an_invalid_request(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:

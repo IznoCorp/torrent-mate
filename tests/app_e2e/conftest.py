@@ -93,7 +93,7 @@ class AppServer:
 
 
 class SearchableClient(FakeClient):
-    """The lane's TMDB: its table, and the films its title search answers whatever is typed."""
+    """The lane's TMDB and TVDB: their table, and the films its title search answers whatever is typed."""
 
     def search_movie(self, title: str, year: int | None = None) -> list[SearchResult]:
         """Answer every film of the table.
@@ -112,6 +112,18 @@ class SearchableClient(FakeClient):
 
     def search_tv(self, title: str, year: int | None = None) -> list[SearchResult]:
         """Answer no show.
+
+        Args:
+            title: What is searched.
+            year: The year searched.
+
+        Returns:
+            Nothing.
+        """
+        return []
+
+    def search_series(self, title: str, year: int | None = None) -> list[SearchResult]:
+        """Answer no show, as TVDB's client names its search.
 
         Args:
             title: What is searched.
