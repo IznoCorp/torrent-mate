@@ -312,9 +312,14 @@ describe("a card names its staged medium, its kind when known (row 106)", () => 
       expect((stuck as Card[]).length, JSON.stringify(world)).toBeGreaterThan(0);
       for (const card of stuck as Card[]) {
         resetMockState();
-        const elsewhere = call("DELETE", `/staging/media/${encodeURIComponent(`${card.mediaId}-elsewhere`)}`, world);
+        const removed = (mediaId: string) => {
+          const path = `/staging/media/${encodeURIComponent(mediaId)}`;
+          const { videos } = call("GET", `${path}/copies`, world).payload;
+          return call("DELETE", path, world, { videos, journeyId: null });
+        };
+        const elsewhere = removed(`${card.mediaId}-elsewhere`);
         expect(elsewhere.payload.ok, card.title).toBe(false);
-        const deleted = call("DELETE", `/staging/media/${encodeURIComponent(card.mediaId)}`, world);
+        const deleted = removed(card.mediaId);
         expect(deleted.payload.ok, card.title).toBe(true);
         const left = call("GET", "/staging/media", world).payload.stuck as Card[];
         expect(left.map((one) => one.mediaId), card.title).not.toContain(card.mediaId);

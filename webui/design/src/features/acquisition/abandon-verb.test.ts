@@ -21,11 +21,21 @@ let answer: unknown;
 /** What the server's answer waits for: at once unless a test holds it. */
 let network: Promise<void> = Promise.resolve();
 const addressed: string[] = [];
+const VIDEOS = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
+/** What the folder's read answers, or the failure it throws; its title is the medium's id less its prefix. */
+let folder: unknown = null;
+/** What each write carried. */
+const bodies: unknown[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  send: async (method: string, address: string) => {
+  read: async (address: string) => {
+    if (folder instanceof Error) throw folder;
+    return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, parts: [] };
+  },
+  send: async (method: string, address: string, body: unknown) => {
     addressed.push(`${method} ${address}`);
+    bodies.push(body);
     await network;
     if (refusal !== null) throw refusal;
     return answer;
@@ -74,6 +84,7 @@ const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
  */
 async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
   tap(title, carried);
+  await new Promise((settle) => setTimeout(settle, 5));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
 }
@@ -89,6 +100,8 @@ describe("abandoning a tunnel error", () => {
     invalidated.length = 0;
     escaped.length = 0;
     closed = 0;
+    folder = null;
+    bodies.length = 0;
     refusal = null;
     answer = { quarantine_path: "/q/Lucky" };
     runner.on("unhandledRejection", catchEscaped);
@@ -170,6 +183,7 @@ describe("abandoning a tunnel error", () => {
     let arrives = () => undefined as void;
     network = new Promise((settle) => { arrives = settle; });
     tap("Lucky", "staged-Lucky");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
     const sure = opened[0].actions.find((action) => action.tone === "danger");
     void sure?.run?.();
     // THE SAME CONFIRMATION TAPPED TWICE, then the act tapped again on the card, which opens none.
@@ -181,13 +195,39 @@ describe("abandoning a tunnel error", () => {
     expect(said).toEqual([i18next.t("message.underWay", { act: i18next.t("verbs.acquisition.abandon.confirm") })]);
     // Another card's own act is not held by it.
     tap("Other", "staged-Other");
-    expect(opened).toHaveLength(2);
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
 
     arrives();
     await new Promise((settle) => setTimeout(settle, 20));
     expect(said.at(-1)).toBe(i18next.t("verbs.acquisition.abandon.done", { title: "Lucky" }));
     tap("Lucky", "staged-Lucky");
-    expect(opened).toHaveLength(3);
+    await vi.waitFor(() => expect(opened).toHaveLength(3));
+  });
+
+  it("sends exactly the videos it listed", async () => {
+    await confirm("Lucky");
+    expect(opened[0]?.body.find((block) => block.type === "manifest")).toMatchObject({ entries: [{ text: "Lucky.mkv" }] });
+    expect(bodies).toEqual([{ videos: VIDEOS, journeyId: null }]);
+  });
+
+  it("opens a shared folder on one episode, and moves it alone", async () => {
+    const [E01, E02] = [1, 2].map((at) => ({ name: `Silo.S01E0${at}.mkv`, sizeBytes: at }));
+    folder = {
+      case: "unknown", label: "Silo · S01E01, S01E02", videos: [E01, E02],
+      parts: [{ journeyId: "late", label: "Silo · S01E02", case: "unknown", videos: [E02] }],
+    };
+    await confirm("Silo");
+    expect(opened[0]?.body[0]?.type).toBe("choice");
+    expect(bodies).toEqual([{ videos: [E02], journeyId: "late" }]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Silo · S01E02" })]);
+  });
+
+  it("opens nothing and says it failed when the folder cannot be asked about", async () => {
+    folder = new TypeError("network down");
+    await confirm("Lucky");
+    expect(opened).toEqual([]);
+    expect(addressed).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
   });
 
   it("sends nothing and says it failed for an act no card drew", async () => {

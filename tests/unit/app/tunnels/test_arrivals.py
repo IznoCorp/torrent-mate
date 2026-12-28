@@ -2283,6 +2283,8 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         ended = store.tunnels.get(sibling.id)
         assert ended is not None
         assert (ran, ended.state, ended.block_reason) == (TunnelRunOutcome.DONE, TunnelState.DONE, None)
+        # It says where its file is, and what the medium is: a correction of it can start from it.
+        assert (ended.filed_path, ended.media_key) == (str(in_place), _SHOW_KEY)
         assert {unit.unit.episode for unit in store.tunnels.filed_by(sibling.id)} == {
             episode for episode, (owner, _) in shared.records.items() if owner == letter
         }
