@@ -153,7 +153,7 @@ def test_a_changed_schedules_file_asks_for_none(
     [
         ("acquire", "max_release_size_gb", 12.0, False),
         ("acquire", "freeleech_only_trackers", ["c411"], False),
-        ("acquire", "accepted_audio", ["VF"], False),
+        ("acquire", "accepted_audio", ["VOSTFR"], False),
         ("acquire", "bandwidth", {"global_up": 1}, False),
         ("acquire", "cadence", {"cutoff_days": 12}, True),
         ("tracker", "max_per_tracker", 7, False),

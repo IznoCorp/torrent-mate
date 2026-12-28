@@ -120,7 +120,7 @@ def test_a_refused_file_keeps_the_last_switches(config_dir: Path, loaded: Config
         ("tracker", "cross_seed: false", "cross_seed: true", False),
         ("watch_seed", "// max_searches_per_day: 250", "max_searches_per_day: 100", True),
         ("watch_seed", "watch: {\n    enabled: false", "watch: {\n    enabled: true", True),
-        ("tracker", "max_total_results: 50", "max_total_results: 51", True),
+        ("tracker", "max_total_results: 50", "max_total_results: 51", False),
         ("tracker", "enabled: false", "enabled: true", True),
         ("tracker", "accepts_uploads: false", "accepts_uploads: true", False),
     ],
