@@ -514,6 +514,44 @@ class TestReplace:
         assert (leftover_new / "foreign.mkv").exists()
         assert (leftover_old / "only-copy.mkv").exists()
 
+    @pytest.mark.skipif(shutil.which("rsync") is None, reason="needs the rsync binary")
+    def test_replace_takes_an_interrupted_copy_up_again(
+        self, test_config, mock_settings: MagicMock, tmp_path: Path
+    ) -> None:
+        """The new copy a killed worker left is resumed: only what is missing is sent, and no file of it lingers.
+
+        A film over an existing copy started again from byte 0 and never read « resuming », and a file the leftover
+        held beside the source's own was swapped into the library with it.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+        source = tmp_path / "source"
+        source.mkdir()
+        film = os.urandom(60_000)
+        (source / "film.mkv").write_bytes(film)
+        dest = tmp_path / "disk" / "movies" / "Movie (2024)"
+        dest.mkdir(parents=True)
+        (dest / "film.mkv").write_bytes(b"old")
+        tmp_new, _ = replace_tmp_dirs(dest)
+        tmp_new.mkdir()
+        (tmp_new / "film.mkv").write_bytes(film[:25_000])
+        (tmp_new / "extra.txt").write_text("not in the source")
+        sent: list[int] = []
+        real_run = subprocess.run
+
+        def run_with_stats(cmd, **kwargs):
+            proc = real_run([*cmd[:-2], "--stats", *cmd[-2:]], **kwargs)
+            match = re.search(r"Literal data: ([\d.,\s\u202f]+) bytes", proc.stdout)
+            sent.append(int("".join(ch for ch in match.group(1) if ch.isdigit())))
+            return proc
+
+        with patch("personalscraper.dispatch._transfer.subprocess.run", side_effect=run_with_stats):
+            assert d._replace(source, dest) is True
+
+        assert [p.name for p in dest.iterdir()] == ["film.mkv"]
+        assert (dest / "film.mkv").read_bytes() == film
+        assert sent == [35_000]
+
     def test_replace_stages_outside_the_library_section(
         self,
         test_config,

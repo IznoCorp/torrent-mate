@@ -339,6 +339,7 @@ export function systemStates(): NamedState[] {
         applyState({ page: "sys", phase: "ready", fault: false });
         window.__mocks?.poseQueuedActs([
           { uid: "act-waits", verb: "delete_library", title: "Les Animaniacs", waitReason: "behind_run" },
+          { uid: "act-another", verb: "delete_library", title: "Les Animaniacs", waitReason: "behind_run", mine: false },
           { uid: "act-tunnel", verb: "discard_staged", title: LATE_SUBJECT, waitReason: "items_held" },
           { uid: "act-runs", verb: "delete_library", title: "Earl", state: "running" },
           { uid: "act-done", verb: "abandon_journey", title: "RoboCop", state: "settled", outcome: "done" },

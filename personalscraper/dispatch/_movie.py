@@ -212,7 +212,15 @@ def replace(
 
     # Phase 1: Transfer (critical — must succeed). rsync's exit 0 alone is no proof: the source is
     # deleted in phase 3, so the copy is measured against it first, like the move and the merge.
-    if not _transfer.rsync(source, tmp_new, capability=capability) or not _transfer.verify_transfer(source, tmp_new):
+    # A new copy left half written by an interrupted attempt is taken up again, as the move of a new medium does
+    # (Dispatcher._move_new): made equal to the source, a file longer than its source dropped first.
+    resume = tmp_new.exists()
+    if resume:
+        dropped = _transfer.drop_overlong_files(source, tmp_new)
+        log.warning("orphan_tmp_resumed", path=str(tmp_new), overlong_dropped=dropped)
+    if not _transfer.rsync(
+        source, tmp_new, delete=resume, resume=resume, capability=capability
+    ) or not _transfer.verify_transfer(source, tmp_new):
         try:
             if tmp_new.exists():
                 _transfer.force_rmtree(tmp_new)
