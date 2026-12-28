@@ -61,7 +61,7 @@ function show(...files: OffCatalogueFile[]): OffCatalogueShow {
 
 /** A correction that is whole and can be undone. */
 const CORRECTION: EpisodeCorrection = {
-  id: 4, title: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, state: "corrected", block: null, closable: false,
+  id: 4, seen: "act-4", title: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, state: "corrected", block: null, closable: false,
   formerNfo: true, stays: [], leaves: [], takenBy: null, ref: { provider: "tvdb", providerId: "502" },
 };
 
@@ -333,6 +333,7 @@ describe("the correction of an episode", () => {
     expect(drawn([], { corrections: [one] })).toContain(written(say("undoLeaves", { names: "S01E05 - Five.nfo" })));
     answer = { status: "done", act: null, correction: 4, title: "Demo", name: one.before, files: 1, leaves: one.leaves };
     await undo(client, one);
+    expect(sent.at(-1)).toEqual({ address: "/api/v1/library/off-catalogue/corrections/4/undo", body: { seen: "act-4" } });
     expect(toasts.at(-1)?.message).toBe(`${say("undone", { name: one.before })} ${say("undoneLeaves", { names: "S01E05 - Five.nfo" })}`);
   });
 
@@ -346,7 +347,8 @@ describe("the correction of an episode", () => {
     answer = { status: "done", act: null, correction: 4 };
     opened[0].actions[0].run?.();
     await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(say("dismissed")));
-    expect(sent.at(-1)?.address).toBe("/api/v1/library/off-catalogue/corrections/4/dismiss");
+    // WHAT THE LINE SHOWED GOES WITH THE NUMBER: a page asleep since would close another file's correction.
+    expect(sent.at(-1)).toEqual({ address: "/api/v1/library/off-catalogue/corrections/4/dismiss", body: { seen: "act-4" } });
   });
 
   it("says an act that waits is queued, never done", async () => {

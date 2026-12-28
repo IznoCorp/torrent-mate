@@ -113,3 +113,25 @@ describe("a journal row about a medium the index no longer holds", () => {
       .toBe("Le Kid (1921)");
   });
 });
+
+// A rename's line was titled by its medium and named neither the file nor what it became.
+describe("a rename", () => {
+  const renamed = { op: "move", path: "/medias/Demo/Saison 01/S01E12 - Demo.mkv", title: "Demo", renamedTo: "S01E05 - Five.mkv" };
+
+  it("says the old and the new name", () => {
+    const line = journalRow(row(renamed)).secondaryLine;
+    expect(line).toContain("S01E12 - Demo.mkv");
+    expect(line).toContain("S01E05 - Five.mkv");
+    expect(line).not.toContain("/medias");
+  });
+
+  it("says no name its row does not hold", () => {
+    expect(journalRow(row({ ...renamed, renamedTo: null })).secondaryLine).toContain(i18next.t("screens.maintenance.op.move"));
+  });
+
+  it("tells a closed correction from a move that stopped", () => {
+    const line = journalRow(row({ ...renamed, op: "correction-closed", renamedTo: null })).secondaryLine;
+    expect(line).toContain(i18next.t("screens.maintenance.op.correction-closed"));
+    expect(line).not.toContain(i18next.t("screens.maintenance.op.move"));
+  });
+});

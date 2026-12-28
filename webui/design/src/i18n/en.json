@@ -2554,8 +2554,10 @@
         "overwrite": "content replaced by a new version",
         "delete": "deleted",
         "metadata-refresh": "companion files rewritten (the journal did not yet note which)",
-        "move": "renamed or moved"
+        "move": "renamed or moved",
+        "correction-closed": "episode correction closed, no file touched"
       },
+      "renamed": "renamed: “{{before}}” becomes “{{after}}”",
       "rewritten": {
         "named": "rewritten: {{what}}",
         "noEpisode": "{{sentence}}, no episode overwritten",
@@ -2816,6 +2818,7 @@
           "unreadable": "The disk, a folder or the sheet (NFO) cannot be read.",
           "file_changed": "The file on the disk is no longer the one the application knows: run a scan of the library, then come back.",
           "unknown_episode": "The catalogue does not know this episode. If the current number is the right one, answer “It is right”.",
+          "other_span": "This file does not hold that many episodes: reload the page.",
           "episode_held": "The library already has a file for this episode: it is never replaced here.",
           "name_taken": "A file already bears one of these names: it is never overwritten.",
           "shared_name": "Another video of the folder bears the same name: whose the subtitles are cannot be told.",
@@ -2839,7 +2842,7 @@
         "dismiss": {
           "act": "Close the correction",
           "heading": "Close this correction?",
-          "effect": "No file is renamed nor deleted. The correction can no longer be undone, and the file can be corrected again.",
+          "effect": "No file is renamed nor deleted. The file keeps the name it has, and the correction can no longer be undone. It comes back in this list only if the catalogue does not know its number.",
           "formerNfo": "The former sheet (NFO), kept for the undoing, is lost for good."
         },
         "hideForm": "Hide the form",

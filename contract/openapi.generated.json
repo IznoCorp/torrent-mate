@@ -1003,6 +1003,7 @@
           "other_medium",
           "name_too_long",
           "number_unreadable",
+          "other_span",
           "unknown_episode",
           "episode_held",
           "name_taken",
@@ -1014,6 +1015,21 @@
         ],
         "title": "CorrectionBlock",
         "type": "string"
+      },
+      "CorrectionBody": {
+        "additionalProperties": false,
+        "description": "``undoEpisodeCorrection``'s and ``dismissEpisodeCorrection``'s request.\n\nAttributes:\n    seen: The ``seen`` the correction was shown with: its number alone does not say of what file it is.",
+        "properties": {
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "title": "CorrectionBody",
+        "type": "object"
       },
       "CorrectionClosed": {
         "additionalProperties": false,
@@ -3082,7 +3098,7 @@
       },
       "EpisodeCorrectionModel": {
         "additionalProperties": false,
-        "description": "A correction made lately that stands, as its files were read on the disk.\n\nAttributes:\n    id: What its undo names.\n    title: The show.\n    before: The video's name before.\n    after: Its name once corrected.\n    at: When.\n    state: ``under_way``, ``corrected``, or ``stopped`` when it or its undo stopped on the way.\n    block: Why it cannot be undone now, ``None`` when it can.\n    closable: Whether it may be closed as it is: its undo will not go by itself.\n    former_nfo: Whether it keeps the text of the former NFO, which closing it drops.\n    ref: The show, by its catalogue; ``None`` when it has none, or is not known.\n    stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.\n    leaves: The NFO that came after the correction: an undo leaves it where it is.\n    taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.",
+        "description": "A correction made lately that stands, as its files were read on the disk.\n\nAttributes:\n    id: What its undo names.\n    seen: Which act it is: an undo or a closing gives it back.\n    title: The show.\n    before: The video's name before.\n    after: Its name once corrected.\n    at: When.\n    state: ``under_way``, ``corrected``, or ``stopped`` when it or its undo stopped on the way.\n    block: Why it cannot be undone now, ``None`` when it can.\n    closable: Whether it may be closed as it is: its undo will not go by itself.\n    former_nfo: Whether it keeps the text of the former NFO, which closing it drops.\n    ref: The show, by its catalogue; ``None`` when it has none, or is not known.\n    stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.\n    leaves: The NFO that came after the correction: an undo leaves it where it is.\n    taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.",
         "properties": {
           "after": {
             "title": "After",
@@ -3107,6 +3123,7 @@
               "other_medium",
               "name_too_long",
               "number_unreadable",
+              "other_span",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -3151,6 +3168,10 @@
               }
             ]
           },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
           "state": {
             "$ref": "#/components/schemas/CorrectionState"
           },
@@ -3186,6 +3207,7 @@
         },
         "required": [
           "id",
+          "seen",
           "title",
           "before",
           "after",
@@ -3216,6 +3238,7 @@
               "other_medium",
               "name_too_long",
               "number_unreadable",
+              "other_span",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -4380,7 +4403,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.\n    renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.",
         "properties": {
           "actor": {
             "enum": [
@@ -4417,7 +4440,8 @@
               "overwrite",
               "delete",
               "metadata-refresh",
-              "move"
+              "move",
+              "correction-closed"
             ],
             "title": "Op",
             "type": "string"
@@ -4443,6 +4467,17 @@
               null
             ],
             "title": "Removed"
+          },
+          "renamedTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renamedto"
           },
           "rewritten": {
             "anyOf": [
@@ -8762,6 +8797,7 @@
               "other_medium",
               "name_too_long",
               "number_unreadable",
+              "other_span",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -24677,7 +24713,7 @@
     },
     "/library/off-catalogue/corrections/{correctionId}/dismiss": {
       "post": {
-        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
+        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
         "operationId": "dismissEpisodeCorrection",
         "parameters": [
           {
@@ -24713,6 +24749,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -24800,7 +24846,7 @@
     },
     "/library/off-catalogue/corrections/{correctionId}/undo": {
       "post": {
-        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
+        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
         "operationId": "undoEpisodeCorrection",
         "parameters": [
           {
@@ -24836,6 +24882,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

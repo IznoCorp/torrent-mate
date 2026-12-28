@@ -368,7 +368,7 @@ def test_a_rename_into_another_item_relinks_to_that_item(conn: sqlite3.Connectio
 
 
 def test_a_rename_that_widens_the_episode_span_reaches_the_linker(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    """``S02E03`` renamed ``S02E03-E04``: the span is part of the identity, so the release gains its end.
+    """``S02E03`` renamed ``S02E03-E04``: the span is part of the identity, so the file gets the release of it.
 
     Args:
         conn: Migrated in-memory database.
@@ -376,17 +376,18 @@ def test_a_rename_that_widens_the_episode_span_reaches_the_linker(conn: sqlite3.
     """
     lib = _Library(conn, tmp_path / "mnt")
     file_id, path = lib.add_episode_file("Saison 02", _PACK_EPISODE, b"P" * 4096)
-    release_id = _row(conn, file_id)[0]
+    old_release = _row(conn, file_id)[0]
 
     path.rename(path.with_name("Show.S02E03-E04.MULTi.1080p.mkv"))
     lib.incremental_scan()
 
     end = conn.execute(
         "SELECT e.number FROM media_release mr JOIN episode e ON e.id = mr.episode_end_id WHERE mr.id = ?",
-        (release_id,),
+        (_row(conn, file_id)[0],),
     ).fetchone()
-    assert end is not None and end[0] == 4, "the same release now covers 2x3 to 2x4"
-    assert _row(conn, file_id)[0] == release_id
+    assert end is not None and end[0] == 4, "its release covers 2x3 to 2x4"
+    left = conn.execute("SELECT 1 FROM media_file WHERE release_id = ?", (old_release,)).fetchone()
+    assert left is None or _row(conn, file_id)[0] == old_release, "nothing is left on the release it had"
 
 
 def test_a_tombstoned_file_keeps_the_old_release_alive(conn: sqlite3.Connection, tmp_path: Path) -> None:
