@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Collection
 from pathlib import Path
 
 from personalscraper.indexer.repos.item_repo import (
@@ -298,9 +299,9 @@ def get_or_create_default_release(
         episode_id: PK of the ``episode`` for episode-level releases (the FIRST
             episode when the file covers a span).
         episode_end_id: PK of the LAST episode covered by a multi-episode file
-            (migration 014), or ``None`` for single-episode releases. When an
-            existing release is found without a span end, a non-``None`` value
-            upgrades it in place (idempotent span repair).
+            (migration 014), or ``None`` for single-episode releases. The span is
+            the FILE's: two files that start at one episode and end at different
+            ones hold two releases, never one whose end is the last file linked.
 
     Returns:
         PK of the matching or newly inserted ``media_release`` row.
@@ -322,20 +323,12 @@ def get_or_create_default_release(
         ).fetchone()
     else:
         row = conn.execute(
-            "SELECT id, episode_end_id FROM media_release WHERE episode_id = ? AND item_id IS NULL "
+            "SELECT id FROM media_release WHERE episode_id = ? AND episode_end_id IS ? AND item_id IS NULL "
             "AND quality IS NULL AND edition IS NULL AND primary_lang IS NULL",
-            (episode_id,),
+            (episode_id, episode_end_id),
         ).fetchone()
     if row is not None:
-        release_id = int(row[0])
-        # Span upgrade: a release linked before span support (or by a
-        # single-episode variant of the same episode) gains the span end.
-        if episode_id is not None and episode_end_id is not None and row[1] != episode_end_id:
-            conn.execute(
-                "UPDATE media_release SET episode_end_id = ? WHERE id = ?",
-                (episode_end_id, release_id),
-            )
-        return release_id
+        return int(row[0])
     cursor = conn.execute(
         "INSERT INTO media_release (item_id, episode_id, episode_end_id, quality, edition, primary_lang) "
         "VALUES (?, ?, ?, NULL, NULL, NULL)",
@@ -433,7 +426,7 @@ def link_recorded_folders(conn: sqlite3.Connection) -> int:
         conn: Open SQLite connection.
 
     Returns:
-        How many files were attached, those taken from another medium included.
+        How many files were attached, those taken from another medium or given back their own span included.
     """
     owners: dict[str, set[int]] = {}
     own = conn.execute("SELECT item_id, value FROM item_attribute WHERE key = ?", (_ATTR_DISPATCH_PATH,)).fetchall()
@@ -468,8 +461,48 @@ def link_recorded_folders(conn: sqlite3.Connection) -> int:
             except sqlite3.IntegrityError as exc:
                 log.warning("indexer.release_linker.link_refused", file_id=file_id, path=abs_path, error=str(exc))
         conn.execute("RELEASE SAVEPOINT link_recorded_folders")
-    log.info("indexer.release_linker.recorded_folders_linked", linked=linked, moved=moved)
-    return linked + moved
+    conn.execute("SAVEPOINT settle_spans")
+    settled = settle_spans(conn)
+    conn.execute("RELEASE SAVEPOINT settle_spans")
+    log.info("indexer.release_linker.recorded_folders_linked", linked=linked, moved=moved, settled=settled)
+    return linked + moved + settled
+
+
+def settle_spans(conn: sqlite3.Connection, releases: Collection[int] | None = None) -> int:
+    """Give each episode file the release of its own span, as its name says it.
+
+    Files that start at one episode used to share one release, whose end was the last one linked: « E06-E08 » and
+    « E06-E07 » both read « 6 to 7 ». A file whose season or first episode the index holds otherwise is left alone.
+
+    Args:
+        conn: Open SQLite connection.
+        releases: The releases whose files are looked at; every one when ``None``.
+
+    Returns:
+        How many files changed release.
+    """
+    rows = conn.execute(
+        "SELECT f.id, f.filename, f.release_id, d.mount_path, p.rel_path, e.number, COALESCE(ee.number, e.number)"
+        " FROM media_file f JOIN media_release mr ON mr.id = f.release_id JOIN episode e ON e.id = mr.episode_id"
+        " LEFT JOIN episode ee ON ee.id = mr.episode_end_id"
+        " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+        " WHERE f.deleted_at IS NULL AND d.mount_path IS NOT NULL"
+    ).fetchall()
+    settled = 0
+    for file_id, filename, release_id, mount, rel_path, first, last in rows:
+        span = parse_episode_span(filename)
+        if (releases is not None and release_id not in releases) or span is None or span[0] != first or span[1] == last:
+            continue
+        abs_path = str(Path(mount) / rel_path / filename)
+        held, own = _release_identity(conn, release_id), _path_identity(conn, abs_path)
+        if held is not None and own is not None and held[:3] == own[:3]:
+            try:
+                settled += relink_after_rename(conn, file_id, abs_path)
+            except sqlite3.IntegrityError as exc:
+                log.warning("indexer.release_linker.span_refused", file_id=file_id, path=abs_path, error=str(exc))
+    if settled:
+        log.info("indexer.release_linker.spans_settled", files=settled)
+    return settled
 
 
 _Identity = tuple[int, int | None, int | None, int | None]

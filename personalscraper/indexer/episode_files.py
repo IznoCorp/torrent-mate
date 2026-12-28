@@ -23,7 +23,7 @@ from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.outbox._disk import _ensure_path_id
-from personalscraper.indexer.release_linker import parse_episode_span, relink_after_rename
+from personalscraper.indexer.release_linker import parse_episode_span, relink_after_rename, settle_spans
 from personalscraper.logger import get_logger
 
 __all__ = ["EpisodeFile", "FileMove", "RowTaken", "UnplacedFile", "episode_files", "follow_moves", "unplaced_files"]
@@ -157,7 +157,9 @@ class FileMove:
 
 
 def _span_end(name: str, first: int, recorded: int | None) -> int:
-    """The last episode of a file: what the index recorded, else what its name says.
+    """The last episode of a file: what its own name says, else what the index recorded.
+
+    THE SPAN BELONGS TO THE FILE: an index written before each had its own release gives several files the end of one.
 
     Args:
         name: The file's name.
@@ -167,10 +169,10 @@ def _span_end(name: str, first: int, recorded: int | None) -> int:
     Returns:
         The last episode, never below the first.
     """
-    if recorded is not None:
-        return max(first, recorded)
     span = parse_episode_span(name)
-    return span[1] if span is not None and span[0] == first else first
+    if span is not None and span[0] == first:
+        return span[1]
+    return first if recorded is None else max(first, recorded)
 
 
 def episode_files(conn: sqlite3.Connection) -> list[EpisodeFile]:
@@ -344,6 +346,7 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
         sqlite3.Error: The transaction failed; it is rolled back.
     """
     followed = 0
+    releases: set[int] = set()
     with closing(sqlite3.connect(str(db_path), isolation_level=None)) as conn:
         refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
         apply_pragmas(conn)
@@ -372,8 +375,12 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
                     "UPDATE media_file SET path_id = ?, filename = ?, miss_strikes = 0 WHERE id = ?",
                     (path_id, _as_listed(root / move.new), kept),
                 )
+                [left] = conn.execute("SELECT release_id FROM media_file WHERE id = ?", (kept,)).fetchone()
+                releases.add(left)
                 relink_after_rename(conn, kept, str(root / move.new))
                 followed += 1
+            # The files that shared the release of the one that left, in an index written before each had its own.
+            settle_spans(conn, releases)
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")

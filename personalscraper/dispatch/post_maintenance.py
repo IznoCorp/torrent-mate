@@ -373,7 +373,7 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
         Number of files unlinked.
     """
     from personalscraper.indexer.db import _apply_pragmas
-    from personalscraper.indexer.release_linker import parse_episode_span
+    from personalscraper.indexer.release_linker import parse_episode_span, settle_spans
     from personalscraper.naming_patterns import season_number_from_dir
 
     db_path = config.indexer.db_path
@@ -387,7 +387,7 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
         scope_sql, scope_params = _scope_sql(scopes)
         rows = conn.execute(
             f"""
-            SELECT mf.id, mf.filename, p.rel_path, s.number, e.number
+            SELECT mf.id, mf.filename, p.rel_path, s.number, e.number, mf.release_id
             FROM media_file mf
             JOIN path p ON p.id = mf.path_id
             JOIN media_release mr ON mr.id = mf.release_id
@@ -398,7 +398,7 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
             scope_params,
         ).fetchall()
         stale: list[int] = []
-        for mf_id, filename, rel_path, season_number, episode_number in rows:
+        for mf_id, filename, rel_path, season_number, episode_number, _release in rows:
             located_season = season_number_from_dir(Path(rel_path).name)
             span = parse_episode_span(filename)
             if located_season is None or span is None:
@@ -406,8 +406,9 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
             if (located_season, span[0]) != (season_number, episode_number):
                 stale.append(mf_id)
         conn.executemany("UPDATE media_file SET release_id = NULL WHERE id = ?", [(i,) for i in stale])
+        settled = settle_spans(conn, {row[5] for row in rows})
         conn.commit()
-        _log.info("post_maintenance_realign_done", unlinked=len(stale))
+        _log.info("post_maintenance_realign_done", unlinked=len(stale), spans_settled=settled)
     except Exception:
         conn.rollback()
         raise
