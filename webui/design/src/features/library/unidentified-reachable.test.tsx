@@ -25,6 +25,11 @@ vi.mock("./queries", () => ({
   useLibraryListing: () => ({ data: { pages: [PAGE] }, hasNextPage: true, isFetchingNextPage: false, isError: false }),
 }));
 // THE WINDOWED ROWS are not under test: their place in the page is.
+vi.mock("./listing-reach", () => ({
+  useLibraryIndex: () => ({ index: { by: null, marks: [] }, total: 0, awaited: false }),
+  useReached: () => false,
+  useFarRows: () => ({ rowAt: () => undefined, failed: false, retry: () => undefined }),
+}));
 vi.mock("../../ui/virtual-rows", () => ({ VirtualRows: () => createElement("div", { id: "libitems" }) }));
 
 /** The list's markup, French. */

@@ -4,7 +4,7 @@
 // of the expected ones, and the title, the urgency, the creation and the next
 // release disagree on purpose, so a sort reading the wrong field fails.
 import { describe, expect, it } from "vitest";
-import { FOLLOW_SORTS, followCounts, followsInView, orderFollows } from "./follow-order";
+import { FOLLOW_SORTS, followCounts, followMarks, followsInView, orderFollows } from "./follow-order";
 import type { Follow } from "./types";
 
 /**
@@ -41,6 +41,16 @@ const FOLLOWS = [
 function titles(follows: Follow[]): string[] {
   return follows.map((entry) => entry.title);
 }
+
+describe("the follows' landmarks", () => {
+  it("are letters by title, months by date, none by urgency", () => {
+    const by = (sort: Parameters<typeof followMarks>[1]) => followMarks(orderFollows(FOLLOWS, "tout", sort), sort);
+    expect(by("az").marks.map((mark) => mark.value)).toEqual(["A", "B", "C", "D", "E"]);
+    expect(by("nextRelease").marks.map((mark) => mark.value)).toEqual(["2026-10", "2026-12", "2027-01", ""]);
+    expect(by("added").by).toBe("month");
+    expect(by("urgency").by).toBeNull();
+  });
+});
 
 describe("the follows' sorts", () => {
   it("offers his five, « Urgence » first", () => {

@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useLibraryCategories, useLibraryListing } from "./queries";
+import { useReached } from "./listing-reach";
 import { useUiState } from "../../lib/store-access";
 import { countLineAction } from "../../ui/variants";
 
@@ -48,7 +49,12 @@ export function CountLine(): ReactElement {
     Boolean(state.sortReversed),
   );
   const total = listing.data?.pages[0]?.total ?? 0;
-  const shown = (listing.data?.pages ?? []).reduce(
+  // ONCE A LANDMARK WAS REACHED THE LIST IS DRAWN WHOLE: what is shown is every row the question matches.
+  const reached = useReached({
+    query: String(state.q ?? ""), category: String(state.libCat ?? ""), sort: String(state.sortKey ?? ""),
+    reversed: Boolean(state.sortReversed),
+  });
+  const shown = reached ? listing.data?.pages[0]?.matching ?? 0 : (listing.data?.pages ?? []).reduce(
     (count, page) => count + page.items.length, 0);
   const category = CATS.find((entry) => entry.id === state.libCat);
   // THE LIBRARY'S OWN TOTAL, SERVED. It was written here as the literal 1861,
