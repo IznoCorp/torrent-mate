@@ -35,6 +35,7 @@ __all__ = [
     "MediumFiled",
     "Reclassification",
     "ReleasePrecedence",
+    "UnjudgedRelease",
     "ReplacedRelease",
     "Resumes",
     "Rung",
@@ -907,6 +908,39 @@ class EpisodeOwner:
 
     tunnel: Tunnel
     chosen_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class UnjudgedRelease:
+    """What a filing that no choice date or no known medium lets judge still knows: what each release brought.
+
+    It files as the batch does, over whatever is in place and recording nothing. The names of the staged files
+    could not say it instead: an episode the scrape placed bears its catalogue's name, no longer its release's.
+
+    Attributes:
+        brought_by: As :attr:`ReleasePrecedence.brought_by`.
+    """
+
+    brought_by: Mapping[str, frozenset[tuple[int, int]]]
+
+    def held_by(self, season: int | None, episode: int | None) -> str | None:
+        """Hold nothing back.
+
+        Args:
+            season: The episode's season; ``None`` for a film.
+            episode: The episode; ``None`` for a film.
+
+        Returns:
+            ``None``.
+        """
+        return None
+
+    def filed(self, result: object) -> None:
+        """Record nothing.
+
+        Args:
+            result: The filed dispatch's result.
+        """
 
 
 @dataclass(frozen=True, slots=True)

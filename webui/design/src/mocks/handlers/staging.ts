@@ -341,17 +341,16 @@ export function stagingRoutes(): MockRoute[] {
           if (outcome === CORRECT) {
             const cause = correctionRefusal(found, identity ?? {});
             if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
+            // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card waits in « À traiter » until the
+            // corrected match is checked, its last rung not done.
+            return { ok: true, outcome };
           }
           // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. The journey's code,
           // not a correction's: this is no correction.
-          if (found.plexMatch?.found === false) {
+          if (found.plexMatch?.found === false || found.plexMatch?.recognised === false) {
             return refused(MATCH_CONFLICT, NOTHING_FOUND, "journey.nothing_to_confirm");
           }
-          // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card
-          // waits in « À traiter » until the corrected match is checked, its
-          // last rung not done. « CONFIRMER » answers the question: the
-          // match leaves, and « vérifié dans Plex » is done.
-          if (outcome === CORRECT) return { ok: true, outcome };
+          // « CONFIRMER » answers the question: the match leaves, and « vérifié dans Plex » is done.
           const { plexMatch, ...answered } = found;
           state[list] = state[list].map((card) => (card === found ? answered : card));
           forgetLadder(asked);

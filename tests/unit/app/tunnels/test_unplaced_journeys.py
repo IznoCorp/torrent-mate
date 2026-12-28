@@ -378,6 +378,9 @@ _PACK = "Drift.S01.1080p.WEB-GRP"
 
 
 @pytest.mark.parametrize(
+    "unknown", [{}, {"chosen_at": None}, {"media_key": None}], ids=["dated", "undated", "medium-unknown"]
+)
+@pytest.mark.parametrize(
     ("release", "files", "stays"),
     [
         pytest.param(_RAW_11, (f"{_RAW_11}/{_RAW_11}.mkv", f"{_RAW_11}/{_RAW_11}.srt"), True, id="folder"),
@@ -404,11 +407,12 @@ def test_a_release_s_journey_its_provenance_and_its_obligation_follow_its_files(
     release: str,
     files: tuple[str, ...],
     stays: bool,
+    unknown: dict[str, object],
 ) -> None:
     """Another journey files the show: what stayed in the staging stays recorded there, what left is recorded filed."""
     show = _staged(config, *files)
     carried = tuple(sorted({key for file in files for key in covered_episodes(Path(file).name, marked_only=True)}))
-    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show, **unknown))
     store.tunnels.save(_journey("b", release, show, chosen_at=200, carried=carried))
     acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     try:
@@ -434,10 +438,12 @@ def test_a_release_s_journey_its_provenance_and_its_obligation_follow_its_files(
         row, owed = acquire.provenance.by_hash("b" * 40), acquire.seed.find_active_by_hash("b" * 40)
         assert row is not None and owed is not None
         assert (row.dispatch_path, owed.dispatched_path) == ((None, None) if stays else (filed, filed))
-        assert outcomes == [TunnelRunOutcome.DONE, TunnelRunOutcome.BLOCKED if stays else TunnelRunOutcome.DONE]
+        # A filing nothing dates records no release filed: a sibling whose files it took finds no word of them.
+        ends = [TunnelRunOutcome.DONE, TunnelRunOutcome.BLOCKED if stays else TunnelRunOutcome.DONE]
+        assert outcomes[:1] == ends[:1] if unknown and not stays else outcomes == ends
         assert not stays or (show / files[0]).exists()
         pilot = store.tunnels.filed(FilingUnit(_KEY, 1, 1))
-        assert pilot is not None and pilot.tunnel_id == "a"
+        assert unknown or (pilot is not None and pilot.tunnel_id == "a")
     finally:
         acquire.close()
 

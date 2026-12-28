@@ -573,17 +573,20 @@ class PlexMatch:
     """The medium Plex matched a filed folder to, while it waits for the operator.
 
     Attributes:
-        title: The matched medium's title; when nothing was found, the title held, the one looked for.
+        title: The matched medium's title; when nothing was found or recognised, the title held, the one looked for.
         media_key: Its key, when the match names one.
         found: ``False`` when Plex showed no item for the filed folder: nothing was matched.
         title_suspect: ``True`` when Plex's item carries the identifier held and another title: the
             match is the right one, there is nothing a correction would change, only to confirm.
+        recognised: ``False`` when Plex lists the item and matched it to nothing: there is nothing to confirm,
+            only the held medium to match it to.
     """
 
     title: str
     media_key: str | None = None
     found: bool = True
     title_suspect: bool = False
+    recognised: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -760,6 +763,7 @@ _MATCH_KEY: Final = "match_key"
 _HELD_TITLE: Final = "held_title"
 _CAUSE: Final = "cause"
 _CAUSE_NOT_FOUND: Final = "not_found"
+_CAUSE_UNRECOGNISED: Final = "unrecognised"
 #: The cause of a ``plex_match`` block whose item holds the right identifier under another title (``plex.py``).
 _CAUSE_TITLE_SUSPECT: Final = "title_suspect"
 
@@ -2314,8 +2318,8 @@ class CardReads:
             tunnel: The tunnel.
 
         Returns:
-            The match its block names — not found, under the title held, when Plex showed no item —
-            or ``None``.
+            The match its block names — not found or not recognised, under the title held, when Plex showed no
+            item or matched it to nothing — or ``None``.
         """
         if tunnel.state is TunnelState.BLOCKED and tunnel.block_reason is BlockReason.PLEX_MATCH:
             details = tunnel.block_details
@@ -2324,16 +2328,17 @@ class CardReads:
             if pending is None:
                 return None
             details = pending.details
-        if details.get(_CAUSE) == _CAUSE_NOT_FOUND:
+        cause = details.get(_CAUSE)
+        if cause in (_CAUSE_NOT_FOUND, _CAUSE_UNRECOGNISED):
             held = details.get(_HELD_TITLE)
-            return PlexMatch(held, found=False) if isinstance(held, str) else None
+            if not isinstance(held, str):
+                return None
+            return PlexMatch(held, found=False) if cause == _CAUSE_NOT_FOUND else PlexMatch(held, recognised=False)
         title = details.get(_MATCH_TITLE)
         if not isinstance(title, str):
             return None
         key = details.get(_MATCH_KEY)
-        return PlexMatch(
-            title, key if isinstance(key, str) else None, title_suspect=details.get(_CAUSE) == _CAUSE_TITLE_SUSPECT
-        )
+        return PlexMatch(title, key if isinstance(key, str) else None, title_suspect=cause == _CAUSE_TITLE_SUSPECT)
 
     def _tunnel_ladder(
         self, tunnel: Tunnel, acquisition: Acquisition | None, carried: Sequence[Acquisition] = ()
