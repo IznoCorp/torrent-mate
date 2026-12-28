@@ -5,16 +5,12 @@ thing a run: the services that do not answer, named together, else what was foun
 (``contract/openapi.json`` ``PushCode``). A finding that persists is pushed once, again when it
 changes, and after a healthy pass. A daemon the component watch already pushed as down
 (:mod:`personalscraper.app.system.components`) is not pushed again: one outage, one push.
-
-The job also retires the push subscriptions whose device did not refresh its token for as long as
-Firebase keeps one (:func:`revoke_stale_devices`): housekeeping, never a finding.
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
-import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,7 +19,6 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.jobs.base import JobResult
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.notifications.wiring import attach_push_relay, push_health_finding, rearm_health_finding
-from personalscraper.app.store.store import build_app_store
 from personalscraper.app.system.components import service_apps
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
@@ -31,7 +26,6 @@ from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.logger import LOGS_DIR, get_logger
-from personalscraper.push.store import STALE_AFTER_SECONDS
 
 if TYPE_CHECKING:
     from personalscraper.app.supervisor.execution import RunRecorder
@@ -219,35 +213,6 @@ def check_unmounted_disks(config: Config) -> list[str]:
     return [_Anomaly(f"library disk not mounted: {', '.join(gone)}", code, disk=", ".join(gone))]
 
 
-def revoke_stale_devices(config: Config) -> int:
-    """Revoke the push subscriptions not refreshed for :data:`STALE_AFTER_SECONDS`: their tokens expired.
-
-    A token the push service says is dead is revoked by the send that learnt it
-    (:mod:`personalscraper.push.dispatch`); this one covers the device nothing is sent to.
-
-    Args:
-        config: The loaded configuration.
-
-    Returns:
-        How many were revoked; 0 when the store is not there yet or could not be written (the next
-        run does it).
-    """
-    if not isinstance(config.app_db_path, Path) or not config.app_db_path.exists():
-        return 0
-    now = time.time()
-    store = build_app_store(config)
-    try:
-        revoked = store.push.revoke_stale(not_refreshed_since=now - STALE_AFTER_SECONDS, now=now)
-    except Exception:  # housekeeping never fails the check
-        log.warning("health_check_stale_devices_failed", exc_info=True)
-        return 0
-    finally:
-        store.close()
-    if revoked:
-        log.info("health_check_stale_devices_revoked", count=revoked)
-    return revoked
-
-
 def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
     """Push what the run found, once: the services that do not answer, else the disks not mounted, else the log.
 
@@ -291,8 +256,7 @@ def run(
     """Check the daemons, the recent log errors, the lock and the disks, and push what is wrong.
 
     A full disk is signalled as ``DiskFullWarning`` until its push was asked, once per crossing;
-    it is not an anomaly of this report. The devices whose token expired are revoked first, before
-    anything is pushed. The push is best-effort and never changes the code.
+    it is not an anomaly of this report. The push is best-effort and never changes the code.
 
     Args:
         config: Loaded configuration; needed unless *detect* is given with *no_alert*.
@@ -309,8 +273,6 @@ def run(
         Code 0 when healthy, 1 when anything was found, with the number of findings and, then, what
         was found: the run's error code, its facts and the anomaly lines.
     """
-    if config is not None:
-        revoke_stale_devices(config)
     if detect is None:
         assert config is not None
         anomalies = check_daemons()
