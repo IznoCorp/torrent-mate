@@ -152,15 +152,3 @@ export function resetCursor(): void {
   blocked = false;
   replayUntil = null;
 }
-
-/**
- * Says whether the cursor has stopped because a delivery failed.
- *
- * Published so a rule can hold the freeze rather than infer it from a cursor
- * that merely stopped changing.
- *
- * @returns True once an event failed to reach every listener.
- */
-export function cursorBlocked(): boolean {
-  return blocked;
-}

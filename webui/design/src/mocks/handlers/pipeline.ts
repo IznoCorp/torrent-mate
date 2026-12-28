@@ -11,7 +11,6 @@
 // state AND by the locks' `pause` sentinel. The layer holds one field for each
 // and both reads derive from it, so the two can never disagree — two fields
 // that could is the defect, not something an interface should reconcile.
-import PIPELINE_RUNS from "../seeds/pipeline-runs.json";
 import { GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { DETECTION_MILLISECONDS, scenario } from "../scenario";

@@ -21,7 +21,6 @@ import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { panelLeft, panelOpened } from "../lib/panel-opening";
-import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
 import { followStaleReads } from "./panel-stale-read";
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";

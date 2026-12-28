@@ -13,7 +13,6 @@ import { arrivalsOf, directAdd, originOf } from "./staging";
 import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Position } from "./ladder";
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 import { closedLadderOf } from "./posed-closure";
-import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
 import { hasNoStage } from "./posed-no-stage";
 import { withAcquisitionFacts, withRequesters } from "./requesters";

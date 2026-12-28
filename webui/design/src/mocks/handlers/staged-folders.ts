@@ -5,7 +5,6 @@
 // lists are declared here so the handlers import them, never the reverse.
 import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
-import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */

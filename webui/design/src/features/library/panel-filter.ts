@@ -8,7 +8,6 @@
 // THE CATEGORY STAYS WHERE IT WAS KEPT: the store and the address (`cat`), the
 // choice answered by the category verb.
 import i18next from "i18next";
-import { read } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { choicesDescriptor } from "../../ui/pill-select";

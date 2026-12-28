@@ -11,7 +11,6 @@ import SEASONS from "../seeds/seasons.json" with { type: "json" };
 import { mockState } from "../state.ts";
 import { acquisitionKey } from "../../lib/arrival-slots.ts";
 import { forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, type Position } from "./ladder.ts";
-import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */

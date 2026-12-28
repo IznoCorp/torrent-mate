@@ -3,7 +3,6 @@
 import { mockState } from "../state";
 import { forgetLadder } from "./ladder";
 import { releasesFor } from "./releases-of";
-import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */

@@ -2,7 +2,7 @@
 //
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+import type { LiveRule } from "../../lib/live-rule";
 
 /** The listing. Its query, category, sort and reversal follow in the key. */
 const ITEMS_KEY = ["/api/v1/library/items"];
@@ -51,29 +51,3 @@ export const libraryLiveRules: readonly LiveRule[] = [
       + "and downloads nothing, so no ownership changes — acquisition claims it",
   },
 ];
-
-/**
- * The events that reach the library and deliberately refresh nothing.
- *
- * THE LISTING'S KEY IS DELIBERATELY THE ADDRESS ALONE, so every query,
- * category, sort and reversal refreshes together. A listing is a VIEW over one
- * set: a row added under one sort is added under all of them, and a key naming
- * the current view would leave every other one stale for the life of the
- * process (B-154).
- */
-export const libraryLiveExemptions: LiveExemptions = {
-  types: [
-    "DownloadStarted",
-    "DownloadProgressed",
-    "DownloadCompleted",
-    "GrabSucceeded",
-    "GrabFailed",
-  ],
-  keys: [],
-  /* every address this feature reads is refreshed by a rule above */
-  because:
-    "acquisition is not possession. A download that started, progressed or even "
-    + "completed has changed nothing about what is in the library — the item "
-    + "arrives here only when the pipeline dispatches it, which is "
-    + "`ItemDispatched` above",
-};

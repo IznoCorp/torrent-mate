@@ -7,7 +7,7 @@ import i18next from "i18next";
 import { browserLanguage, speak } from "../i18n";
 import { read, sharedQueryClient } from "./query-client";
 import type { Schemas } from "./contract-schemas";
-import { bypassesRights, rightsOf, type Rights } from "./rights";
+import { rightsOf, type Rights } from "./rights";
 
 /** Who is signed in, as `readAccount` answers it. */
 export type Account = Schemas["Account"];

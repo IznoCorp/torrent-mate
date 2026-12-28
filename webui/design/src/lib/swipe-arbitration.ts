@@ -100,11 +100,6 @@ export function openRow(): HTMLElement | null {
   return openCard;
 }
 
-/** Whether a click is being swallowed as a drag's own — published for the harness. */
-export function swallowClickMark(): { x: number; y: number } | null {
-  return clickAfterDrag;
-}
-
 /*
  * THE ROW RESTING OPEN SAYS SO ON ITSELF (row 836, L6): the floating « + » steps aside while a row's drawer is
  * open, so it never covers the drawer's last action (« Retirer » on the last row at 390 px). Written on the card,

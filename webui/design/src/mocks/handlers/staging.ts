@@ -14,7 +14,6 @@ import { continueMedia } from "./continued";
 import { settleLeft } from "./decisions";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { epochOfDay } from "../../lib/clock";
-import type { components } from "../../contract/types";
 import { NO_JOURNEY, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */
