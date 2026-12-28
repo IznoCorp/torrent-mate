@@ -38,6 +38,7 @@ from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.scraper.tv_service_episodes import (
     _episode_payload as _episode_payload,
 )
+from personalscraper.written_files import set_sheet_aside
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -315,8 +316,17 @@ class TvServiceMixin:
                     )
                 ):
                     drift_rescrape_episode_nfo = True
-                # Fall through to the full rescrape path below, the sheet left in place: a confident
-                # re-scrape writes over it, and one that finds nothing must not leave the show with none.
+                # Kept under another name: a search that fails or waits leaves the show with no sheet, which the
+                # verification holds back, never filed under the identity in doubt.
+                if not self.dry_run:
+                    try:
+                        set_sheet_aside(nfo_path)
+                    except OSError as exc:
+                        result.error = f"Cannot set the drifted NFO aside: {exc}"
+                        result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
+                        log.error("nfo_drift_aside_failed", path=str(nfo_path), error=str(exc))
+                        return result
+                # Fall through to the full rescrape path below.
             else:
                 # Existing fast path: artwork recovery + dir repair.
                 missing_art = self._check_missing_tvshow_artwork(show_dir)

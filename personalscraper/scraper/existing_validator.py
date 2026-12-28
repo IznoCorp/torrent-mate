@@ -127,6 +127,10 @@ __all__ = [
 ]
 
 
+#: What the destructive journal says of a sheet the repair of a scraped folder removed.
+_RESIDUAL_SHEET = "not the medium's own sheet"
+
+
 class ExistingValidatorMixin:
     """Existing scrape validation and repair helper methods."""
 
@@ -559,7 +563,7 @@ class ExistingValidatorMixin:
                 if would:
                     log.info("repair_residual_nfo_would_remove", filename=nfo.name)
                 return would
-            return self._written.remove_own(nfo, self._journal, actor="scrape", detail="not the medium's own sheet")
+            return self._written.remove_own(nfo, self._journal, actor="scrape", detail=_RESIDUAL_SHEET)
         except OSError as exc:
             log.warning("repair_residual_nfo_delete_failed", filename=nfo.name, error=str(exc))
             return False

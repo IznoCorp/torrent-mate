@@ -757,7 +757,12 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
         nfo = season_dir / unicodedata.normalize("NFC", f"S02E04 - {_METRO}.nfo")
         nfo.write_text("<episodedetails/>")
 
-        count = rename_episodes({video: {"season": 2, "episode": 4, "api_title": _METRO}}, tmp_path, patterns)
+        count = rename_episodes(
+            {video: {"season": 2, "episode": 4, "api_title": _METRO}},
+            tmp_path,
+            patterns,
+            remove_sibling=AllOurs().remover(RecordingJournal(), actor="scrape", detail="renamed"),
+        )
 
         assert count == 1
         assert nfo.read_text() == "<episodedetails/>"
@@ -786,7 +791,12 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
         old_nfo = season_dir / "S01E03 - Housewarming.nfo"
         old_nfo.hardlink_to(new_nfo)
 
-        rename_episodes({video: {"season": 1, "episode": 3, "api_title": "The Housewarming"}}, tmp_path, patterns)
+        rename_episodes(
+            {video: {"season": 1, "episode": 3, "api_title": "The Housewarming"}},
+            tmp_path,
+            patterns,
+            remove_sibling=AllOurs().remover(RecordingJournal(), actor="scrape", detail="renamed"),
+        )
 
         assert (season_dir / "S01E03 - The Housewarming.mkv").exists()
         assert new_nfo.read_text() == "<episodedetails/>"
@@ -824,7 +834,12 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
             raise OSError("stat failed")
 
         monkeypatch.setattr(Path, "samefile", _boom)
-        rename_episodes({video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
+        rename_episodes(
+            {video: {"season": 1, "episode": 1, "api_title": "Pilot"}},
+            tmp_path,
+            patterns,
+            remove_sibling=AllOurs().remover(RecordingJournal(), actor="scrape", detail="renamed"),
+        )
 
         assert old_nfo.read_text() == "old stem"
         assert new_nfo.read_text() == "new stem"

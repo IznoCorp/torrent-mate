@@ -98,6 +98,7 @@ def test_warnings_collected_from_coherence(tmp_path, settings, enforce_config):
     assert report.warnings == []
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_no_later_step_removes_a_file_a_name_collision_kept(
     tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
 ) -> None:
@@ -121,6 +122,7 @@ def test_no_later_step_removes_a_file_a_name_collision_kept(
     )
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_a_poster_a_collision_kept_stays_when_its_folder_is_renamed_in_the_same_pass(
     tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
 ) -> None:
@@ -141,6 +143,7 @@ def test_a_poster_a_collision_kept_stays_when_its_folder_is_renamed_in_the_same_
     assert (renamed / "Film?-poster.jpg").read_bytes() == b"the other release's poster"
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_the_collision_target_a_collision_kept_stays_when_it_is_not_the_canonical_poster(
     tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
 ) -> None:
@@ -161,6 +164,7 @@ def test_the_collision_target_a_collision_kept_stays_when_it_is_not_the_canonica
     assert (movie / "Film?-poster.jpg").read_bytes() == b"source"
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_an_extra_nfo_a_collision_kept_stays(tmp_path: Path, settings: MagicMock, enforce_config: MagicMock) -> None:
     """An extra NFO a sanitized-name collision of the same pass kept is never removed (correction 1, finding 4).
 
@@ -179,6 +183,7 @@ def test_an_extra_nfo_a_collision_kept_stays(tmp_path: Path, settings: MagicMock
     )
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_a_season_poster_a_collision_kept_stays_without_its_season(
     tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
 ) -> None:

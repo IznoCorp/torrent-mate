@@ -44,6 +44,7 @@ def _validate(config: MagicMock, folder: Path) -> StructureResult:
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+@pytest.mark.usefixtures("all_ours")
 def test_an_extra_nfo_that_cannot_be_read_is_kept_and_reported(tmp_path: Path, config: MagicMock) -> None:
     """E-1: ``Film (2025).nfo`` fails to be read: it stays, a reason says so, and ``Film.nfo`` is untouched."""
     movie = tmp_path / "001-MOVIES" / "Film (2025)"
@@ -64,6 +65,7 @@ def test_an_extra_nfo_that_cannot_be_read_is_kept_and_reported(tmp_path: Path, c
     assert result.reasons[0].params["file"] == extra.name
 
 
+@pytest.mark.usefixtures("all_ours")
 @pytest.mark.parametrize(
     ("kept", "dropped"),
     [

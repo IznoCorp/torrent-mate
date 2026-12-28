@@ -87,6 +87,7 @@ def test_movie_duplicate_artwork_legacy_removed(tmp_path, settings, config):
     assert not (movie / "Film-poster (1).jpg").exists()
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_movie_artwork_with_a_year_is_not_a_copy(tmp_path, settings, config):
     """A year in parentheses is not a copy counter: « Film-poster (2019).jpg » and « Film-poster.jpg » both stay."""
     movie = tmp_path / "001-MOVIES" / "Film (2025)"

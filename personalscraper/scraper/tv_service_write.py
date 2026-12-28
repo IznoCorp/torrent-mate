@@ -27,7 +27,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._tvdb_convert import fetch_show_data
-from personalscraper.scraper._writeback import names_no_other, remove_former_medium
+from personalscraper.scraper._writeback import names_no_other, remove_former_medium, remove_sheets_aside
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
 from personalscraper.scraper.rename_service import (
@@ -238,8 +238,10 @@ class TvServiceWriteMixin:
 
         # WHAT THE FORMER MEDIUM LEFT GOES before the episodes and the artwork are looked at: an image or a sheet
         # already there is kept as it is, whoever it was made for.
-        if not self.dry_run and not remove_former_medium(self._written, show_dir, self._journal, result):
-            return result
+        if not self.dry_run:
+            if not remove_former_medium(self._written, show_dir, self._journal, result):
+                return result
+            remove_sheets_aside(self._written, show_dir, self._journal)
 
         # Process episodes — rglob to find files nested in release-group subdirs,
         # but skip files already organized in Saison XX/ directories.

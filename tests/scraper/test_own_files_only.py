@@ -9,22 +9,29 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import MagicMock
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce.run import run_enforce
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.scraper._match_score import MatchResult
+from personalscraper.scraper._writeback import remove_sheets_aside
+from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.episode_manager import rename_episodes
 from personalscraper.scraper.existing_validator import ExistingValidatorMixin
 from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs, _cleanup_stale_files
+from personalscraper.scraper.scraper import Scraper
 from personalscraper.verify.checker import MediaChecker
 from personalscraper.verify.checks.base import Severity
-from personalscraper.written_files import WrittenFiles
+from personalscraper.verify.run import run_verify
+from personalscraper.written_files import WrittenFiles, set_sheet_aside, sheets_aside
 from tests._destruction_journal import RecordingJournal
 
 _FILM_SHEET = '<movie><title>Film</title><year>2025</year><uniqueid type="tmdb">900001</uniqueid></movie>'
@@ -499,3 +506,146 @@ def test_a_film_keeping_a_person_s_sheet_and_poster_fails_no_check_more(
 
     assert (film / "a-note.nfo").exists() and (film / "a-poster.jpg").exists()
     assert {one.name for one in checker.check_movie(film) if not one.passed} == before
+
+
+_DRIFTED_SHOW_SHEET = (
+    "<tvshow><title>Show</title><year>2019</year><genre>Drama</genre>"
+    '<uniqueid type="tvdb" default="true">900002</uniqueid></tvshow>'
+)
+
+
+def _searcher(config: Config, written: WrittenFiles, registry: ProviderRegistry) -> Scraper:
+    """The scrape itself, over the real record.
+
+    Args:
+        config: The configuration.
+        written: The record.
+        registry: The providers.
+
+    Returns:
+        The scrape.
+    """
+    made = Scraper(
+        MagicMock(),
+        NamingPatterns(),
+        config=config,
+        event_bus=EventBus(),
+        registry=registry,
+        journal=RecordingJournal(),
+    )
+    made._written = written
+    return made
+
+
+def _filed(config: Config) -> list[str]:
+    """The media the verification step lets the batch file.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        Their folders' names.
+    """
+    _report, dispatchable = run_verify(MagicMock(), config, fix=False, event_bus=EventBus())
+    return [one.media_path.name for one in dispatchable]
+
+
+def _wants_nothing_more(show: Path) -> None:
+    """Give the staged show all the verification asks, but a sheet the scrape agrees with.
+
+    Args:
+        show: The show.
+    """
+    (show / "tvshow.nfo").write_text(_DRIFTED_SHOW_SHEET)
+    (show / "Saison 01" / "S01E01 - Pilot.nfo").write_text(
+        '<episodedetails><title>Pilot</title><uniqueid type="tvdb" default="true">900003</uniqueid></episodedetails>'
+    )
+    for name in ("poster.jpg", "landscape.jpg", "season01-poster.jpg"):
+        (show / name).write_bytes(b"image")
+
+
+_SEARCH = "personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed"
+_TWO_SHOWS = [
+    DecisionCandidate(provider="tvdb", provider_id=900010 + n, title="Show", year=2025, score=0.95) for n in (1, 2)
+]
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        pytest.param({"return_value": (None, [])}, id="nothing"),
+        pytest.param({"side_effect": ConnectionError("down")}, id="no-answer"),
+        pytest.param(
+            {"return_value": (MatchResult(900011, "Show", 2025, 0.95, "tvdb"), _TWO_SHOWS)}, id="waits-for-a-decision"
+        ),
+    ],
+)
+def test_a_drifted_show_searched_in_vain_is_held_back_its_sheet_kept(
+    test_config: Config, written: WrittenFiles, show: Path, mock_registry: ProviderRegistry, found: dict[str, Any]
+) -> None:
+    """Its complete former sheet in place, the batch would file it under the identity in doubt.
+
+    The sheet is a person's: it is kept, byte for byte, under a name the verification does not read.
+    """
+    _wants_nothing_more(show)
+    assert _filed(test_config) == ["Show (2025)"]
+
+    with patch(_SEARCH, **found):
+        result = _searcher(test_config, written, mock_registry).scrape_tvshow(show)
+
+    assert result.action in {"skipped_low_confidence", "error", "queued_for_decision"}
+    assert _filed(test_config) == []
+    assert (show / "tvshow.nfo.former").read_text() == _DRIFTED_SHOW_SHEET
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [
+        pytest.param("<movie><title>Film</title><year>2025</year></movie>", id="no-id"),
+        pytest.param(_FILM_SHEET.replace("900001", "0"), id="placeholder-id"),
+        pytest.param(None, id="absent"),
+    ],
+)
+def test_a_film_searched_in_vain_is_held_back(
+    test_config: Config, written: WrittenFiles, film: Path, mock_registry: ProviderRegistry, sheet: str | None
+) -> None:
+    """A film is searched again only when its own sheet names no medium, or is absent: neither is ever filed."""
+    (film / "Film-landscape.jpg").write_bytes(b"image")
+    (film / "Film.nfo").write_text(_FILM_SHEET)
+    assert _filed(test_config) == ["Film (2025)"]
+    (film / "Film.nfo").unlink()
+    if sheet is not None:
+        (film / "Film.nfo").write_text(sheet)
+    (film / "another.nfo").write_text(_FILM_SHEET)
+
+    with patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(None, [])):
+        result = _searcher(test_config, written, mock_registry).scrape_movie(film)
+
+    assert result.action == "skipped_low_confidence"
+    assert _filed(test_config) == []
+
+
+def test_a_sheet_set_aside_is_never_written_over(tmp_path: Path) -> None:
+    """A show searched in vain twice keeps both sheets."""
+    for text in ("first", "second"):
+        (tmp_path / "tvshow.nfo").write_text(text)
+        set_sheet_aside(tmp_path / "tvshow.nfo")
+
+    assert [one.read_text() for one in sheets_aside(tmp_path)] == ["first", "second"]
+
+
+def test_once_written_again_only_the_application_s_sheet_set_aside_goes(tmp_path: Path, written: WrittenFiles) -> None:
+    """Ours goes, journaled first; a person's stays beside the new one."""
+    journal = RecordingJournal()
+    for text in (_SHOW_SHEET, "mine"):
+        (tmp_path / "tvshow.nfo").write_text(text)
+        if text != "mine":
+            written.note(tmp_path / "tvshow.nfo")
+        set_sheet_aside(tmp_path / "tvshow.nfo")
+
+    remove_sheets_aside(written, tmp_path, journal)
+
+    assert [one.read_text() for one in sheets_aside(tmp_path)] == ["mine"]
+    assert [Path(str(one["path"])).name for one in journal.rows if str(one["detail"]).startswith(INTENT_PREFIX)] == [
+        "tvshow.nfo.former"
+    ]

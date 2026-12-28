@@ -280,7 +280,12 @@ def test_the_episode_sibling_cleanup_keeps_a_landing(tmp_path: Path) -> None:
     season = tmp_path / "Saison 01"
     landing = _write(season / ".merging-S01E01.nfo", b"<episodedetails/>")
 
-    _cleanup_orphan_episode_siblings(season / ".merging-S01E01.mkv", season / "S01E01 - Ep.mkv", dry_run=False)
+    _cleanup_orphan_episode_siblings(
+        season / ".merging-S01E01.mkv",
+        season / "S01E01 - Ep.mkv",
+        dry_run=False,
+        remove=AllOurs().remover(RecordingJournal(), actor="scrape", detail="renamed"),
+    )
 
     assert landing.exists()
 

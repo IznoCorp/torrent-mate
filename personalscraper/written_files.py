@@ -10,6 +10,7 @@ one a person edited included, is not the application's and is never removed.
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -27,7 +28,7 @@ from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates,
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["WrittenFiles", "media_named_by"]
+__all__ = ["WrittenFiles", "media_named_by", "set_sheet_aside", "sheets_aside"]
 
 log = get_logger("written_files")
 
@@ -35,6 +36,8 @@ log = get_logger("written_files")
 _REMOVAL_DETAIL: Final = "written for {}, the folder is now {}"
 _SIDECARS: Final = frozenset({".nfo", ".jpg", ".png"})
 _PLEX_HINT: Final = ".plexmatch"
+#: The name a sheet keeps its content under while its medium is searched again: no reader takes it for a sheet.
+_ASIDE: Final = "tvshow.nfo.former"
 _HASHED_AT_ONCE: Final = 1 << 20
 
 
@@ -100,9 +103,43 @@ def _may_be_ours(path: Path) -> bool:
     """
     if path.is_symlink() or not path.is_file() or is_merge_landing(path):
         return False
-    if path.name == _PLEX_HINT or path.suffix.lower() in _SIDECARS:
+    if path.name == _PLEX_HINT or path.name.startswith(_ASIDE) or path.suffix.lower() in _SIDECARS:
         return True
     return is_trailer_filename(path.name) or path.parent.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
+
+
+def set_sheet_aside(sheet: Path) -> Path:
+    """Keep a show's sheet under a name nothing reads, its medium having to be searched again.
+
+    A show whose search fails, or waits for a decision, is then held back by the verification, which finds no sheet,
+    instead of being filed under the identity in doubt; and the sheet, a person's maybe, is not lost.
+
+    Args:
+        sheet: The ``tvshow.nfo``.
+
+    Returns:
+        Where it is now; a sheet kept earlier is never written over.
+
+    Raises:
+        OSError: It could not be renamed.
+    """
+    aside, count = sheet.with_name(_ASIDE), 1
+    while os.path.lexists(aside):
+        aside, count = sheet.with_name(f"{_ASIDE}-{count}"), count + 1
+    sheet.rename(aside)
+    return aside
+
+
+def sheets_aside(show_dir: Path) -> list[Path]:
+    """The sheets of a show :func:`set_sheet_aside` kept.
+
+    Args:
+        show_dir: The show's folder.
+
+    Returns:
+        Them, by name.
+    """
+    return sorted(show_dir.glob(f"{_ASIDE}*"))
 
 
 class WrittenFiles:
