@@ -69,6 +69,11 @@ holds the same bytes. A release's subfolder goes once it holds nothing but its o
 list, a system's junk or files recorded as the application's: an image, another sheet or a file of an unknown kind keeps
 it. What stays blocks no filing: the verification reads an episode's sheet only when its video stands beside it.
 
+A show whose sheet no longer agrees with its folder is searched again. Its `tvshow.nfo` is first renamed
+`tvshow.nfo.former`: a search that fails, or waits for a decision, leaves the show with no sheet, and the verification
+holds it back instead of filing it under the identity in doubt. Once the new sheet is written, the one set aside goes if
+the application wrote it; a person's stays.
+
 Every reader of a film's identity takes the folder's own sheet first (`glob_nfo_candidates`, `own_sheet_first`), so a
 sheet that stays does not name the medium.
 
