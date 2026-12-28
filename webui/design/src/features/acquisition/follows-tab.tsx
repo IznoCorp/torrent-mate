@@ -34,7 +34,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
-import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
+import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile, waitsForAPick } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -164,6 +164,9 @@ export function FollowsTab(): ReactElement {
   // THE WAY OUT OF A SEARCH THAT REFUSED EVERY RELEASE, one tap away (row 857): the setting where a cost limit of the
   // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
   const wayOutOf = (follow: Follow): MediumCardFoot | undefined => {
+    // THE RELEASES KEPT FOR A PICK stay there while the searches that follow conclude nothing (« non vérifié »).
+    if ((follow.status === "pending" || follow.status === "unverified") && waitsForAPick(follow.searchRefusals))
+      return { label: t("screens.acquisition.pickDoor"), attributes: { "data-releases": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } };
     if (follow.status !== "pending") return undefined;
     const cost = costDoor(follow.searchRefusals, t);
     if (cost !== null) return { label: cost.label, attributes: { "data-open-setting": cost.setting } };

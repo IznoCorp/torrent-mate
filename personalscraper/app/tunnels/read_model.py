@@ -2244,7 +2244,9 @@ class CardReads:
                 ladder = self._tunnel_ladder(season_tunnel, season)
             elif season is not None:
                 ladder = self._acquisition_ladder(season)
-        refused = acquisition.status == _PENDING and acquisition.last_search_outcome in _REFUSAL_OUTCOMES
+        # The releases kept for a person's pick outlive a search that concluded nothing, and so does why.
+        kept = acquisition.last_search_refusals is not None and acquisition.last_search_refusals.leaves_a_pick
+        refused = acquisition.status == _PENDING and (acquisition.last_search_outcome in _REFUSAL_OUTCOMES or kept)
         return Card(
             journey_id=None,
             title=acquisition.title,

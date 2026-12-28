@@ -746,6 +746,20 @@ class TestSearchRefusals:
         assert view.search_refusals == RefusedSearch(refusals=starved, season=1, episode=None, searched_at=NOW - 3_600)
         assert view.search_inconclusive is True
 
+    def test_releases_kept_for_a_pick_outlive_a_search_that_concluded_nothing(self, world: FollowWorld) -> None:
+        """The door to them, and why they wait, stay served beside the outage; an ordinary refusal does not."""
+        row = _create(world, ALICE)
+        wid = world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="all_filtered")
+        for cause, served in ((RefusalCause.YEAR, {RefusalCause.YEAR: 2}), (RefusalCause.LANGUAGE, None)):
+            refused = SearchRefusals(raw=2, causes={cause: 2}, accepted_audio=("VF",))
+            world.store.wanted.record_search_outcome(wid, "all_filtered", 0, refusals=refused)
+            world.store.wanted.record_search_outcome(wid, "trackers_unavailable", None)
+
+            (view,) = world.follows.read_follows(actor(ALICE))
+
+            assert view.search_inconclusive is True
+            assert (None if view.search_refusals is None else view.search_refusals.refusals.causes) == served
+
 
 class TestCeiling:
     """A read-only instance refuses every write before anything is written."""

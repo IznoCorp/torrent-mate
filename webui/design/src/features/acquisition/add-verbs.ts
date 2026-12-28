@@ -11,12 +11,8 @@ import { store } from "../../lib/store-access";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
 import { baseTitle } from "../../lib/titles";
-import { followVerbs, sayFollowed } from "./follow-verbs";
-import { followActions } from "./queries";
-import { followedAlready } from "./followed-already";
-import { onceHeldSent } from "../../lib/query-client";
-import { sayWriteHeld } from "../../lib/say-write-failure";
-import { forgetAsking, identifying, isAsking, isKept, markAdded, markAsking, markKept } from "./add-visit";
+import { followVerbs } from "./follow-verbs";
+import { identifying, isAsking, markAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { carriedMedium, resolveMedium } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
@@ -107,21 +103,10 @@ function followResult(result: SearchResult): Promise<void> {
   // The screen stays open and redraws itself from these store bumps: « en cours » at the tap, then the check
   // and the footer's count at the answer. MARKED ADDED BEFORE IT, the row wore « ✓ Ajouté » and the footer said
   // « 1 média ajouté » over a create the server could still refuse. One the outbox keeps is not counted either.
-  markAsking(result);
-  store.touch();
   return followVerbs.follow(result.title, result.kind, result.ids)
     .then((outcome) => {
       // NOT ON A SCREEN OPENED SINCE FOR A FOLDER: the check there says that the folder was associated.
       if (outcome === "added" && !identifying()) markAdded(result);
-      if (outcome !== "held") return;
-      markKept(result, true);
-      onceHeldSent(() => {
-        markKept(result, false);
-        store.touch();
-      });
-    })
-    .finally(() => {
-      forgetAsking(result);
       store.touch();
     });
 }
@@ -143,11 +128,7 @@ registerVerb("add", (value) => {
   // The act lives in the result's panel, which must not stay open behind
   // the list redrawn in place.
   panel.close();
-  // ALREADY FOLLOWED IS SAID, and counted nowhere: marked as added, the screen announced « 1 média ajouté » over
-  // nothing that had happened.
-  if (followedAlready(followActions?.all() ?? [], result) !== undefined) {
-    // ONE THE OUTBOX KEEPS is not followed yet: the message says that it waits.
-    return isKept(result) ? sayWriteHeld() : sayFollowed(result.title);
-  }
+  // ALREADY FOLLOWED IS SAID by the act itself, and counted nowhere: marked as added, the screen announced
+  // « 1 média ajouté » over nothing that had happened.
   return followResult(result);
 });

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { statusDot } from "../../ui/variants";
 import { episodeDate, episodeNumber, episodeRow, episodeTitle, type EpisodeState } from "./variants";
-import { EPISODE_DOT } from "./episode-legend";
+import { EPISODE_TONE } from "./episode-legend";
 import { dateLabel, episodeStateLabel } from "./format";
 import type { SheetEpisode } from "./sheet-fields";
 
@@ -31,7 +31,7 @@ export function EpisodeRow({ episode, state }: { episode: SheetEpisode; state: E
       data-announced={state === "announced" || undefined}
       data-in-library={state === "in_library" || undefined}
     >
-      <span className={statusDot({ tone: EPISODE_DOT[state] })} data-part="status-dot"></span>{" "}
+      <span className={statusDot({ tone: EPISODE_TONE[state] })} data-part="status-dot"></span>{" "}
       <span className={episodeNumber({ state })} data-part="episode/number">
         E{String(episode.number).padStart(2, "0")}
       </span>{" "}

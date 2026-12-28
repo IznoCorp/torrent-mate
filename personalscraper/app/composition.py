@@ -273,6 +273,7 @@ def _finish_app_context(
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
     from personalscraper.acquire.film_year import tmdb_film_year  # noqa: PLC0415 — keeps --help / init-config network-light, like the store below
+    from personalscraper.acquire.other_film import ProviderOtherFilm  # noqa: PLC0415 — same
     from personalscraper.acquire.other_series import ProviderOtherSeries  # noqa: PLC0415 — same
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
     from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
@@ -296,6 +297,8 @@ def _finish_app_context(
         film_year=tmdb_film_year(provider_registry),
         # A release titled as another series the provider knows is not the followed show's (row 798).
         other_series=ProviderOtherSeries(provider_registry),
+        # A release that states no year is not taken for a film whose title another film bears.
+        other_film=ProviderOtherFilm(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module

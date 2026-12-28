@@ -124,6 +124,55 @@ describe("the release list of a follow whose last search kept nothing", () => {
   });
 });
 
+// Two films bear the title and no name states the year: the engine takes none, and the list is a person's to read.
+describe("releases whose name does not state the year", () => {
+  const unsaid = (name: string) => ({ ...candidate(name), yearUnsaid: true });
+
+  it("says it on the release, beside one that states it", async () => {
+    reads.releases = [candidate("Mulan.2020.1080p.WEB-DL"), unsaid("Mulan.1080p.WEB-DL")];
+    const text = await screenText();
+    expect(text.split(i18next.t("screens.releases.yearUnsaid"))).toHaveLength(2);
+    expect(text).toContain(i18next.t("screens.releases.pickCurrent"));
+    expect(text).not.toContain(i18next.t("screens.releases.yearUnsaidAll"));
+  });
+
+  it("says none is taken by itself, and calls none retained, where the search kept them for a pick", async () => {
+    reads.title = REFUSED_FOLLOWS.frenchOnly.title;
+    reads.follows = [{
+      ...refusedFollow("frenchOnly"),
+      searchRefusals: { rawCount: 4, causes: [{ cause: "language", count: 2 }, { cause: "year", count: 2 }], acceptedAudio: ["VF"] },
+    }];
+    reads.releases = [unsaid("Mulan.1080p.WEB-DL"), unsaid("Mulan.720p.WEB-DL")];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.yearUnsaidAll"));
+    expect(text).not.toContain(i18next.t("screens.releases.qhint"));
+    expect(text).not.toContain(i18next.t("screens.releases.pickCurrent"));
+    expect(text).toContain(i18next.t("screens.releases.pickThis"));
+  });
+
+  // The releases stay listed through a search that concluded nothing: so does why none is taken.
+  it.each([
+    ["an outage", false],
+    ["a dead swarm", true],
+  ])("still says it after a search that concluded nothing (%s)", async (_kind, seeders) => {
+    reads.title = REFUSED_FOLLOWS.frenchOnly.title;
+    const causes = [...(seeders ? [{ cause: "seeders" as const, count: 2 }] : []), { cause: "year" as const, count: 2 }];
+    const follow = {
+      ...refusedFollow("frenchOnly"), status: "unverified" as const, allFiltered: undefined, searchInconclusive: true,
+      searchRefusals: { rawCount: 2, causes, acceptedAudio: ["VF" as const] },
+    };
+    reads.follows = [follow];
+    reads.releases = [unsaid("Mulan.1080p.WEB-DL"), unsaid("Mulan.720p.WEB-DL")];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.yearUnsaidAll"));
+    expect(text).not.toContain(i18next.t("screens.releases.qhint"));
+    // THE CARD SAYS WHAT THE LAST SEARCH MET, never the count of the one before it.
+    expect(outcomeSentence(follow as unknown as Follow, i18next.t)).toBe(seeders
+      ? i18next.t("screens.acquisition.verdictSentence", { verdict: i18next.t("screens.acquisition.refused.seeders.tooFew", { count: 2 }) })
+      : i18next.t("screens.acquisition.searchInconclusive"));
+  });
+});
+
 // Row 903: while the answer is out the screen said « 0 candidats retenus par le profil de qualité » and the empty
 // note — a false sentence about the profile. Pending, it says it is searching; failed, that the search did not
 // answer; « 0 candidats » is said of a landed empty answer only.

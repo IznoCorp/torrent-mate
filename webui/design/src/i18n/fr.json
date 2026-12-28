@@ -837,6 +837,7 @@
       "sourcesUnknown": "Sources inconnues",
       "added": "Ajouté le {{date}}",
       "addedUnknown": "Date d'ajout inconnue",
+      "notAsked": "Ce n'est pas le film demandé ({{asked}}).",
       "swipeRemove": "Retirer",
       "panel": {
         "name": "Nom",
@@ -975,7 +976,10 @@
       "subject": "les releases",
       "notReleased": "Pas encore cherché : la sortie est prévue le {{date}}, et rien n'est cherché automatiquement avant.",
       "notReleasedUndated": "Pas encore cherché : le film est annoncé sans date de sortie, et rien n'est cherché automatiquement avant.",
-      "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre."
+      "neverSearched": "Pas encore cherché : aucune recherche n'a eu lieu pour ce titre.",
+      "yearUnsaid": "le nom ne dit pas l'année",
+      "yearUnsaidAll": "Aucune n'est prise automatiquement : un autre film porte ce titre, et aucun de ces noms ne dit l'année. C'est à vous de choisir.",
+      "pickThis": "Prendre celle-ci"
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -2101,7 +2105,11 @@
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
         "offProfile_one": "{{count}} release hors profil",
-        "offProfile_other": "{{count}} releases hors profil"
+        "offProfile_other": "{{count}} releases hors profil",
+        "year": {
+          "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
+          "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+        }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
@@ -2291,7 +2299,8 @@
         "door": "Voir dans Système"
       },
       "emptyFilterBody_one": " Votre seul suivi ne porte pas ce nom. Le filtre ignore la casse et les accents.",
-      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents."
+      "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse et les accents.",
+      "pickDoor": "Choisir une release"
     },
     "accountPage": {
       "install": {
@@ -2687,6 +2696,14 @@
         "index": "fiche retirée de l'index, son dossier n'était déjà plus là",
         "index-duplicate": "fiche en double retirée de l'index, aucun fichier supprimé",
         "work": "élément de travail supprimé, hors de la médiathèque"
+      },
+      "partial": {
+        "library-folder": "suppression du dossier arrêtée avant la fin : une partie est effacée, le reste est encore sur le disque",
+        "other": "{{sentence}}, en partie seulement : l'opération s'est arrêtée avant la fin"
+      },
+      "unconfirmed": {
+        "library-folder": "suppression du dossier commencée, sa fin n'est pas connue : elle est encore en cours, ou s'est arrêtée en chemin",
+        "other": "{{sentence}}, sans confirmation : la fin de l'opération n'est pas connue"
       }
     },
     "settings": {
@@ -3304,7 +3321,8 @@
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint.",
       "verifiedEpisode": "épisode vérifié dans Plex",
-      "verifiedSeason": "épisodes vérifiés dans Plex"
+      "verifiedSeason": "épisodes vérifiés dans Plex",
+      "yearUnsaid": "année non dite"
     },
     "withheld": {
       "chip": "Remplacement suspendu",
@@ -4298,6 +4316,7 @@
       "forbidden": "« {{title}} » : votre rôle ne vous donne pas ce droit sur ce suivi.",
       "actRefused": "« {{title}} » : le changement n'a pas abouti.",
       "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
+      "underWay": "« {{title}} » : la demande est déjà partie, la réponse arrive.",
       "restored": "« {{title}} » est de retour dans vos suivis.",
       "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé."
     },

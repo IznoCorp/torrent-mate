@@ -55,7 +55,7 @@ def _series(series_id: int) -> dict[str, Any]:
 
 
 def _episodes(series_id: int, season: int) -> dict[str, Any]:
-    """One aired episode of *season*."""
+    """One aired episode of *season*, the only one of the show."""
     episode = {"id": series_id * 100 + 1, "number": 1, "seasonNumber": season, "name": "Pilot", "aired": "2020-01-06"}
     return {**_answer({"episodes": [episode]}), "links": {"next": None}}
 
@@ -81,7 +81,7 @@ def _route(path: str, params: dict[str, object] | None = None) -> dict[str, Any]
         if parts[2:] == ["translations", "fra"] and series_id != UNREADABLE_ID:
             return _answer({"name": f"Show {series_id}", "language": "fra"})
         if parts[2:3] == ["episodes"]:
-            return _episodes(series_id, int((params or {})["season"]))  # type: ignore[call-overload]
+            return _episodes(series_id, int((params or {}).get("season", 1)))  # type: ignore[call-overload]
     raise ApiError(provider="tvdb", http_status=404, message=f"not found: {path}")
 
 

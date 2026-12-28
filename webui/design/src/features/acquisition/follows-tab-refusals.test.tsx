@@ -236,6 +236,15 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(starved)).not.toContain("data-profile=");
   });
 
+  // THE RELEASES KEPT FOR A PICK STAY LISTED through a search that concluded nothing: so does the way to them.
+  it("keeps the door to the releases kept for a pick after a search that concluded nothing", async () => {
+    const kept = refusedFor(2, [{ cause: "year", count: 2 }], {
+      status: "unverified", allFiltered: undefined, searchInconclusive: true,
+    });
+    expect(await markupOf(kept)).toContain('data-releases="Quiet Harbour"');
+    expect(await textOf(kept)).not.toContain(i18next.t("screens.acquisition.refused.year.notStated", { count: 2 }));
+  });
+
   it.each([
     // french-ok: the sentence, refused.not_video.only_other
     ["not_video", "2 trouvées, aucune n'est une vidéo."],

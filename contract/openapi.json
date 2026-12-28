@@ -9940,7 +9940,7 @@
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",
-            "description": "what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886)."
+            "description": "what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. The cause `year` stays through a search that concludes nothing, as long as the releases it kept for a person's pick are listed. Left out otherwise (row 886)."
           },
           "searchQueued": {
             "type": "boolean",
@@ -10300,7 +10300,7 @@
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",
-            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857)"
+            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857)"
           },
           "pickHeld": {
             "$ref": "#/components/schemas/HeldPick",
@@ -10884,6 +10884,10 @@
               "null"
             ],
             "description": "the episode the release is of, 1-based; null for a whole season and for a film (demand SR6)"
+          },
+          "yearUnsaid": {
+            "type": "boolean",
+            "description": "the release is a film's and its name states no year: which film of that title it is, the name does not tell; false for a season and for an episode"
           }
         },
         "required": [
@@ -10899,7 +10903,8 @@
           "seeders",
           "sizeGigabytes",
           "source",
-          "tracker"
+          "tracker",
+          "yearUnsaid"
         ]
       },
       "PipelineStep": {
@@ -11174,6 +11179,14 @@
               null
             ],
             "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation"
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole"
+          },
+          "unconfirmed": {
+            "type": "boolean",
+            "description": "how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded"
           }
         },
         "required": [
@@ -13735,6 +13748,13 @@
               }
             ],
             "description": "what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand)"
+          },
+          "askedFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the film this torrent was grabbed for, when its release names another one: `title` then says what it holds. Null when its name contradicts nothing"
           }
         },
         "required": [
@@ -15120,9 +15140,10 @@
           "identity",
           "over_size",
           "not_freeleech",
-          "not_better"
+          "not_better",
+          "year"
         ],
-        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)"
+        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none"
       },
       "RefusalCount": {
         "type": "object",

@@ -1224,6 +1224,24 @@ def _stated_years(release_name: str) -> frozenset[str]:
     return frozenset(word for word in re.split(r"[^0-9A-Za-z]+", release_name) if _YEAR_WORD.fullmatch(word))
 
 
+def states_a_year(release_name: str, titles: Sequence[str | None]) -> bool:
+    """Tell whether a film's release states a year, a year-like word of the film's own title aside.
+
+    ``Mulan.MULTi.1080p`` states none, and nor does ``1917.MULTi.1080p`` for « 1917 »: nothing in such a name tells
+    the film from another of the same title.
+
+    Args:
+        release_name: The release's whole name.
+        titles: Every known title of the wanted film, empty entries ignored.
+
+    Returns:
+        ``True`` when the name holds a year its title does not, or its title's own a second time (``1984.1984``).
+    """
+    own = {word for title in titles if title for word in _title_words(title)}
+    stated = [word for word in re.split(r"[^0-9A-Za-z]+", release_name) if _YEAR_WORD.fullmatch(word)]
+    return any(word not in own or stated.count(word) > 1 for word in stated)
+
+
 def _covers_distinct(words: Sequence[str], other: Sequence[str], droppable_years: frozenset[str]) -> bool:
     """Tell whether *other* holds every word of *words*, articles and the droppable years aside.
 
@@ -1967,5 +1985,6 @@ __all__ = [
     "refusal_of",
     "screen",
     "season_year_window",
+    "states_a_year",
     "title_words",
 ]

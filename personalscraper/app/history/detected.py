@@ -145,6 +145,8 @@ def _not_taken(rows: Sequence[_Row]) -> tuple[NotTaken, ...]:
             continue
         failure = grab_failure_of(one.grab_reason)
         refusals = None if one.status == _FOUND else SearchRefusals.from_json(one.refusals)
+        if refusals is not None and one.found is None:
+            refusals = refusals.of_unconcluded_search()
         key: object
         if failure is not None:
             key, mine = ("grab", failure), NotTaken(1, grab_failure=failure)

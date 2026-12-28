@@ -262,6 +262,8 @@
     "refused_line": "Refused: {{causes}}",
     "all_filtered": "All filtered.",
     "no_seeders": "No candidate meets the minimum seeders threshold.",
+    "no_year": "None taken by itself: no name states the year, and another film bears this title. Pick one by hand.",
+    "namesake_unread": "No name states the year, and TMDB did not answer: nothing is taken without knowing whether another film bears this title.",
     "top_label": "Top:",
     "top_line": "[{{provider}}] {{title}} ({{seeders}} seeders, {{resolution}})"
   },

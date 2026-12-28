@@ -96,6 +96,15 @@ describe("the stage of a one-off acquisition whose releases all failed the profi
     expect(facts?.stage).not.toContain(i18next.t("surfaces.ladder.foundNothing"));
   });
 
+  it("leads to the releases kept for a pick, whether or not the last search concluded", () => {
+    const searchRefusals = { rawCount: 2, causes: [{ cause: "year", count: 2 }], acceptedAudio: ["VF"] };
+    for (const served of [{}, { foundNothing: undefined, allFiltered: undefined }]) {
+      const card = { ...filteredOneOff(true), ...served, searchRefusals } as unknown as QueueCard;
+      expect(followFacts("LOLA", cacheOf(card))?.toPick).toBe(true);
+    }
+    expect(followFacts("LOLA", cacheOf(filteredOneOff(true)))?.toPick).toBe(false);
+  });
+
   it("still says « rien trouvé » for a search that found nothing", () => {
     const facts = followFacts("LOLA", cacheOf(filteredOneOff(false)));
     expect(facts?.stage).toContain(i18next.t("surfaces.ladder.foundNothing"));

@@ -442,6 +442,9 @@ class JournalRow:
         run_uid: The run it belongs to.
         rewritten: What a refresh wrote over its previous copy; ``None`` when its row does not say.
         removed: What a deletion removed; ``None`` for another operation.
+        partial: Whether the act stopped part-way: some of it was done, the rest stayed.
+        unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
+            or its process stopped in the middle of it), or its call raised after it was made.
     """
 
     at: float
@@ -453,6 +456,8 @@ class JournalRow:
     run_uid: str | None
     rewritten: tuple[RewrittenKind, ...] | None = None
     removed: RemovedThing | None = None
+    partial: bool = False
+    unconfirmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -1186,6 +1191,8 @@ class SystemReads:
                 run_uid=entry.run_uid,
                 rewritten=entry.rewritten,
                 removed=_removed_thing(entry, disks),
+                partial=entry.partial,
+                unconfirmed=entry.unconfirmed,
             )
             for entry in entries
         )
