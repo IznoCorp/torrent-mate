@@ -41,7 +41,7 @@ export function AcquisitionTabs(): ReactElement {
     // AN OUTAGE IS ONE CARD of it (ruling A): the queue serves only the outages the account may read.
     // THE TRIGGER'S HOLD IS ONE CARD of it too (row 403), and each torrent whose files are gone.
     { id: "todo", label: t("screens.acquisition.tabTodo"),
-      count: queue ? own(todoCards(queue)) + outageCards(queue).length + triggerHolds(queue, off).length
+      count: queue ? own(todoCards(queue, (card) => isOwn(card, rights))) + outageCards(queue).length + triggerHolds(queue, off).length
         + lostSeedCards(queue).length : 0 },
   ].filter((tab) => open.includes(tab.id));
   return (

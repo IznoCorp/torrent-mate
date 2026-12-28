@@ -7,18 +7,23 @@ compared is read here, in one place.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.library.copies import read_folder
-from personalscraper.app.tunnels.model import ClosureReason, Tunnel
+from personalscraper.app.tunnels.model import ClosureReason, Resumes, Tunnel, TunnelState
 from personalscraper.core import ApiError
 from personalscraper.ingest.tracker import IngestTracker
+from personalscraper.naming_patterns import release_key
+
+if TYPE_CHECKING:
+    from personalscraper.verify.unplaced import Episodes
 
 __all__ = [
+    "brought_to",
     "Confirmed",
     "Copies",
     "StagedVideo",
@@ -26,8 +31,11 @@ __all__ = [
     "copies_of",
     "journeys_on",
     "label_of",
+    "left_by_filing",
     "left_superseded",
     "on_its_folder",
+    "same_stop",
+    "still_holds",
     "unclaimed",
     "units_of",
     "videos_in",
@@ -115,6 +123,28 @@ def left_superseded(tunnel: Tunnel) -> bool:
         tunnel.closure_reason is ClosureReason.SUPERSEDED
         and tunnel.folder_left_at is None
         and tunnel.folder_taken_by is None
+    )
+
+
+def same_stop(tunnel: Tunnel, other: Tunnel) -> bool:
+    """Whether two journeys stopped alike on one staged folder: one card says both, and one answer is theirs both.
+
+    Args:
+        tunnel: A journey.
+        other: Another.
+
+    Returns:
+        Whether both are blocked on the same folder, at the same step, for the same reason a person lifts.
+    """
+    return (
+        tunnel.staging_path is not None
+        and tunnel.staging_path == other.staging_path
+        and all(
+            one.state is TunnelState.BLOCKED and one.resumes is Resumes.HAND and one.carries_staged_folder
+            for one in (tunnel, other)
+        )
+        and (tunnel.rung, tunnel.block_reason, tunnel.block_details)
+        == (other.rung, other.block_reason, other.block_details)
     )
 
 
@@ -218,6 +248,102 @@ def unclaimed(on_folder: Sequence[Tunnel], names: Sequence[str]) -> bool:
         return False
     claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder))
     return any(not episodes <= claimed or bool(claimed and not episodes) for episodes in map(_episodes, names))
+
+
+def _own_releases(tunnel: Tunnel, staged: Mapping[str, Episodes], on_folder: Sequence[Tunnel]) -> frozenset[str]:
+    """The releases still unplaced in a staged show that are a journey's own.
+
+    Args:
+        tunnel: The journey.
+        staged: What the show holds unplaced (:func:`~personalscraper.verify.unplaced.staged_releases`).
+        on_folder: Every journey that names the folder.
+
+    Returns:
+        Their keys: the one that bears its release's name; without one, among those that bear no other journey's name,
+        those that cover an episode of its own, or, when nothing says its episodes, an episode no other journey's.
+    """
+    own = release_key(tunnel.release_name or "")
+    if own in staged:
+        return frozenset({own})
+    others = [one for one in on_folder if one.id != tunnel.id]
+    named = {release_key(one.release_name or "") for one in others}
+    unnamed = {key: there for key, there in staged.items() if key not in named}
+    if episodes := _covered(tunnel):
+        return frozenset(key for key, there in unnamed.items() if episodes & there)
+    covered = frozenset[tuple[int, int]]().union(*map(_covered, others))
+    return frozenset(key for key, there in unnamed.items() if not there or not there <= covered)
+
+
+def brought_to(folder: Path, on_folder: Sequence[Tunnel]) -> dict[str, Episodes]:
+    """What the unplaced releases of a staged show brought, as their journeys know it.
+
+    Args:
+        folder: The show's staged folder.
+        on_folder: Every journey that names it, newest first.
+
+    Returns:
+        By release key, the episodes its files covered when it was sorted, else those its name covers.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import staged_releases  # noqa: PLC0415 — idem
+
+    staged = staged_releases(folder)
+    return {
+        key: frozenset(one.carried) or _covered(one)
+        for one in reversed(on_folder)
+        for key in _own_releases(one, staged, on_folder)
+    }
+
+
+def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether a filing of a staged show would leave this journey's own files in the staging.
+
+    The show's checks pass with any episode the scrape placed, whoever brought it: the journey of an episode that
+    stayed unnamed beside it has not passed its own, and must neither file the others nor end with them.
+
+    Args:
+        tunnel: The journey.
+        folder: The show's staged folder.
+        on_folder: Every journey that names the folder.
+
+    Returns:
+        Whether it would (:func:`~personalscraper.verify.unplaced.releases_left`, the answer the provenance and the
+        seeding obligation read too).
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import releases_left, staged_releases  # noqa: PLC0415 — idem
+
+    journeys = [tunnel, *(one for one in on_folder if one.id != tunnel.id)]
+    own = _own_releases(tunnel, staged_releases(folder), journeys)
+    return bool(own & releases_left(folder, brought_to(folder, journeys)))
+
+
+def still_holds(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether a staged folder still holds a video of a journey's own release, once another journey filed the show.
+
+    Args:
+        tunnel: The journey.
+        folder: The folder; one that is gone holds none.
+        on_folder: Every journey that names the folder.
+
+    Returns:
+        Whether it does; ``True`` too when it is there and cannot be read.
+    """
+    from personalscraper.verify.unplaced import episodes_at, placed_videos, staged_releases  # noqa: PLC0415 — idem
+
+    if not folder.exists():
+        return False
+    own = _covered(tunnel)
+    try:
+        return bool(_own_releases(tunnel, staged_releases(folder), on_folder)) or any(
+            own & episodes_at(video) for video in placed_videos(folder)
+        )
+    except OSError:
+        return True
 
 
 def units_of(names: Sequence[str]) -> tuple[str, ...]:

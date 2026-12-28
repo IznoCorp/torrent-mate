@@ -5,6 +5,7 @@ Extracted from ``dispatcher.py`` during the module split so that
 without circular-dependency issues.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -124,6 +125,15 @@ class FilingPrecedencePort(Protocol):
     A tunnel's dispatch is handed it (``app.tunnels.model.ReleasePrecedence``); the batch's never is,
     and files as it always did.
     """
+
+    @property
+    def brought_by(self) -> Mapping[str, frozenset[EpisodeKey]]:
+        """What the releases a staged show holds unplaced brought, by release key, as their journeys know it.
+
+        Returns:
+            Their episodes (:func:`personalscraper.verify.unplaced.releases_left` reads them).
+        """
+        ...
 
     def held_by(self, season: int | None, episode: int | None) -> str | None:
         """Name the release a later choice holds a unit with.

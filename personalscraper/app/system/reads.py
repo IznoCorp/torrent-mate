@@ -402,8 +402,9 @@ class Locks:
 
 
 #: What a deletion of the journal removed: a download with its torrent, a folder or a file of the library, the
-#: index's record of a medium or its second record, or something the pipeline works on outside the library.
-RemovedThing = Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work"]
+#: index's record of a medium or its second record, something the pipeline works on outside the library, or a staged
+#: folder put in the quarantine, which removes nothing yet.
+RemovedThing = Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work", "quarantined"]
 
 
 def _removed_thing(entry: JournalEntry, disks: Sequence[Path]) -> RemovedThing | None:

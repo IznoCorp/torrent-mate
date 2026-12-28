@@ -40,6 +40,7 @@ from personalscraper.core.dispatch_marks import COPY_RECORD_PREFIX
 from personalscraper.dispatch.filing_signal import stop_if_asked
 from personalscraper.lock import _process_started
 from personalscraper.logger import get_logger
+from personalscraper.verify.unplaced import is_unplaced
 
 log = get_logger("dispatcher.copy")
 
@@ -338,7 +339,7 @@ class CopyHold:
         self.fd = fd
         self._target = target
 
-    def keep_what_is_of(self, source: Path) -> bool:
+    def keep_what_is_of(self, source: Path, leave: frozenset[Path] = frozenset()) -> bool:
         """Leave in the stage only what is proven to come from *source*, then record *source* as its origin.
 
         A file is kept when the record says it was written from the very file *source* holds at that path: same size,
@@ -349,6 +350,7 @@ class CopyHold:
 
         Args:
             source: The staged folder about to be copied.
+            leave: What of it is not copied, by path below it: an earlier attempt's copy of it goes.
 
         Returns:
             Whether something was kept: the copy resumes.
@@ -358,7 +360,7 @@ class CopyHold:
         """
         from personalscraper.dispatch._transfer import force_rmtree  # noqa: PLC0415 — it imports this module
 
-        wanted = _source_files(source)
+        wanted = {rel: facts for rel, facts in _source_files(source).items() if not is_unplaced(Path(rel), leave)}
         kept = dropped = 0
         if self._target.exists():
             recorded = _read(self.fd).get("files")

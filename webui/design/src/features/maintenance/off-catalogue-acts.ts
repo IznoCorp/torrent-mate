@@ -17,9 +17,10 @@ import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 
 export type OffCatalogueShow = Schemas["OffCatalogueShow"];
 export type OffCatalogueFile = Schemas["OffCatalogueFile"];
+export type UnplacedShow = Schemas["UnplacedShow"];
 
 /** The queue as the server answers it. */
-type Queue = { shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number };
+type Queue = { shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number; unplaced: UnplacedShow[] };
 
 const ADDRESS = "/api/v1/library/off-catalogue";
 

@@ -40,9 +40,10 @@ function card(stop: { failedStep?: string; failedReason?: { code: string; params
 }
 
 /** The facts a panel reads over the queue holding these cards. */
-function factsOf(blocked: QueueCard[]): FollowFacts {
-  const queue = { takeable: [], inFlight: [], blocked, arrivals: [] };
-  const facts = followFacts(TITLE, {
+function factsOf(blocked: QueueCard[], arrivals: QueueCard[] = [], journeyId?: string): FollowFacts {
+  const queue = { takeable: [], inFlight: [], blocked, arrivals };
+  const own = (one: QueueCard) => one.journeyId === journeyId;
+  const facts = followFacts(journeyId === undefined ? TITLE : { title: TITLE, own }, {
     held: <Result,>(key: readonly unknown[]) => (key[0] === "queue" ? queue
       : JSON.stringify(key).includes("membership") ? { inLibrary: false }
       : /status|season/i.test(JSON.stringify(key)) ? undefined : []) as Result,
@@ -62,6 +63,17 @@ describe("the facts of a folder panel over a card stopped on a failed step", () 
     expect(facts.failures).toEqual([i18next.t("reasons.step.dispatch.identity_unverified", {
       name: TITLE, causeSaid: i18next.t("reasons.identityCause.staged_no_id"),
     })]);
+  });
+
+  it("is the journey's own, opened on one another's card stands for", () => {
+    const reason = { code: "step.dispatch.identity_unverified", params: { name: TITLE, cause: "staged_no_id" } };
+    const alike = ["tunnel-1", "tunnel-2"].map((journeyId) => (
+      { ...card({ failedStep: "dispatch", failedReason: reason }), journeyId }) as QueueCard);
+    const facts = factsOf([], alike, "tunnel-2");
+    expect(facts).toMatchObject({ journeyId: "tunnel-2", errorMedium: "media-9", tunnelError: true });
+    expect(facts.failures).toHaveLength(1);
+    // Named by the title they share, one journey still answers for both.
+    expect(factsOf([], alike).journeyId).toBe("tunnel-1");
   });
 
   it("says each cause of two cards, in the cards' order", () => {

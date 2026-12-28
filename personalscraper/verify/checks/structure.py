@@ -20,6 +20,7 @@ from personalscraper.nfo_utils import parse_title_year
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 from personalscraper.verify.episode_names import is_episode_file_name
+from personalscraper.verify.unplaced import unplaced_videos
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -332,6 +333,9 @@ class RootVideoFiles:
         root_videos = sorted(
             f for f in show_dir.iterdir() if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
         )
+        # Beside an episode the scrape placed, one it did not is left in the staging by the filing: said, not refused.
+        left = set(unplaced_videos(show_dir)) if root_videos else set()
+        leaves_them = bool(root_videos) and all(video.relative_to(show_dir) in left for video in root_videos)
         if root_videos:
             names = ", ".join(f.name for f in root_videos[:3])
             if len(root_videos) > 3:
@@ -344,7 +348,7 @@ class RootVideoFiles:
             CheckResult(
                 name="root_video_files",
                 passed=len(root_videos) == 0,
-                severity=Severity.ERROR,
+                severity=Severity.WARNING if leaves_them else Severity.ERROR,
                 message=message,
             )
         ]

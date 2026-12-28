@@ -3998,6 +3998,7 @@
               "index",
               "index-duplicate",
               "work",
+              "quarantined",
               null
             ],
             "title": "Removed"
@@ -6299,7 +6300,7 @@
       },
       "OffCatalogueAnswer": {
         "additionalProperties": false,
-        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.",
+        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.\n    unplaced: The shows with a video no episode holds.",
         "properties": {
           "accepted": {
             "items": {
@@ -6318,12 +6319,20 @@
           "uncompared": {
             "title": "Uncompared",
             "type": "integer"
+          },
+          "unplaced": {
+            "items": {
+              "$ref": "#/components/schemas/UnplacedShowModel"
+            },
+            "title": "Unplaced",
+            "type": "array"
           }
         },
         "required": [
           "shows",
           "accepted",
-          "uncompared"
+          "uncompared",
+          "unplaced"
         ],
         "title": "OffCatalogueAnswer",
         "type": "object"
@@ -13588,6 +13597,87 @@
           "path"
         ],
         "title": "UnidentifiedFolder",
+        "type": "object"
+      },
+      "UnplacedFileModel": {
+        "additionalProperties": false,
+        "description": "One video of a show that no episode holds.\n\nAttributes:\n    id: What tells it from the others of the answer.\n    name: Its name.\n    folder: Its folder below the disk's root.\n    disk: Its disk.\n    size_bytes: Its size.",
+        "properties": {
+          "disk": {
+            "title": "Disk",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "folder",
+          "disk",
+          "sizeBytes"
+        ],
+        "title": "UnplacedFileModel",
+        "type": "object"
+      },
+      "UnplacedShowModel": {
+        "additionalProperties": false,
+        "description": "A show and its videos that no episode holds.\n\nAttributes:\n    ref: What its sheet is addressed by; ``None`` when it carries no provider id.\n    title: Its title.\n    year: Its year.\n    files: The videos, by folder then name.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/UnplacedFileModel"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "ref",
+          "title",
+          "year",
+          "files"
+        ],
+        "title": "UnplacedShowModel",
         "type": "object"
       },
       "UpdateAccountBody": {

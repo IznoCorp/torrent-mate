@@ -2725,7 +2725,8 @@
         "library-file": "file deleted from the library",
         "index": "record removed from the index, its folder was already gone",
         "index-duplicate": "duplicate record removed from the index, no file deleted",
-        "work": "working file deleted, outside the library"
+        "work": "working file deleted, outside the library",
+        "quarantined": "folder of the sorting area put in quarantine, nothing is deleted"
       },
       "partial": {
         "library-folder": "the folder's deletion stopped before the end: part of it is gone, the rest is still on the disk",
@@ -2778,6 +2779,8 @@
         "uncompared_other": "{{count}} shows are not compared: they have no TVDB or TMDB id, or their catalogue is empty or has not been read yet.",
         "sheet": "See the sheet",
         "unknown": "The server did not confirm: whether it was done is not known. Look at this list, read again, before trying again.",
+        "unplacedTitle": "Videos with no episode",
+        "unplacedHint": "These videos are in the folder of a show of the library and attached to no episode: often, they still bear the name of their release. They are counted nowhere else. Nothing is moved or deleted here.",
         "acceptedTitle": "Confirmed right",
         "acceptedHint": "These numbers are no longer asked about. You can go back on your answer.",
         "takeBack": "Check it again",

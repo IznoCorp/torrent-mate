@@ -11,6 +11,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -416,6 +417,21 @@ class TestSetJourneyYear:
         stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
         assert stored is not None
         assert (stored.state, typed_year(stored)) == (TunnelState.QUEUED, 2019)
+
+    def test_the_year_typed_sends_on_every_release_the_card_says(self, v1_client: Callable[..., TestClient]) -> None:
+        """Two releases of the film stopped alike on one folder: one card asked for both, one year answers both."""
+        client = v1_client(rights=_PILOT)
+        tunnels = _services(client).app_store.tunnels
+        asked = _awaiting_year(client)
+        for tunnel_id, info_hash in (("tunnel-1", _HASH), ("tunnel-2", "b" * 40)):
+            tunnel = replace(asked, id=TunnelId(tunnel_id), info_hash=info_hash)
+            tunnel.staging_path = "/staging/001-MOVIES/A Quiet Quarry"
+            tunnels.save(tunnel)
+
+        assert client.post(self._ADDRESS, json={"year": 2019}).status_code == 202
+
+        both = [tunnels.get(TunnelId(one)) for one in ("tunnel-1", "tunnel-2")]
+        assert [(one.state, typed_year(one)) for one in both if one is not None] == [(TunnelState.QUEUED, 2019)] * 2
 
     @pytest.mark.parametrize("year", [1887, 0, -2019, 99999, "next"])
     def test_a_year_no_film_can_have_is_refused(self, v1_client: Callable[..., TestClient], year: int | str) -> None:

@@ -57,11 +57,18 @@ class StagingProvenanceWriter(Protocol):
         ...
 
     def record_dispatch_by_path(
-        self, staging_path: str, *, dispatch_path: str, dispatched_at: int, run_uid: str | None = None
+        self,
+        staging_path: str,
+        *,
+        dispatch_path: str,
+        dispatched_at: int,
+        run_uid: str | None = None,
+        hashes: list[str] | None = None,
     ) -> None:
         """Record the dispatch of every tracked item the folder at *staging_path* holds.
 
         ``run_uid`` (F3) is the dispatching run's ``pipeline_run.run_uid`` (hex), or None.
+        ``hashes`` names those of them it filed, when it left others in the staging; all when None.
         Each journey is closed on its own ``info_hash``; an already-terminal row is left
         untouched (a completed journey is an audit record).
         """

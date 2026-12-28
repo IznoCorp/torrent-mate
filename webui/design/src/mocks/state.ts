@@ -106,6 +106,8 @@ export type MockState = {
     shows: Schemas["OffCatalogueShow"][];
     /** The episodes said right, each by its show's id and its numbers. */
     accepted: string[];
+    /** The videos of a show that no episode holds. */
+    unplaced: Schemas["UnplacedShow"][];
   };
   /**
    * THE MEDIA A DELETION KEEPS, by `provider:providerId`, and why (operator
@@ -305,7 +307,7 @@ const seeded = (): MockState => ({
   library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
   deletedTitles: [],
   sameIdMedia: [],
-  offCatalogue: { shows: [], accepted: [] },
+  offCatalogue: { shows: [], accepted: [], unplaced: [] },
   deletionKept: {},
   notificationsOff: {},
   rejectedSuggestions: {},
@@ -387,7 +389,7 @@ export type MockDials = {
   setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setRunJourney: (cardHeld: boolean) => void;
   /** Gives the queue of the episodes the catalogue does not know its shows. */
-  setOffCatalogue: (shows: Schemas["OffCatalogueShow"][]) => void;
+  setOffCatalogue: (shows: Schemas["OffCatalogueShow"][], unplaced?: Schemas["UnplacedShow"][]) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -418,8 +420,8 @@ export const mockDials: MockDials = {
   setMaintenanceLeavesNoRun: (leaves: boolean) => {
     mockState().maintenanceLeavesNoRun = leaves;
   },
-  setOffCatalogue: (shows) => {
-    mockState().offCatalogue = { shows, accepted: [] };
+  setOffCatalogue: (shows, unplaced = []) => {
+    mockState().offCatalogue = { shows, accepted: [], unplaced };
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
     mockState().deletionKept[`${ref.provider}:${ref.providerId}`] = { reason, owedUntil };

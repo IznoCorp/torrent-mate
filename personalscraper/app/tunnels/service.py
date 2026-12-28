@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -89,6 +90,7 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
+from personalscraper.app.tunnels.staged_contents import same_stop
 from personalscraper.app.tunnels.typed_year import FIRST_FILM_YEAR, awaits_year, year_details
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import under_own_root
@@ -400,8 +402,9 @@ class TunnelService:
         self._authorise_target(actor, tunnel_id)
         tunnel = self._read(tunnel_id)
         taken_up = tunnel.set_aside and take_up is not None and take_up(tunnel)
+        stopped_alike = self._stopped_alike(actor, tunnel)
         answer = self._relaunch(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
-        for other in self.waiting_beside(tunnel) if taken_up else ():
+        for other in self.waiting_beside(tunnel) if taken_up else stopped_alike:
             self._relaunch(actor, other, TunnelAction.RESUME, RunTrigger.WEB)
         return answer
 
@@ -425,11 +428,33 @@ class TunnelService:
             AppForbidden: ``right.missing`` for a tunnel not its own, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
-        now = self._clock()
-        if not FIRST_FILM_YEAR <= year <= datetime.fromtimestamp(now, UTC).year + 1:
+        if not FIRST_FILM_YEAR <= year <= datetime.fromtimestamp(self._clock(), UTC).year + 1:
             raise AppBadRequest(
                 "No film is of that year.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["year"]}
             )
+        stopped_alike = self._stopped_alike(actor, self._read(tunnel_id))
+        answer = self._keep_year(actor, tunnel_id, year)
+        for other in stopped_alike:  # another release of the film, on the same folder: one card asked for them all
+            with suppress(JourneyEnded, YearNotAwaited):  # it moved meanwhile: it waits on this year no more
+                self._keep_year(actor, other, year)
+        return answer
+
+    def _keep_year(self, actor: Actor, tunnel_id: TunnelId, year: int) -> RunAsked:
+        """Keep the year typed in a tunnel's block, and lift it.
+
+        Args:
+            actor: Who asks, authorised.
+            tunnel_id: The tunnel.
+            year: The film's year, checked.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            JourneyEnded: The tunnel has ended.
+            YearNotAwaited: It waits on no year: the one typed would be dropped in silence.
+        """
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
             if tunnel.state in _ENDED:
@@ -438,11 +463,34 @@ class TunnelService:
                 raise YearNotAwaited(f"year of tunnel {tunnel_id} refused: it waits on none")
             # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
             tunnel.block_details = {**tunnel.block_details, **year_details(tunnel, year)}
-            tunnel.resume(int(now))
+            tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
             answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
         self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.STEP_ERROR))
         return answer
+
+    def _stopped_alike(self, actor: Actor, tunnel: Tunnel) -> list[TunnelId]:
+        """The other tunnels one card says with this one (:func:`same_stop`), which its answer sends on too.
+
+        Args:
+            actor: Who answers; one it may not act on is left as it stands.
+            tunnel: The tunnel answered.
+
+        Returns:
+            Them, newest first.
+        """
+        if tunnel.staging_path is None:
+            return []
+        alike: list[TunnelId] = []
+        for other in self._store.tunnels.on_staging_path(tunnel.staging_path):
+            if other.id == tunnel.id or not same_stop(tunnel, other):
+                continue
+            try:
+                self._authorise_target(actor, other.id)
+            except AppForbidden:
+                continue
+            alike.append(other.id)
+        return alike
 
     def waiting_beside(self, tunnel: Tunnel) -> list[TunnelId]:
         """The tunnels that share a folder just taken up again, each waiting on the same identity.
@@ -510,7 +558,11 @@ class TunnelService:
             AppForbidden: ``right.missing``, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
-        return self._relaunch(actor, tunnel_id, TunnelAction.RESCRAPE, RunTrigger.WEB)
+        stopped_alike = self._stopped_alike(actor, self._read(tunnel_id))
+        answer = self._relaunch(actor, tunnel_id, TunnelAction.RESCRAPE, RunTrigger.WEB)
+        for other in stopped_alike:  # behind the scrape, which is the folder's: each climbs on from where it stopped
+            self._relaunch(actor, other, TunnelAction.RESUME, RunTrigger.WEB)
+        return answer
 
     @requires("discardStagedMedia")
     def abandon(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:

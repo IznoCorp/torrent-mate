@@ -71,7 +71,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
+from personalscraper.app.tunnels.staged_contents import journeys_on, on_its_folder, same_stop, units_of
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -851,6 +851,38 @@ def reclassified_places(records: Sequence[Reclassification], staging_root: PureP
     return {staging_media_id(path, staging_root) for path in latest.values()}
 
 
+def _latest_on(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
+    """The latest tunnel opened on each staging path, one that filed its episodes away giving way to one still there.
+
+    A filing leaves in the staging the episodes that did not verify: their folder is then the one of the journeys
+    that brought them, however late the journey that filed was opened. Only a journey that stopped there takes it: for
+    one that runs, the path alone does not say the folder is its own.
+
+    Args:
+        tunnels: Every tunnel, the oldest opened first.
+        staging_root: The staging root a ``mediaId`` is relative to.
+
+    Returns:
+        By ``mediaId``, the tunnel.
+    """
+    latest: dict[str, Tunnel] = {}
+    for tunnel in tunnels:
+        if tunnel.staging_path is None:
+            continue
+        media_id = staging_media_id(tunnel.staging_path, staging_root)
+        before = latest.get(media_id)
+        if (
+            tunnel.filed
+            and before is not None
+            and before.state in (TunnelState.BLOCKED, TunnelState.CLOSED)
+            and before.folder_left_at is None
+            and on_its_folder(before)
+        ):
+            continue
+        latest[media_id] = tunnel
+    return latest
+
+
 def staged_owners(tunnels: Sequence[Tunnel], staged: Collection[str | None], staging_root: PurePath) -> dict[str, str]:
     """The tunnel that can own each staged folder: the latest opened on its path.
 
@@ -866,12 +898,8 @@ def staged_owners(tunnels: Sequence[Tunnel], staged: Collection[str | None], sta
     Returns:
         By ``mediaId`` of a listed folder, the id of the latest tunnel opened on its path.
     """
-    latest = {
-        staging_media_id(tunnel.staging_path, staging_root): tunnel.id
-        for tunnel in tunnels
-        if tunnel.staging_path is not None
-    }
-    return {media_id: tunnel_id for media_id, tunnel_id in latest.items() if media_id in staged}
+    latest = _latest_on(tunnels, staging_root)
+    return {media_id: tunnel.id for media_id, tunnel in latest.items() if media_id in staged}
 
 
 def ended_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
@@ -890,11 +918,7 @@ def ended_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, 
     Returns:
         By ``mediaId``, the ended tunnel holding the folder.
     """
-    latest = {
-        staging_media_id(tunnel.staging_path, staging_root): tunnel
-        for tunnel in tunnels
-        if tunnel.staging_path is not None
-    }
+    latest = _latest_on(tunnels, staging_root)
     return {
         media_id: tunnel
         for media_id, tunnel in latest.items()
@@ -1981,13 +2005,16 @@ class CardReads:
             and tunnel.folder_left_at is None
         )
         owner = None if owns or media_id is None else self._tunnels.get(TunnelId((owners or {}).get(media_id, "")))
-        # ONE FOLDER, ONE DECISION: each journey that waits on it names the folder, or it is answered from the latest
+        # ONE FOLDER, ONE ANSWER: each journey stopped alike on it names the folder, or it is answered from the latest
         # one's card only. The path alone does not say they share it: a folder of that name can have come since.
-        shares = owner is not None and all(
-            one.carries_staged_folder
-            and one.state is TunnelState.BLOCKED
-            and one.block_reason is BlockReason.IDENTITY_PENDING
-            for one in (tunnel, owner)
+        shares = owner is not None and (
+            same_stop(tunnel, owner)
+            or all(
+                one.carries_staged_folder
+                and one.state is TunnelState.BLOCKED
+                and one.block_reason is BlockReason.IDENTITY_PENDING
+                for one in (tunnel, owner)
+            )
         )
         # Only the folder the tunnel owns now holds its grabs: never a later folder of the same name.
         carried = self._carried(tunnel) if acquisition is None and owns else ()

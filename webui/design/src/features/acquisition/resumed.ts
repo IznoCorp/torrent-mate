@@ -12,7 +12,7 @@ import { useEffect, useRef } from "react";
 import i18next from "i18next";
 // THE ID A CARD IS FOLLOWED BY BETWEEN TWO ANSWERS is its sheet's, `ladderIdOf`: its wanted row's, which a tunnel
 // opening under it keeps, else its tunnel's (a direct add has no wanted row).
-import { inFlightCards, ladderIdOf, todoCards } from "../../lib/arrival-slots";
+import { inFlightCards, ladderIdOf, stoppedCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { toast } from "../../lib/shell-doors";
@@ -41,7 +41,7 @@ export function useResumedMessage(queue: AcquisitionQueue | undefined): void {
     if (queue === undefined) return;
     // EACH CARD BY THE ID IT SERVES (served-state P2): two cards of one title are two acquisitions.
     const blocked = new Map(
-      todoCards(queue)
+      stoppedCards(queue)
         .filter(liftsOnItsOwn)
         .flatMap((card) => {
           const id = ladderIdOf(card);
