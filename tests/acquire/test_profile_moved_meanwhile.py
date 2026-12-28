@@ -224,7 +224,8 @@ def test_a_profile_that_keeps_changing_does_not_hold_the_grab(store: ConcreteAcq
     orchestrator = MagicMock(spec=GrabOrchestrator)
     orchestrator.grab.side_effect = _grab
 
-    _service(store, orchestrator).run(release=release, wanted_id=None if release is None else row)
+    named = {} if release is None else {"release": release, "wanted_id": row, "followed_id": 1}
+    _service(store, orchestrator).run(**named)  # type: ignore[arg-type]
 
     assert (added, orchestrator.grab.call_count) == ([], 3)
     assert store.wanted.ids_with_grab_reason({CHOSEN_RELEASE_FAILED}) == (set() if release is None else {row})
