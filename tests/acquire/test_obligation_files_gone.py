@@ -250,3 +250,19 @@ def test_a_reading_with_the_files_there_restarts_the_delay(store: ConcreteAcquir
 
     assert _sweep(store, client, NOW + CONFIRM_S) == []
     assert _breached_at(store) is None
+
+
+def test_a_breach_of_another_cause_is_never_withdrawn(store: ConcreteAcquireStore, client: _Client) -> None:
+    """A row a dispatch broke, its files then lost and put back: the breach and its date stay."""
+    (row,) = store.seed.list_unreleased()
+    assert row.id is not None
+    store.seed.mark_breached(row.id, NOW - 60)
+    _files_deleted(client)
+    for at in (NOW, NOW + CONFIRM_S):
+        assert _sweep(store, client, at) == []
+
+    client.file.write_bytes(b"content")
+    client.state = "stalledUP"
+    _sweep(store, client, NOW + CONFIRM_S + 3600)
+
+    assert _breached_at(store) == NOW - 60

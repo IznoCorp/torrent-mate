@@ -669,6 +669,9 @@ def _judge_lost_files(
         When the files were first read gone, kept as the row's mark; ``None`` when they are not.
     """
     assert obligation.id is not None  # a row read back from the store always has one
+    if obligation.breached_at is not None and (since is None or obligation.breached_at - since < confirm_after_s):
+        # Broken another way (a dispatch that replaced its copy): not this reading's to say, nor to withdraw.
+        return None
     gone = files_gone(item)
     if gone is None:
         # Nothing is known now: a row already judged keeps its mark, the delay of another starts again.
