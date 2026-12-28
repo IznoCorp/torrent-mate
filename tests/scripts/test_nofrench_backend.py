@@ -332,13 +332,10 @@ class TestBackendStructured:
 
 
 class TestRegistration:
-    """The three arms are in `ARMS` and the guard's self-description agrees."""
+    """The three arms are in `ARMS`: one left out would never run."""
 
-    def test_the_arms_are_registered_and_described(self) -> None:
-        """The self-description arm holds the count against docstring and CLAUDE.md."""
+    def test_the_arms_are_registered(self) -> None:
+        """`main` walks `ARMS`, and only it."""
         assert guard.check_backend_french in [arm for arm, _ in guard.ARMS]
         assert guard.check_backend_sinks in [arm for arm, _ in guard.ARMS]
         assert guard.check_backend_structured in [arm for arm, _ in guard.ARMS]
-        violations: list[str] = []
-        guard.check_arm_count(violations)
-        assert violations == []

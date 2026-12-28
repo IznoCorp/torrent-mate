@@ -117,7 +117,7 @@ class TestSplitIdentifier:
     )
     def test_splits(self, name: str, expected: list[str]) -> None:
         """camelCase, snake_case, PascalCase and kebab all decompose."""
-        assert guard.split_identifier(name) == expected
+        assert list(guard.split_identifier(name)) == expected
 
 
 class TestDictionaryArm:
