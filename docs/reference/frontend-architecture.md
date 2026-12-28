@@ -20,6 +20,10 @@ skipped, the plan saying why). Lots ran one at a time — one lot, one branch, o
 per phase: a conversion proves the rendering did not change, a behaviour change proves the behaviour did.
 The method is `docs/reference/method.md`.
 
+**The rules (`R…`, `harness/*.py`), the named states and the oracle that § 4 names are not in the
+repository**: the interface is checked as `webui/README.md` « What checks the interface » says. They
+are read at `02c7ad05a`.
+
 ---
 
 ## 1. What this file covers, and what it does not
@@ -30,7 +34,7 @@ The method is `docs/reference/method.md`.
 | **this file** | what the frontend must BECOME technically, and in what order |
 | `IMPLEMENTATION.md` | where the product stands, front and back — the only state |
 | `docs/features/<codename>/DESIGN.md` · `plan/` | the scope and the steps of ONE wave — deleted at merge, cited by commit |
-| `webui/README.md` | how the prototype runs, its named states, the traps already paid for |
+| `webui/README.md` | how the prototype runs, what checks it, the traps already paid for |
 
 This file covers the visual language, the application itself, and the legacy engine — plus the
 safety net they all need and the method they all follow.
@@ -102,12 +106,7 @@ shareable, reloadable, and gives the phone's Back button a coherent meaning.
 
 **What it costs, and it is PAID.** The maquette stops opening from `file://` — the single use
 lost, and it is gone rather than pending. Path routing needs a host that rewrites unknown
-addresses onto the document: `serve.py` already did, the reverse proxy will, and the harness host
-moved from a plain `http.server` to `server.py --serve` in L05, which is what makes every rule,
-the oracle and the accessibility audit read a page at a real path instead of a not-found page.
-
-**What becomes void.** R69 holds the opposite rule today. It is renegotiated in the same wave
-that lands D1, with the reason written down — never left to contradict this.
+addresses onto the document: `serve.py` does on tm-design, and v1's server does in production.
 
 **Layers are ranked in three tiers**, and the tier decides the addressing:
 
@@ -139,7 +138,7 @@ considered and rejected — see rule 4 below.
    on the trail moves to its top, never stacked twice** (the operator's ruling of 2026-09-30). § 16 as
    amended on 2026-09-29 (#635, #643); delivered by the navigation lot: every entry carries its trail
    (`lib/navigation-entry.ts`, `app/trail.ts`), and the verb says how a tap lands
-   (`app/frame-verbs.ts`). Held by R-navigation-a and R-navigation-b (`webui/harness/journey.py`).
+   (`app/frame-verbs.ts`).
 3. **Where no stack exists, synthesise it from the hierarchy.** A cold link poses the real parent
    under the screen — read off the emitter of the screen's own opener, not guessed — and that
    parent is **rendered**, not merely recorded (`SCREEN_PARENTS` in `lib/addresses.ts`).
@@ -181,10 +180,6 @@ the panel is gone from the stack, so Back cannot return to it.
 reopens directly); `openOnCurrentEntry`'s special case in `producePanel`'s deferred path became
 the general path.
 
-**Held by** R188 `ladder_entries.py` (the pops are counted), R189 `redraw_entry.py` (a redraw does
-not stack), and R103 `exits.py`'s reversal (the return is drawn) — DESIGN's own R-L13-a/b/c, bound
-to these numbers when the phase ran.
-
 ### D2 — Tailwind v4 provides the implementation; CVA components provide the API
 
 **Decision.** Styling goes through Tailwind utilities. The design vocabulary is expressed as
@@ -203,19 +198,11 @@ Deleting a component then deletes its style, so **no orphan rule can accumulate*
 four-thousand-line sheet. And a **typed variant is checked by the compiler**, where a misspelt
 class name is silent — which is a stronger guarantee for an agent than any naming convention.
 
-**Why the objection to it was wrong, recorded so it is not re-argued.** Tailwind was rejected on
-the grounds that the rule harness selects by CSS class. That defends a defect: a rule anchored on
-a style class fails when the STYLE changes, which is the opposite of what a rule is for. The
-coupling is the thing to remove (L02), and it is worth removing whether or not Tailwind lands.
-
-**What it costs, and it is accepted.** Roughly eight times the surface of the scale work alone.
-The re-anchoring this depended on is **paid**: L02 took the class-anchored selections to a hard
-zero, so what Tailwind still costs from here is the conversion alone. A handful of selectors it
+**What it costs, and it is accepted.** A handful of selectors it
 cannot express (`:has()`, deep descendant combinators) stay in the base layer. Visual diffs
 become noisier — they move from CSS rules into JSX.
 
-**Three conditions, and none is optional.** The oracle exists first (L01). The anchors move
-first (L02). Tailwind's scan is confined to the maquette — it has already leaked 936 bytes into
+**One condition.** Tailwind's scan is confined to the maquette — it has already leaked 936 bytes into
 production by scanning from the project root.
 
 ### D3 — CSS lives in three layers, and nowhere else
@@ -236,36 +223,15 @@ visual reference; with the CSS gone from it, the reference became **the tokens p
 catalogue**, and §15 was amended in the same move rather than left pointing at a file that no
 longer holds its subject.
 
-**Arbitrated by the operator, 2026-08-25: D3 is WIDENED.** Five stylesheets exist, not three:
-the three layers above, plus two named as TRANSITORY, each carrying the date it dies —
-`styles/legacy.css` (the dying engine's residue, bounded by `check-legacy-css-residue.py`, dies
-with **L13** as a conversion surface by surface, not a deletion) and `styles/harness.css` (the
-phone frame, imported once, ships nowhere, dies at **switchover**, held by no guard today).
-« Nowhere else » now means: no sixth sheet, and no transitory sheet without its end named here.
-Neither may grow — `legacy.css`'s one exception is restoring what a prior wave wrongly deleted
-from it (B-081), never new work. Story: `docs/reference/frontend-architecture.md@6a47304a4` § D3.
+« Nowhere else » means it: no fourth sheet.
 
-### D4 — Rules anchor on `data-*`, never on a style class
+### D4 — Tests anchor on `data-*` or on a role, never on a style class
 
-**Decision.** A harness rule selects on `data-*` attributes and on structural ids. Never on a CSS
-class.
-
-**Measured after L02**: 699 selection calls in `harness/*.py` — **0 anchored on a CSS class**,
-473 on `data-*`, 188 on an id, 33 on a bare tag, 5 on a role.
-<sub>method: extract the string argument of every `querySelector|querySelectorAll|locator|matches` call in `harness/*.py` and classify it</sub>
-
-<sub>Before L02 the same command read 684 calls, 281 of them on a class — that figure is what the
-lot existed to burn down, and it is kept here as the measure of what moved, never as a
-description of the tree.</sub>
-
-**Why not accessible roles** — the reason held when this was written and no longer does. The
-markup could not carry them: 13 `role=`, 2 `<nav>`, **0 `<main>`, 0 `tabindex`**. L03 has landed,
-so roles and landmarks ARE a legitimate anchor now. The 699 existing selections are not
-re-anchored onto them — `data-*` is not worse, and churn with no defect to point at is churn — but
-a NEW rule may select a role where that reads better than a `data-*` invented for it.
+**Decision.** A test selects on `data-*` attributes, structural ids or accessible roles. Never on a
+CSS class: a class fails when the STYLE changes, which is not what a test is for.
 
 **A `data-*` contract has three ends** — the markup that emits it, the `dataset.x` that reads it,
-and the rule that taps it. They move in ONE step, or the interface half-works in a way no single
+and the test that taps it. They move in ONE step, or the interface half-works in a way no single
 file reveals.
 
 ### D5 — The engine dies by subtraction, surface by surface
@@ -302,13 +268,8 @@ into other lots.
 
 **Why it was scheduled, and it is history now.** Accessibility was nearly absent — 0 `<main>`,
 0 `tabindex`, 13 `role=`. **L03 landed and closed it**: 4 `<main>`, 7 `tabindex`, 32 `role=`, and
-744 axe violations over 7 rules taken to a hard zero across the 83 named states, held by
-`a11y.py` on its own `--a11y` tier.
-<sub>`grep -rho 'tabindex' webui/design/src webui/design/*.html | wc -l`</sub>
-It serves the native-feel objective directly (focus management, assistive technology, keyboard
-paths), and — this is what makes it schedulable anywhere — `role`, `aria-*` and `tabindex` are
-**invisible to the oracle**: they change neither a rectangle nor a computed style. Only element
-substitutions and focus rings are visible, and those are handled as such.
+744 axe violations over 7 rules taken to zero. No automated audit reads it today.
+It serves the native-feel objective directly: focus management, assistive technology, keyboard paths.
 
 ### D7 — The data contract is the reference between front and back
 
@@ -326,37 +287,19 @@ unserved one stays mocked; a mock goes when v1 serves its operation.
 harvested. Its data layer is a reference for what the replacement must be able to do — never a
 model to copy.
 
-### D8 — The oracle measures geometry and computed style, never pixels
+### D8 — Two captures are not a comparison unless the clock and the motion are frozen
 
-**Decision.** Non-regression is proved by bounding rectangles plus a fixed subset of computed
-style properties, recorded and replayed. Screenshots are not an oracle here.
-
-**Why.** Measured, twice: two captures of the same unmodified file diverge on 8 to 15 states, and
-one run of that oracle "proved" twenty states had changed after a deletion that was correct all
-along.
-
-**What it does NOT see, and the operator arbitrated keeping it that way (2026-08-25).** The probe
-reads the rectangle and the computed properties of the element itself — never a `::before`/`::after`
-pseudo-element, and never a descendant (a region's 19 properties are read on the nodes its selector
-names, not their children; amended 2026-08-30 with the same rule). **A pseudo-element or a
-descendant that carries a function is covered by a named rule instead** — the oracle is not
-widened, and a surface relying on one without such a rule is the defect, not the oracle.
-
-**A RULE may read pixels; the ORACLE never does — amended by the steward's L12 audit, 2026-09-01.**
-L12's R118 (`webui/harness/chrome_pixels.py`) compares one region with itself at two
-moments of one run (mid-transition against settled, with a control) — a different comparison from
-the oracle's two-runs-of-an-unmodified-page measurement, so it does not widen the oracle. A rule
-that needs a pixel says why in its own file and carries a control. Story:
-`docs/reference/frontend-architecture.md@6a47304a4` § D8.
+Two captures of the same unmodified file diverge on 8 to 15 states, from animation and image decoding
+alone. A change that promises the same rendering is compared on bounding rectangles and computed
+style, or on pixels with the clock frozen and the animations off.
 
 ### D9 — What a library is adopted for, and where motion lives
 
 **Two rules, and between them they settle every "should we use library X" question without
 re-opening the argument.**
 
-1. **What is declarative lives in the stylesheet** — therefore in the design reference, therefore
-   under the oracle. Motion written in JavaScript leaves the field of measurement, and a design
-   decision nobody can measure is a design decision nobody can defend.
+1. **What is declarative lives in the stylesheet** — therefore in the design reference, where
+   it is read and measured. Motion written in JavaScript is neither.
 2. **A reliable library that solves EXACTLY our problem is preferred to re-coding it; code is
    written by hand only for maths nobody has written.** Dictated by the operator on 2026-08-31,
    and it REVERSES the rule that stood here (« a library is adopted for maths nobody has written,
@@ -383,48 +326,20 @@ reasoning is kept so the alternatives are not proposed again as if new.
 | **`onTouchStart` for pressed states** | **refuse** | it lights the pressed state when the finger is starting a SCROLL, so a list flickers as it is scrolled. `:active` is cancelled by the browser when the gesture becomes a scroll, which is the wanted behaviour, for free. **What this row refuses is a mark on the RAW pointerdown.** The press acknowledgement the operator chose on 2026-08-31 (L12) is placed by the ARBITRATION once its settle has ruled a scroll out and released when the panel arrives — a fact about the gesture, not the surface — and R113 holds that a flick starting on a tile is never acknowledged. Amended by the steward's L12 audit, 2026-09-01: written before that gesture existed, the row read, unamended, as refusing it |
 | **`@media (hover: hover)`** to keep hover off touch | **adopt** | the sticky-hover problem is real; this is its declarative remedy |
 
-### D10 — The dying engine's CSS is a bounded residue with a date of death
-
-**Decision.** The CSS the legacy engine still needs does not convert and does not disperse: it is
-one file, `design/src/styles/legacy.css`, deliberately **unlayered** so it wins over
-`@layer utilities` on the markup the engine draws. It may not grow, a guard
-(`check-legacy-css-residue.py`) refuses any addition, and it dies with **L13**.
-
-**Arbitrated by the operator on 2026-08-24**, during L07, under the name **D-L07-5**.
-
-**What it costs.** Unlayered normal declarations beat every cascade layer whatever the specificity
-— including on markup that COMPONENTS draw, so a variant can be edited and change nothing on
-screen while the residue still wins. Held by `R80` (`frontend/maquette/harness/residue.py@60530dbd8`,
-contracts tier): it pairs each residue selector with the typed variant wearing the same identity
-anchor and compares `getComputedStyle` in the document, on two sibling probes, for exactly the
-properties the residue declares — **sixteen pairs**, and it measures under both motion preferences
-(a utility with no `motion-safe:` disagrees with the residue under reduced motion, which is how
-B-076 was found). It counts what it does not yet stage on every run rather than leaving it to be
-discovered, and holds a floor on the number of pairs found so an empty pairing cannot read as
-« no divergence ». Story: `docs/reference/frontend-architecture.md@6a47304a4` § D10.
-
 ### D11 — The scrollbar is STYLED, never replaced (operator, 2026-08-26)
 
 **Decision.** The scroll container's bar is given the design system's appearance through
-`scrollbar-width`, `scrollbar-color` and `::-webkit-scrollbar` — declarative, in `base.css`,
-therefore under the oracle. **A scrollbar rebuilt in JavaScript is refused.**
+`scrollbar-width`, `scrollbar-color` and `::-webkit-scrollbar` — declarative, in `base.css`.
+**A scrollbar rebuilt in JavaScript is refused.**
 
 **Why, and each reason is already a rule here.** A rebuilt bar loses the keyboard (PageUp/Down,
-Home/End, the gutter click), the middle-click, and the native role — against L03, whose floor is
-zero findings over 83 states. Its thumb would be positioned by a `scroll` handler, which is D9
+Home/End, the gutter click), the middle-click, and the native role — against L03. Its thumb would be positioned by a `scroll` handler, which is D9
 rule 1 exactly: motion written in JavaScript leaves the field of measurement. And the scroll path
 is compositor-facing, the category § 6 records as load-bearing — deleting one selector from that
 family once swallowed the whole pointer stream.
 
 **What styling does NOT solve, recorded so it is not rediscovered as a defect**: on a desktop the
-bar still occupies its gutter. That is the platform behaving correctly, and the phone frame the
-operator compares against is `harness.css`, which ships nowhere — a declared deviation, not the
-target. A real phone paints an overlay bar that fades.
-
-**A risk to measure before the change lands, not after.** `scrollbar-width: thin` narrows the
-gutter, so the content beside it widens by a few pixels. Every measured rectangle in that container
-may move. Whether it does is a run of the oracle on the machine that owns the references — it is
-not asserted here, and a wave that assumes either answer is doing what B-101 records.
+bar still occupies its gutter. That is the platform behaving correctly. A real phone paints an overlay bar that fades.
 
 ---
 
@@ -469,7 +384,7 @@ switches follow in Réglages.
    surface pushes, adjusting one replaces, switching a top-level page replaces, and the parent is
    the floor only where no stack entry exists. The cases are held separately — a hold that walks
    only the cold load leaves the others unmeasured.
-2. **No rule selects on a style class.** (After L02.)
+2. **No test selects on a style class** (D4).
 3. **No value outside the scale.** A raw `padding: 13px` or `font-size: 15px` is refused, the way
    an undeclared `var()` already is.
 4. **Server state is never copied into client state.** Server data lives in its query cache;
@@ -505,12 +420,10 @@ switches follow in Réglages.
     thirteen parts, each saying where it lives under this invariant. Story:
     `docs/reference/frontend-architecture.md@6a47304a4` § 3, invariant 10.
 
-11. **Every change lands with a rule that bites**, mutation-tested: break the behaviour on
-   purpose, confirm the rule falls and names the right defect, restore.
+11. **A defect fixed carries a test seen red against the code before the fix.**
 12. **A component asks the width it HAS, not the width of the window.** Container queries, not
     media queries, for anything below the shell. A media query reads the viewport, so a 390 px
-    frame sitting on a 1280 px desktop is told it has room for six columns it does not have —
-    which is why a harness deviation once had to pin three columns by hand. The shell keeps its
+    frame sitting on a 1280 px desktop is told it has room for six columns it does not have. The shell keeps its
     media queries; a component does not get one.
 13. **Motion is declared, not scripted** (D9). The single exception is a pointer-driven
     interruptible spring, and it is named where it is used.
@@ -1129,14 +1042,13 @@ temps et en heure quand la maquette sera prête ». It follows every drawn lot, 
 
 ## 6. The traps that cross lots
 
-Every one of these has already gone off in this repository. They are recorded in full in
-`webui/regions.json` → `$adversarialReview.$methodLessons` and in
+Every one of these has already gone off in this repository. They are recorded in
 `webui/README.md`; what is added here is **which lot each one threatens**, so it is
 met before it fires rather than after.
 
 | Trap | Threatens | The short version |
 | --- | --- | --- |
-| A screenshot is not an oracle | **L01** | two captures of the same unmodified file diverge on 8 to 15 states |
+| A screenshot is not a proof | **L01** | two captures of the same unmodified file diverge on 8 to 15 states |
 | A synthetic event is not a finger | **L12** | it is never cancelled, so it cannot tell whether a gesture survived the compositor |
 | Compositor-facing CSS is load-bearing | **L07** | deleting one selector from a group took `user-drag: none` with it; native image drag then swallowed the pointer stream |
 | A media query answers for the window, not the component | **L07, L12** | a 390 px frame on a 1280 px desktop is told it has room it does not have |
@@ -1147,11 +1059,6 @@ met before it fires rather than after.
 | A derivation must not read back its own output | **L06** | a size computed against the median of what it sets returns its own answer |
 | An entry animation replays AFTER the transition that already drew it | **L12** | CSS animations on a tree mounted under `startViewTransition` do not START until it ENDS — rendering is frozen for the capture — so an element-side entry replays over a snapshot showing the final state. Appear, flash, reappear. `:active-view-transition` cannot guard it: by the time the animation starts the transition is over and the selector no longer matches. **An entry has ONE OWNER**, and on a surface reached by a transition that owner is the transition |
 
-**The oracle's silence over a BEHAVIOUR wave is evidence of nothing — a wave that writes
-behaviour is held by rules or by nobody.** D8 states what the oracle proves; this trap is the
-converse (measured at L11: zero divergence while four adversarial rounds found real defects under
-a permanently green gate).
-
 **And one that has not gone off yet, named because its shape is known**: a `var()` naming a token
 nobody declared renders as nothing rather than failing — a landmine, not a crash. `scripts/check-css-tokens.py`
-refuses it today, and R84 holds every publisher of a runtime token to being the only one.
+refuses it today.

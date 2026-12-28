@@ -4305,7 +4305,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-unseeded": "the case is POSED on one folder by the harness (RULINGS 22): no fixture records a staged folder's ingest action or its torrent; the backend reads the torrent's presence in qBittorrent at the gesture."
+        "x-unseeded": "no fixture records a staged folder's ingest action or its torrent; the backend reads the torrent's presence in qBittorrent at the gesture."
       }
     },
     "/staging/media/{mediaId}/continue": {
