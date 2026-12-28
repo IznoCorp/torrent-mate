@@ -1456,6 +1456,23 @@ def _asked_once(acquisition: Acquisition) -> bool:
     return bool(acquisition.requesters) and all(one.via is RequesterVia.REQUEST for one in acquisition.requesters)
 
 
+def _said_aside(tunnels: Sequence[Tunnel], left_as_is: Collection[TunnelId]) -> set[tuple[int | None, str]]:
+    """What the set-aside cards stand for: each its row, with the torrent its folder came from.
+
+    Args:
+        tunnels: Every tunnel.
+        left_as_is: The tunnels at their end whose folder a person left as it is and whose card is served.
+
+    Returns:
+        The rows, each with that torrent's hash, lowercase; none for a folder that names no torrent.
+    """
+    return {
+        (tunnel.wanted_id, tunnel.info_hash.lower())
+        for tunnel in tunnels
+        if tunnel.id in left_as_is and tunnel.info_hash is not None
+    }
+
+
 class CardReads:
     """The one card derivation for ``readAcquisitionQueue``, ``readJourney`` and ``readStaging``."""
 
@@ -1599,12 +1616,7 @@ class CardReads:
             The cards the reader may see, by bucket; and how many of them wait on each tracker down.
         """
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
-        # What each set-aside card stands for: its row and the torrent its folder came from (lowercase).
-        aside = {
-            (tunnel.wanted_id, tunnel.info_hash.lower())
-            for tunnel in tunnels
-            if tunnel.id in left_as_is and tunnel.info_hash is not None
-        }
+        aside = _said_aside(tunnels, left_as_is)
         # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
         # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
         tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
@@ -1613,10 +1625,8 @@ class CardReads:
         left_alone: set[int] = set()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
-            if acquisition.wanted_id in carried:
-                continue
-            torrent = acquisition.grabbed_hash
-            if torrent is not None and (acquisition.wanted_id, torrent.lower()) in aside:
+            torrent = (acquisition.grabbed_hash or "").lower()
+            if acquisition.wanted_id in carried or (acquisition.wanted_id, torrent) in aside:
                 continue
             bucket, download = self._placed(acquisition, tunneled, down)
             if bucket is None:
