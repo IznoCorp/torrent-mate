@@ -185,6 +185,13 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "owns, which a deletion has just taken from it",
   },
   {
+    types: ["PipelineStateChanged"],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    because:
+      "a pause holds every tunnel waiting for its turn, and a resume lets it go: no tunnel moves at that moment, so "
+      + "no tunnel event says it, and an open journey went on reading « en attente » under a pause",
+  },
+  {
     types: ["ItemDispatched"],
     keys: [FOLLOWED_KEY],
     because:

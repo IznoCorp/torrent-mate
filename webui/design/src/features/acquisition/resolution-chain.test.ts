@@ -39,7 +39,8 @@ vi.mock("../../lib/queue", async (original) => {
     firstStuckFolder: () => "Severance",
     queueNow: () => ({ takeable: [], blocked: [], stuck: stuckCards }),
     queueActions: {
-      pick: (...args: unknown[]) => void received.push(["pick", ...args]),
+      // The identity and what the send came to are `identify-resolves-decision.test.ts`'s.
+      pick: (...args: unknown[]) => void received.push(["pick", ...args.slice(0, 3)]),
       leave: (...args: unknown[]) => (received.push(["leave", ...args]), Promise.resolve("left")),
       resolve: (...args: unknown[]) => void received.push(["resolve", ...args]),
     },
@@ -136,7 +137,7 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
 
   it.each(exits)("answers %s on the decision's staged medium", (_exit, verb, expected) => {
     openFromDecision(MEDIUM);
-    verbs.get(verb)?.(verb === "add" ? "0" : "Severance (2022)");
+    verbs.get(verb)?.({ add: "0", leave: TITLE }[verb] ?? "Severance (2022)");
     expect(received).toEqual([expected]);
   });
 
@@ -157,6 +158,22 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
     openFromDecision(null);
     verbs.get("leave")?.("");
     expect(received).toEqual([["leave", TITLE, null]]);
+  });
+});
+
+describe("the arbitration opened by its address", () => {
+  it("leaves the folder its screen names, on the medium the act carries", () => {
+    // No door was crossed: the store names no folder, and the act was looked up as « null ».
+    verbs.get("leave")?.(TITLE, { dataset: { stagedMedium: MEDIUM } } as unknown as HTMLElement);
+    expect(received).toEqual([["leave", TITLE, MEDIUM]]);
+  });
+
+  it("picks for the folder its screen names, never the last one a door named", () => {
+    state.current = { resolveTarget: "Another folder", resolveMedium: "aaaaaaaaaaaaaaaa" };
+    stuckCards.push({ title: TITLE, mediaId: MEDIUM });
+    const screen = { dataset: { key: `resolution:${TITLE}` } };
+    verbs.get("resolve")?.("Severance (2022)", { dataset: {}, closest: () => screen } as unknown as HTMLElement);
+    expect(received).toEqual([["pick", TITLE, "Severance (2022)", undefined]]);
   });
 });
 

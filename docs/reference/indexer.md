@@ -173,6 +173,17 @@ not listed yet. A backlog over the cap is cleared by
 `library-retire-ghost-items`, which applies every other guard with no cap.
 `media_release` rows are never deleted on their own.
 
+### Gone folders
+
+A deletion retires a folder's files and leaves their rows, and with them the folder's own `path` row, which no walk
+visits again: `library-doctor` counted it missing (`phantom_paths`) for good. A `library-index --mode full` that walked
+to the end takes such rows out (`repair.settle_gone_folders`), after the strikes, the ghosts and the pending deletions,
+when the disk is mounted and verified, before the listings and again after them, the folder is positively absent from
+its parent's listing, none of its files is live (a file the walks stopped finding keeps its folder until the N strikes
+retire it) and no open repair waits on one of them. A disk whose ghosts were over the cap keeps its folders too. Each
+retired file leaves a `deleted_item` record (`subtree_pruned`). The summary counts the folders under `gone_folders`;
+with `--dry-run` it counts those that would go.
+
 ### Hard-delete exceptions
 
 Besides the ghost retirement above and the `library-merge-duplicate-items`

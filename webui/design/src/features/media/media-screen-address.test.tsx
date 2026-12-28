@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider, type UseQueryResult } from "@tanstack
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
+let address = { provider: "tmdb", id: "14337" };
 let sheet: Record<string, unknown> | undefined;
 const seasonsAsked: unknown[][] = [];
 
@@ -21,7 +22,7 @@ const landed = (data: unknown) =>
 const out = () =>
   ({ isError: false, isPending: true, isFetching: true, isPlaceholderData: false, data: undefined, error: null, refetch: vi.fn() }) as unknown as UseQueryResult;
 
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ provider: "tmdb", id: "14337" }) }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => address }));
 vi.mock("../../lib/store-access", () => ({ useStoreContent: () => 0 }));
 vi.mock("./media-hero", () => ({ MediaHero: () => null }));
 vi.mock("./media-cast", () => ({ MediaCast: () => null }));
@@ -78,6 +79,7 @@ describe("the media sheet's header", () => {
 
 describe("the seasons read of a sheet", () => {
   beforeEach(() => {
+    address = { provider: "tmdb", id: "14337" };
     sheet = undefined;
     seasonsAsked.length = 0;
   });
@@ -104,8 +106,21 @@ describe("the seasons read of a sheet", () => {
     expect(made()).toEqual(made().map(() => true));
   });
 
-  it("is made while nothing says what the medium is, so a series' rows need not wait for its sheet", async () => {
-    await rendered();
+  it("is made for a series its address says is one, before the sheet lands", async () => {
+    await rendered("show");
     expect(made()).toEqual(made().map(() => true));
+  });
+
+  it("is made for a TVDB address, which names a series, before the sheet lands", async () => {
+    address = { provider: "tvdb", id: "72306" };
+    await rendered();
+    expect(made().length).toBeGreaterThan(0);
+    expect(made()).toEqual(made().map(() => true));
+  });
+
+  it("waits while nothing says what the medium is: a film opened by its address was asked for its seasons", async () => {
+    await rendered();
+    expect(made().length).toBeGreaterThan(0);
+    expect(made()).toEqual(made().map(() => false));
   });
 });

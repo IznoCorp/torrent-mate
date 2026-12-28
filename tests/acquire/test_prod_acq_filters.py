@@ -12,7 +12,7 @@
    rejected. The comparison now runs through rapidfuzz's ``default_process``.
 3. **Apostrophe in the query.** ``Soixante 80's 2026`` returns nothing on C411
    while ``Soixante 80s 2026`` finds the release (measured 2026-12-12): the
-   tracker query drops apostrophes.
+   glued spelling is sent to a tracker the spaced one found nothing on.
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.domain import AiredEpisodeRow, WantedItem
 from personalscraper.acquire.orchestrator import (
     GrabOrchestrator,
+    build_glued_search_query,
     build_search_query,
-    build_spaced_search_query,
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
@@ -461,52 +461,58 @@ class TestSpinOffIdentity:
         assert len(filter_to_season([_result(parent)], 1, titles=self.DARYL_TITLES)) == 1
 
 
-class TestQueryApostrophe:
-    """The tracker query carries no apostrophe."""
+class TestQuerySpelling:
+    """The first query spells a title as release names do: plain letters, one space between words."""
 
-    def test_movie_query(self) -> None:
-        """The prod case: « Soixante 80's » is searched as ``Soixante 80s 2026``."""
-        assert build_search_query(_item("movie"), "Soixante 80's", 2026) == "Soixante 80s 2026"
-
-    @pytest.mark.parametrize("apostrophe", ["'", "’", "‘", "ʼ", "`", "´"])
-    def test_every_apostrophe_form(self, apostrophe: str) -> None:
-        """Every apostrophe form is dropped: straight, curly, spacing letter, grave, acute."""
-        query = build_search_query(_item("season", season=1), f"L{apostrophe}empire LVMH")
-        assert query == "Lempire LVMH S01"
-
-    def test_episode_query(self) -> None:
-        """Episode queries drop it too."""
-        assert build_search_query(_item("episode", 2, 1), "Grey's Anatomy") == "Greys Anatomy S02E01"
-
-
-class TestSpacedApostropheQuery:
-    """The second-chance query reads the apostrophe as a space."""
-
-    def test_elision_becomes_a_space(self) -> None:
-        """« Au nom d'un autre » → ``Au nom d un autre 2026`` (C411: 25 hits against 1 for ``dun``)."""
-        assert build_spaced_search_query(_item("movie"), "Au nom d'un autre", 2026) == "Au nom d un autre 2026"
+    @pytest.mark.parametrize(
+        ("title", "query"),
+        [
+            ("Short Cuts : Rebecca d'Alfred Hitchcock", "Short Cuts Rebecca d Alfred Hitchcock 2026"),
+            (
+                "Ast\u00e9rix & Ob\u00e9lix : Mission Cl\u00e9op\u00e2tre",
+                "Asterix Obelix Mission Cleopatre 2026",
+            ),
+            ("Spider-Man: No Way Home", "Spider Man No Way Home 2026"),
+            ("Le Cœur a ses raisons", "Le Coeur a ses raisons 2026"),
+            ("Qu'est-ce qu'il dit ?", "Qu est ce qu il dit 2026"),
+            ("進撃の巨人", "進撃の巨人 2026"),
+            ("\u30ac\u30f3\u30c0\u30e0", "\u30ac\u30f3\u30c0\u30e0 2026"),
+            ("???", "??? 2026"),
+        ],
+    )
+    def test_punctuation_is_a_space_and_letters_are_plain(self, title: str, query: str) -> None:
+        """Signs become spaces, accents and ligatures plain letters; another script is left alone."""
+        assert build_search_query(_item("movie"), title, 2026) == query
 
     @pytest.mark.parametrize("apostrophe", ["'", "’", "‘", "ʼ", "`", "´"])
     def test_every_apostrophe_form(self, apostrophe: str) -> None:
-        """Every apostrophe form is read as a space, the season marker kept."""
-        query = build_spaced_search_query(_item("season", season=1), f"L{apostrophe}empire LVMH")
-        assert query == "L empire LVMH S01"
+        """Every apostrophe form is a space first, then nothing: straight, curly, spacing letter, grave, acute."""
+        item = _item("season", season=1)
+        assert build_search_query(item, f"L{apostrophe}empire LVMH") == "L empire LVMH S01"
+        assert build_glued_search_query(item, f"L{apostrophe}empire LVMH") == "Lempire LVMH S01"
 
     def test_episode_query(self) -> None:
-        """An episode query keeps its SxxEyy marker."""
-        assert build_spaced_search_query(_item("episode", 2, 1), "Grey's Anatomy") == "Grey s Anatomy S02E01"
+        """Both spellings keep the episode's marker."""
+        item = _item("episode", 2, 1)
+        assert build_search_query(item, "Grey's Anatomy") == "Grey s Anatomy S02E01"
+        assert build_glued_search_query(item, "Grey's Anatomy") == "Greys Anatomy S02E01"
 
-    def test_title_without_apostrophe_has_no_second_query(self) -> None:
-        """No apostrophe: the query would repeat the first one."""
-        assert build_spaced_search_query(_item("movie"), "Inception", 2010) is None
 
-    def test_no_title_has_no_second_query(self) -> None:
-        """A title-less item falls back to an ID query: nothing to space."""
-        assert build_spaced_search_query(_item("movie"), None, 2010) is None
+class TestGluedQuery:
+    """The second-chance query glues the apostrophe and keeps the hyphen."""
 
-    def test_apostrophe_beside_a_space_adds_nothing(self) -> None:
-        """A trailing apostrophe collapses to the first query's text: no second query."""
-        assert build_spaced_search_query(_item("movie"), "Les Années 80 '", 2026) is None
+    def test_the_prod_row(self) -> None:
+        """« Soixante 80's »: C411 finds it as ``80s`` only."""
+        assert build_glued_search_query(_item("movie"), "Soixante 80's", 2026) == "Soixante 80s 2026"
+
+    def test_a_hyphen_is_kept(self) -> None:
+        """A tracker that reads « Spider-Man » as one word is asked it as written."""
+        assert build_glued_search_query(_item("movie"), "Spider-Man : Homecoming", 2017) == "Spider-Man Homecoming 2017"
+
+    @pytest.mark.parametrize("title", ["Inception", "Ast\u00e9rix & Ob\u00e9lix", "Les Années 80 '", None])
+    def test_no_second_query_where_it_repeats_the_first(self, title: str | None) -> None:
+        """Neither an apostrophe inside a word nor a hyphen: a second call would be wasted."""
+        assert build_glued_search_query(_item("movie"), title, 2010) is None
 
 
 class TestOrchestratorWiring:
@@ -562,7 +568,7 @@ class TestOriginalTitleRetryOnFilteredOnly:
         """A first query whose only release is a book → retry → the film."""
         book = replace(_result(self.BOOK, info_hash="b00k0001"), category="7010")
         film = _result(self.FILM, info_hash="f1170001")
-        registry = _Registry([], by_query={"Avant daller dormir 2014": [book], "Before I Go to Sleep 2014": [film]})
+        registry = _Registry([], by_query={"Avant d aller dormir 2014": [book], "Before I Go to Sleep 2014": [film]})
         orch = GrabOrchestrator(
             tracker_registry=registry,  # type: ignore[arg-type]
             torrent_client=None,
@@ -574,14 +580,14 @@ class TestOriginalTitleRetryOnFilteredOnly:
             bandwidth=BandwidthConfig(),
         )
         verdict = orch.search(_item("movie"), QualityProfile())
-        assert registry.queries == ["Avant daller dormir 2014", "Before I Go to Sleep 2014"]
+        assert registry.queries == ["Avant d aller dormir 2014", "Before I Go to Sleep 2014"]
         assert verdict.outcome == "available"
         assert verdict.chosen is not None and verdict.chosen.title == self.FILM
 
     def test_filtered_retry_keeps_the_first_verdict(self) -> None:
         """Both queries leave nothing to take → all_filtered, as before."""
         book = replace(_result(self.BOOK, info_hash="b00k0001"), category="7010")
-        registry = _Registry([], by_query={"Avant daller dormir 2014": [book]})
+        registry = _Registry([], by_query={"Avant d aller dormir 2014": [book]})
         orch = GrabOrchestrator(
             tracker_registry=registry,  # type: ignore[arg-type]
             torrent_client=None,

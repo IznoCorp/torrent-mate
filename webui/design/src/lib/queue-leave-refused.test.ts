@@ -53,6 +53,13 @@ describe("« Laisser tel quel »", () => {
     expect(net.bodies).toEqual([]);
   });
 
+  it("is sent for the decision the arbitration draws while no list has been read yet", async () => {
+    client.clear();
+    client.setQueryData(["/api/v1/decisions/"], { pending: [{ id: "1", mediaId: FOLDER.mediaId }], settled: [] });
+    expect(await (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe("left");
+    expect(net.bodies).toEqual([{ outcome: "left" }]);
+  });
+
   it("says the refusal", async () => {
     net.refusal = { status: 409, body: {} };
     expect(await (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe("refused");

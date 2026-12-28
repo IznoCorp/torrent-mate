@@ -62,6 +62,9 @@ export type MediaScreenProperties = {
   kind?: MediaKind;
 };
 
+/** The provider whose numbers name a series alone. */
+const SERIES_PROVIDER = "tvdb";
+
 export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
@@ -127,16 +130,20 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // NEVER ASKED OF A FILM. A film has no seasons, and its address answers 404
   // `media.not_found` — three of them, and three red lines in the console, on one
   // opening of a healthy sheet (row 532, D10). The medium is a film when the address
-  // says so (`?kind=movie`) or when the sheet has said so; while neither is known the
-  // read is asked as it always was, so a series' rows can be drawn before its sheet lands.
-  const seasonsWanted = kind !== "movie" && isFilm !== true;
+  // says so (`?kind=movie`) or when the sheet has said so.
+  // A SERIES IS ASKED AT ONCE, before its sheet lands: the address says `?kind=show`, or
+  // names a TVDB number, which only a series is identified by here (a film is by TMDB).
+  // A TMDB NUMBER WITH NO KIND NAMES EITHER, and its seasons wait for the sheet to say
+  // which. A sheet that failed never will: the read is then made.
+  const isSeries = kind === "show" || isFilm === false || provider === SERIES_PROVIDER;
+  const seasonsWanted = kind !== "movie" && isFilm !== true && (isSeries || failed);
   const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
   useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   const catalogue = seasonsRead.data;
   // The seasons have no placeholder — nothing the tap knew says what is
   // aired — so their flight is the plain one. A read never asked is not in
-  // flight: a film waits for nothing.
-  const seasonsInFlight = seasonsWanted && seasonsRead.isPending;
+  // flight: a film waits for nothing. One that waits for the kind is still to come.
+  const seasonsInFlight = kind !== "movie" && isFilm !== true && seasonsRead.isPending;
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader

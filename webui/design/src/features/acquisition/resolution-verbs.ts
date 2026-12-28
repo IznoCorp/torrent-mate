@@ -24,7 +24,8 @@ import i18next from "i18next";
 import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
 import { registerVerb } from "../../lib/verbs";
-import { queueNow, queueActions, stagedMediumOf, type Identity } from "../../lib/queue";
+import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome } from "../../lib/queue";
+import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -68,6 +69,55 @@ registerVerb("resolution", (folder, element) =>
   screens.resolution(folder || undefined, undefined, stagedMediumOf(element)));
 
 /**
+ * Names the folder an exit of the arbitration answers: the one its screen is drawn for.
+ *
+ * A SCREEN OPENED BY ITS ADDRESS CROSSED NO DOOR, so nothing named its folder: « Laisser tel quel » looked for a
+ * folder called « null », found none and said nothing. What the act carries names it here, and a medium kept for
+ * another folder's door is not this one's.
+ *
+ * @param folder The folder the act or its screen names; empty where neither does.
+ * @param element The element tapped, which carries the staged medium where its screen knows it.
+ * @returns The folder answered.
+ */
+function answering(folder: string, element: HTMLElement | undefined): string {
+  const opened = String(store.read().state.resolveTarget ?? "");
+  if (folder === "" || folder.normalize("NFC") === opened.normalize("NFC")) return opened;
+  store.write({ resolveTarget: folder, resolveMedium: stagedMediumOf(element) });
+  return folder;
+}
+
+/** The identity a screen of the arbitration carries, before the folder it is about. */
+const SCREEN_KEY = "resolution:";
+
+/**
+ * The folder of the arbitration screen an element stands in.
+ *
+ * @param element The element tapped.
+ * @returns The folder; empty where it stands in no such screen.
+ */
+function screenFolder(element: HTMLElement | undefined): string {
+  const screen = element?.closest?.<HTMLElement>(`[data-key^="${SCREEN_KEY}"]`);
+  return screen?.dataset.key?.slice(SCREEN_KEY.length) ?? "";
+}
+
+/**
+ * Says what an identification came to, once it has answered: never before, and a refusal with its reason.
+ *
+ * @param outcome What the act came to.
+ * @param target The folder.
+ * @param title The medium chosen.
+ */
+export function sayResolved(outcome: ResolveOutcome | undefined, target: string, title: string): void {
+  const say = (key: string) =>
+    toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { target: baseTitle(target), title }) });
+  if (typeof outcome === "object") return void toast?.show({ message: outcome.refused });
+  if (outcome === "refused") return void say("identifyRefused");
+  // KEPT BY THE OUTBOX: the queue's own act has said so ([850]), and nothing is identified yet.
+  if (outcome === "held") return;
+  say(outcome === "continued" ? "continuedNotIdentified" : "identified");
+}
+
+/**
  * The staged medium the arbitration answers: the tapped card's, if a card opened it, else the one
  * the decision waiting on its folder names — a screen « Corriger » opens has no card.
  *
@@ -100,7 +150,7 @@ export function carriedMedium(): string | undefined {
 // ON A PLEX MATCH, the pick IS the correction: it is sent now, carrying the
 // identity picked — the one held when it is the one picked.
 registerVerb("resolve", (choice, element) => {
-  const target = store.read().state.resolveTarget as string;
+  const target = answering(screenFolder(element), element);
   bridge.back();
   // THE MATCH OF THE STAGED MEDIUM THE SCREEN WAS OPENED ON (rows 736, 643), never the first of the title.
   const medium = carriedMedium();
@@ -115,9 +165,12 @@ registerVerb("resolve", (choice, element) => {
   const provider = element?.dataset.provider;
   const identity: Identity | undefined =
     provider && Number.isInteger(providerId) ? { provider, providerId, via: "pick" } : undefined;
-  const undo = queueActions?.pick(target, choice, resolveMedium(), ...(identity ? [identity] : []));
+  // « IDENTIFIÉ » IS SAID ONCE THE SERVER ANSWERED: the choice waits out its undo first, and it was announced as done
+  // for those seconds, a refusal after them bringing the card back without a word.
+  const undo = queueActions?.pick(target, choice, resolveMedium(), identity,
+    (outcome) => sayResolved(outcome, target, choice || target));
   store.touch();
-  const message = i18next.t("verbs.acquisition.resolved", { choice: choice || target });
+  const message = i18next.t("verbs.acquisition.chosen", { choice: choice || target });
   toast?.show(typeof undo === "function"
     ? { message, undo: () => {
         undo();
@@ -126,11 +179,23 @@ registerVerb("resolve", (choice, element) => {
     : { message });
 });
 
+/**
+ * Whether a folder no list waits on was left as it is before.
+ *
+ * @param target The folder.
+ * @param medium Its staged medium, where it is known.
+ * @returns True when its card is set aside.
+ */
+function leftAlready(target: string, medium: string | null | undefined): boolean {
+  return Object.values(queueNow()).flat()
+    .some((card) => (typeof medium === "string" ? card.mediaId === medium : card.title === target) && isSetAside(card));
+}
+
 // Agreeing with the machine: the automatic result stands and the folder leaves
 // the queue, because the operator has answered.
 // On a Plex match, agreeing with the machine is confirming the match.
-registerVerb("leave", () => {
-  const target = store.read().state.resolveTarget as string;
+registerVerb("leave", (named, element) => {
+  const target = answering(named, element);
   bridge.back();
   const medium = carriedMedium();
   if (heldMatch(target, medium) !== null) {
@@ -143,8 +208,11 @@ registerVerb("leave", () => {
   // not happened. The tap is said by the standing words, since the screen and its button leave with it.
   return whileTaken(`leave-staged:${folder ?? target}`, i18next.t("verbs.acquisition.leaving", { title: target }), null,
     async () => {
-      const answered = queueActions?.leave(target, folder);
+      const answered = queueActions?.leave(target, folder) ?? null;
       store.touch();
+      // NO CARD WAITS UNDER IT: said, and why — it was left already, or nothing asks about it any more.
+      if (answered === null) return void toast?.show({ message: i18next.t(
+        `verbs.acquisition.${leftAlready(target, folder) ? "leftAlready" : "leftNothing"}`, { title: target }) });
       if (await answered !== "left") return;
       toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
     });

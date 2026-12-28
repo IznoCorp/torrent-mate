@@ -775,7 +775,7 @@ async def main():
         # Arrivées page's own crossref hold died with the page.
         await page.evaluate("()=>window.__reset()")
 
-        # THE LEVERS ADMIT A PAUSE ONLY WHILE SOMETHING RUNS: a maintenance
+        # SOMETHING RUNS, so that « Reprendre » gives a run back: a maintenance
         # command, asked of the layer, holds the pipeline running.
         await page.evaluate("""()=>fetch('/api/v1/maintenance/actions/library-status/run',
             {method: 'POST', headers: {'Content-Type': 'application/json'},

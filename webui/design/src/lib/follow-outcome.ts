@@ -20,6 +20,8 @@ const TITLE_CAUSE = "title";
 
 /** The cause a replacement's search names for a release the ranking does not score above the copy in place (row 1012). */
 const NOT_BETTER_CAUSE = "not_better";
+/** A release found that is the very copy a replacement would replace. */
+const HELD_COPY_CAUSE = "held_copy";
 
 /** The cause a film's search names when no release left states a year and another film bears its title. */
 const YEAR_CAUSE = "year";
@@ -83,6 +85,25 @@ function costSentence(refusals: SearchRefusals, cause: string, count: number, t:
 }
 
 /**
+ * What a replacement's search found beside the very copy it would replace.
+ *
+ * THE COPY IN PLACE IS NOBODY'S REFUSAL: whatever else was found is what a person can act on (a dead swarm, a release
+ * above the ceiling), so its cause and its way out are read as if the copy had not been found.
+ *
+ * @param refusals What the search stored.
+ * @returns The same, the copy in place set aside.
+ */
+function besideHeldCopy(refusals: SearchRefusals): SearchRefusals {
+  const inPlace = countOf(refusals, HELD_COPY_CAUSE);
+  if (inPlace === 0) return refusals;
+  return {
+    ...refusals,
+    rawCount: refusals.rawCount - inPlace,
+    causes: refusals.causes.filter((one) => one.cause !== HELD_COPY_CAUSE),
+  };
+}
+
+/**
  * How many releases a demand of the quality profile refused.
  *
  * @param refusals What the search stored.
@@ -128,11 +149,12 @@ const COST_SETTINGS: Readonly<Record<string, string>> = {
  *
  * Where the two limits share them, the one that refused the most: it is the first to look at.
  *
- * @param refusals What the search stored, if it stored anything.
+ * @param found What the search stored, if it stored anything.
  * @returns The cause as the server names it; null when a demand of the profile, or another filter, refused one too.
  */
-function costCause(refusals: SearchRefusals | null | undefined): string | null {
-  if (refusals == null || refusals.rawCount === 0) return null;
+function costCause(found: SearchRefusals | null | undefined): string | null {
+  const refusals = found == null ? null : besideHeldCopy(found);
+  if (refusals === null || refusals.rawCount === 0) return null;
   const tooLarge = countOf(refusals, OVER_SIZE_CAUSE);
   const counted = countOf(refusals, NOT_FREELEECH_CAUSE);
   const rest = refusals.rawCount - countOf(refusals, TITLE_CAUSE);
@@ -216,7 +238,10 @@ export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFu
   const alone = limitWord(costCause(refusals), refusals, t);
   if (alone !== null) return alone;
   const beside = limitWord(costBesideProfile(refusals), refusals, t);
-  return beside === null ? t("surfaces.ladder.allFiltered") : t("surfaces.ladder.filteredAndLimit", { limit: beside });
+  if (beside !== null) return t("surfaces.ladder.filteredAndLimit", { limit: beside });
+  // A REPLACEMENT'S SEARCH: what it left matches the profile, it is no better than what is in place.
+  const noBetter = refusals != null && countOf(refusals, NOT_BETTER_CAUSE) + countOf(refusals, HELD_COPY_CAUSE) > 0;
+  return t(noBetter ? "surfaces.ladder.nothingBetter" : "surfaces.ladder.allFiltered");
 }
 
 /** The word of a cost limit; null without one, or where the ceiling it names is not served. */
@@ -308,7 +333,8 @@ function rowCode(season: number, episode: number | undefined): string {
  * A REPLACEMENT'S SEARCH THAT FOUND NOTHING BETTER SAYS SO FIRST (row 1012): the releases it counts under
  * `not_better` passed every demand of the profile, and none is scored above the copy in place. That is why nothing
  * was taken, whatever the profile refused beside them, so it is said with its own count. So are the releases kept for
- * a person's pick because no name states the year (`year`).
+ * a person's pick because no name states the year (`year`), then the copy in place found with nothing else to take
+ * (`held_copy`), what refused the releases beside it said after it.
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -317,9 +343,11 @@ function rowCode(season: number, episode: number | undefined): string {
 export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string | null {
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
   const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
-  if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter });
+  const inPlace = countOf(refusals, HELD_COPY_CAUSE);
+  if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter + inPlace });
   const yearUnsaid = countOf(refusals, YEAR_CAUSE);
   if (yearUnsaid > 0) return t("screens.acquisition.refused.year.notStated", { count: yearUnsaid });
+  if (inPlace > 0) return heldCopyVerdict(refusals, inPlace, t);
   const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);
   if (ofAnotherFilm === refusals.rawCount) {
     return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });
@@ -334,6 +362,27 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   if (accepted === "VF") return t("screens.acquisition.refused.language.vf", { count });
   if (accepted === "VF,VOSTFR") return t("screens.acquisition.refused.language.vfVostfr", { count });
   return t("screens.acquisition.refused.language.profile", { count });
+}
+
+/**
+ * What a replacement's search says when it found the copy in place and nothing to take.
+ *
+ * Found alone, or beside releases of another film, it is all there is. Beside a dead swarm or a release above the size
+ * ceiling, THE OTHER CAUSE IS SAID TOO: the copy in place alone hid what a person can act on.
+ *
+ * @param refusals What the search stored.
+ * @param inPlace How many releases are the copy in place.
+ * @param t The translation function.
+ * @returns The sentence.
+ */
+function heldCopyVerdict(refusals: SearchRefusals, inPlace: number, t: TFunction): string {
+  const beside = besideHeldCopy(refusals);
+  const others = beside.rawCount - countOf(beside, TITLE_CAUSE);
+  if (others <= 0) return t("screens.acquisition.refused.held_copy.only", { count: inPlace });
+  const cause = refusalVerdict(beside, t);
+  return cause === null
+    ? t("screens.acquisition.refused.held_copy.besideSeveral", { count: others })
+    : t("screens.acquisition.refused.held_copy.beside", { cause });
 }
 
 /**
@@ -387,7 +436,7 @@ function soleCause(refusals: SearchRefusals): string | null {
  *   and at least one is left.
  */
 export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolean {
-  const refusals = follow.searchRefusals;
+  const refusals = follow.searchRefusals === undefined ? undefined : besideHeldCopy(follow.searchRefusals);
   if (refusals === undefined || refusals.rawCount === 0) return false;
   const cause = soleCause(refusals);
   return cause !== null && PROFILE_CAUSES.includes(cause);

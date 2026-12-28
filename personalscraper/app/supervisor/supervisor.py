@@ -1004,6 +1004,9 @@ class Supervisor:
         Args:
             request: The running request.
         """
+        if request.kind is RunKind.ACT:
+            # Its worker wrote the tunnels it stopped on it, maybe after this tick read it.
+            request = self._store.runs.get(request.uid) or request
         request.back_to_queue(WaitReason.ITEMS_HELD)
         if self._store.runs.save(request):
             log.info("supervisor.worker_items_held", uid=request.uid, kind=request.kind)

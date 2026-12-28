@@ -129,6 +129,19 @@ function settledOf(decisionId: string): HeldSettledDecision | undefined {
 }
 
 /**
+ * The decision of a folder left as it is, waiting again: its card is still staged.
+ *
+ * @param decisionId The id the decision served.
+ * @returns The decision, pending again; undefined where that id names no folder left in the staging.
+ */
+function takenUp(decisionId: string): HeldPendingDecision | undefined {
+  const left = settledOf(decisionId);
+  if (left === undefined || left.state !== DISMISSED || mediumOfFolder(left.folder) === null) return undefined;
+  reopen(decisionId);
+  return pendingOf(decisionId);
+}
+
+/**
  * The refusal of an address no pending decision answers, as the server's routes answer it: a
  * settled decision is no longer pending (409, review of torrent-mate#997, finding 2); an id no
  * decision has is an invalid request (they declare no 404).
@@ -272,6 +285,16 @@ export function settleChosen(mediaId: string, chosenTitle: string): boolean {
   return true;
 }
 
+/**
+ * Dismisses the decision a staged medium waits on: its folder is left as it is.
+ *
+ * @param mediaId The staged medium.
+ */
+export function settleLeft(mediaId: string): void {
+  const found = mockState().pendingDecisions.find((decision) => mediumOfFolder(decision.folder) === mediaId);
+  if (found !== undefined) settle(found, DISMISSED);
+}
+
 /** Why a folder sent to arbitration by hand is waiting, as the contract's token. */
 const SENT_BY_HAND = "manual";
 
@@ -368,7 +391,8 @@ export function decisionRoutes(): MockRoute[] {
       return { pending: held.pendingDecisions.map(servedPending), settled: held.settledDecisions.map(served) };
     }),
     route("resolveDecision", POST, "/decisions/{decisionId}/resolve", (request) => {
-      const found = pendingOf(request.parameters.decisionId);
+      // A FOLDER LEFT AS IT IS IS ANSWERED TOO: the server takes it up again, then resolves it.
+      const found = pendingOf(request.parameters.decisionId) ?? takenUp(request.parameters.decisionId);
       if (found === undefined) return noDecision(request.parameters.decisionId);
       const provider = text(request.body, "provider");
       // THE CONTRACT'S `providerId` IS AN INTEGER: read as text, it was always lost, and the choice with it.
