@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -816,10 +817,6 @@ SENTINEL = PASSKEY
 _TAINTED = {"id": 9, "title": FILM, "torrent": f"d8:announce40:{BASE}/announce/{SENTINEL}e", "note": SENTINEL}
 
 
-def _everything_said() -> str:
-    return json.dumps(structlog.testing.capture_logs(), default=str)
-
-
 def _calls_that_answer(http: responses.RequestsMock, answer: dict[str, Any]) -> list[Any]:
     """Every call of the keeper, each answered with ``answer``; the exceptions are returned, not raised."""
     http.get(f"{BASE}/api/categories/6/options", json=OPTIONS)
@@ -854,28 +851,31 @@ def _calls_that_answer(http: responses.RequestsMock, answer: dict[str, Any]) -> 
     ids=["list", "created", "refused-json", "refused-html", "5xx", "not-json"],
 )
 def test_a_passkey_in_an_answer_reaches_no_log_and_no_exception(
-    http: responses.RequestsMock, answer: dict[str, Any]
+    http: responses.RequestsMock, answer: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
     """The answer may hold the ``.torrent``, so a passkey: nothing says it, whatever the call and the status."""
+    caplog.set_level(logging.DEBUG)
     with structlog.testing.capture_logs() as logs:
         outcomes = _calls_that_answer(http, answer)
 
-    said = json.dumps(logs, default=str) + "".join(f"{type(one).__name__}: {one!r} {one}" for one in outcomes)
+    answered = "".join(f"{type(one).__name__}: {one!r} {one}" for one in outcomes)
+    said = json.dumps(logs, default=str) + caplog.text + answered
     assert SENTINEL not in said
     for one in outcomes:
         if isinstance(one, Exception):
             assert SENTINEL not in repr(one.__dict__) + repr(one.__cause__) + repr(one.__context__)
 
 
-def test_the_keys_reach_no_log_nor_the_repr(http: responses.RequestsMock) -> None:
+def test_the_keys_reach_no_log_nor_the_repr(http: responses.RequestsMock, caplog: pytest.LogCaptureFixture) -> None:
     """Neither the key nor the passkey is written by a saving."""
     _serve_options(http, 6)
     http.post(DRAFTS_URL, json={"data": {"id": 3}})
 
+    caplog.set_level(logging.DEBUG)
     with structlog.testing.capture_logs() as logs:
         publisher = _publisher()
         publisher.save_draft(_publication())
 
-    said = json.dumps(logs, default=str) + repr(publisher)
+    said = json.dumps(logs, default=str) + caplog.text + repr(publisher)
     assert UPLOAD_KEY not in said
     assert PASSKEY not in said

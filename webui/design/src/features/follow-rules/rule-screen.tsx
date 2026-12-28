@@ -2,7 +2,7 @@
 //
 // NOTHING LEAVES WITHOUT ITS FIGURES: « Tout demander » says how many titles and about what they weigh, and asks before
 // it does. What a rule may ask for BY ITSELF is a switch of its own, off until its person turns it on (§ 18).
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -23,7 +23,7 @@ import {
 import { MatchCard } from "./match-card";
 import { ruleMatchesQuery, type Kinds, type RuleMatch, type RuleMatches } from "./queries";
 import { isSaving, requestingOf, useRequesting } from "./requesting";
-import { changeRule } from "./rule-acts";
+import { changeRule, foundDeleted, settleDeletion, wasSaidDeleted } from "./rule-acts";
 import { estimateLine, filmsOnly, FIRST_WEEKLY_BOUND, kindsLabel, partRead, ruleLine, WEEKLY_BOUNDS, yearTyped } from "./rule-words";
 import { ruleGroup, ruleSummary, ruleSwitchRow } from "./variants";
 
@@ -39,6 +39,10 @@ export function RuleScreen(): ReactElement {
   const { icons } = useEngineDrawing();
   const ruleId = Number(useParams({ from: "/acquisition/rules/$ruleId" }).ruleId);
   const { data, isError, error, refetch } = useQuery(ruleMatchesQuery(ruleId));
+  // A DELETION WHOSE ANSWER WAS LOST, FOUND DONE BY THIS READ: the screen closes, and says no failure while it does.
+  const [saidBefore] = useState(() => wasSaidDeleted(ruleId));
+  const closing = isError && !saidBefore && foundDeleted(ruleId, error);
+  useEffect(() => { if (closing) settleDeletion(ruleId, error); }, [closing, ruleId, error]);
   return (
     <section className={screen({ open: true })} data-part="screen" data-open="" data-key={`rule:${ruleId}`}
       aria-label={data?.rule.label ?? t("screens.rules.one")}>
@@ -51,7 +55,7 @@ export function RuleScreen(): ReactElement {
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="surface/body">
           {data !== undefined ? <Rule read={data} />
-            : isError ? <SurfaceError subject={t("screens.rules.subjectOne")} failure={error} onRetry={() => void refetch()} />
+            : isError && !closing ? <SurfaceError subject={t("screens.rules.subjectOne")} failure={error} onRetry={() => void refetch()} />
               : <Reading count={3} />}
         </div>
       </div>

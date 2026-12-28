@@ -4884,6 +4884,10 @@
       "proposedAgain": "{{title}} is proposed again.",
       "changed": "Rule {{label}} changed.",
       "changeUnknown": "The server did not confirm: it is not known whether the rule {{label}} changed. It is being read again: check its settings.",
+      "refuseUnknown": "The server did not confirm: it is not known whether {{title}} was refused. The rule is being read again.",
+      "proposeUnknown": "The server did not confirm: it is not known whether {{title}} is proposed again. The rule is being read again.",
+      "createUnknown": "The server did not confirm: it is not known whether the rule was created. Your rules are being read again; if you already have it, the form says so.",
+      "deleteUnknown": "The server did not confirm: it is not known whether the rule {{label}} was deleted. Your rules are being read again.",
       "paused": "Rule {{label}} paused.",
       "resumed": "Rule {{label}} resumed.",
       "created": "Rule {{label}} created.",
@@ -5370,7 +5374,15 @@
       },
       "breached": {
         "title": "Obligation breached",
-        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met.",
+        "body": "{{title}} on {{tracker}}: the seeding stopped while it was still owed.",
+        "removed_here": {
+          "title": "Obligation breached",
+          "body": "{{title}} on {{tracker}}: removed from qBittorrent through TorrentMate while its seeding was still owed."
+        },
+        "gone_from_client": {
+          "title": "Obligation breached",
+          "body": "{{title}} on {{tracker}}: left qBittorrent outside TorrentMate while its seeding was still owed."
+        },
         "files_gone": {
           "title": "Obligation breached",
           "body": "{{title}} on {{tracker}}: its files are no longer on the disk, the seeding owed has stopped."
@@ -5519,7 +5531,7 @@
         },
         "breached": {
           "label": "Obligation breached",
-          "description": "A torrent's deadline passed without its obligation being met, or its files left the disk while its seeding was owed."
+          "description": "A torrent left qBittorrent, or its files left the disk, while its seeding was still owed."
         }
       },
       "tracker": {

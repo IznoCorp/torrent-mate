@@ -218,6 +218,7 @@ def _release_unsafe(
                         info_hash=info_hash,
                         source_tracker=obligation.source_tracker,
                         dispatched_path=obligation.dispatched_path,
+                        cause=_REMOVED_HERE,
                     )
                 )
             # After the write: the push says « released » only of an obligation that is.

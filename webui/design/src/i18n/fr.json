@@ -4884,6 +4884,10 @@
       "proposedAgain": "{{title}} est proposé à nouveau.",
       "changed": "Règle {{label}} modifiée.",
       "changeUnknown": "Le serveur n'a pas confirmé : on ne sait pas si la règle {{label}} a changé. Elle est relue : vérifiez ses réglages.",
+      "refuseUnknown": "Le serveur n'a pas confirmé : on ne sait pas si {{title}} a été refusé. La règle est relue.",
+      "proposeUnknown": "Le serveur n'a pas confirmé : on ne sait pas si {{title}} est proposé à nouveau. La règle est relue.",
+      "createUnknown": "Le serveur n'a pas confirmé : on ne sait pas si la règle a été créée. Vos règles sont relues ; si vous l'avez déjà, le formulaire le dit.",
+      "deleteUnknown": "Le serveur n'a pas confirmé : on ne sait pas si la règle {{label}} a été supprimée. Vos règles sont relues.",
       "paused": "Règle {{label}} en pause.",
       "resumed": "Règle {{label}} reprise.",
       "created": "Règle {{label}} créée.",
@@ -5370,7 +5374,15 @@
       },
       "breached": {
         "title": "Obligation rompue",
-        "body": "{{title}} sur {{tracker}} : l'échéance est passée sans que l'obligation soit tenue.",
+        "body": "{{title}} sur {{tracker}} : le partage s'est arrêté alors qu'il était encore dû.",
+        "removed_here": {
+          "title": "Obligation rompue",
+          "body": "{{title}} sur {{tracker}} : retiré de qBittorrent depuis TorrentMate alors que son partage était encore dû."
+        },
+        "gone_from_client": {
+          "title": "Obligation rompue",
+          "body": "{{title}} sur {{tracker}} : a quitté qBittorrent hors de TorrentMate alors que son partage était encore dû."
+        },
         "files_gone": {
           "title": "Obligation rompue",
           "body": "{{title}} sur {{tracker}} : ses fichiers ne sont plus sur le disque, le partage dû est interrompu."
@@ -5519,7 +5531,7 @@
         },
         "breached": {
           "label": "Obligation rompue",
-          "description": "L'échéance d'un torrent est passée sans que son obligation soit tenue, ou ses fichiers ont quitté le disque alors que son partage était dû."
+          "description": "Un torrent a quitté qBittorrent, ou ses fichiers ont quitté le disque, alors que son partage était encore dû."
         }
       },
       "tracker": {

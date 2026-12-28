@@ -1413,7 +1413,9 @@ def test_a_removal_over_an_owed_obligation_stamps_it_broken_and_says_so(
     _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
 
     assert _released(store, owed) == (_NOW, "removedHere", _NOW)
-    assert [(event.info_hash, event.source_tracker) for event in breached] == [(_HASH_A, "c411")]
+    assert [(event.info_hash, event.source_tracker, event.cause) for event in breached] == [
+        (_HASH_A, "c411", "removedHere")
+    ]
 
 
 def test_a_removal_over_an_obligation_whose_rules_are_not_written_stamps_nothing(

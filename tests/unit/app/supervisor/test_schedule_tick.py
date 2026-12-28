@@ -5,8 +5,8 @@ A ``tmp_path`` ``app.db``, a fake launcher and a scheduler that records when it 
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterator
+from datetime import datetime
 from itertools import count
 from pathlib import Path
 
@@ -154,12 +154,14 @@ def test_the_supervisor_built_over_the_services_schedules_the_configured_jobs(
     )
     try:
         supervisor = Supervisor.from_services(services, test_config, FakeWorkerLauncher(), watcher=None)
+        # Noon: no schedule falls in the two minutes the test lives, whatever the time the suite runs at.
+        started = datetime(2026, 12, 1, 12, 0).timestamp()
+        monkeypatch.setattr(supervisor, "_clock", lambda: started)
         supervisor.tick_admission()
         supervisor.tick_schedules()
         remembered = {state.job for state in services.app_store.schedules.all()}
         assert list(services.app_store.runs.queued()) == []
         # A MINUTE LATER the library's synopses, never filled, are asked for through the job's own queue.
-        started = time.time()
         monkeypatch.setattr(supervisor, "_clock", lambda: started + 120.0)
         supervisor.tick_schedules()
         asked = [request.asked_job for request in services.app_store.runs.queued()]

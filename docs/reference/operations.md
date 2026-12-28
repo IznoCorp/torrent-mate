@@ -139,9 +139,10 @@ The table is `app/schedulers/jobs.py`'s; the file wins if they differ. The seed 
 it exists only in the sandboxes and the command is refused in prod. `pipeline.tunnels.enabled` (in `pipeline.json5`) turns
 on the tunnels, the per-release path from completion to Plex match, beside the batch run.
 
-The `health-check` job closes the journal rows of runs whose process is gone (`pipeline_run` rows left `running` by a
-SIGKILL become `killed`, `personalscraper/run_reaper.py`), revokes the push subscriptions whose device did not refresh
-its token for 270 days (Firebase expires it then) and pushes when it finds an anomaly.
+The supervisor closes the journal rows of runs whose process is gone, once a minute (`pipeline_run` rows left `running`
+by a SIGKILL become `killed`). The `health-check` job revokes the push subscriptions whose device did not refresh its
+token for 270 days (Firebase expires it then) and pushes when it finds an anomaly. `personalscraper health-check` typed by
+hand closes those rows too, for a machine whose supervisor is stopped (`personalscraper/run_reaper.py`).
 
 ## Getting code to an environment
 
