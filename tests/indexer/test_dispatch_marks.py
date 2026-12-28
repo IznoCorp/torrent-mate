@@ -96,7 +96,11 @@ def _live(conn: sqlite3.Connection) -> set[str]:
 
 @pytest.mark.parametrize("mode", [ScanMode.full, ScanMode.incremental, ScanMode.quick])
 def test_a_scan_beside_a_copy_indexes_the_media_alone(disk: Path, mode: ScanMode) -> None:
-    """Every walk passes the stages, the parked film, the copy's record and the merge's backup."""
+    """Every walk passes the stages, the parked film, the copy's record and the merge's backup.
+
+    Design: docs/reference/indexer.md#the-dispatchs-own-folders
+    Contract: no walk, whatever its mode, writes a row under a name the dispatch owns.
+    """
     conn, row = _index(disk)
 
     _scan(conn, row, mode, 1)
@@ -106,7 +110,11 @@ def test_a_scan_beside_a_copy_indexes_the_media_alone(disk: Path, mode: ScanMode
 
 @pytest.mark.parametrize("mode", [ScanMode.full, ScanMode.incremental, ScanMode.quick])
 def test_the_rows_an_earlier_scan_wrote_for_a_copy_go_at_the_next(disk: Path, mode: ScanMode) -> None:
-    """Rows an older scan wrote for a copy leave at the first pass, and the media keep theirs."""
+    """Rows an older scan wrote for a copy leave at the first pass, and the media keep theirs.
+
+    Design: docs/reference/indexer.md#the-dispatchs-own-folders
+    Contract: the next scan retires those rows at once and those alone; no file is touched.
+    """
     conn, row = _index(disk)
     with (
         patch("personalscraper.indexer.scanner._exclusions.is_dispatch_mark", return_value=False),
