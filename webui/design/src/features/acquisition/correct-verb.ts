@@ -9,8 +9,8 @@
 // call comes BEFORE the screen, never a screen opened on nothing.
 //
 // THE ENQUEUE IS ADDRESSED BY THE DECISION'S STAGED MEDIUM (`mediaId`), never its folder's name,
-// which names nothing the server knows. A decision naming none has nothing in the staging area to
-// send back: the block offers no « Corriger », and the verb refuses.
+// which names nothing the server knows. A decision naming none is a filed medium's: it is
+// re-opened by its id whoever settled it, on its library folder.
 //
 // A refused call opens nothing, and says why in the interface's OWN sentence
 // for that kind of refusal — never the server's text, which is English and
@@ -18,6 +18,7 @@
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
+import { refusalCode, refusalKey } from "../../lib/refusal";
 import { registerVerb } from "../../lib/verbs";
 import { screens, toast } from "../../lib/shell-doors";
 import { stagedMediaAddress } from "../../lib/queue";
@@ -25,7 +26,9 @@ import { sayQueued } from "../../lib/queued-acts";
 import { folderTitle } from "../../lib/titles";
 import { queuedAct } from "./verb-outcome";
 import type { Decisions } from "./decision-queries";
-import type { SettledDecision } from "./types";
+
+/** The refusal of a medium its journey is copying to the library. */
+const FILING = "decision.filing";
 
 /** The kinds of refusal the interface words, by the status that says each. */
 const REFUSAL_KIND: Record<number, "gone" | "conflict"> = { 404: "gone", 409: "conflict" };
@@ -37,19 +40,10 @@ const REFUSAL_KIND: Record<number, "gone" | "conflict"> = { 404: "gone", 409: "c
  * @returns The sentence for its kind — the thing gone, a conflict, or any other refusal.
  */
 function refusalSentence(error: unknown): string {
+  // A MEDIUM BEING FILED is told so, with where its correction goes on: « it has changed » said neither.
+  if (isRequestFailure(error) && refusalCode(error) === FILING) return i18next.t(refusalKey(FILING));
   const kind = (isRequestFailure(error) ? REFUSAL_KIND[error.status] : undefined) ?? "other";
   return i18next.t(`verbs.decision.correctRefused.${kind}`);
-}
-
-/**
- * Whether a settled decision can be sent back to arbitration.
- *
- * @param decision The settled decision.
- * @returns True for the operator's own choice, re-opened by its id; for the engine's, only while the
- *   decision names its staged medium.
- */
-export function correctable(decision: Pick<SettledDecision, "settledBy" | "mediaId">): boolean {
-  return decision.settledBy !== "engine" || decision.mediaId !== null;
 }
 
 /**
@@ -63,9 +57,8 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
     .getQueryData<Decisions>(["/api/v1/decisions/"])
     ?.settled.find((settled) => settled.id === decisionId);
   if (decision === undefined) return;
-  if (!correctable(decision)) return void toast?.show({ message: i18next.t("verbs.decision.correctRefused.gone") });
-  const address = decision.settledBy === "engine"
-    ? stagedMediaAddress(decision.mediaId as string, "enqueue")
+  const address = decision.settledBy === "engine" && decision.mediaId !== null
+    ? stagedMediaAddress(decision.mediaId, "enqueue")
     : `/api/v1/decisions/${encodeURIComponent(decision.id)}/reopen`;
   try {
     const answered = await send("POST", address);
@@ -79,7 +72,10 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
     // THE PENDING DECISION IS IN THE CACHE BEFORE THE SCREEN READS IT, so the
     // screen opens on its candidates rather than on « no medium identified ».
     await client.refetchQueries({ queryKey: ["/api/v1/decisions/"] });
-    screens.resolution(decision.folder);
+    // ON THE FOLDER THE SERVER ANSWERED: a filed medium's decision moved to its library folder, and the one it
+    // was settled on names nothing any more.
+    const { folder } = answered as { folder?: unknown };
+    screens.resolution(typeof folder === "string" ? folder : decision.folder);
   } catch (error) {
     toast?.show({ message: refusalSentence(error) });
   }

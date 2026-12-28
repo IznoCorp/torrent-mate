@@ -60,6 +60,7 @@ doors.fillBridgeDoor({ back: () => undefined, rewind: () => undefined } as unkno
   typeof doors.fillBridgeDoor
 >[0]);
 const { installQueueActions, queueKey, stagingKey } = await import("../../lib/queue");
+const { installDecisionLookup } = await import("./decision-queries");
 await import("./add-verbs");
 await import("./resolution-verbs");
 
@@ -101,6 +102,29 @@ function arrange(decisions: "cached" | "unloaded" | "none"): QueryClient {
   return client;
 }
 
+// A FILED MEDIUM IN CORRECTION (« Corriger » on its library sheet): its decision and its card name NO staged
+// medium, the folder left the staging; the journey is what both serve.
+const LIBRARY_FOLDER = "/disk/films/Chernobyl (2019)";
+const JOURNEY = "journey-of-the-correction";
+const FILED_CARD = { title: "Chernobyl", mediaId: null, journeyId: JOURNEY };
+const FILED = { ...WAITING, folder: LIBRARY_FOLDER, mediaId: null, journeyId: JOURNEY };
+
+/**
+ * The queue's cache with a filed medium whose correction waits.
+ *
+ * @returns The cache.
+ */
+function arrangeFiled(): QueryClient {
+  const client = new QueryClient();
+  client.setQueryData(queueKey(""), { arrivals: [], inFlight: [], blocked: [FILED_CARD], takeable: [] });
+  client.setQueryData(stagingKey(""), { stuck: [FILED_CARD], moving: [], settled: [] });
+  server.pending = [FILED];
+  client.setQueryData(["/api/v1/decisions/"], { pending: [FILED], settled: [] });
+  installQueueActions(client);
+  installDecisionLookup(client);
+  return client;
+}
+
 beforeEach(() => {
   sent.length = 0;
   said.length = 0;
@@ -120,7 +144,7 @@ describe("an identification from the add screen", () => {
       {
         method: "POST",
         address: `/api/v1/decisions/${DECISION}/resolve`,
-        body: { provider: "tvdb", providerId: 360893, via: "search_override" },
+        body: { provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl" },
       },
     ]);
     expect(said.some((message) => message.endsWith("acquisition.identified"))).toBe(true);
@@ -212,11 +236,13 @@ describe("a candidate picked on the arbitration", () => {
   async function pickCandidate(provider: string, providerId: string): Promise<void> {
     vi.stubGlobal("window", globalThis);
     vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
     try {
       verbs.get("resolve")?.("Chernobyl", { dataset: { provider, providerId } } as unknown as HTMLElement);
       await vi.advanceTimersByTimeAsync(7_100);
     } finally {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
       vi.unstubAllGlobals();
     }
   }
@@ -230,7 +256,7 @@ describe("a candidate picked on the arbitration", () => {
       {
         method: "POST",
         address: `/api/v1/decisions/${DECISION}/resolve`,
-        body: { provider: "tmdb", providerId: 87108, via: "pick" },
+        body: { provider: "tmdb", providerId: 87108, via: "pick", title: "Chernobyl" },
       },
     ]);
   });
@@ -259,14 +285,82 @@ describe("a candidate picked on the arbitration", () => {
     arrange("cached");
     vi.stubGlobal("window", globalThis);
     vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
     try {
       verbs.get("resolve")?.("Chernobyl", { dataset: {} } as unknown as HTMLElement);
       await vi.advanceTimersByTimeAsync(7_100);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
+      vi.unstubAllGlobals();
     }
 
     expect(sent.map(({ address }) => address)).toEqual([`/api/v1/staging/media/${MEDIUM}/continue`]);
+  });
+});
+
+// D2 of the replay of 2026-12-28: every pick on a filed medium said « le serveur a refusé », and no request had left.
+describe("the correction of a filed medium, which no staged medium names", () => {
+  // OPENED FROM ITS LIBRARY SHEET, on the folder the server returned; FROM « À TRAITER », on the card's title.
+  it.each([
+    ["the library folder", LIBRARY_FOLDER, undefined],
+    ["the card's title", "Chernobyl", null],
+  ])("sends the association found by hand to its decision, opened on %s", async (_from, target, medium) => {
+    const client = arrangeFiled();
+    state.current = { resolveTarget: target, resolveMedium: medium, page: "add" };
+
+    verbs.get("add")?.("0");
+    // THE CARD LEAVES AT THE TAP, as a staged folder's does.
+    expect(client.getQueryData<{ stuck: unknown[] }>(stagingKey(""))?.stuck).toEqual([]);
+    await settled();
+
+    expect(sent).toEqual([{
+      method: "POST",
+      address: `/api/v1/decisions/${DECISION}/resolve`,
+      body: { provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl" },
+    }]);
+    expect(said.at(-1)).toBe("verbs.acquisition.identified");
+  });
+
+  it("puts the card back when the server refuses", async () => {
+    const client = arrangeFiled();
+    state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };
+    answer.refuse = true;
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent).toHaveLength(1);
+    expect(client.getQueryData<{ stuck: unknown[] }>(stagingKey(""))?.stuck).toEqual([FILED_CARD]);
+  });
+
+  it("sends the candidate picked, once its undo has passed", async () => {
+    arrangeFiled();
+    state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+    try {
+      verbs.get("resolve")?.("Chernobyl", { dataset: { provider: "tmdb", providerId: "87108" } } as unknown as HTMLElement);
+      expect(sent).toEqual([]);
+      await vi.advanceTimersByTimeAsync(8000);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+
+    expect(sent.map(({ address, body }) => [address, body])).toEqual([[
+      `/api/v1/decisions/${DECISION}/resolve`, { provider: "tmdb", providerId: 87108, via: "pick", title: "Chernobyl" },
+    ]]);
+  });
+
+  it("leaves it as it is by dismissing its decision", async () => {
+    arrangeFiled();
+    state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };
+
+    verbs.get("leave")?.(LIBRARY_FOLDER);
+    await settled();
+
+    expect(sent.map(({ address }) => address)).toEqual([`/api/v1/decisions/${DECISION}/dismiss`]);
+    expect(said.at(-1)).toBe("verbs.acquisition.left");
   });
 });

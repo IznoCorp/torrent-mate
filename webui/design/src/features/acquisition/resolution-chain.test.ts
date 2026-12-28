@@ -69,7 +69,7 @@ const { installDecisionLookup } = await import("./decision-queries");
 const TITLE = "Severance";
 const MEDIUM = "bbbbbbbbbbbbbbbb";
 // THE IDENTITY THE ADD SCREEN HANDS THE QUEUE beside the title (row 573): the result's TVDB id, reached by a search.
-const IDENTITY = { provider: "tvdb", providerId: 371980, via: "search_override" };
+const IDENTITY = { provider: "tvdb", providerId: 371980, via: "search_override", title: "Severance (2022)" };
 
 /**
  * Taps a card's « Résoudre », as its foot or its panel draws it.
@@ -124,7 +124,7 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
   /** Opens the screen as « Corriger » does, over one waiting decision of the folder. */
   function openFromDecision(mediaId: string | null): void {
     const client = new QueryClient();
-    client.setQueryData(["/api/v1/decisions/"], { pending: [{ folder: TITLE, mediaId }], settled: [] });
+    client.setQueryData(["/api/v1/decisions/"], { pending: [{ id: "7", folder: TITLE, mediaId, journeyId: "journey-7" }], settled: [] });
     installDecisionLookup(client);
     doors.screens?.resolution(TITLE);
   }
@@ -154,10 +154,28 @@ describe("the arbitration opened from a decision, no card (« Corriger »)", () 
     expect(received).toEqual([["leave", TITLE, MEDIUM]]);
   });
 
-  it("carries null where the decision names no staged medium, never its folder", () => {
+  it("answers a filed medium's decision by its own id, never by its folder", () => {
     openFromDecision(null);
     verbs.get("leave")?.("");
-    expect(received).toEqual([["leave", TITLE, null]]);
+    expect(received).toEqual([["leave", TITLE, { decisionId: "7", journeyId: "journey-7" }]]);
+  });
+
+  it("opens the card of a filed medium in correction on the library folder its decision names", () => {
+    const client = new QueryClient();
+    const library = "/disk/shows/Severance (2022)";
+    client.setQueryData(["/api/v1/decisions/"], {
+      pending: [
+        { id: "6", folder: "/disk/shows/Severance", mediaId: null, journeyId: "journey-6" },
+        { id: "7", folder: library, mediaId: null, journeyId: "journey-7" },
+      ],
+      settled: [],
+    });
+    installDecisionLookup(client);
+
+    verbs.get("resolution")?.(TITLE, { dataset: { stagedMedium: "", journeyId: "journey-7" } } as unknown as HTMLElement);
+    verbs.get("leave")?.("");
+
+    expect(received).toEqual([["leave", library, { decisionId: "7", journeyId: "journey-7" }]]);
   });
 });
 

@@ -52,6 +52,7 @@ from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RequestState, RunRequest, RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.blocks import block_for_removal
+from personalscraper.app.tunnels.decisions import DecisionRecords, DecisionRow
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.model import (
     IllegalMove,
@@ -61,7 +62,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
 )
 from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
-from personalscraper.app.tunnels.service import JourneyRunning, TunnelService, runs
+from personalscraper.app.tunnels.service import JourneyRunning, MediumFiling, TunnelService, is_filing, runs
 from personalscraper.app.tunnels.staged_contents import (
     Confirmed,
     Copies,
@@ -1161,6 +1162,7 @@ class StagedMedia:
             PlaceTaken: The reclassed item's place is taken: nothing moved.
             WriterRunning: A writer of the staging is alive, or the item is held: nothing moved.
             IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
+            MediumFiling: A tunnel is filing the medium: its decision is as it was.
             OutsideSandbox: In a sandbox, the item or its new place is outside its roots: nothing moved.
             StagingMoveFailed: The reclass move failed.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -1168,6 +1170,7 @@ class StagedMedia:
         # Before any move: an unsorted item reclassed with no decision to show for it is lost.
         db_path = self._config.app_db_path
         staged = self._find(media_id)
+        self._refuse_filing(staged.folder)
         kind, folder, title, year = self._enqueue_target(actor, staged, media_id, media_kind, db_path)
         seeded = True
         try:
@@ -1175,7 +1178,15 @@ class StagedMedia:
         except ProviderSearchError as exc:
             log.warning("app.tunnels.staging.seed_failed", media_id=media_id, error=str(exc))
             candidates, seeded = [], False
+        self._refuse_filing(folder)  # it may have begun while the providers were asked
+        settled = DecisionRecords(db_path).of_folder(folder)
         decision_id = self._upsert(db_path, folder, kind, title, year, candidates)
+        if decision_id is not None:
+            try:
+                self._refuse_filing(folder)  # or since: whether its last look saw this decision is not known
+            except MediumFiling:
+                self._take_back(db_path, decision_id, settled)
+                raise
         if decision_id is None:
             if folder != staged.folder:
                 self._move_back(folder, staged.folder, media_id)
@@ -1199,6 +1210,48 @@ class StagedMedia:
             candidates_count=len(candidates),
             candidates_seeded=seeded,
         )
+
+    def _refuse_filing(self, folder: Path) -> None:
+        """Refuse a correction of a folder a tunnel is filing.
+
+        Args:
+            folder: The folder.
+
+        Raises:
+            MediumFiling: One is.
+        """
+        for tunnel in self._store.tunnels.on_staging_path(str(folder)):
+            if is_filing(tunnel):
+                raise MediumFiling(tunnel.id)
+
+    @staticmethod
+    def _take_back(db_path: Path, decision_id: int, before: DecisionRow | None) -> None:
+        """Put the decision of a folder back as it stood before it was filed by hand.
+
+        Args:
+            db_path: ``app.db``, the decisions.
+            decision_id: The decision.
+            before: Its row then; ``None`` when there was none, which leaves the folder as it is.
+        """
+        from personalscraper.scraper.decision_writer import DecisionWriter, SettledRow  # noqa: PLC0415 — idem _upsert
+
+        writer = DecisionWriter(db_path)
+        if before is None:
+            writer.dismiss(decision_id)
+        elif before.status != "pending":
+            writer.undo_reopen(
+                decision_id,
+                SettledRow(
+                    status=before.status,
+                    staging_path=before.staging_path,
+                    candidates_json=before.candidates_json,
+                    created_at=before.created_at,
+                    resolved_at=before.resolved_at,
+                    settled_by=before.settled_by,
+                    resolution_json=before.resolution_json,
+                    trigger=before.trigger,
+                ),
+            )
 
     def _enqueue_target(
         self, actor: Actor, staged: _Staged, media_id: str, media_kind: str | None, db_path: Path
@@ -1260,14 +1313,17 @@ class StagedMedia:
         Returns:
             The decision's id; ``None`` when the write failed (the writer is fail-soft).
         """
-        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415 — the scraper's writer
+        from personalscraper.scraper.decision_writer import (  # noqa: PLC0415 — the scraper's writer
+            MANUAL_TRIGGER,
+            DecisionWriter,
+        )
 
         return DecisionWriter(db_path).upsert(
             staging_path=folder,
             media_kind=kind,
             extracted_title=title,
             extracted_year=year,
-            trigger="manual",
+            trigger=MANUAL_TRIGGER,
             candidates_json=json.dumps([one.model_dump() for one in candidates]),
             run_uid=None,
             reopen=True,

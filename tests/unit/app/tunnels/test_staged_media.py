@@ -13,7 +13,8 @@ import os
 import shutil
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -27,10 +28,11 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions.search import ProviderSearchError
-from personalscraper.app.errors import AppForbidden, RefusalCode
+from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.tunnels.blocks import removal_unfinished
+from personalscraper.app.tunnels.decisions import DecisionRecords
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -74,6 +76,7 @@ from personalscraper.ingest.ingest import STAGING_TMP_PREFIX
 from personalscraper.lock import is_tunnel_lock_held, tunnel_locks_dir_for
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
+from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.sorter.sorter import Sorter
 
 _OPEN = InstanceCeiling(forbidden=frozenset(), read_only=False)
@@ -1114,6 +1117,40 @@ class TestEnqueueGuards:
         assert folder.is_dir()
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is TunnelState.RUNNING
+
+    @pytest.mark.parametrize("entered", ["before", "during the search", "after the last look"])
+    def test_enqueue_is_refused_while_the_medium_is_being_filed(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch, entered: str
+    ) -> None:
+        """The run looks at the decision no more: refused with its own reason, the engine's identification kept."""
+        folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
+        writer = DecisionWriter(config.app_db_path)
+        assert writer.record_engine_match(folder, "movie", "Dune", 2021, "[]", "tmdb", 438631, None)
+        before = DecisionRecords(config.app_db_path).of_folder(folder)
+        tunnel = _tunnel_on(store, folder, state=TunnelState.RUNNING)
+
+        def file() -> None:
+            tunnel.advance(Rung.DISPATCH, 1500)
+            store.tunnels.save(tunnel)
+
+        def filing_first(act: Callable[..., object]) -> Callable[..., object]:
+            return lambda *args, **said: (file(), act(*args, **said))[1]
+
+        media = _media(config, store, tracker)
+        if entered == "before":
+            file()
+        elif entered == "during the search":
+            monkeypatch.setattr(media, "_search", filing_first(_Search([])))
+        else:
+            monkeypatch.setattr(DecisionWriter, "upsert", filing_first(DecisionWriter.upsert))
+
+        with pytest.raises(AppConflict) as refused:
+            media.enqueue(_OPERATOR, media_id)
+
+        assert refused.value.code == "decision.filing"
+        after = DecisionRecords(config.app_db_path).of_folder(folder)
+        assert before is not None and after is not None
+        assert replace(after, updated_at=before.updated_at) == before
 
     def test_enqueue_ends_the_blocked_tunnel_of_the_other_item(
         self, config: Config, store: AppStore, tracker: Path

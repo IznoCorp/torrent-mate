@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -26,7 +26,16 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import RequestState, TunnelAction, TunnelJob
+from personalscraper.app.supervisor.launcher import PAUSED_EXIT
+from personalscraper.app.supervisor.model import (
+    RequestState,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+)
+from personalscraper.app.supervisor.worker import tunnel_body
 from personalscraper.app.tunnels.blocks import RungBlocked
 from personalscraper.app.tunnels.decisions import (
     DecisionFolderTaken,
@@ -49,8 +58,8 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.app.tunnels.service import TunnelService
-from personalscraper.app.tunnels.steps import TunnelRunContext, run_tunnel
+from personalscraper.app.tunnels.service import MediumFiling, TunnelService
+from personalscraper.app.tunnels.steps import RungKernels, TunnelRunContext, run_tunnel
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
@@ -541,6 +550,22 @@ class TestReopen:
         assert correction.rung is Rung.SCRAPE
         assert _requests(store, "opened-1") == [TunnelJob(TunnelAction.RESUME, TunnelId("opened-1"))]
 
+    def test_a_filed_medium_the_engine_identified_alone_is_corrected_too(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, tmp_path: Path
+    ) -> None:
+        """What a correction refused during the filing is sent to, once filed: the same tunnel on the library folder."""
+        staged = staging / "001-MOVIES" / "Inception (2010)"
+        library = tmp_path / "disk_a" / "Films" / "Inception (2010)"
+        decision_id = DecisionWriter(db_path).record_engine_match(
+            staged, "movie", "Inception", 2010, _CANDIDATES, "tmdb", 27205, None
+        )
+        _filed(store, staged, library)
+
+        assert service.reopen(_SYSTEM, str(decision_id)).folder == str(library)
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+
+        assert _requests(store, "opened-1") == [TunnelJob(TunnelAction.RESUME, TunnelId("opened-1"))]
+
     def test_a_staged_medium_is_reopened_where_it_is(
         self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, search: _Search
     ) -> None:
@@ -657,6 +682,33 @@ class TestRead:
         assert engine is not None
         assert by_id[engine].settled_by == "engine"
         assert by_id[engine].choice is not None and by_id[engine].choice.via == "auto_match"
+
+    def test_a_medium_found_by_hand_is_named_by_its_own_title(
+        self, service: DecisionService, db_path: Path, staging: Path
+    ) -> None:
+        """No candidate offered it: « Retenu » named the former title, read from the folder (D4)."""
+        folder = staging / "Inception 2010"
+        folder.mkdir(parents=True)
+        decision_id = _pending(db_path, folder)
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 334, via="search_override", title=" Magnolia ")
+
+        [settled] = service.read(_SYSTEM).settled
+        assert settled.choice is not None and settled.choice.title == "Magnolia"
+
+        # It still names it once reopened (« retenu » among the fresh candidates) and settled by hand before titles.
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["title"] == "Magnolia"
+
+    def test_a_choice_with_no_title_kept_is_named_by_its_id_never_by_the_folder(
+        self, service: DecisionService, db_path: Path, staging: Path
+    ) -> None:
+        """A decision settled before the title was kept: its provider and its id are what is known of it."""
+        decision_id = _pending(db_path, staging / "Inception 2010")
+        DecisionWriter(db_path).resolve(decision_id, "tmdb", 334, via="search_override")
+
+        [settled] = service.read(_SYSTEM).settled
+
+        assert settled.choice is not None and settled.choice.title == "TMDB 334"
 
     def test_a_reopened_decision_marks_its_kept_choice(
         self, service: DecisionService, db_path: Path, staging: Path
@@ -1116,13 +1168,13 @@ class TestAReopenHoldsAStagedTunnel:
     def test_a_tunnel_running_past_its_scrape_refuses_the_reopen(
         self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
     ) -> None:
-        """Its dispatch runs: refused ``decision.started``, nothing written."""
+        """Its dispatch runs: refused ``decision.filing``, nothing written."""
         folder = staging / "001-MOVIES" / "Inception (2010)"
         decision_id = _pending(db_path, folder)
         DecisionWriter(db_path).resolve(decision_id, "tmdb", 27205)
         _past_scrape(store, folder, running=True)
 
-        with pytest.raises(DecisionStarted):
+        with pytest.raises(MediumFiling):
             service.reopen(_SYSTEM, str(decision_id))
 
         assert _row(db_path, decision_id)["status"] == "resolved"
@@ -1249,6 +1301,55 @@ def test_a_resolve_during_the_running_scrape_asks_a_rescrape(
     assert [(r.state, r.tunnel_job) for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))] == [
         (RequestState.RUNNING, TunnelJob(TunnelAction.START, TunnelId("tunnel-1"))),
         (RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, TunnelId("tunnel-1"))),
+    ]
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_a_resolve_on_a_scrape_already_done_asks_a_rescrape(
+    service: DecisionService, tunnels: TunnelService, store: AppStore, db_path: Path, staging: Path, running: bool
+) -> None:
+    """Paused just past its scrape: a resume would climb on with the identity corrected (replay of 2026-12-28, D1)."""
+    folder = staging / "001-MOVIES" / "Inception 2010"
+    decision_id = _pending(db_path, folder)
+    tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, staging_path=str(folder))
+    tunnels.start(_SYSTEM, tunnel)
+    stored = _tunnel(store, "tunnel-1")
+    stored.advance(Rung.SCRAPE, 1100)
+    stored.pass_rung(1150)
+    if not running:
+        stored.state = TunnelState.QUEUED
+    store.tunnels.save(stored)
+
+    service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+    assert _requests(store, "tunnel-1") == [TunnelJob(TunnelAction.RESCRAPE, TunnelId("tunnel-1"))]
+
+
+def test_a_resolve_during_a_running_rescrape_asks_another(
+    service: DecisionService, store: AppStore, db_path: Path, staging: Path
+) -> None:
+    """The rescrape running read its identity before the resolve: joined to it, the choice would be lost."""
+    folder = staging / "001-MOVIES" / "Inception 2010"
+    decision_id = _pending(db_path, folder)
+    rescraping = _past_scrape(store, folder, running=True)
+    rescraping.advance(Rung.VERIFY, 1300)
+    store.tunnels.save(rescraping)
+    rescrape = RunRequest.ask(
+        RunKind.TUNNEL,
+        RunTrigger.WEB,
+        TunnelJob(TunnelAction.RESCRAPE, TunnelId("tunnel-1")),
+        _SYSTEM.account_id,
+        1000.0,
+    )
+    rescrape.admit(4242, 1050.0)
+    store.runs.insert(rescrape)
+
+    answer = service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+    assert answer is not None and not answer.joined
+    assert [(r.state, r.tunnel_job.action) for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))] == [
+        (RequestState.RUNNING, TunnelAction.RESCRAPE),
+        (RequestState.QUEUED, TunnelAction.RESCRAPE),
     ]
 
 
@@ -1926,3 +2027,268 @@ def test_each_act_that_moves_a_decision_is_announced_and_a_refused_one_is_not(
         service.resolve(_SYSTEM, str(gone), "tmdb", 27205)
 
     assert [one.decision_id for one in changed] == [str(decision_id)] * 4
+
+
+#: The show the engine takes the folder for, and the one a person says it is: their TVDB id and folder.
+_TAKEN_FOR = (371572, "Silo (2023)")
+_CORRECTED = (81189, "Breaking Bad (2008)")
+
+
+class _RunningFolder:
+    """A show's folder whose tunnel runs through the worker's own body, down to a real dispatch.
+
+    Attributes:
+        during: What a person does while a rung runs, by rung; each is done once.
+        library: The shows' folder of the library.
+    """
+
+    def __init__(
+        self,
+        service: DecisionService,
+        tunnels: TunnelService,
+        store: AppStore,
+        config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Stage the folder and queue its tunnel, the providers and the verification stood in for.
+
+        Args:
+            service: The decisions' service.
+            tunnels: The tunnels' service.
+            store: The store.
+            config: The config, its disk there.
+            monkeypatch: Pytest's monkeypatch fixture.
+        """
+        self.during: dict[Rung, Callable[[], object]] = {}
+        self.library = Path(config.disks[0].path) / config.category(CID.TV_SHOWS).folder_name
+        self._service, self._store, self._config = service, store, config
+        folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo 2023"
+        (folder / "Season 01").mkdir(parents=True)
+        (folder / "Season 01" / "Silo.S01E01.mkv").write_bytes(b"\x00" * 16)
+        run = "personalscraper.scraper.run"
+        monkeypatch.setattr(f"{run}.open_scrape_context", lambda *a, **k: nullcontext(MagicMock()))
+        monkeypatch.setattr(f"{run}.scrape_item", lambda path, *_: self._scrape(path, *_TAKEN_FOR))
+        monkeypatch.setattr(
+            f"{run}.scrape_item_forced",
+            lambda path, _kind, _provider, provider_id, _ctx: self._scrape(path, provider_id, _CORRECTED[1]),
+        )
+        monkeypatch.setattr("personalscraper.verify.run.verify_one", self._verify)
+        tunnels.start(
+            _SYSTEM,
+            Tunnel(
+                id=TunnelId("tunnel-1"),
+                created_at=1000,
+                updated_at=1000,
+                info_hash="e" * 40,
+                release_name="Silo.S01E01.1080p.WEB-ONE",
+                staging_path=str(folder),
+            ),
+        )
+
+    def _act(self, rung: Rung) -> None:
+        """Do what a person does during a rung, once.
+
+        Args:
+            rung: The rung.
+        """
+        act = self.during.pop(rung, None)
+        if act is not None:
+            act()
+
+    def _scrape(self, path: Path, tvdb_id: int, name: str) -> ScrapeResult:
+        """Name the folder after a show and leave its sheet.
+
+        Args:
+            path: The folder.
+            tvdb_id: The show's id.
+            name: Its folder's name.
+
+        Returns:
+            The scrape's result.
+        """
+        self._act(Rung.SCRAPE)
+        path = path.rename(path.with_name(name))
+        (path / "tvshow.nfo").write_text(_SILO_NFO.replace("371572", str(tvdb_id)))
+        return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
+
+    def _verify(self, path: Path, *_: object, **__: object) -> VerifyResult:
+        """Pass the folder.
+
+        Args:
+            path: The folder.
+            *_: Ignored.
+            **__: Ignored.
+
+        Returns:
+            A valid result.
+        """
+        self._act(Rung.VERIFY)
+        return VerifyResult(media_path=path, media_type="tvshow", category=CID.TV_SHOWS, status="valid")
+
+    def ask(self) -> int:
+        """Send the folder back to arbitration, as « Corriger » does on the engine's own identification.
+
+        Returns:
+            Its decision.
+        """
+        folder = _tunnel(self._store, "tunnel-1").staging_path
+        assert folder is not None
+        writer = DecisionWriter(self._config.app_db_path)
+        decision_id = writer.upsert(folder, "tvshow", "Silo", 2023, "manual", _CANDIDATES, None, reopen=True)
+        assert decision_id is not None
+        return decision_id
+
+    def correct(self) -> None:
+        """Send it back and choose the other show."""
+        self._service.resolve(_SYSTEM, str(self.ask()), "tvdb", _CORRECTED[0])
+
+    def run(self) -> list[int]:
+        """Run the tunnel's queued requests through the worker's body, oldest first.
+
+        Returns:
+            Their exit codes.
+        """
+
+        @contextmanager
+        def kernels(config: Config, settings: Settings) -> Iterator[RungKernels]:
+            """Open the engine's kernels of the three rungs, its dispatch under what a person does then."""
+            engine = EngineKernels(
+                config=config,
+                settings=settings,
+                event_bus=EventBus(),
+                registry=MagicMock(),
+                torrent_client=None,
+                acquire=None,
+                filings=self._store.tunnels,
+                decisions=DecisionWriter(config.app_db_path),
+                destruction=RecordingJournal(),
+            ).by_rung()
+
+            def dispatch(tunnel: Tunnel, medium: Path | None) -> Path | None:
+                self._act(Rung.DISPATCH)
+                return engine[Rung.DISPATCH](tunnel, medium)
+
+            yield {Rung.SCRAPE: engine[Rung.SCRAPE], Rung.VERIFY: engine[Rung.VERIFY], Rung.DISPATCH: dispatch}
+
+        body = tunnel_body(kernels, lambda _config: nullcontext(EventBus()))
+        codes = []
+        for request in self._store.runs.open_for_tunnel(TunnelId("tunnel-1")):
+            codes.append(body(self._config, Settings(_env_file=None), request, self._store))  # type: ignore[call-arg]
+            if codes[-1] != PAUSED_EXIT:
+                request.abandon(3000.0)
+                self._store.runs.save(request)
+        return codes
+
+    def filed(self) -> dict[str, str]:
+        """Read the library.
+
+        Returns:
+            Each show's folder and its sheet.
+        """
+        return {one.name: (one / "tvshow.nfo").read_text() for one in self.library.iterdir()}
+
+
+#: What the library holds once the correction is what was filed.
+_FILED_CORRECTED = {_CORRECTED[1]: _SILO_NFO.replace("371572", str(_CORRECTED[0]))}
+
+
+class TestAnAcceptedCorrectionIsWhatIsFiled:
+    """A run under way filed the former identity, and the rescrape queued behind it then did nothing."""
+
+    @pytest.fixture
+    def running(
+        self,
+        service: DecisionService,
+        tunnels: TunnelService,
+        store: AppStore,
+        config: Config,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> _RunningFolder:
+        """The folder, its tunnel queued.
+
+        Args:
+            service: The decisions' service.
+            tunnels: The tunnels' service.
+            store: The store.
+            config: The config.
+            tmp_path: The test's directory.
+            monkeypatch: Pytest's monkeypatch fixture.
+
+        Returns:
+            It.
+        """
+        return _RunningFolder(service, tunnels, store, _shows_on_disk(config, tmp_path), monkeypatch)
+
+    def test_nothing_corrected_files_what_the_engine_found(self, running: _RunningFolder) -> None:
+        """The witness of the cases below."""
+        running.run()
+
+        assert running.filed() == {_TAKEN_FOR[1]: _SILO_NFO}
+
+    @pytest.mark.parametrize("rung", [Rung.SCRAPE, Rung.VERIFY])
+    def test_a_choice_made_while_it_runs_is_scraped_before_the_filing(
+        self, running: _RunningFolder, rung: Rung
+    ) -> None:
+        """During the scrape, which read no choice, and during the verification that follows it."""
+        running.during[rung] = running.correct
+
+        running.run()
+
+        assert running.filed() == _FILED_CORRECTED
+
+    def test_a_choice_made_before_a_pause_survives_the_former_request_coming_back_first(
+        self, running: _RunningFolder, config: Config
+    ) -> None:
+        """The request paused is ahead of the rescrape in the queue: it files the choice all the same."""
+        pause = config.paths.data_dir / "pipeline.pause"
+
+        def correct_and_pause() -> None:
+            running.correct()
+            pause.touch()
+
+        running.during[Rung.VERIFY] = correct_and_pause
+        assert running.run()[0] == PAUSED_EXIT
+        assert running.filed() == {}
+        pause.unlink()
+
+        running.run()
+
+        assert running.filed() == _FILED_CORRECTED
+
+    @pytest.mark.parametrize("rung", [Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH])
+    def test_a_folder_sent_back_while_it_runs_waits_for_the_choice(
+        self, running: _RunningFolder, service: DecisionService, store: AppStore, rung: Rung
+    ) -> None:
+        """No choice yet: nothing is filed, the last look taken once the filing holds its locks."""
+        asked: list[int] = []
+        running.during[rung] = lambda: asked.append(running.ask())
+
+        running.run()
+
+        waiting = _tunnel(store, "tunnel-1")
+        assert (waiting.rung, waiting.block_reason) == (Rung.SCRAPE, BlockReason.IDENTITY_PENDING)
+        assert running.filed() == {}
+        service.resolve(_SYSTEM, str(asked[0]), "tvdb", _CORRECTED[0])
+        running.run()
+        assert running.filed() == _FILED_CORRECTED
+
+    def test_a_choice_made_once_the_filing_began_is_refused(
+        self, running: _RunningFolder, service: DecisionService, db_path: Path
+    ) -> None:
+        """Neither taken nor dropped in silence: refused ``decision.filing``, the decision as it was."""
+        refused: list[str] = []
+
+        def choose() -> None:
+            asked = running.ask()
+            with pytest.raises(MediumFiling) as refusal:
+                service.resolve(_SYSTEM, str(asked), "tvdb", _CORRECTED[0])
+            refused.append(refusal.value.code)
+            assert _row(db_path, asked)["status"] == "pending"
+
+        running.during[Rung.DISPATCH] = choose
+
+        running.run()
+
+        assert refused == ["decision.filing"]
+        assert running.filed() == {}

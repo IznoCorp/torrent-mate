@@ -91,3 +91,19 @@ export function decisionStateDetail(state: string, settledBy?: string): string {
 export function viaLabel(via: string): string {
   return wordFor("via", via) ?? via;
 }
+
+/**
+ * The medium a decision chose: its title, then its provider's id.
+ *
+ * A CHOICE SETTLED BEFORE ITS TITLE WAS KEPT is served named by its id: it is said once, under the title the
+ * reader's sheet gives that very id where it does, and never under the name of what the folder was taken for.
+ *
+ * @param choice The choice.
+ * @param known The title of the medium that id names, where the surface is that medium's.
+ * @returns The words.
+ */
+export function choiceWords(choice: { title: string; provider: string; id: number | string }, known?: string): string {
+  const id = `${choice.provider.toUpperCase()} ${choice.id}`;
+  const title = choice.title === id ? known : choice.title;
+  return title ? `${title} · ${id}` : id;
+}

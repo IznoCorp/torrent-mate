@@ -19,9 +19,8 @@ import { Icon } from "../../ui/icon";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { useDecisions, type Decisions } from "./decision-queries";
-import { correctable } from "./correct-verb";
 import { decisionHeadingPlace } from "./variants";
-import { decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
+import { choiceWords, decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
 import type { SettledDecision } from "./types";
 
 declare module "../../ui/panel/contract" {
@@ -32,6 +31,15 @@ declare module "../../ui/panel/contract" {
 
 /** A medium, as the block finds its decision: its title, and its provider ids when known. */
 export type DecisionSubject = { title: string; ids?: Record<string, string | number | null | undefined> };
+
+/**
+ * The provider ids a medium is known by.
+ *
+ * @param subject The medium.
+ * @returns Its `[provider, id]` pairs, the empty ones left out.
+ */
+const namesOf = (subject: DecisionSubject) =>
+  Object.entries(subject.ids ?? {}).filter(([, id]) => id !== null && id !== undefined && id !== "");
 
 /**
  * The medium's latest settled decision, or none — nothing while one is pending.
@@ -48,7 +56,7 @@ export type DecisionSubject = { title: string; ids?: Record<string, string | num
 export function settledDecisionOf(decisions: Decisions | undefined, subject: DecisionSubject): SettledDecision | null {
   if (decisions === undefined) return null;
   if (decisions.pending.some((pending) => pending.title === subject.title)) return null;
-  const known = Object.entries(subject.ids ?? {}).filter(([, id]) => id !== null && id !== undefined && id !== "");
+  const known = namesOf(subject);
   const byId = (decision: SettledDecision) =>
     decision.choice !== undefined &&
     known.some(([provider, id]) => provider === decision.choice!.provider && String(id) === String(decision.choice!.id));
@@ -75,7 +83,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
       ? ["choice", t("surfaces.decision.chosen"),
-         `${decision.choice.title} · ${decision.choice.provider.toUpperCase()} ${decision.choice.id}`]
+         choiceWords(decision.choice, namesOf(subject).length > 0 ? subject.title : undefined)]
       : ["state", t("surfaces.decision.state"), state?.[1] ?? decision.state],
     ["count", t("surfaces.decision.among"), t("surfaces.decision.candidates", { count: decision.candidates.length })],
     ["author", t("surfaces.decision.by"),
@@ -104,7 +112,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       </div>
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
-      {correctOffered && correctable(decision) ? <div className={sheetActions()}>
+      {correctOffered ? <div className={sheetActions()}>
         <button
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/correct"

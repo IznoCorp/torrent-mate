@@ -8,6 +8,9 @@
 import type { QueueCard } from "../../lib/engine-queue";
 import type { PendingDecision, SettledDecision } from "./types";
 
+/** What a card is joined to its decision by. */
+export type JoinedCard = Pick<QueueCard, "title" | "mediaId"> & { journeyId?: string | null };
+
 /**
  * The staged medium a screen opened on a folder is about.
  *
@@ -32,25 +35,48 @@ export function openedMedium(
 }
 
 /**
+ * The journey of the FILED medium a screen opened on a card's title is about: a card that names no staged medium.
+ *
+ * Only when the cards of that title, staged ones left out, all name the same one: never the first of two media.
+ *
+ * @param folder The folder the screen is opened on (a card's title).
+ * @param medium The staged medium the screen is about, or null.
+ * @param cards Every card the cache holds.
+ * @returns The journey's id, or null.
+ */
+export function openedJourney(folder: string, medium: string | null, cards: readonly JoinedCard[]): string | null {
+  if (medium !== null) return null;
+  const named = new Set(cards.filter((card) => card.title === folder && card.mediaId == null)
+    .map((card) => card.journeyId ?? null));
+  const [only] = named;
+  return named.size === 1 ? only ?? null : null;
+}
+
+/**
  * The pending decision of the folder a screen is opened on.
  *
  * By the staged medium first, which is what the server's decision and the card share; by the folder's
  * own name where the medium names none, which is how a decision and its folder agree when the folder is
- * the card's title. A folder either has a pending decision or has none: another folder's is never lent.
+ * the card's title, or the library folder a correction was opened on; by the journey last, which is all the
+ * decision of a filed medium shares with its card. A folder either has a pending decision or has none:
+ * another folder's is never lent.
  *
  * @param pending The pending decisions.
  * @param folder The folder the screen is opened on.
  * @param medium The staged medium the screen is about, or null.
+ * @param journey The journey of the filed medium it is about, or null.
  * @returns The decision, or null where none waits on the folder.
  */
 export function pendingDecisionOf(
   pending: readonly PendingDecision[],
   folder: string,
   medium: string | null,
+  journey: string | null = null,
 ): PendingDecision | null {
   return (
     (medium === null ? undefined : pending.find((entry) => entry.mediaId === medium)) ??
-    pending.find((entry) => entry.folder === folder) ??
+    pending.find((entry) => entry.folder.normalize("NFC") === folder.normalize("NFC")) ??
+    (journey === null ? undefined : pending.find((entry) => entry.mediaId === null && entry.journeyId === journey)) ??
     null
   );
 }

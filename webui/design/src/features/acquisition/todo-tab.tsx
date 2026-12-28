@@ -22,7 +22,7 @@ import { isOwn } from "../../lib/rights";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
-import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
+import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexNoSection, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { lostSeedCards, outageCards, setAsideCards, todoCards, ladderIdOf } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodoItems, todoMarks } from "./todo-order";
@@ -131,7 +131,8 @@ export function TodoTab(): ReactElement {
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
     if (cause === "plex" && plexFoundNothing(card.plexMatch))
       return offeredFeet([
-        ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
+        // NO SECTION OF PLEX, NO ITEM TO CORRECT: the act could only be refused.
+        ...(plexNoSection(card.plexMatch) ? [] : ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } })),
         ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-plex-abandon": card.title, ...onJourney(card) } }),
       ], card, rights);
@@ -179,7 +180,7 @@ export function TodoTab(): ReactElement {
       return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
         card, rights);
     if (cause === "resolve")
-      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card) } },
+      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) } },
         card, rights);
     // AN EXTERNAL BLOCK'S FOOT HOLDS ITS DOOR ALONE (DECIDED 6), where its
     // cause is settled; « Abandonner » stays in its panel.
@@ -246,7 +247,7 @@ export function TodoTab(): ReactElement {
                         [
                           {
                             label: t("screens.acquisition.blockedFoot"),
-                            attributes: { "data-resolution": card.title, ...onFolder(card) },
+                            attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) },
                           },
                           {
                             label: t("screens.acquisition.deleteFoot"),

@@ -355,8 +355,12 @@ def test_a_known_kind_logs_nothing(logged_events: LoggedEvents) -> None:
             {"title": "Dark (2017)", "ids": {"tvdb": 334824}, "titleSuspect": True},
         ),
         (PlexMatch("Dark", None, recognised=False), {"title": "Dark", "ids": None, "recognised": False}),
+        (
+            PlexMatch("Dark", None, found=False, no_section=True),
+            {"title": "Dark", "ids": None, "found": False, "noSection": True},
+        ),
     ],
-    ids=["found", "not_found", "title_suspect", "unrecognised"],
+    ids=["found", "not_found", "title_suspect", "unrecognised", "no_section"],
 )
 def test_a_plex_match_says_when_plex_found_nothing(match: PlexMatch, served: dict[str, object]) -> None:
     """``found`` is served only when false: a match is a match unless it says otherwise."""

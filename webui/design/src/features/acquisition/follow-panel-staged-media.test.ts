@@ -166,7 +166,7 @@ describe("the follow panel of a card to resolve", () => {
     held.stuck = [failed(5, FIRST)];
     const facts = factsOf(TITLE, []);
     expect(facts.resolveMedium).toBe(FIRST);
-    expect(targetOf(facts, "resolution")).toEqual({ resolution: TITLE, "staged-medium": FIRST });
+    expect(targetOf(facts, "resolution")).toEqual({ resolution: TITLE, "staged-medium": FIRST, "journey-id": facts.resolveJourney });
   });
 
   it("names no staged medium when a same-title card with none stands before it", () => {

@@ -50,6 +50,9 @@ log = get_logger("decision_writer")
 #: The ``trigger`` of a row the engine settled alone: no review was triggered, the match was clean.
 _ENGINE_TRIGGER = "clean_match"
 
+#: The trigger of a decision a person filed by hand: only a person answers it.
+MANUAL_TRIGGER = "manual"
+
 #: The ``resolution_json.via`` of the engine's own identification, beside ``pick`` / ``search_override``.
 _ENGINE_VIA = "auto_match"
 
@@ -98,6 +101,8 @@ class SettledRow:
         created_at: When it was filed.
         resolved_at: When it was resolved, if it was.
         settled_by: Who settled it, if recorded.
+        resolution_json: Its choice, when the re-open cleared it; ``None`` keeps the row's.
+        trigger: Why it was filed, when the re-open changed it; ``None`` keeps the row's.
     """
 
     status: str
@@ -106,6 +111,8 @@ class SettledRow:
     created_at: float
     resolved_at: float | None
     settled_by: str | None
+    resolution_json: str | None = None
+    trigger: str | None = None
 
 
 class DecisionWriter:
@@ -325,6 +332,7 @@ class DecisionWriter:
         provider: str,
         provider_id: int,
         via: str = "pick",
+        title: str | None = None,
     ) -> bool:
         """Mark a *pending* decision as resolved with the chosen provider identity.
 
@@ -341,6 +349,7 @@ class DecisionWriter:
             provider_id: Numeric identifier assigned by the provider.
             via: Resolution method (``'pick'`` for a candidate selection,
                 ``'search_override'`` for a manual search override).
+            title: The chosen medium's title, kept with the choice when known.
 
         Returns:
             ``True`` when exactly one pending row was updated; ``False`` when the
@@ -352,7 +361,8 @@ class DecisionWriter:
                 resolve that never wrote must not report success.
         """
         now = time.time()
-        resolution = json.dumps({"provider": provider, "provider_id": provider_id, "via": via})
+        choice: dict[str, object] = {"provider": provider, "provider_id": provider_id, "via": via}
+        resolution = json.dumps(choice if title is None else choice | {"title": title})
         conn: sqlite3.Connection | None = None
         try:
             conn = connect_for_write(self._db_path)
@@ -397,7 +407,8 @@ class DecisionWriter:
 
         The tunnel path's clean auto-match (K4b, DESIGN § 2.10, ruling O-3 A) keeps its
         candidates and the identity it chose, so the decisions read says who settled it. The
-        batch path never calls it. A pending or superseded row of the same folder is settled by
+        batch path never calls it. A pending (but for one a person sent back by hand,
+        :data:`MANUAL_TRIGGER`: it waits for their answer) or superseded row of the same folder is settled by
         it, and a row it settled before is settled again (the engine matched the folder anew); a
         row the operator resolved or dismissed is **never** touched (the ``WHERE`` clause ignores
         the conflict). Fail-soft, as the other pipeline-path methods: a DB failure logs a warning
@@ -440,7 +451,8 @@ class DecisionWriter:
                 "updated_at = excluded.updated_at, "
                 "resolved_at = excluded.resolved_at, "
                 "settled_by = 'engine' "
-                "WHERE scrape_decision.status IN ('pending', 'superseded') "
+                "WHERE scrape_decision.status = 'superseded' "
+                "OR (scrape_decision.status = 'pending' AND scrape_decision.\"trigger\" != ?) "
                 "OR (scrape_decision.status = 'resolved' AND scrape_decision.settled_by = 'engine')",
                 (
                     normalized,
@@ -454,6 +466,7 @@ class DecisionWriter:
                     now,
                     now,
                     now,
+                    MANUAL_TRIGGER,
                 ),
             )
             written = conn.execute("SELECT changes()").fetchone()[0] == 1
@@ -584,7 +597,8 @@ class DecisionWriter:
             "undo_reopen",
             decision_id,
             "UPDATE scrape_decision SET status = ?, candidates_json = ?, staging_path = ?, created_at = ?, "
-            "updated_at = ?, resolved_at = ?, settled_by = ? WHERE id = ? AND status = 'pending'",
+            "updated_at = ?, resolved_at = ?, settled_by = ?, resolution_json = COALESCE(?, resolution_json), "
+            '"trigger" = COALESCE(?, "trigger") WHERE id = ? AND status = \'pending\'',
             (
                 settled.status,
                 settled.candidates_json,
@@ -593,6 +607,8 @@ class DecisionWriter:
                 time.time(),
                 settled.resolved_at,
                 settled.settled_by,
+                settled.resolution_json,
+                settled.trigger,
                 decision_id,
             ),
         )

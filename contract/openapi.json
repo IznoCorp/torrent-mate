@@ -5250,6 +5250,10 @@
                   },
                   "via": {
                     "$ref": "#/components/schemas/DecisionRoute"
+                  },
+                  "title": {
+                    "type": ["string", "null"],
+                    "description": "the title of the medium chosen, as the search or the candidate showed it: what the settled decision names it by (`choice.title`) where it offered no candidate of that id. It is kept, never matched on"
                   }
                 },
                 "required": [
@@ -15194,6 +15198,10 @@
             "type": "boolean",
             "description": "false when Plex LISTS the item and matched it to nothing (its only id is its own `local://` one): `title` is the title HELD, there is nothing to confirm, and a correction matches the item to it. Absent otherwise"
           },
+          "noSection": {
+            "type": "boolean",
+            "description": "true beside `found` false when NO SECTION OF PLEX covers the filed folder: no scan will ever show it, and a correction has nothing to match. The way on is a section over that folder, then the check run again. Absent otherwise"
+          },
           "ids": {
             "oneOf": [
               {
@@ -18468,6 +18476,7 @@
           "decision.not_pending",
           "decision.not_settled",
           "decision.started",
+          "decision.filing",
           "decision.folder_taken",
           "decision.medium_gone",
           "tracker.not_found",
