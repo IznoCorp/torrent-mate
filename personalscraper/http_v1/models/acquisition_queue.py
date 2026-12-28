@@ -119,7 +119,8 @@ class JourneyAsked(ContractModel):
     """The 202 of ``requeueJourney`` and ``rescrapeJourney``: the ask is accepted, running or in file.
 
     Attributes:
-        queued: The request answering waits in the supervisor's queue rather than running now.
+        queued: Something keeps the request answering from starting now: every ask goes through the queue, which
+            alone is no wait.
         run_uid: That request's uid, never ``None``.
     """
 
@@ -127,16 +128,17 @@ class JourneyAsked(ContractModel):
     run_uid: str | None
 
     @classmethod
-    def from_asked(cls, asked: RunAsked) -> JourneyAsked:
+    def from_asked(cls, asked: RunAsked, *, waits: bool) -> JourneyAsked:
         """Map the supervisor's answer.
 
         Args:
             asked: The answer: a new request, or the one joined.
+            waits: Whether something keeps it from starting (``RunService.tunnel_held_back``).
 
         Returns:
             The body.
         """
-        return cls(queued=asked.state == "queued", run_uid=asked.uid)
+        return cls(queued=waits, run_uid=asked.uid)
 
 
 class PlexMatchAsk(ContractModel):

@@ -167,7 +167,7 @@ def requeue_journey(
         asked = app_services.tunnels.tunnels.requeue(
             signed_in, TunnelId(journey_id), app_services.tunnels.decisions.take_up
         )
-    return JourneyAsked.from_asked(asked)
+    return JourneyAsked.from_asked(asked, waits=app_services.runs.tunnel_held_back(asked.uid))
 
 
 @router.post(
@@ -200,7 +200,7 @@ def rescrape_journey(
     """
     with journey_answers():
         asked = app_services.tunnels.tunnels.rescrape(signed_in, TunnelId(journey_id))
-    return JourneyAsked.from_asked(asked)
+    return JourneyAsked.from_asked(asked, waits=app_services.runs.tunnel_held_back(asked.uid))
 
 
 @router.post(

@@ -7,7 +7,9 @@ engine leaves it; no worker runs, so a request asked stays queued.
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import time
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -21,9 +23,11 @@ from personalscraper.acquire.domain import FollowedSeries, SeedObligation, Wante
 from personalscraper.acquire.lost_files import BACK_MARK, BROKEN_MARK, DOUBTED_MARK
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right, SignedIn
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
@@ -32,6 +36,7 @@ from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.lock import acquire_tunnel_lock, record_tunnel_wait, tunnel_locks_dir_for
 
 _READER: Final = frozenset({Right.ACQUISITION_SEE_OTHERS})
 _PILOT: Final = frozenset({Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS})
@@ -72,6 +77,33 @@ def _services(client: TestClient) -> AppServices:
         Its application's services.
     """
     return client.app.state.services  # type: ignore[attr-defined,no-any-return]
+
+
+def _supervised(client: TestClient) -> None:
+    """Hold the supervisor's lease, live.
+
+    Args:
+        client: The client.
+    """
+    _services(client).app_store.lease.claim(4242, "host-a", 10**10, 60.0, lambda _pid: True)
+
+
+def _asked(client: TestClient, kind: RunKind, options: RunOptions | TunnelJob, *, running: bool) -> None:
+    """Store a request asked before the relaunch.
+
+    Args:
+        client: The client.
+        kind: Its kind.
+        options: Its options.
+        running: Whether it is admitted, by this live process.
+    """
+    now = time.time() - 5
+    request = RunRequest.ask(kind, RunTrigger.SYSTEM, options, AccountId("account-admin"), now)
+    runs = _services(client).app_store.runs
+    runs.insert(request)
+    if running:
+        request.admit(os.getpid(), now)
+        runs.save(request)
 
 
 def _stored(client: TestClient, tunnel_id: str = "tunnel-1", **fields: Any) -> Tunnel:
@@ -323,7 +355,6 @@ class TestRequeueJourney:
         second = client.post("/acquisition/journeys/tunnel-1/requeue")
 
         assert first.status_code == 202
-        assert first.json()["queued"] is True
         assert isinstance(first.json()["runUid"], str)
         assert second.status_code == 202
         assert second.json() == first.json()
@@ -376,6 +407,60 @@ class TestRelaunchRefusals:
         assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
 
 
+@pytest.mark.parametrize("verb", ["requeue", "rescrape"])
+class TestRelaunchWaits:
+    """``queued`` says something keeps the relaunch from starting, not that every ask goes through the queue."""
+
+    def test_alone_under_a_supervisor_it_does_not_wait(self, v1_client: Callable[..., TestClient], verb: str) -> None:
+        """Nothing else runs: said « en file, pipeline en cours », the page named a run there was not."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+        _supervised(client)
+
+        assert client.post(f"/acquisition/journeys/tunnel-1/{verb}").json()["queued"] is False
+
+    @pytest.mark.parametrize(
+        "held_by", ["no-supervisor", "pause", "pipeline-run", "pipeline-asked", "tunnels", "folder"]
+    )
+    def test_what_the_admission_waits_for_is_waited_for(
+        self, v1_client: Callable[..., TestClient], test_config: Config, verb: str, held_by: str
+    ) -> None:
+        """Each thing that keeps the tunnel lane from starting it makes the answer « queued »."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+        if held_by != "no-supervisor":
+            _supervised(client)
+        data_dir = test_config.paths.data_dir
+        if held_by == "pause":
+            (data_dir / "pipeline.pause").touch()
+        elif held_by == "pipeline-run":
+            _asked(client, RunKind.PIPELINE, RunOptions(), running=True)
+        elif held_by == "pipeline-asked":
+            _asked(client, RunKind.PIPELINE, RunOptions(), running=False)
+        elif held_by == "tunnels":
+            for number in range(test_config.pipeline.tunnels.max_parallel):
+                _asked(client, RunKind.TUNNEL, TunnelJob(TunnelAction.START, f"other-{number}"), running=number == 0)
+        elif held_by == "folder":
+            folder = test_config.paths.staging_dir / "Held"
+            locks = tunnel_locks_dir_for(data_dir)
+            assert acquire_tunnel_lock(folder, lambda: False, locks)
+            record_tunnel_wait("tunnel-1", folder, locks)
+
+        assert client.post(f"/acquisition/journeys/tunnel-1/{verb}").json()["queued"] is True
+
+    def test_a_tunnel_beside_it_leaves_it_room(
+        self, v1_client: Callable[..., TestClient], test_config: Config, verb: str
+    ) -> None:
+        """Two tunnels run at once: one running keeps this one from nothing."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+        _supervised(client)
+        assert test_config.pipeline.tunnels.max_parallel == 2
+        _asked(client, RunKind.TUNNEL, TunnelJob(TunnelAction.START, "other"), running=True)
+
+        assert client.post(f"/acquisition/journeys/tunnel-1/{verb}").json()["queued"] is False
+
+
 class TestRescrapeJourney:
     """``rescrapeJourney``: relaunch a tunnel back from its scrape."""
 
@@ -387,7 +472,6 @@ class TestRescrapeJourney:
         response = client.post("/acquisition/journeys/tunnel-1/rescrape")
 
         assert response.status_code == 202
-        assert response.json()["queued"] is True
         [request] = _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1"))
         assert request.uid == response.json()["runUid"]
 

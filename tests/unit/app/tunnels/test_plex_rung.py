@@ -41,7 +41,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung
-from personalscraper.app.tunnels.service import PlexCorrectionRefused, TunnelService
+from personalscraper.app.tunnels.service import NothingToConfirm, PlexCorrectionRefused, TunnelService
 from personalscraper.app.tunnels.steps import (
     RungWaiting,
     TunnelRunContext,
@@ -776,9 +776,10 @@ def test_an_item_that_cannot_be_read_is_plex_unreachable(world: _World) -> None:
     assert world.tunnel().block_reason is BlockReason.PLEX_UNREACHABLE
 
 
-def test_an_item_with_no_provider_guid_yet_waits(world: _World) -> None:
+@pytest.mark.parametrize("guids", [(), ("local://5521",)], ids=["none", "local"])
+def test_an_item_with_no_provider_guid_yet_waits(world: _World, guids: tuple[str, ...]) -> None:
     """Listed before Plex matched it: within the bound the rung waits, then reads the match."""
-    world.plex.scan(world.folder)
+    world.plex.scan(world.folder, *guids)
 
     assert world.run() is TunnelRunOutcome.WAITING
 
@@ -787,9 +788,10 @@ def test_an_item_with_no_provider_guid_yet_waits(world: _World) -> None:
     assert world.run() is TunnelRunOutcome.DONE
 
 
-def test_an_item_still_without_a_provider_guid_blocks_past_the_wait(world: _World) -> None:
-    """Past the bound, an item Plex matched to nothing waits for the operator, with its item to correct."""
-    world.plex.scan(world.folder)
+@pytest.mark.parametrize("guids", [(), ("local://5521",)], ids=["none", "local"])
+def test_an_item_plex_did_not_recognise_blocks_past_the_wait(world: _World, guids: tuple[str, ...]) -> None:
+    """Past the bound, an item Plex matched to nothing is said unrecognised: its item to correct, nothing to confirm."""
+    world.plex.scan(world.folder, *guids, title="Paris Jamais Vu")
     assert world.run() is TunnelRunOutcome.WAITING
 
     world.clock.now += PLEX_WAIT_S
@@ -797,9 +799,15 @@ def test_an_item_still_without_a_provider_guid_blocks_past_the_wait(world: _Worl
     details = world.tunnel().block_details
     assert (world.tunnel().block_reason, details["cause"], details["rating_key"]) == (
         BlockReason.PLEX_MATCH,
-        "guid_mismatch",
+        "unrecognised",
         "42",
     )
+
+    with pytest.raises(NothingToConfirm):
+        world.service.resolve_plex(_ADMIN, _ID)
+    assert world.tunnel().state is TunnelState.BLOCKED
+    world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
 
 
 def test_one_plex_blip_keeps_the_grace_of_a_corrected_match(world: _World) -> None:

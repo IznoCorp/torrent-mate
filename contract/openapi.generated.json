@@ -4065,7 +4065,7 @@
       },
       "JourneyAsked": {
         "additionalProperties": false,
-        "description": "The 202 of ``requeueJourney`` and ``rescrapeJourney``: the ask is accepted, running or in file.\n\nAttributes:\n    queued: The request answering waits in the supervisor's queue rather than running now.\n    run_uid: That request's uid, never ``None``.",
+        "description": "The 202 of ``requeueJourney`` and ``rescrapeJourney``: the ask is accepted, running or in file.\n\nAttributes:\n    queued: Something keeps the request answering from starting now: every ask goes through the queue, which\n        alone is no wait.\n    run_uid: That request's uid, never ``None``.",
         "properties": {
           "queued": {
             "title": "Queued",
@@ -7025,7 +7025,7 @@
       },
       "PlexMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.",
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.",
         "properties": {
           "found": {
             "default": true,
@@ -7052,6 +7052,11 @@
               }
             ],
             "title": "Ids"
+          },
+          "recognised": {
+            "default": true,
+            "title": "Recognised",
+            "type": "boolean"
           },
           "title": {
             "title": "Title",

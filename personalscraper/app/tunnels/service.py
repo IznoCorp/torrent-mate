@@ -82,6 +82,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.plex import (
     CAUSE_NOT_FOUND,
+    CAUSE_UNRECOGNISED,
     DETAIL_CAUSE,
     DETAIL_HELD_KEY,
     DETAIL_RATING_KEY,
@@ -644,7 +645,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             NotAtPlexMatch: The tunnel is not blocked on a Plex match.
-            NothingToConfirm: A confirmation of a folder Plex showed no item for.
+            NothingToConfirm: A confirmation of a folder Plex showed no item for, or recognised as nothing.
             PlexCorrectionRefused: Plex cannot take the correction; the block is kept.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -1059,7 +1060,7 @@ class TunnelService:
         now = int(self._clock())
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
-            if tunnel.block_details.get(DETAIL_CAUSE) == CAUSE_NOT_FOUND:
+            if tunnel.block_details.get(DETAIL_CAUSE) in (CAUSE_NOT_FOUND, CAUSE_UNRECOGNISED):
                 raise NothingToConfirm(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
             tunnel.resume(now)
             tunnel.advance(Rung.PLEX, now)

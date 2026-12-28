@@ -317,17 +317,19 @@ class PlexMatchModel(ContractModel):
     """The contract's ``PlexMatch``: the medium Plex matched a filed folder to.
 
     Attributes:
-        title: Its title; the title held when nothing was found.
+        title: Its title; the title held when nothing was found or recognised.
         ids: Its provider identity, ``None`` when the match names no key the providers know.
         found: ``False`` when Plex showed no item for the filed folder; left out otherwise.
         title_suspect: ``True`` when Plex holds the identifier held under another title: the match is
             the right one, to confirm, and no correction would change it; left out otherwise.
+        recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.
     """
 
     title: str
     ids: ProviderIdsOrNull = None
     found: bool = True
     title_suspect: bool = False
+    recognised: bool = True
 
     @classmethod
     def from_match(cls, match: PlexMatch) -> PlexMatchModel:
@@ -341,6 +343,8 @@ class PlexMatchModel(ContractModel):
         """
         if not match.found:
             return cls(title=match.title, ids=None, found=False)
+        if not match.recognised:
+            return cls(title=match.title, ids=None, recognised=False)
         if match.title_suspect:
             return cls(title=match.title, ids=_ids_of_key(match.media_key), title_suspect=True)
         return cls(title=match.title, ids=_ids_of_key(match.media_key))

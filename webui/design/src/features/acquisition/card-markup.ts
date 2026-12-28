@@ -83,7 +83,7 @@ export type MediumCard = {
    * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
    * held and searched, Plex showing no item for the folder.
    */
-  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean };
+  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean; recognised?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
@@ -177,14 +177,37 @@ const DIAL_SEPARATOR = ":";
 const SYSTEM_PAGE = "sys";
 
 /**
- * Whether Plex shows no item for the folder: nothing was matched, so there is nothing to confirm —
- * the title it carries is the one held and searched (contract `PlexMatch.found`).
+ * Whether Plex matched the folder to nothing, so there is nothing to confirm — the title it carries is the one
+ * held and searched: it shows no item for it (contract `PlexMatch.found`), or lists one it did not recognise.
  *
  * @param match The card's Plex match, if it carries one.
  * @returns True when Plex found nothing.
  */
-export function plexFoundNothing(match: { found?: boolean } | null | undefined): boolean {
-  return match?.found === false;
+export function plexFoundNothing(match: { found?: boolean; recognised?: boolean } | null | undefined): boolean {
+  return match?.found === false || plexUnrecognised(match);
+}
+
+/**
+ * Whether Plex lists the folder's item and recognised it as nothing (contract `PlexMatch.recognised`): the name it
+ * shows is the file's own, never another medium's.
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @returns True when Plex did not recognise it.
+ */
+export function plexUnrecognised(match: { recognised?: boolean } | null | undefined): boolean {
+  return match?.recognised === false;
+}
+
+/**
+ * What a Plex check that waits for its reader says beside its rung.
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @param rung The rung's name.
+ * @returns The words.
+ */
+export function plexChip(match: { found?: boolean; recognised?: boolean } | null | undefined, rung: string): string {
+  return i18next.t(plexUnrecognised(match) ? "surfaces.ladder.unrecognised"
+    : plexFoundNothing(match) ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung });
 }
 
 /**
@@ -351,13 +374,13 @@ export function onSchedule<Card extends MediumCard>(card: Card, nextSearch: stri
  *
  * @param name The rung's name.
  * @param reason The rung's reason, if any.
- * @param nothingFound Whether Plex shows no item for the folder.
+ * @param match The card's Plex match, if it carries one.
  * @returns The chip's words.
  */
-function chipLabel(name: string, reason: string | undefined, nothingFound: boolean): string {
+function chipLabel(name: string, reason: string | undefined, match: MediumCard["plexMatch"]): string {
   if (reason !== undefined && TRIAGE_REASONS.has(reason)) return i18next.t(`surfaces.ladder.causeShort.${reason}`);
   if (reason !== TO_CONFIRM) return name;
-  return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
+  return plexChip(match, name);
 }
 
 /**
@@ -385,12 +408,12 @@ function runningLine(rung: Rung): string | undefined {
  * A card's ladder, as its strip, its figure, its chip and the sentence its rung knows.
  *
  * @param ladder The medium's rungs.
- * @param nothingFound Whether Plex shows no item for the folder.
+ * @param match The card's Plex match, if it carries one.
  * @param searchNothing Whether its last search concluded and nothing is being grabbed.
  * @param filtered The chip's word where the releases found were all refused, else null.
  * @returns What the card draws of it.
  */
-function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean, filtered: string | null) {
+function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: boolean, filtered: string | null) {
   const current = currentRung(ladder, { foundNothing: searchNothing });
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
@@ -418,7 +441,7 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
       label: searchNothing
         ? filtered ?? i18next.t("surfaces.ladder.foundNothing")
-        : chipLabel(name, reason, nothingFound),
+        : chipLabel(name, reason, match),
     },
   };
 }
@@ -554,8 +577,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
-  const nothingFound = plexFoundNothing(medium.plexMatch);
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound, medium.foundNothing === true,
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, medium.plexMatch, medium.foundNothing === true,
     medium.allFiltered === true ? filteredWord(medium.searchRefusals, i18next.t) : null) : null;
   // A FILM NOT RELEASED YET HAS NOT STARTED: « recherche sur les trackers · 2 sur 8 » said a search under way over a
   // film no tracker can hold. Its chip says it is not out, its sentence the date, and no ladder is drawn.
@@ -606,7 +628,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       ? closureMarkup(medium.closure)
       : medium.plexMatch
       ? escapeMarkup(i18next.t(
-        nothingFound ? "surfaces.card.plexNotFound"
+        plexUnrecognised(medium.plexMatch) ? "surfaces.card.plexUnrecognised"
+          : plexFoundNothing(medium.plexMatch) ? "surfaces.card.plexNotFound"
           : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))
       // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.

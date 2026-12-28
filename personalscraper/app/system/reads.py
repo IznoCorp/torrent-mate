@@ -43,6 +43,7 @@ from personalscraper.app.supervisor.model import JobKind, MaintenanceJob, RunKin
 from personalscraper.app.system.components import DEPENDENCY_IDS, SUPERVISOR, WEB, service_apps
 from personalscraper.app.system.events import ServiceState
 from personalscraper.app.tunnels.blocks import volume_of
+from personalscraper.app.tunnels.staging import QUARANTINE_DIR, LibraryJournal
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.staging import staging_path
 from personalscraper.core.run_history_port import RunHistoryUnavailable
@@ -1180,6 +1181,10 @@ class SystemReads:
             titles = reader.titles_of_paths(paths)
             kinds = reader.kinds_of_paths(paths)
             gone = reader.tombstoned_media((entry.path, entry.ts) for entry in entries)
+        # AN ENTRY OF THE QUARANTINE IS NAMED BY A CODE: the line that put it there says the folder it was.
+        if any(Path(path).parent.name == QUARANTINE_DIR for path in paths):
+            for put_at, aside in LibraryJournal(self._config.app_db_path).set_aside().items():
+                titles.setdefault(put_at, Path(aside.origin).name)
         disks = [disk.path for disk in self._config.disks]
         rows = tuple(
             JournalRow(
