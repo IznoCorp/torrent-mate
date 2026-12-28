@@ -15,11 +15,11 @@ from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 #: The codes that belong to no one step.
-_ANY_STEP = {"step.more", "step.crashed", "step.skipped"}
+_ANY_STEP = {"step.more", "step.crashed", "step.skipped", "step.stopped"}
 
 
 def test_every_code_names_its_step() -> None:
-    """A code is ``step.<step>.<reason>``, save the three any step may give."""
+    """A code is ``step.<step>.<reason>``, save the four any step may give."""
     steps = {step.value for step in StepCode}
     for code in StepReasonCode:
         if code.value in _ANY_STEP:
