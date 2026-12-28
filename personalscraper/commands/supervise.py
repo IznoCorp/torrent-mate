@@ -49,6 +49,7 @@ from personalscraper.app.system.components import (
 )
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
+from personalscraper.app.tunnels.corrected_index import tell_owed
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
@@ -576,6 +577,7 @@ def supervise(ctx: typer.Context) -> None:
             lift_probes=probes,
         )
         supervisor.attach_left_asks(services.acquisition.follows.end_left_asks)
+        supervisor.attach_owed_index(lambda: tell_owed(config))
         to_handle = to_handle_watch(services, config)
         if to_handle is not None:
             supervisor.attach_to_handle_watch(to_handle.tick)

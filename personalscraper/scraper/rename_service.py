@@ -530,10 +530,10 @@ def _holds_one_root_video(folder: Path) -> bool:
     Returns:
         Whether it does: a folder that cannot be listed proves nothing.
     """
-    from personalscraper.scraper._root_videos import _root_feature_videos  # noqa: PLC0415 — it imports this module's peers
+    from personalscraper.scraper._root_videos import root_feature_videos  # noqa: PLC0415 — it imports this module's peers
 
     try:
-        return len(_root_feature_videos(folder)) == 1
+        return len(root_feature_videos(folder)) == 1
     except OSError as exc:
         log.warning("merge_root_videos_unlisted", folder=str(folder), error=str(exc))
         return False

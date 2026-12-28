@@ -27,13 +27,13 @@ if TYPE_CHECKING:
 log = get_logger("scraper")
 
 #: A part of a film split over several files: ``CD1``, ``part2``, ``pt.1``, ``Disc 2``.
-_PART_RE = re.compile(r"(?<![a-z])(?:cd|dis[ck]|part|pt)[ ._-]*\d{1,2}(?!\d)", re.IGNORECASE)
+PART_RE = re.compile(r"(?<![a-z])(?:cd|dis[ck]|part|pt)[ ._-]*\d{1,2}(?!\d)", re.IGNORECASE)
 
 #: What the destructive journal says of a root video removed after a proven merge.
 _DUPLICATE_DETAIL = "older root video removed after a proven merge"
 
 
-def _root_feature_videos(movie_dir: Path) -> list[Path]:
+def root_feature_videos(movie_dir: Path) -> list[Path]:
     """The videos at the film's root that are not its trailer, a sample, or a hidden file.
 
     A hidden name (an AppleDouble ``._`` sidecar, a ``.merging-`` landing) is no video of the film, as
@@ -62,7 +62,7 @@ def _root_feature_videos(movie_dir: Path) -> list[Path]:
 def _say_root_landings(movie_dir: Path) -> None:
     """Say each merge landing among the film's root videos: never one of its videos, so never removed (wave 3, W3).
 
-    An interrupted merge's ``.merging-`` landing may hold the only copy; :func:`_root_feature_videos` already
+    An interrupted merge's ``.merging-`` landing may hold the only copy; :func:`root_feature_videos` already
     leaves it out, this names it in the log. A listing that fails here says nothing more: the caller's own
     listing has just been read. A landing whose kind cannot be read is said as unlisted. Nothing here raises.
 
@@ -116,7 +116,7 @@ def settle_root_videos(
         Whether the root holds at most one video now, so the video may be renamed.
     """
     try:
-        videos = _root_feature_videos(movie_dir)
+        videos = root_feature_videos(movie_dir)
     except OSError as exc:
         log.warning("movie_root_videos_unlisted", directory=movie_dir.name, error=str(exc))
         result.reasons.append(StepReason(StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, {"count": 0}))
@@ -125,7 +125,7 @@ def settle_root_videos(
     if len(videos) <= 1:
         return True
     newest = _newest(videos) if result.merged_one_onto_one and staged and len(videos) == 2 else None
-    if newest is None or any(_PART_RE.search(video.stem) for video in videos):
+    if newest is None or any(PART_RE.search(video.stem) for video in videos):
         log.warning("movie_root_videos_kept", directory=movie_dir.name, files=[video.name for video in videos])
         result.reasons.append(StepReason(StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, {"count": len(videos)}))
         return False

@@ -1307,6 +1307,17 @@ class TestLiftWatch:
 
         assert looks == ["looked"]
 
+    def test_the_tunnels_on_tell_the_index_what_it_is_owed(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The loop is handed what tells the index the corrections a scan kept from it."""
+        told: list[Path] = []
+        config = self._config(test_config, monkeypatch, tunnels=True)
+        with patch("personalscraper.commands.supervise.tell_owed", lambda one: told.append(one.paths.data_dir)):
+            self._boot(cli_runner, config, during=lambda supervisor: supervisor.tick_owed_index())
+
+        assert told == [config.paths.data_dir]
+
     def test_the_lift_probes_read_the_engines_tracker_health(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

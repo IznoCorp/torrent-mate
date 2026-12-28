@@ -1825,6 +1825,7 @@ def test_an_in_place_correction_refreshes_the_index_on_its_folder(
     decision_id = _pending(db_path, library)
     DecisionWriter(db_path).resolve(decision_id, "tmdb", 64956)
     renamed = library.with_name("Inception The Cobol Job (2010)")
+    renamed.mkdir()
     _Scrapes(monkeypatch, ScrapeResult(media_path=renamed, media_type="movie", action="scraped"))
     refreshed: list[tuple[str, list[Path]]] = []
     monkeypatch.setattr(

@@ -200,3 +200,17 @@ def test_an_engine_back_is_pushed_at_its_next_outage_though_the_web_never_saw_it
     lease.look()
 
     assert push.sent == ["system.supervisor_down"]
+
+
+def test_the_loop_tells_the_index_what_it_is_owed_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
+    """The corrections a scan kept from the index are told once per watch cadence."""
+    ticks: list[str] = []
+    turns = iter((False, False, True))
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.attach_owed_index(lambda: ticks.append("told"))
+
+    supervisor.tick_owed_index()
+    assert ticks == []
+    supervisor.run(lambda: next(turns), sleep=lambda _s: None)
+
+    assert ticks == ["told"]
