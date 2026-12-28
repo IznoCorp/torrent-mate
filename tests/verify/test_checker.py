@@ -361,8 +361,8 @@ class TestRootVideoCheck:
     (not inside Saison XX/) should fail verification so dispatch is blocked.
     """
 
-    def test_root_mkv_blocks_scraped_tvshow(self, checker: MediaChecker, tmp_path: Path) -> None:
-        """Tvshow with .mkv at root is blocked even when Saison XX/ is valid."""
+    def test_root_mkv_beside_a_placed_episode_is_a_warning(self, checker: MediaChecker, tmp_path: Path) -> None:
+        """A stray .mkv at the root of a show whose Saison XX/ is valid is said: the filing leaves it there."""
         d = _make_tvshow_dir(tmp_path)
         # Drop a stray .mkv at root level (simulates new episode not yet organized)
         (d / "The.Boys.S05E03.2160p.mkv").write_bytes(b"\x00" * 1024)
@@ -371,8 +371,18 @@ class TestRootVideoCheck:
         root_check = next((r for r in results if r.name == "root_video_files"), None)
         assert root_check is not None, "root_video_files check should be present"
         assert root_check.passed is False
-        assert root_check.severity == Severity.ERROR
+        assert root_check.severity == Severity.WARNING
         assert "The.Boys.S05E03.2160p.mkv" in root_check.message
+
+    def test_root_mkv_blocks_a_show_with_no_episode_placed(self, checker: MediaChecker, tmp_path: Path) -> None:
+        """With no episode in a season folder, the filing would take the stray .mkv: the show is blocked."""
+        d = _make_tvshow_dir(tmp_path)
+        for video in d.glob("*/*.mkv"):
+            video.unlink()
+        (d / "The.Boys.S05E03.2160p.mkv").write_bytes(b"\x00" * 1024)
+
+        root_check = next(r for r in checker.check_tvshow(d) if r.name == "root_video_files")
+        assert (root_check.passed, root_check.severity) == (False, Severity.ERROR)
 
     def test_multiple_root_mkvs_blocked(self, checker: MediaChecker, tmp_path: Path) -> None:
         """Multiple stray .mkv files at root are all reported."""

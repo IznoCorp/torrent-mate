@@ -19,7 +19,7 @@ import {
 } from "../../ui/variants";
 import {
   accept, ANSWERING, dismiss, episodesNamed, say, seasonNamed, takeBack, undo, useOffCatalogue, type EpisodeCorrection,
-  type OffCatalogueFile, type OffCatalogueShow,
+  type OffCatalogueFile, type OffCatalogueShow, type UnplacedShow,
 } from "./off-catalogue-acts";
 import { CorrectionForm } from "./off-catalogue-form";
 
@@ -286,13 +286,48 @@ function AcceptedShow({ show }: { show: OffCatalogueShow }): ReactElement {
 }
 
 /**
+ * One show with videos no episode holds, folded: each is said with where it is, and nothing is done to it here.
+ *
+ * @param props.show The show.
+ * @param props.open Whether it is drawn open.
+ * @returns The fold.
+ */
+function UnplacedFiles({ show, open }: { show: UnplacedShow; open: boolean }): ReactElement {
+  const [drawn, setDrawn] = useState(DRAWN);
+  const { files } = show;
+  return (
+    <Disclosure data-part="off-catalogue/unplaced" open={open} summary={say("showLine", { title: show.title, count: files.length })}>
+      {show.ref === null ? null : <SheetLink title={show.title} of={show.ref} />}
+      <ol className={factList()}>
+        {files.slice(0, drawn).map((file) => (
+          <li key={file.id} className={factRow()}>
+            <div className={factRowBody()}>
+              <span className={factName({ wraps: true })}>{file.name}</span>
+              <span className={factValue()}>{sizeOf(file.sizeBytes)}</span>
+              <span className={factDetail()}>{`${file.disk} · ${file.folder}`}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {files.length > drawn ? (
+        <button type="button" className={ANSWER} onClick={() => setDrawn(drawn + DRAWN)}>
+          {say("more", { count: files.length - drawn })}
+        </button>
+      ) : null}
+    </Disclosure>
+  );
+}
+
+/**
  * The rubric's row among Maintenance's, with how many files wait.
  *
  * @returns The row.
  */
 export function OffCatalogueRow(): ReactElement {
   const { t } = useTranslation();
-  const waiting = useOffCatalogue().data?.shows.reduce((sum, show) => sum + show.files.length, 0);
+  const queue = useOffCatalogue().data;
+  const waiting = queue === undefined
+    ? undefined : [...queue.shows, ...queue.unplaced].reduce((sum, show) => sum + show.files.length, 0);
   const count = waiting === undefined ? "" : say("count", { count: waiting });
   return (
     <TopicRow title={say("title")} subtitle={say("explanation")} value={`${count}${t("screens.maintenance.arrow")}`}
@@ -312,12 +347,19 @@ export function OffCatalogue(): ReactElement {
       ? <SurfaceError subject={say("errorSubject")} failure={queue.error ?? undefined} />
       : <Skeletons count={3} shape="card" />;
   }
-  const { shows, accepted, uncompared, corrections } = queue.data;
+  const { shows, accepted, uncompared, unplaced, corrections } = queue.data;
   return (
     <>
-      {shows.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say("empty")}</p> : null}
+      {shows.length === 0 && unplaced.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say("empty")}</p> : null}
       {uncompared === 0 ? null : <p className={factDetail()} data-part="off-catalogue/uncompared">{say("uncompared", { count: uncompared })}</p>}
       {shows.map((show) => <ShowFiles key={`${show.ref.provider}:${show.ref.providerId}`} show={show} open={shows.length === 1} />)}
+      {unplaced.length === 0 ? null : (
+        <>
+          <h2 className={sectionHeading()} data-part="heading">{say("unplacedTitle")}</h2>
+          <p className={factDetail()}>{say("unplacedHint")}</p>
+          {unplaced.map((show) => <UnplacedFiles key={show.files[0]?.id} show={show} open={unplaced.length === 1} />)}
+        </>
+      )}
       {corrections.length === 0 ? null : <Corrections corrections={corrections} />}
       {accepted.length === 0 ? null : (
         <>

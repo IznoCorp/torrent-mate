@@ -111,6 +111,9 @@ describe("every answer carries what the contract requires of it", () => {
 
       resetMockState();
       mockState().offCatalogue.shows = [OFF_CATALOGUE];
+      mockState().offCatalogue.unplaced = [{
+        ref: null, title: "Demo", year: 2020, files: [{ id: 2, name: "Demo.mkv", folder: "tv/Demo/raw", disk: "Disk1", sizeBytes: 1 }],
+      }];
       const parameters: Record<string, string> = {};
       for (const segment of route.template.split("/")) {
         if (segment.startsWith("{")) {

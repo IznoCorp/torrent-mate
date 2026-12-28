@@ -21,9 +21,12 @@ export type OffCatalogueShow = Schemas["OffCatalogueShow"];
 export type OffCatalogueFile = Schemas["OffCatalogueFile"];
 export type EpisodeCorrection = Schemas["EpisodeCorrection"];
 export type CorrectionPreview = Schemas["EpisodeCorrectionPreview"];
+export type UnplacedShow = Schemas["UnplacedShow"];
 
 /** The queue as the server answers it. */
-type Queue = { shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number; corrections: EpisodeCorrection[] };
+type Queue = {
+  shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number; unplaced: UnplacedShow[]; corrections: EpisodeCorrection[];
+};
 
 /** What a person says a file is, within its show. */
 export type Target = { season: number; episode: number; lastEpisode: number };

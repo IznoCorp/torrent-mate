@@ -279,7 +279,7 @@ class TestStagingCommitContract:
 
                 # Override delegates to use real paths.
                 d._rsync = lambda s, dest_path, delete=False, **_kw: rsync(s, dest_path, delete=delete)
-                d._verify_transfer = lambda s, dest_path: True
+                d._verify_transfer = lambda s, dest_path, leave=frozenset(): True
 
                 ok = Dispatcher._move_new(d, source, dest)
 
@@ -317,7 +317,7 @@ class TestStagingCommitContract:
 
         d = MagicMock(spec=Dispatcher)
         d._rsync = lambda s, dest_path, delete=False, **_kw: rsync(s, dest_path, delete=delete)
-        d._verify_transfer = lambda s, dest_path: True
+        d._verify_transfer = lambda s, dest_path, leave=frozenset(): True
 
         ok = Dispatcher._move_new(d, source, dest)
 

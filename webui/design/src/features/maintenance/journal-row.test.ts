@@ -60,6 +60,7 @@ describe("a deletion's line", () => {
     ["index", "fiche retirée de l'index, son dossier n'était déjà plus là"], // french-ok: rendered
     ["index-duplicate", "fiche en double retirée de l'index, aucun fichier supprimé"], // french-ok: rendered
     ["work", "élément de travail supprimé, hors de la médiathèque"], // french-ok: rendered
+    ["quarantined", "dossier de la zone de tri mis en quarantaine, rien n'est supprimé"], // french-ok: rendered
   ])("says what was deleted: %s", (removed, said) => {
     const line = journalRow(row({ op: "delete", kind: "movie", removed })).secondaryLine ?? "";
     expect(line.startsWith(said) && line.endsWith("interface"), line).toBe(true);

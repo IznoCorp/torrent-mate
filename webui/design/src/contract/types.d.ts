@@ -3119,10 +3119,10 @@ export interface components {
             /** @description what a `metadata-refresh` really wrote over its previous copy, recorded when it wrote; null when the row does not say (a filing older than the record), and for another operation */
             rewritten?: ("nfo" | "artwork" | "trailer" | "subtitles" | "other")[] | null;
             /**
-             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation
+             * @description what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation
              * @enum {string|null}
              */
-            removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | null;
+            removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | "quarantined" | null;
             /** @description the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole */
             partial?: boolean;
             /** @description how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded */
@@ -5182,6 +5182,30 @@ export interface components {
             season: number;
             /** @description its title; null when the catalogue has none */
             title: string | null;
+        };
+        /** @description one video of a show that no episode holds */
+        UnplacedFile: {
+            /** @description its disk */
+            disk: string;
+            /** @description its folder below the disk's root */
+            folder: string;
+            /** @description what tells it from the others of the answer */
+            id: number;
+            /** @description its name */
+            name: string;
+            /** @description its size */
+            sizeBytes: number;
+        };
+        /** @description a show and its videos that no episode holds */
+        UnplacedShow: {
+            /** @description the videos, by folder then name */
+            files: components["schemas"]["UnplacedFile"][];
+            /** @description what its sheet is addressed by; null when it carries no provider id */
+            ref: components["schemas"]["MediaRef"] | null;
+            /** @description its title */
+            title: string;
+            /** @description its year */
+            year: number | null;
         };
         /** @description one file of the library the catalogue does not know */
         OffCatalogueFile: {
@@ -10620,6 +10644,8 @@ export interface operations {
                         accepted: components["schemas"]["OffCatalogueShow"][];
                         /** @description how many shows with files have no catalogue to be compared with: none of their files is listed */
                         uncompared: number;
+                        /** @description the shows with a video that no episode holds: filed under its release's name, it is in no count and on no sheet. Said here, never moved nor removed */
+                        unplaced: components["schemas"]["UnplacedShow"][];
                         /** @description the corrections made in the last thirty days that stand: those that stopped, then the latest first */
                         corrections: components["schemas"]["EpisodeCorrection"][];
                     };

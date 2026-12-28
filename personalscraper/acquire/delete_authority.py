@@ -43,6 +43,7 @@ from personalscraper.core.event_bus import current_run_uid
 from personalscraper.core.path_forms import exists_in_any_form, is_same_or_under
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import release_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -392,6 +393,7 @@ class DeleteAuthority:
         *,
         staging_source: Path,
         dispatched_dest: Path,
+        left: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Correlate the staging source to a live seeding torrent and persist an obligation.
 
@@ -431,6 +433,8 @@ class DeleteAuthority:
             staging_source: Absolute path of the file in the staging area.
             dispatched_dest: Absolute path of the destination after dispatch
                 (does not yet exist at call time).
+            left: The keys (``release_key``) of the releases the filing leaves in the staging: their rows
+                stay open, and their obligations take no library path.
 
         Returns:
             Always an empty list. Wanted-row closure + followed-film retirement
@@ -446,12 +450,17 @@ class DeleteAuthority:
         # dispatch with no torrent client still completes the journey record.
         if self._store is not None:
             # The hashes are read BEFORE the dispatch closes their rows: a closed row is no longer open.
-            held_hashes = self._store.provenance.hashes_under(str(staging_source))
+            held_hashes = [
+                info_hash
+                for info_hash in self._store.provenance.hashes_under(str(staging_source))
+                if not left or not self._is_left(info_hash, left)
+            ]
             self._store.provenance.record_dispatch_by_path(
                 str(staging_source),
                 dispatch_path=str(dispatched_dest),
                 dispatched_at=int(time.time()),
                 run_uid=current_run_uid(),  # F3: the dispatching run (None outside a run)
+                hashes=held_hashes,
             )
             self._backfill_held_obligations(held_hashes, dispatched_dest)
 
@@ -510,6 +519,22 @@ class DeleteAuthority:
                 dispatched_dest=str(dispatched_dest),
             )
             return []
+
+    def _is_left(self, info_hash: str, left: frozenset[str]) -> bool:
+        """Whether a torrent the staged folder holds is one its filing leaves there.
+
+        The staged folder of a release keeps the name the ingest gave it, wherever the sort nested it.
+
+        Args:
+            info_hash: The torrent.
+            left: The keys of the releases left.
+
+        Returns:
+            Whether it is; a torrent whose place at its ingest is not known is filed with the folder.
+        """
+        assert self._store is not None
+        row = self._store.provenance.by_hash(info_hash)
+        return row is not None and row.ingest_path is not None and release_key(Path(row.ingest_path).name) in left
 
     def _backfill_held_obligations(self, info_hashes: list[str], dispatched_dest: Path) -> None:
         """Give the standing obligation of every torrent the dispatched folder held its filed path.

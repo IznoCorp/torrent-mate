@@ -137,7 +137,8 @@ function correct(request: MockRequest): unknown {
 export function offCatalogueRoutes(): MockRoute[] {
   return [
     route("readOffCatalogue", GET, "/library/off-catalogue", () => ({
-      shows: waiting(), accepted: saidRight(), uncompared: 0, corrections: mockState().offCatalogue.corrected.map((one) => one.view).reverse(),
+      shows: waiting(), accepted: saidRight(), uncompared: 0, unplaced: mockState().offCatalogue.unplaced,
+      corrections: mockState().offCatalogue.corrected.map((one) => one.view).reverse(),
     })),
     route("acceptOffCatalogue", POST, "/library/off-catalogue/accept", (request) => {
       const state = mockState().offCatalogue;

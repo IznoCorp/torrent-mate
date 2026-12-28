@@ -1409,9 +1409,12 @@ def test_a_removal_over_an_owed_obligation_stamps_it_broken_and_says_so(
     bus = EventBus()
     breached: list[SeedObligationBreached] = []
     bus.subscribe(SeedObligationBreached, breached.append)
+    released: list[SeedObligationReleased] = []
+    bus.subscribe(SeedObligationReleased, released.append)
 
     _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
 
+    assert [event.breached for event in released] == [True]
     assert _released(store, owed) == (_NOW, "removedHere", _NOW)
     assert [(event.info_hash, event.source_tracker, event.cause) for event in breached] == [
         (_HASH_A, "c411", "removedHere")

@@ -10,10 +10,26 @@ Patterns are MediaElch defaults — no config file needed (YAGNI).
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.text_utils import canonical_name
+
+
+def release_key(name: str) -> str:
+    """What a release is recognised by, however its torrent, its grab or its staged file or folder spells its name.
+
+    Args:
+        name: The name, a lone file's extension or not.
+
+    Returns:
+        Its letters and digits, in lower case, without the extension of a video.
+    """
+    path = PurePath(name)
+    stem = path.stem if path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS else path.name
+    return "".join(one for one in unicodedata.normalize("NFKC", stem).casefold() if one.isalnum())
 
 
 @dataclass(frozen=True)

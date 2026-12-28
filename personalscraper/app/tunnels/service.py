@@ -88,6 +88,7 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
+from personalscraper.app.tunnels.staged_contents import same_stop
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.event_bus import EventBus
@@ -393,10 +394,34 @@ class TunnelService:
         self._authorise_target(actor, tunnel_id)
         tunnel = self._read(tunnel_id)
         taken_up = tunnel.set_aside and take_up is not None and take_up(tunnel)
+        stopped_alike = self._stopped_alike(actor, tunnel)
         answer = self._relaunch(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
-        for other in self.waiting_beside(tunnel) if taken_up else ():
+        for other in self.waiting_beside(tunnel) if taken_up else stopped_alike:
             self._relaunch(actor, other, TunnelAction.RESUME, RunTrigger.WEB)
         return answer
+
+    def _stopped_alike(self, actor: Actor, tunnel: Tunnel) -> list[TunnelId]:
+        """The other tunnels one card says with this one (:func:`same_stop`), which its answer sends on too.
+
+        Args:
+            actor: Who answers; one it may not act on is left as it stands.
+            tunnel: The tunnel answered.
+
+        Returns:
+            Them, newest first.
+        """
+        if tunnel.staging_path is None:
+            return []
+        alike: list[TunnelId] = []
+        for other in self._store.tunnels.on_staging_path(tunnel.staging_path):
+            if other.id == tunnel.id or not same_stop(tunnel, other):
+                continue
+            try:
+                self._authorise_target(actor, other.id)
+            except AppForbidden:
+                continue
+            alike.append(other.id)
+        return alike
 
     def waiting_beside(self, tunnel: Tunnel) -> list[TunnelId]:
         """The tunnels that share a folder just taken up again, each waiting on the same identity.
@@ -464,7 +489,11 @@ class TunnelService:
             AppForbidden: ``right.missing``, before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
-        return self._relaunch(actor, tunnel_id, TunnelAction.RESCRAPE, RunTrigger.WEB)
+        stopped_alike = self._stopped_alike(actor, self._read(tunnel_id))
+        answer = self._relaunch(actor, tunnel_id, TunnelAction.RESCRAPE, RunTrigger.WEB)
+        for other in stopped_alike:  # behind the scrape, which is the folder's: each climbs on from where it stopped
+            self._relaunch(actor, other, TunnelAction.RESUME, RunTrigger.WEB)
+        return answer
 
     @requires("discardStagedMedia")
     def abandon(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:

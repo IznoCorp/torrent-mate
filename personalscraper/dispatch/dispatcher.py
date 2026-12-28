@@ -360,14 +360,15 @@ class Dispatcher:
         delete: bool = False,
         capability: FilesystemCapability = NTFS_MACFUSE,
         resume: bool = False,
+        leave: frozenset[Path] = frozenset(),
     ) -> bool:
         """Delegate to ``_transfer.rsync`` (capability defaults to NTFS-safe)."""
-        return _transfer.rsync(source, dest, delete=delete, capability=capability, resume=resume)
+        return _transfer.rsync(source, dest, delete=delete, capability=capability, resume=resume, leave=leave)
 
     @staticmethod
-    def _verify_transfer(source: Path, dest: Path) -> bool:
+    def _verify_transfer(source: Path, dest: Path, leave: frozenset[Path] = frozenset()) -> bool:
         """Delegate to ``_transfer.verify_transfer``."""
-        return _transfer.verify_transfer(source, dest)
+        return _transfer.verify_transfer(source, dest, leave)
 
     # ------------------------------------------------------------------
     # Move-new (kept inline -- calls delegator methods above)
@@ -378,6 +379,7 @@ class Dispatcher:
         source: Path,
         dest: Path,
         capability: FilesystemCapability = NTFS_MACFUSE,
+        leave: frozenset[Path] = frozenset(),
     ) -> bool:
         """Move a new media item to disk via staging->commit pattern.
 
@@ -394,6 +396,7 @@ class Dispatcher:
             capability: Filesystem capability for the destination volume.
                 Defaults to ``NTFS_MACFUSE`` (NTFS-safe) so callers that do not
                 resolve a capability are byte-identical to the legacy behaviour.
+            leave: What stays in the staging, by path below *source*.
 
         Returns:
             True if successful.
@@ -407,11 +410,11 @@ class Dispatcher:
                 # this source, and nobody else writes it: a file of another version, or of another release of the
                 # same size, never ends up in the media folder.
                 hold = held.enter_context(holding_copy(tmp_dir, resumes=True))
-                resume = hold.keep_what_is_of(source)
+                resume = hold.keep_what_is_of(source, leave)
             except OSError as e:
                 log.error("move_not_started", dest=str(dest), error=str(e), exc_info=True)
                 return False
-            return _commit_new(self, source, dest, tmp_dir, resume=resume, capability=capability)
+            return _commit_new(self, source, dest, tmp_dir, resume=resume, capability=capability, leave=leave)
 
 
 def _commit_new(
@@ -422,6 +425,7 @@ def _commit_new(
     *,
     resume: bool,
     capability: FilesystemCapability,
+    leave: frozenset[Path],
 ) -> bool:
     """Copy a new medium into its stage and commit it (:meth:`Dispatcher._move_new`), the stage held.
 
@@ -432,6 +436,7 @@ def _commit_new(
         tmp_dir: The stage.
         resume: Whether the stage holds the start of this very copy.
         capability: Filesystem capability for the destination volume.
+        leave: What stays in the staging, by path below *source*.
 
     Returns:
         True if successful.
@@ -446,7 +451,7 @@ def _commit_new(
         # complete files and appends only the missing end of the partial one. Never --delete: the stage holds
         # nothing else, and on a disk that spells accents its own way (HFS+) rsync would delete the half it is
         # about to resume.
-        if not dispatcher._rsync(source, tmp_dir, resume=resume, capability=capability):
+        if not dispatcher._rsync(source, tmp_dir, resume=resume, capability=capability, leave=leave):
             if tmp_dir.exists():
                 _transfer.force_rmtree(tmp_dir)
             return False
@@ -456,12 +461,15 @@ def _commit_new(
         renamed = True
 
         # Verify and clean source
-        if dispatcher._verify_transfer(source, dest):
+        if dispatcher._verify_transfer(source, dest, leave):
             announce_filed()
             # The verified dest is the only whole copy once the source removal starts: a removal
             # that fails leaves the item filed, never sends dest to the failure cleanup below.
             try:
-                _transfer.force_rmtree(source)
+                if leave:
+                    _transfer.remove_filed(source, dest, leave)
+                else:
+                    _transfer.force_rmtree(source)
             except OSError as e:
                 log.warning("move_source_cleanup_failed", path=str(source), error=str(e), exc_info=True)
             return True

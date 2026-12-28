@@ -16,6 +16,7 @@
 import { landingTab, rememberTab } from "./tab-memory";
 import { takeWaiting } from "./take-waiting";
 import { dialParts, landOnCard, staysOn } from "./landing";
+import { cardDrawnFor } from "./queries";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { followSegment } from "../../lib/follow-key";
@@ -176,7 +177,8 @@ fillLandingDoor((page, dial) => {
   const landed = landingTab(tab);
   store.write({ acqTab: landed });
   // LOOKED FOR WHILE HE STAYS on that tab of this page, and no longer (row 781).
-  if (acquisition !== undefined) landOnCard(acquisition, () => staysOn(store.read().state, landed));
+  if (acquisition !== undefined)
+    landOnCard(acquisition, () => staysOn(store.read().state, landed), () => cardDrawnFor(acquisition));
 });
 
 /* DÉCOUVRIR'S HEADER, cut at the view switch, says its sentence whole in a panel. */

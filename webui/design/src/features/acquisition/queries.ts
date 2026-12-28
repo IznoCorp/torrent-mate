@@ -12,7 +12,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, AddOutcome, Follow } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
-import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
+import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
@@ -567,9 +567,22 @@ export function acquisitionBadge(): number {
   // THE TRIGGER'S HOLD IS ONE CARD of it, as an outage is (row 403).
   const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
   return queue
-    ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
+    ? todoCards(queue, (card) => isOwn(card, rights)).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
       + triggerHolds(queue, off).length + lostSeedCards(queue).length
     : 0;
+}
+
+/**
+ * The acquisition of the card « À traiter » draws for one a landing names (`drawnFor`), over what the cache holds.
+ *
+ * @param acquisitionId The acquisition the landing names.
+ * @returns The id its drawn card serves; the one named while no answer is held.
+ */
+export function cardDrawnFor(acquisitionId: string): string {
+  const scenario = String(store.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+  const queue = sharedQueryClient?.getQueryData<AcquisitionQueue>(queueKey(scenario));
+  const rights = heldRights();
+  return queue ? drawnFor(queue, acquisitionId, (card) => isOwn(card, rights)) : acquisitionId;
 }
 
 /**

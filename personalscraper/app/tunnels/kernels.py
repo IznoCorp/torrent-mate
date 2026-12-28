@@ -59,6 +59,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
+from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
@@ -108,6 +109,9 @@ _SUPERSEDED: Final = "superseded"
 
 #: The verify statuses a medium is dispatched on.
 _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
+
+#: The check an episode the scrape did not place fails, whatever its show's other episodes pass.
+_UNPLACED: Final = "season_structure"
 
 #: The reason a refused dispatch's sentence names when the dispatch gave none, so the words never read « None ».
 _NO_REASON: Final = "unspecified"
@@ -911,8 +915,31 @@ class EngineKernels:
                 params={"status": result.status, "checks": checks},
                 step_reason=_verify_reason(folder, result.error_codes),
             )
+        if result.media_type == "tvshow" and self._own_left(tunnel, folder, result.media_path):
+            raise RungRefused(
+                f"verify blocked: {_UNPLACED}",
+                code=RunErrorCode.VERIFY_BLOCKED,
+                params={"status": "blocked", "checks": _UNPLACED},
+                step_reason=_verify_reason(result.media_path, (_UNPLACED,)),
+            )
         self._follow(folder, result.media_path)
         return result.media_path
+
+    def _own_left(self, tunnel: Tunnel, named: Path, folder: Path) -> bool:
+        """Whether the show verifies by another release's episodes, this tunnel's own being left unplaced.
+
+        Args:
+            tunnel: The tunnel.
+            named: The folder as the tunnels name it, before a fix of this verify renamed it.
+            folder: The folder on the disk.
+
+        Returns:
+            Whether it does (:func:`left_by_filing`).
+        """
+        sharing: list[Tunnel] = []
+        if isinstance(self.filings, FolderTunnels):
+            sharing = self.filings.on_staging_path(str(named))
+        return left_by_filing(tunnel, folder, sharing)
 
     def trailers(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Fetch the medium's trailer, the trailers step restricted to it; never blocks.
@@ -1007,6 +1034,13 @@ class EngineKernels:
                 params={"status": verified.status, "checks": checks},
                 step_reason=_verify_reason(verified.media_path, verified.error_codes),
             )
+        if verified.media_type == "tvshow" and self._own_left(tunnel, verified.media_path, verified.media_path):
+            raise RungRefused(
+                f"verify blocked at dispatch: {_UNPLACED}",
+                code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
+                params={"status": "blocked", "checks": _UNPLACED},
+                step_reason=_verify_reason(verified.media_path, (_UNPLACED,)),
+            )
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(
             self.event_bus, self.acquire, on_their_way=FilmJourneys(self.config.app_db_path).on_their_way
@@ -1086,6 +1120,9 @@ class EngineKernels:
         bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
         brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
         bound = replace(bound, brought=brought, otherwise=otherwise)
+        if media_type != "movie" and isinstance(self.filings, FolderTunnels) and tunnel.staging_path is not None:
+            on_folder = self.filings.on_staging_path(tunnel.staging_path)
+            bound = replace(bound, brought_by=brought_to(Path(tunnel.staging_path), on_folder))
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
 
     def _owners_in_folder(self, tunnel: Tunnel) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:
@@ -1122,6 +1159,8 @@ class EngineKernels:
         for other in sharing.values():
             if other.chosen_at is None:
                 continue
+            if other is not tunnel and left_by_filing(other, Path(tunnel.staging_path), open_here):
+                continue  # its files stay in the staging: it brought none of the episodes filed
             covered = covered_episodes(other.release_name or "") or other.carried
             if not covered and other is not tunnel:
                 candidates.append(EpisodeOwner(other, other.chosen_at))

@@ -82,6 +82,7 @@ from personalscraper.conf.staging import find_by_file_type, folder_name, staging
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.indexer.destructive_journal import (
+    DISCARD_DETAIL,
     OP_DELETE,
     journal_reachable,
     lines_beginning,
@@ -131,9 +132,6 @@ log = get_logger("app.tunnels.staging")
 
 #: The quarantine, under the staging root: beside the categories, never one of them.
 QUARANTINE_DIR: Final = "_quarantine"
-
-#: What the journal's line of a move into the quarantine begins with; it ends ``<name> -> <where it was put>``.
-DISCARD_DETAIL: Final = "Discard staged medium: "
 
 #: Who the deletion journal names for the verbs: the web's operator, as v0 does.
 _JOURNAL_ACTOR: Final = "web"

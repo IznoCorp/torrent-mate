@@ -441,6 +441,11 @@ def test_a_torrent_nothing_names_is_labelled_in_the_accounts_language(
     )
     relay.subscribe(event_bus)
 
+    # Still owed: the breach announced with it is its one message.
+    event_bus.emit(
+        SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="removedHere", breached=True)
+    )
+    assert push.sent == []
     event_bus.emit(SeedObligationReleased(info_hash=_HASH, source_tracker="c411", released_by="goneFromClient"))
 
     assert [dict(m.params) for _, m in push.sent] == [{"title": label, "tracker": "c411"}]
