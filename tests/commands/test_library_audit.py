@@ -12,6 +12,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from personalscraper.cli import app
+from personalscraper.core.run_history_port import FINDINGS_EXIT
 from tests._doubles.write_hold import free_hold
 
 runner = CliRunner()
@@ -267,8 +268,8 @@ class TestLibraryGhostAudit:
         assert result.exit_code == 0
         assert "clean" in result.output
 
-    def test_ghost_detected_exits_1(self, tmp_path) -> None:
-        """A FileNotFoundError on stat reports the entry as ghost and exits 1."""
+    def test_ghost_detected_exits_on_its_finding(self, tmp_path) -> None:
+        """A FileNotFoundError on stat reports the entry as ghost: a finding, never a failure."""
         import os as _real_os
 
         (tmp_path / "drive_a").mkdir(parents=True, exist_ok=True)
@@ -289,7 +290,7 @@ class TestLibraryGhostAudit:
         ):
             result = runner.invoke(app, ["library-ghost-audit", "--disk", "drive_a"])
 
-        assert result.exit_code == 1
+        assert result.exit_code == FINDINGS_EXIT
         assert "ghost dirent" in result.output
 
     def test_walk_oserror_handled(self, tmp_path) -> None:

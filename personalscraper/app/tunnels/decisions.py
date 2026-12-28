@@ -816,6 +816,28 @@ class DecisionService:
             self._tunnels.keep_identity(actor, tunnel.id)
         log.info("app.tunnels.decisions.dismissed", decision_id=row.id, account_id=actor.account_id)
 
+    @requires("dismissDecision")
+    def dismiss_waiting_on(self, actor: Actor, folder: Path) -> bool:
+        """Dismiss the decision waiting on a folder, if one waits (« Laisser tel quel », :meth:`dismiss`).
+
+        Args:
+            actor: Who dismisses.
+            folder: The folder.
+
+        Returns:
+            Whether one waited.
+
+        Raises:
+            DecisionStarted: A tunnel carrying the folder runs: nothing moved.
+            AppUnavailable: ``library.unavailable``.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        row = self._records_read(lambda records: records.of_folder(folder))
+        if row is None or row.status != "pending":
+            return False
+        self.dismiss(actor, str(row.id))
+        return True
+
     @requires("reidentifyLibraryFolder")
     def identify_anew(
         self, actor: Actor, folder: Path, kind: str, title: str, year: int | None, but: tuple[str, str]

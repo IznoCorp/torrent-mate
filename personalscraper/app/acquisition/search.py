@@ -27,7 +27,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.accounts.actor import Actor
@@ -50,6 +50,8 @@ if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import ProviderLookup
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.api.metadata._base import SearchResult
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.app.acquisition.owned_copy import OwnedCopy
     from personalscraper.app.library.one_title import OneTitle
 
@@ -193,7 +195,7 @@ class SearchPage:
 
 
 @contextmanager
-def scoped_provider_clients(providers: ProviderLookup) -> Iterator[tuple[object, object]]:
+def scoped_provider_clients(providers: ProviderLookup) -> Iterator[tuple[TMDBClient, TVDBClient]]:
     """Yield the process's TMDB and TVDB clients for one call.
 
     They are the process registry's: a failing provider is counted on the circuits every other
@@ -215,7 +217,7 @@ def scoped_provider_clients(providers: ProviderLookup) -> Iterator[tuple[object,
     if tmdb_client is None or tvdb_client is None:
         logger.error("acquisition_search_registry_failed", error="a provider client is unavailable")
         raise AppUnavailable("A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE)
-    yield tmdb_client, tvdb_client
+    yield cast("TMDBClient", tmdb_client), cast("TVDBClient", tvdb_client)
 
 
 class ProviderSearch:
@@ -224,7 +226,7 @@ class ProviderSearch:
     def __init__(
         self,
         *,
-        clients: Callable[[], AbstractContextManager[tuple[object, object]]],
+        clients: Callable[[], AbstractContextManager[tuple[TMDBClient, TVDBClient]]],
         indexer_db: Path | None,
         ownership: Callable[[Path], _OwnershipProbe] | None = None,
         cache: SearchResultCache = SEARCH_CACHE,
@@ -477,7 +479,7 @@ class ProviderSearch:
         with self._clients() as (tmdb_client, tvdb_client):
             if kind in (None, "movie"):
                 try:
-                    candidates.extend(tmdb_client.search_movie(query, None))  # type: ignore[attr-defined]
+                    candidates.extend(tmdb_client.search_movie(query, None))
                 except Exception as exc:
                     logger.error("acquisition_search_movie_failed", error=str(exc))
                     raise provider_refusal(_MOVIE_PROVIDER, exc) from exc

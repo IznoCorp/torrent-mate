@@ -10101,7 +10101,7 @@
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",
-            "description": "what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886)."
+            "description": "what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. The cause `year` stays through a search that concludes nothing, as long as the releases it kept for a person's pick are listed. Left out otherwise (row 886)."
           },
           "searchQueued": {
             "type": "boolean",
@@ -10461,7 +10461,7 @@
           },
           "searchRefusals": {
             "$ref": "#/components/schemas/SearchRefusals",
-            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857)"
+            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857)"
           },
           "pickHeld": {
             "$ref": "#/components/schemas/HeldPick",
@@ -11045,6 +11045,10 @@
               "null"
             ],
             "description": "the episode the release is of, 1-based; null for a whole season and for a film (demand SR6)"
+          },
+          "yearUnsaid": {
+            "type": "boolean",
+            "description": "the release is a film's and its name states no year: which film of that title it is, the name does not tell; false for a season and for an episode"
           }
         },
         "required": [
@@ -11060,7 +11064,8 @@
           "seeders",
           "sizeGigabytes",
           "source",
-          "tracker"
+          "tracker",
+          "yearUnsaid"
         ]
       },
       "PipelineStep": {
@@ -11335,6 +11340,14 @@
               null
             ],
             "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation"
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole"
+          },
+          "unconfirmed": {
+            "type": "boolean",
+            "description": "how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded"
           }
         },
         "required": [
@@ -11571,6 +11584,10 @@
           "fallback": {
             "type": "string",
             "description": "the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting."
+          },
+          "defaultNumber": {
+            "type": "number",
+            "description": "the number that applies while no file writes the key, for a number that may be emptied and has such a default (a tracker's `economy.alert_threshold`). Emptied, the setting holds none, which is another thing: the alert is switched off. Left out for every other setting."
           }
         },
         "required": [
@@ -12401,9 +12418,10 @@
           "gone",
           "failed",
           "over_size",
-          "not_freeleech"
+          "not_freeleech",
+          "not_better"
         ],
-        "description": "WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client)."
+        "description": "WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client)."
       },
       "GrabFailure": {
         "type": "string",
@@ -12437,12 +12455,13 @@
           "step_error",
           "queued",
           "medium_held",
+          "pipeline_paused",
           "kept_for_seeding",
           "not_own",
           "already_taken",
           "superseded"
         ],
-        "description": "WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`)."
+        "description": "WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and `pipeline_paused`, the rung a journey stands on while the pipeline is paused: it waits in the queue (resumes null) and climbs on at the resume; and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`)."
       },
       "Problem": {
         "type": "object",
@@ -12580,11 +12599,12 @@
           "error",
           "killed",
           "incomplete",
+          "warned",
           "running",
           "paused",
           "queued"
         ],
-        "description": "How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
+        "description": "How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it)."
       },
       "RunErrorCode": {
         "type": "string",
@@ -13384,7 +13404,7 @@
           },
           "found": {
             "type": "boolean",
-            "description": "false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
+            "description": "false when Plex shows no item for the filed folder after the wait, or knows the show and not the episode filed (`title` then names it): nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match"
           },
           "titleSuspect": {
             "type": "boolean",
@@ -13892,6 +13912,13 @@
               }
             ],
             "description": "what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand)"
+          },
+          "askedFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the film this torrent was grabbed for, when its release names another one: `title` then says what it holds. Null when its name contradicts nothing"
           }
         },
         "required": [
@@ -15277,9 +15304,10 @@
           "identity",
           "over_size",
           "not_freeleech",
-          "not_better"
+          "not_better",
+          "year"
         ],
-        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)"
+        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none"
       },
       "RefusalCount": {
         "type": "object",

@@ -22,9 +22,10 @@ import { restartService } from "./restart";
 import { saveEdits } from "./save-edits";
 import type { Secret, Setting, SettingsTopic } from "./types";
 import { panel, toast, redraw, icons } from "../../lib/shell-doors";
-import { settingLabels, settingNote, settingSaid } from "./labels";
+import { emptiedNote, settingLabels, settingNote, settingSaid } from "./labels";
 import { followHeldSave, saveWaitsWith } from "./held-save";
 import { addListItem, fileDraft, sameValue } from "./pending-edits";
+import { sayRefusal } from "./refusal-toast";
 import { SETTINGS_STATE, fileName } from "./state";
 import { fileTypedText } from "./typed-commit";
 
@@ -146,7 +147,14 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
       readOnly || byHand || !["number", "duration"].includes(setting.type) || setting.required === true
         || setting.raw === null || setting.raw === undefined || setting.raw === "" ? null : {
         type: "note",
-        text: translate(setting.written === false ? "panels.setting.emptyDropsDefault" : "panels.setting.emptyRemoves", { value: words(setting.raw) }),
+        text: emptiedNote(setting.key)
+          ?? translate(setting.written === false ? "panels.setting.emptyDropsDefault" : "panels.setting.emptyRemoves", { value: words(setting.raw) }),
+        spacedAbove: true,
+      },
+      // THE WAY BACK TO THE DEFAULT, which an emptied field is not: it holds nothing.
+      readOnly || byHand || setting.defaultNumber === undefined || setting.written === false ? null : {
+        type: "note",
+        text: translate("panels.setting.backToDefault", { value: words(setting.defaultNumber) }),
         spacedAbove: true,
       },
       {
@@ -313,7 +321,7 @@ function commitEdit(identifier: string): void {
     const empty = row.value.trim() === "";
     // AN EMPTY ROW FILES NOTHING, and says so: a tap that changed nothing and said nothing read as a broken button.
     if (empty && SETTINGS_STATE.draft?.identifier !== identifier) {
-      return void toast?.show({ message: i18next.t("settings.field.emptyRow") });
+      return sayRefusal(identifier, i18next.t("settings.field.emptyRow"));
     }
     // A VALUE REFUSED is said by `addListItem`, and the row keeps it.
     if (!empty && !addListItem(identifier, row.value)) return;

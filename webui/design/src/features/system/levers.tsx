@@ -105,6 +105,12 @@ export function Levers(): ReactElement {
           {t(asked === "pause" ? "screens.system.leverAsked.pause" : "screens.system.pauseAll")}
         </button>
       ) : null}
+      {/* WHAT THE PAUSE HOLDS, AND WHAT IT DOES NOT: a film added under it is still searched and downloaded. */}
+      {paused || (control && (running || queued)) ? (
+        <div className={guidance()} data-part="levers/pause-scope">
+          {t(paused ? "screens.system.pausedScope" : "screens.system.pauseScope")}
+        </div>
+      ) : null}
       {idle ? (
         <div className={guidance()} data-part="levers/nothing-running">
           {t("screens.system.nothingRunning")}

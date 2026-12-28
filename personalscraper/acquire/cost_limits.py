@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.acquire.refusals import RefusalCause
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 
 if TYPE_CHECKING:
     from personalscraper.api.tracker._base import TrackerResult
@@ -80,6 +80,21 @@ class CostLimits:
         if result.provider in self.freeleech_only and result.freeleech is not True:
             return RefusalCause.NOT_FREELEECH
         return None
+
+    def raised_since(self, refusals: SearchRefusals) -> bool:
+        """Say whether a limit that refused a release of a search has been raised or lifted since.
+
+        Args:
+            refusals: What that search stored, with the limits it ran under.
+
+        Returns:
+            Whether the size ceiling is higher now, or gone, where it refused a release; or whether a
+            tracker whose counted release it refused is freeleech-only no longer.
+        """
+        ceiling = refusals.max_release_size_gb
+        if ceiling is not None and (self.max_size_gb is None or self.max_size_gb > ceiling):
+            return True
+        return any(tracker not in self.freeleech_only for tracker in refusals.freeleech_only_trackers)
 
 
 #: No limit: what an install that sets neither setting runs under.

@@ -104,7 +104,7 @@ _AUDIO_TIERS: Final = frozenset(get_args(AudioTierName))
 
 
 #: The contract's ``HeldPick``: why the release a person picked was not taken, while its row is held for that pick.
-HeldPick = Literal["gone", "failed", "over_size", "not_freeleech"]
+HeldPick = Literal["gone", "failed", "over_size", "not_freeleech", "not_better"]
 #: The contract's ``GrabFailure``: why a request still waits after a grab.
 GrabFailure = Literal[
     "fetch_failed",

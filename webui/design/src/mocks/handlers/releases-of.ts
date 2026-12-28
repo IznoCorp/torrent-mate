@@ -46,6 +46,19 @@ function numberingOf(name: string): { season: number | null; episode: number | n
   return { season: season === undefined ? null : Number(season.season), episode: null };
 }
 
+// A year as a release name states it.
+const YEAR_MARK = /(?:^|[^A-Za-z0-9])(?:18|19|20)\d\d(?:[^A-Za-z0-9]|$)/;
+
+/**
+ * Whether a release is a film's and its name states no year, as the server reads it.
+ *
+ * @param name The release name.
+ * @returns True for a film's name with no year.
+ */
+function yearUnsaidBy(name: string): boolean {
+  return numberingOf(name).season === null && !YEAR_MARK.test(name);
+}
+
 /**
  * The releases a search for one title turns up, each with its handle and what it is of.
  *
@@ -81,5 +94,6 @@ export function releasesOfEvery() {
       release.freeleech === null ? null : release.freeleech ? 0 : 1,
     ),
     ...numberingOf(String(release.name ?? "")),
+    yearUnsaid: yearUnsaidBy(String(release.name ?? "")),
   }));
 }

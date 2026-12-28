@@ -85,7 +85,7 @@ from personalscraper.acquire.desired import (
     cadence_from_json,
     effective_cadence,
 )
-from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS, takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.logger import get_logger
 
@@ -496,7 +496,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
     def _picked_rows(
         self, release: str, *, followed_id: int | None, wanted_id: int | None, now: int
     ) -> list[WantedItem]:
-        """Read the available rows a person's pick was made on.
+        """Read the rows a person's pick was made on: takeable, or kept for their choice (:func:`takes_a_pick`).
 
         Args:
             release: The release name a person chose.
@@ -507,7 +507,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         Returns:
             The bound row (:meth:`_bound_row`) or the rows carrying the name (:meth:`_rows_of_release`).
         """
-        own = [item for item in self._store.wanted.list_available() if item.followed_id == followed_id]
+        rows = [*self._store.wanted.list_available(), *self._store.wanted.list_pending()]
+        own = [item for item in rows if item.followed_id == followed_id and takes_a_pick(item)]
         if wanted_id is None:
             return self._rows_of_release(own, release)
         return self._bound_row(own, wanted_id, followed_id=followed_id, now=now)
@@ -601,7 +602,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         the operator could never see what was available but not yet taken.
 
         The cadence gates (tier interval + 30-day cutoff, DESIGN §7) belong to
-        THIS pass — cadence is what spaces the re-verification of an episode the
+        THIS pass, run over the whole queue — cadence is what spaces the re-verification of an episode the
         trackers do not have yet. The grab pass takes a known-available item at
         its next tick regardless of cadence.
 
@@ -627,7 +628,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 pending + stale items.
             followed_id: When set, restrict the pass to wanted items belonging
                 to that followed series. Applied BEFORE ``limit`` so the cap
-                counts only the targeted series' items.
+                counts only the targeted series' items. Such a pass is a person's ask (« Chercher », a follow
+                begun or resumed), never the schedule's: it searches each of its rows at once, whatever their
+                cadence. The trackers' own rate limits and rests hold as for any search.
             before_release: Search a film whose release date is a little ahead (row 813), up to
                 :data:`~personalscraper.acquire.film_release.SEARCH_LEAD_DAYS`. Off for every pass
                 the schedule or a follow's amorce runs: no tracker holds a film that is not out, and
@@ -681,7 +684,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             # item's store/decode failure must never abort the pass — the
             # search_run_complete summary MUST still fire.
             try:
-                outcome_tag = self._search_item(item, now, cadence=cadence, season_probed=season_probed)
+                outcome_tag = self._search_item(
+                    item, now, cadence=cadence, season_probed=season_probed, at_once=followed_id is not None
+                )
             except sqlite3.OperationalError as exc:
                 # DB lock (RETRYABLE, §6.2): leave the row for the stale-searching
                 # sweep to recover (do NOT abort the pass). Count as skipped.

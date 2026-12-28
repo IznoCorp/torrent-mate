@@ -8,19 +8,25 @@ and the seeding its torrent may still owe (``SearchResult.ownedCopy``).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.desired import HeldCopy
-from personalscraper.acquire.held_copy import source_named
+from personalscraper.acquire.held_copy import resolution_named, source_named
 from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.library.listing import held_of, open_reader
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.core.identity import MediaRef
     from personalscraper.indexer.duplicates import IndexFile
     from personalscraper.indexer.library_view import LibraryIndex
+
+log = get_logger("app.acquisition.held_films")
 
 __all__ = ["HeldFilm", "HeldFilms", "IndexedFilms"]
 
@@ -40,6 +46,9 @@ class HeldFilm:
         source: The source that file's name tells (``"BluRay"``, ``"WEB-DL"``), ``None`` when it tells none
             (a renamed file).
         size_bytes: That file's indexed size, ``None`` with no file.
+        release: The name of the release last filed in its folders, ``None`` when no grab recorded one. It says
+            the quality and the source the file has not said yet: a film just filed is in the index before its
+            streams are read.
     """
 
     folders: tuple[Path, ...]
@@ -48,6 +57,7 @@ class HeldFilm:
     quality: str | None = None
     source: str | None = None
     size_bytes: int | None = None
+    release: str | None = None
 
     def facts(self) -> HeldCopy:
         """What a replacement is compared with (row 1012): the copy's resolution, source and size.
@@ -56,7 +66,7 @@ class HeldFilm:
             The facts the replacement's want carries; unknown (:attr:`HeldCopy.known` false) when the
             copy's streams were never read.
         """
-        return HeldCopy(resolution=self.quality, source=self.source, size_bytes=self.size_bytes)
+        return HeldCopy(resolution=self.quality, source=self.source, size_bytes=self.size_bytes, release=self.release)
 
 
 class HeldFilms(Protocol):
@@ -80,13 +90,16 @@ class HeldFilms(Protocol):
 class IndexedFilms:
     """:class:`HeldFilms` over ``library.db``, a reader opened per call."""
 
-    def __init__(self, index: LibraryIndex) -> None:
+    def __init__(self, index: LibraryIndex, *, open_store: Callable[[], ConcreteAcquireStore] | None = None) -> None:
         """Hold the index; nothing is opened yet.
 
         Args:
             index: The library index.
+            open_store: Opens ``acquire.db`` for one read of the release a copy was filed from; without it no
+                release is named.
         """
         self._index = index
+        self._open_store = open_store
 
     def held(self, ref: MediaRef) -> HeldFilm | None:
         """The film the library holds under these ids, read from ``library.db``.
@@ -116,14 +129,36 @@ class IndexedFilms:
             for copy in copies
         )
         quality, source, size_bytes = _quality([file for copy in copies for file in copy.files])
+        release = self._release_of(paths)
+        named = release or ""
         return HeldFilm(
             folders=paths,
             disk_readable=bool(readable),
             names=tuple(sorted({copy.folder for copy in copies})),
-            quality=quality,
-            source=source,
+            quality=quality or resolution_named(named),
+            source=source or source_named(named),
             size_bytes=size_bytes,
+            release=release,
         )
+
+    def _release_of(self, folders: tuple[Path, ...]) -> str | None:
+        """The release the copy was filed from.
+
+        Args:
+            folders: The copy's folders.
+
+        Returns:
+            Its name; ``None`` for a film held in several folders (one name says nothing of the other), when no
+            grab recorded one, or when ``acquire.db`` cannot be read.
+        """
+        if self._open_store is None or len(folders) != 1:
+            return None
+        try:
+            with closing(self._open_store()) as store:
+                return store.provenance.release_filed_at(folders[0])
+        except Exception as exc:  # noqa: BLE001 — a release nobody could read is an unnamed one
+            log.warning("app.acquisition.held_films.release_unread", error=type(exc).__name__)
+            return None
 
 
 def _quality(files: list[IndexFile]) -> tuple[str | None, str | None, int | None]:

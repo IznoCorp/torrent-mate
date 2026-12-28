@@ -599,6 +599,27 @@ def test_dispatch_into_a_folder_whose_item_title_drifted_reuses_that_item(tmp_pa
 # ---------------------------------------------------------------------------
 
 
+def test_a_film_just_filed_is_called_by_its_nfo_title(godfather_library: Config) -> None:
+    """The colon the folder cannot hold is there from the filing on, on a new row as on one filed again."""
+    db_path = godfather_library.indexer.db_path
+    assert db_path is not None
+    folder = godfather_library.disks[0].path / "films" / "Short Cuts The Game (1997)"
+    folder.mkdir()
+    nfo = folder / "Short Cuts The Game.nfo"
+    text = '<movie><uniqueid type="tmdb" default="true">77</uniqueid><title>{}</title><year>1997</year></movie>'
+    entry = IndexEntry(name=folder.name, disk="disk1", category="movies", path=str(folder), media_type="movie")
+    shown = []
+    with MediaIndex(db_path, config=godfather_library, auto_rebuild=False, event_bus=EventBus()) as idx:
+        for title in ("Short Cuts : The Game", "Short Cuts : le jeu"):
+            nfo.write_text(text.format(title), encoding="utf-8")
+            idx.add(entry)
+            shown += [
+                row[0] for row in idx._conn.execute("SELECT value FROM item_attribute WHERE key = 'display_title'")
+            ]
+
+    assert shown == ["Short Cuts : The Game", "Short Cuts : le jeu"]
+
+
 def test_add_real_movie_folder_writes_the_nfo_facts(godfather_library: Config) -> None:
     """``add()`` of a dispatched movie stores its NFO's overview, poster and mtime.
 

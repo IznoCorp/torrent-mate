@@ -306,6 +306,9 @@ class JournalRow(ContractModel):
         rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does
             not say, and for another operation.
         removed: What a ``delete`` removed, as a code; ``None`` for another operation.
+        partial: Whether the act stopped part-way: some of it was done, the rest stayed.
+        unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
+            or its process stopped in the middle of it), or its call raised after it was made.
     """
 
     at: float
@@ -330,6 +333,8 @@ class JournalRow(ContractModel):
     run_uid: str | None
     rewritten: list[Literal["nfo", "artwork", "trailer", "subtitles", "other"]] | None = None
     removed: Literal["download", "library-folder", "library-file", "index", "index-duplicate", "work", None] = None
+    partial: bool = False
+    unconfirmed: bool = False
 
 
 class DeletionJournal(ContractModel):
@@ -367,6 +372,8 @@ class DeletionJournal(ContractModel):
                         "run_uid": row.run_uid,
                         "rewritten": row.rewritten,
                         "removed": row.removed,
+                        "partial": row.partial,
+                        "unconfirmed": row.unconfirmed,
                     }
                 )
                 for row in page.rows

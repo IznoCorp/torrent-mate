@@ -16,14 +16,14 @@ Import direction: ``acquire/`` imports ``conf/`` downward only.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import RatioSubStore
     from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 
-__all__ = ["RatioStanding", "TrackerRatioState", "tracker_economies"]
+__all__ = ["RatioStanding", "TrackerRatioState", "seed_time_resolver", "tracker_economies"]
 
 #: The members of a tracker's standing — the contract's ``trackerRatioState`` enum, minus its null.
 TrackerRatioState = Literal["under_floor", "under_target", "comfortable"]
@@ -44,6 +44,18 @@ def tracker_economies(providers: Mapping[str, TrackerProviderConfig]) -> dict[st
         ``economy`` block is absent.
     """
     return {name: provider.economy for name, provider in providers.items() if provider.economy is not None}
+
+
+def seed_time_resolver(economies: Mapping[str, TrackerEconomyConfig]) -> Callable[[str], int | None]:
+    """Read the seeding time each tracker's written rule asks for a torrent taken from it.
+
+    Args:
+        economies: Tracker name → its economy (:func:`tracker_economies`).
+
+    Returns:
+        Tracker name → its ``min_seed_time`` in seconds; ``None`` for a tracker whose rule is not written.
+    """
+    return lambda tracker: economies[tracker].min_seed_time if tracker in economies else None
 
 
 class RatioStanding:

@@ -21,6 +21,7 @@ import { neverHeldWords } from "../../lib/unsent-words";
 import { configurationStatusQuery, secretsQuery, writeSecret } from "./queries";
 import { dialog, panel, toast, redraw } from "../../lib/shell-doors";
 import { SETTINGS_STATE } from "./state";
+import type { Secret } from "./types";
 
 /** What the layer is asked, and what each outcome is called. */
 type Act = "replace" | "remove";
@@ -38,7 +39,9 @@ type Act = "replace" | "remove";
  *     value: What to write — the empty string clears the key.
  */
 async function writeTheKey(act: Act, key: string, value: string): Promise<void> {
-  const say = (outcome: string) => i18next.t(`verbs.secret.${act}${outcome}`);
+  // A KEY THAT WAS ABSENT IS ADDED, not replaced: read at the tap, before the write defines it.
+  const held = sharedQueryClient?.getQueryData<Secret[]>(secretsQuery.queryKey)?.find((one) => one.key === key);
+  const said = act === "replace" && held?.defined === false ? "add" : act;
   // ONE WRITE OF A SECRET AT A TIME: a second tap while the first is out asks nothing.
   if (SETTINGS_STATE.writingSecrets.has(key)) return;
   // UNDER WAY FROM THE TAP: the panel is drawn again with its act busy (`panel-secret.ts`), and given back its
@@ -60,7 +63,7 @@ async function writeTheKey(act: Act, key: string, value: string): Promise<void> 
     // ONLY THIS SECRET'S PANEL: another one opened meanwhile keeps the value being typed in it.
     closePanelOf(tappedIn);
     redraw();
-    toast?.show({ message: say("Done") });
+    toast?.show({ message: i18next.t(`verbs.secret.${said}Done`) });
   } catch (failure) {
     SETTINGS_STATE.writingSecrets.delete(key);
     panel?.redraw();
@@ -72,7 +75,7 @@ async function writeTheKey(act: Act, key: string, value: string): Promise<void> 
     }
     // A REFUSAL IS SAID BY ITS CODE when it carries one, else by the act's own words, and no answer by
     // the words of a write that was not sent.
-    toast?.show({ message: neverHeldWords(failure, `verbs.secret.${act}Refused`) });
+    toast?.show({ message: neverHeldWords(failure, `verbs.secret.${said}Refused`) });
   }
 }
 

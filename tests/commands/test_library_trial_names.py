@@ -7,6 +7,7 @@ away. Temporary folders and temporary indexes only.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -83,8 +84,8 @@ def _named_ids(output: str) -> list[int]:
     Returns:
         Their ``media_item`` ids, sorted, duplicates kept.
     """
-    found = (re.match(r"index:media_item/(\d+) ", entry) for entry in _named(output, "would_delete"))
-    return sorted(int(match.group(1)) for match in found if match)
+    found = re.findall(r"^Would delete the entry: .* \(no\. (\d+)\)$", output, re.MULTILINE)
+    return sorted(int(one) for one in found)
 
 
 def _tree(root: Path) -> set[str]:
@@ -189,6 +190,57 @@ def test_library_validate_trial_names_what_the_real_run_deletes(tmp_path: Path, 
 
     assert _named(trial, "would_delete") == _gone(before, _tree(movies))
     assert _gone(before, _tree(movies)) == [str(movie / "empty"), str(movie / "outer" / "inner")]
+
+
+def test_a_validation_says_the_corrections_it_would_make_then_those_it_made(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the page the trial and the real run name the same corrections, a medium left with another defect included."""
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "run-1")
+    config, movies = _media_config(tmp_path, test_config)
+    half, unnamed = movies / "Half (2007)", movies / "Named 2006"
+    (half / "outer" / "empty").mkdir(parents=True)
+    unnamed.mkdir()
+    for folder in (half, unnamed):
+        (folder / "film.mkv").write_bytes(b"x")
+    (unnamed / "Named 2006.nfo").write_text("<movie><title>Named</title><year>2006</year></movie>", encoding="utf-8")
+    unsafe = half / "trailer: one.txt"
+    unsafe.write_text("t", encoding="utf-8")
+
+    def facts(dry_run: bool) -> dict[str, Any]:
+        """Run it, and read its one line of facts.
+
+        Args:
+            dry_run: The trial, or the real run.
+
+        Returns:
+            The facts.
+        """
+        output = _run(config, "library-validate", dry_run=dry_run)
+        # Named once: neither a path of the server's under the facts, nor « nothing » over them.
+        assert _named(output, "would_delete") == []
+        assert "Nothing would be deleted" not in output
+        payload: dict[str, Any] = json.loads(next(line for line in output.splitlines() if line.startswith("{")))
+        return payload
+
+    expected = [
+        {
+            "title": "Half",
+            "year": 2007,
+            "removed": ["outer/empty"],
+            "renamed": [{"from": unsafe.name, "to": "trailer one.txt"}],
+        },
+        {"title": "Named 2006", "year": None, "removed": [], "renamed": [{"from": "Named 2006", "to": "Named (2006)"}]},
+    ]
+    before = _tree(movies)
+    assert facts(True)["corrected"] == expected
+    assert _tree(movies) == before
+
+    real = facts(False)
+    assert real["corrected"] == expected
+    assert (movies / "Named (2006)").is_dir() and not unnamed.exists() and not (half / "outer" / "empty").exists()
+    # Both still have another defect: they are among the problems too, with what remains.
+    assert [one["title"] for one in real["problems"]] == ["Half", "Named 2006"]
 
 
 def test_library_fix_nfo_trial_names_what_the_real_run_rewrites(tmp_path: Path, test_config: Config) -> None:
@@ -440,8 +492,12 @@ def _trial_kept(
 def test_a_deleting_trial_keeps_only_what_a_person_reads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action_id: str
 ) -> None:
-    """No escape sequence, no log line, no printed dict, and a sentence when there is nothing."""
-    kept = _trial_kept(tmp_path, monkeypatch, action_id)
+    """No escape sequence, no log line, no printed dict but the one line of facts the page words, and a sentence."""
+    kept = "\n".join(
+        line
+        for line in _trial_kept(tmp_path, monkeypatch, action_id).splitlines()
+        if not (line.startswith('{"') and isinstance(json.loads(line), dict))
+    )
 
     assert kept.strip(), "the trial says nothing"
     assert not re.search(r"\x1b|\{|\[(debug|info|warning)|\d{4}-\d\d-\d\dT", kept), kept
@@ -453,7 +509,7 @@ def test_the_phantom_rows_trial_keeps_one_line_per_row(tmp_path: Path, monkeypat
 
     kept = _trial_kept(tmp_path, monkeypatch, "library-remove-phantom-rows", phantom=True)
 
-    assert kept.splitlines() == ["Would delete: index:media_item/2 Phantom"], os.linesep + kept
+    assert kept.splitlines() == ["Would delete the entry: Phantom (no. 2)"], os.linesep + kept
 
 
 @contextmanager
@@ -636,7 +692,7 @@ def test_the_ghost_trial_that_walked_a_disk_keeps_one_line_per_row(
     with patch("personalscraper.indexer.merkle.verify_disk_mounted", return_value=DiskMountStatus.MOUNTED_AND_VERIFIED):
         trial = _run(library.cfg, "library-retire-ghost-items", dry_run=True)
 
-    assert [line.split("/")[0] for line in trial.splitlines()] == ["Would delete: index:media_item"], trial
+    assert [line.split(":")[0] for line in trial.splitlines()] == ["Would delete the entry"], trial
 
 
 def test_a_trial_that_fails_keeps_its_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

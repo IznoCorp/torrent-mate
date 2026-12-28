@@ -739,6 +739,45 @@ def _scraped(monkeypatch: pytest.MonkeyPatch, result: ScrapeResult) -> None:
     monkeypatch.setattr("personalscraper.scraper.run.scrape_item", lambda path, ctx: result)
 
 
+@pytest.mark.parametrize("status", ["dismissed", "pending", None])
+def test_a_folder_left_as_it_is_is_asked_afresh_once_a_journey_takes_it_up(
+    config: Config, monkeypatch: pytest.MonkeyPatch, status: str | None
+) -> None:
+    """A dismissed decision is put again by the scrape a person asked for, and by no other.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        status: Where the folder's decision stands; ``None`` for a folder with none.
+    """
+    medium = _folder(config, "001-MOVIES", "Unknown Film (2020)")
+    contexts: list[MagicMock] = []
+
+    def scraped(path: Path, ctx: MagicMock) -> ScrapeResult:
+        """Keep the context the scrape was given.
+
+        Args:
+            path: The folder.
+            ctx: The scrape's context.
+
+        Returns:
+            A scrape that ended well.
+        """
+        contexts.append(ctx)
+        return ScrapeResult(media_path=path, media_type="movie", action="scraped")
+
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="scraped"))
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", scraped)
+    records = MagicMock()
+    records.operator_choice.return_value = None
+    records.of_folder.return_value = None if status is None else MagicMock(status=status)
+    monkeypatch.setattr(EngineKernels, "_decisions", lambda self: records)
+
+    _kernels(config).scrape(_tunnel(), medium)
+
+    assert [context.reopens for context in contexts] == [status == "dismissed"]
+
+
 def test_the_scrape_returns_the_renamed_medium(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A scrape that renamed the folder hands the next rungs its new path."""
     medium = _folder(config, "001-MOVIES", "Inception 2010")

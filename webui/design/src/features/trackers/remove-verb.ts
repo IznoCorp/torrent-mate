@@ -16,7 +16,7 @@ import { neverHeldWords } from "../../lib/unsent-words";
 import { sizeOf } from "../../lib/byte-size";
 import { standsOpen, stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
-import { deadlineReached } from "./torrent-card";
+import { deadlineReached, notAskedOf } from "./torrent-card";
 import { trackerName } from "../../lib/tracker-name";
 import { actIsTaken, takeAct, whileTaken } from "../../lib/act-taken";
 
@@ -190,6 +190,9 @@ function openConfirm(
       ],
     },
   ];
+  // WHICH FILM GOES: one taken in place of another is what this removal is most often for.
+  const notAsked = notAskedOf(entry);
+  if (notAsked !== null) body.push({ type: "paragraph", runs: [{ text: notAsked, strong: true }] });
   if (sameFiles.length > 0) {
     const trackers = [...new Set(sameFiles.flatMap((one) => one.tracker ?? []))].join(", ");
     const shared = trackers === "" ? say("sharedElsewhere") : say("shared", { trackers });

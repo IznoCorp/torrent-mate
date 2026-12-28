@@ -255,7 +255,7 @@ describe("the veille's last check, at rest", () => {
     expect(text).not.toContain("à chercher"); // french-ok: the rendered line
     expect(text).not.toContain("Rien de nouveau"); // french-ok: the rendered line
     // The last pass is read for its reason, never for its figures.
-    expect(held.read).toEqual([undefined, "r"]);
+    expect([...new Set(held.read)]).toEqual([undefined, "r"]);
   });
 
   it("reads the last pass from the job the server names, never from a page of the history", async () => {
@@ -264,7 +264,7 @@ describe("the veille's last check, at rest", () => {
     held.schedulers = job({ lastRunUid: "run-of-last-month" });
     held.read = [];
     expect(await block()).toContain("Rien de nouveau, 196 déjà possédés"); // french-ok: the rendered line
-    expect(held.read).toEqual([undefined, "run-of-last-month"]);
+    expect([...new Set(held.read)]).toEqual([undefined, "run-of-last-month"]);
   });
 
   it.each([

@@ -140,6 +140,7 @@ class TestLibraryIndexCommandBusPassThrough:
 
         from personalscraper.conf.models.indexer import IndexerConfig
         from personalscraper.indexer.cli import library_index_command
+        from personalscraper.indexer.db import open_db
         from personalscraper.indexer.scanner import ScanRunResult
 
         caller_bus = EventBus()
@@ -153,17 +154,10 @@ class TestLibraryIndexCommandBusPassThrough:
         mock_cfg.paths.data_dir = tmp_path / "data"
         mock_cfg.disks = []
 
-        # Stub the conn so library_index_command's internal SELECTs return
-        # benign empty results without needing a real schema.
-        def _fake_open_db(db_path, *, rebuild=False, event_bus):  # type: ignore[no-untyped-def]
+        # A real store: a dry run copies it before it reads anything.
+        def _spy_open_db(db_path, *, rebuild=False, event_bus):  # type: ignore[no-untyped-def]
             open_db_calls.append({"db_path": db_path, "event_bus": event_bus, "rebuild": rebuild})
-            mock_conn = MagicMock()
-            # disk COUNT(*) row → 0 (disk table empty branch).
-            # MAX(scan_generation) row → 0.
-            # SELECT id, uuid, ... FROM disk → 0 rows.
-            mock_conn.execute.return_value.fetchone.return_value = [0]
-            mock_conn.execute.return_value.fetchall.return_value = []
-            return mock_conn
+            return open_db(db_path, rebuild=rebuild, event_bus=event_bus)
 
         def _spy_scan(request) -> ScanRunResult:  # type: ignore[no-untyped-def]
             # library_index_command now builds a ScanRequest and calls
@@ -174,8 +168,7 @@ class TestLibraryIndexCommandBusPassThrough:
         with (
             patch("personalscraper.conf.loader.load_config", return_value=mock_cfg),
             patch("personalscraper.conf.loader.resolve_config_path", return_value=Path("/tmp/cfg.json5")),
-            patch("personalscraper.indexer.db.open_db", side_effect=_fake_open_db),
-            patch("personalscraper.indexer.db.apply_migrations"),
+            patch("personalscraper.indexer.db.open_db", side_effect=_spy_open_db),
             patch("personalscraper.indexer.scanner.scan_with", side_effect=_spy_scan),
             patch("personalscraper.indexer.outbox._drain.drain_if_present", return_value=0),
         ):

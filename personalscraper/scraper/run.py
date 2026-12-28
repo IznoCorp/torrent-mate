@@ -582,7 +582,12 @@ def _emit_scrape_events(r: ScrapeResult, event_bus: EventBus) -> None:
 
 
 def _write_decisions(
-    results: list[ScrapeResult], config: Config, dry_run: bool, decisions: "DecisionPort | None"
+    results: list[ScrapeResult],
+    config: Config,
+    dry_run: bool,
+    decisions: "DecisionPort | None",
+    *,
+    reopen: bool = False,
 ) -> None:
     """Write the scraped folders a decision must settle to the scrape-arbiter queue.
 
@@ -591,6 +596,7 @@ def _write_decisions(
         config: Loaded config locating the app store (the decisions) and the acquire store.
         dry_run: A preview writes nothing.
         decisions: The decision queue's writer; ``None`` files nothing.
+        reopen: A decision a person settled is asked again; never on the batch path.
     """
     # Enqueue ambiguous / mid-band / below-threshold items into the
     # scrape-arbiter decision queue so the operator can later resolve them
@@ -643,6 +649,7 @@ def _write_decisions(
                         trigger=r.decision_trigger or "mid_band",
                         candidates_json=candidates_json,
                         run_uid=run_uid,
+                        reopen=reopen,
                     )
                     if prov_resolution is not None:
                         prov_resolution.provenance.set_resolution(
@@ -672,6 +679,7 @@ class ScrapeContext:
         provenance: The live provenance writer, which a forced scrape's rename is moved in
             (:func:`scrape_item_forced`); ``None`` without an acquire store.
         decisions: The decision queue's writer, given by the composition root; ``None`` files no decision.
+        reopens: The folder's decision, dismissed before, is asked again when the scrape needs one.
     """
 
     scraper: Scraper
@@ -680,6 +688,7 @@ class ScrapeContext:
     dry_run: bool = False
     provenance: "StagingProvenanceWriter | None" = None
     decisions: "DecisionPort | None" = None
+    reopens: bool = False
 
 
 @contextmanager
@@ -772,7 +781,7 @@ def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
     else:
         raise ValueError(f"not a staged movie or TV medium: {path}")
     _emit_scrape_events(result, ctx.event_bus)
-    _write_decisions([result], ctx.config, ctx.dry_run, ctx.decisions)
+    _write_decisions([result], ctx.config, ctx.dry_run, ctx.decisions, reopen=ctx.reopens)
     return result
 
 

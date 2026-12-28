@@ -801,7 +801,8 @@
         "file": "tracker",
         "key": "tracker.providers.c411.economy.alert_threshold",
         "type": "number",
-        "raw": null
+        "raw": null,
+        "defaultNumber": 1.2
       },
       {
         "file": "tracker",

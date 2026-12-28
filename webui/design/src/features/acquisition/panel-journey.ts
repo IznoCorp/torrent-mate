@@ -125,6 +125,19 @@ function stageLine(stage: Stage, name: string, lived = true, closed = false) {
   };
 }
 
+/**
+ * What a rung is called on the sheet; the Plex check says what it checks, the episode itself or a season's.
+ *
+ * @param rung The rung.
+ * @param own The sheet's card, if any.
+ * @returns Its name.
+ */
+export function stageName(rung: string, own: QueueCard | undefined): string {
+  if (rung === "verified" && own?.episode != null) return i18next.t("surfaces.ladder.verifiedEpisode");
+  if (rung === "verified" && own?.season != null) return i18next.t("surfaces.ladder.verifiedSeason");
+  return i18next.t(`surfaces.ladder.rungs.${rung}`);
+}
+
 // The requesters' `via` that say the asking was withdrawn, each with the sheet's line saying what follows.
 const REMOVED_LINE: Readonly<Record<string, string>> = {
   followRemoved: "surfaces.card.requester.followRemovedLine",
@@ -151,6 +164,9 @@ function removedLine(own: QueueCard | undefined, stages: readonly Stage[]): stri
   const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
   return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
 }
+
+/** What holds a journey that nobody has to lift: it goes on by itself, and its sheet says what it waits for. */
+const HELD_UP: ReadonlySet<string> = new Set(["pipeline_paused", "medium_held"]);
 
 /**
  * What the merged metadata line says when a part of it failed: which one, and why where the part says.
@@ -413,6 +429,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // reads « en attente », and this line says of what.
       ...(own === undefined || triageWait(own) === null ? []
         : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${triageWait(own)}`) }]),
+      // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
+      ...stages.filter((stage) => stage.state === "waiting" && HELD_UP.has(stage.reason ?? ""))
+        .map((stage) => ({ type: "note" as const, text: translate(`surfaces.ladder.reasons.${stage.reason}`) })),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).
@@ -423,7 +442,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
-          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing, closed),
+          stageLine(stage, stageName(stage.rung, own), index >= standing, closed),
           // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
           ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
             c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,

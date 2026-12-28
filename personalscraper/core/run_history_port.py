@@ -91,6 +91,10 @@ class RunErrorCode(StrEnum):
 #: a scan that left a requested disk unread, a repair that deferred items. Such a run is ``incomplete``.
 INCOMPLETE_EXIT = 4
 
+#: The exit code by which a check says it ran to its end and found something to look at. The run is
+#: ``warned``: it did not fail, and it does not read as if all were well.
+FINDINGS_EXIT = 5
+
 
 class RunHistoryPort(Protocol):
     """The writes (and the two raising reads) of a run's row in ``pipeline_run``."""

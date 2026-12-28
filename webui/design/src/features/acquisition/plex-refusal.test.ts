@@ -71,8 +71,8 @@ async function refusedConfirmation(match: unknown, failure: object): Promise<str
 const WORDS_BY_CODE = [
   ["plex_correction.no_match",
     // french-ok: the rendered copy the test asserts, fr.json's words
-    "La correction n'a pas été faite : Plex ne montre aucun élément pour ce dossier.",
-    "The correction was not made: Plex shows no item for this folder."],
+    "La correction n'a pas été faite : Plex ne montre pas ce qui a été rangé.",
+    "The correction was not made: Plex does not show what was filed."],
   ["plex_correction.plex_unreachable",
     // french-ok: the rendered copy the test asserts, fr.json's words
     "La correction n'a pas été faite : Plex ne répond pas. Réessayez plus tard.",

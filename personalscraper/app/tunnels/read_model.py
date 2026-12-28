@@ -16,7 +16,7 @@ closed and not yet seen by the reader; ``takeable``, ``blocked`` and ``inFlight`
 acquisitions before any tunnel carries them, bucketed as K3 derives their state. A tunnel at its end
 has no card; its journey answers. The staging's buckets hold the open staged tunnels, every staged
 folder no tunnel carries yet, and every staged folder a ``superseded`` tunnel still holds
-(:func:`superseded_holds`), carded from that closed tunnel until the reader saw its closure. A
+(:func:`ended_holds`), carded from that closed tunnel until the reader saw its closure. A
 folder listed at a name a reclassification moved a medium out of is not the held one: it has its own
 card. A folder a medium was reclassified into (:func:`reclassified_places`) has no card.
 
@@ -102,7 +102,7 @@ __all__ = [
     "reclassified_places",
     "staging_media_id",
     "staged_owners",
-    "superseded_holds",
+    "ended_holds",
     "watch_refusal",
 ]
 
@@ -143,6 +143,8 @@ class StageWait(StrEnum):
     ``medium_held``: the tunnel was refused at its media folder's lock, which a sibling tunnel holds while
     it files the same medium (a season of the same show); it climbs again once that filing ends.
 
+    ``pipeline_paused``: the pipeline is paused and the tunnel waits in the queue; it climbs on at the resume.
+
     ``kept_for_seeding`` and ``not_own`` are the triage's (``triage_skip_reason``), on « arrivé » of an
     acquisition no tunnel carries: its download is complete and the arrival watch will never take it, its
     torrent marked for seeding only (``seed_only``, ``seed_pure``) or not this instance's (``not_own``). A
@@ -156,6 +158,7 @@ class StageWait(StrEnum):
     """
 
     MEDIUM_HELD = "medium_held"
+    PIPELINE_PAUSED = "pipeline_paused"
     KEPT_FOR_SEEDING = "kept_for_seeding"
     NOT_OWN = "not_own"
     ALREADY_TAKEN = "already_taken"
@@ -248,6 +251,8 @@ class Acquisition:
             (:func:`~personalscraper.acquire.domain.grab_failure_of`); ``None`` when no grab left a reason.
         search_queued: A pass asked for its follow (a prime, a search or a grab) waits in the supervisor's
             queue, not started, and the row is still ``pending``: its ask is in the queue.
+        search_under_way: A search was asked of its follow and has not reached the row yet, or searches it now:
+            its last verdict is an older search's.
         release_date: Its film's release date while that date is ahead, ISO-8601 (row 813): the pass does not
             search the film before it; ``None`` for an episode, a season, or a film that is out.
         release_undated: The provider announces its film and names no date for it.
@@ -284,6 +289,7 @@ class Acquisition:
     #: What the row's last search found and which demand refused it (``wanted.last_search_refusals_json``).
     last_search_refusals: SearchRefusals | None = None
     search_queued: bool = False
+    search_under_way: bool = False
     release_date: str | None = None
     release_undated: bool = False
 
@@ -822,11 +828,12 @@ def staged_owners(tunnels: Sequence[Tunnel], staged: Collection[str | None], sta
     return {media_id: tunnel_id for media_id, tunnel_id in latest.items() if media_id in staged}
 
 
-def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
-    """The staging folders a closed tunnel still holds: those whose latest tunnel closed ``superseded``.
+def ended_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, Tunnel]:
+    """The staging folders an ended tunnel still holds: its latest closed ``superseded``, or a person left it as it is.
 
     The one rule the arrivals (no new tunnel on such a folder) and the staging read (its card is
-    the closed tunnel's) share. A hold ends once the folder is recorded gone (``folder_left_at``): by
+    the ended tunnel's) share: « Laisser tel quel » stands, across passes and restarts, until the person
+    takes the folder up again. A hold ends once the folder is recorded gone (``folder_left_at``): by
     the arrivals' tick that saw it missing, or by the app's verb that removed it, at that name or
     where a reclassification had put it.
 
@@ -835,7 +842,7 @@ def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[
         staging_root: The staging root a ``mediaId`` is relative to.
 
     Returns:
-        By ``mediaId``, the closed tunnel holding the folder.
+        By ``mediaId``, the ended tunnel holding the folder.
     """
     latest = {
         staging_media_id(tunnel.staging_path, staging_root): tunnel
@@ -845,7 +852,7 @@ def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[
     return {
         media_id: tunnel
         for media_id, tunnel in latest.items()
-        if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
+        if (tunnel.closure_reason is ClosureReason.SUPERSEDED or tunnel.set_aside) and tunnel.folder_left_at is None
     }
 
 
@@ -928,7 +935,7 @@ def staged_card_journeys(
         for tunnel in tunnels
         if tunnel.staging_path is not None and tunnel.carries_staged_folder
     }
-    held = superseded_holds(tunnels, staging_root)
+    held = ended_holds(tunnels, staging_root)
     reclassified = reclassified_places(reclassifications, staging_root)
     by_id: dict[str, Tunnel] = {tunnel.id: tunnel for tunnel in tunnels}
     named: dict[str, str | None] = {}
@@ -1188,17 +1195,18 @@ def _not_coming(stage: Stage) -> Stage:
     return replace(stage, state=state, steps=steps)
 
 
-def _waiting_on_medium(stage: Stage) -> Stage:
-    """Lay a rung, and the step it stands on, waiting for the media folder a sibling tunnel holds.
+def _waiting_on(stage: Stage, reason: StageWait) -> Stage:
+    """Lay a rung, and the step it stands on, waiting for what *reason* names.
 
     Args:
-        stage: The rung the tunnel stands on, running or waiting.
+        stage: The rung the tunnel stands on.
+        reason: What it waits on: the media folder a sibling tunnel holds, or the pipeline's pause.
 
     Returns:
-        It waiting, its reason ``medium_held``; its steps done or not reached kept as they are.
+        It waiting, its reason said; its steps done or not reached kept as they are.
     """
-    steps = tuple(_waiting_on_medium(step) if step.state in _MOVING else step for step in stage.steps)
-    return replace(stage, state=StageState.WAITING, reason=StageWait.MEDIUM_HELD, steps=steps)
+    steps = tuple(_waiting_on(step, reason) if step.state in _MOVING else step for step in stage.steps)
+    return replace(stage, state=StageState.WAITING, reason=reason, steps=steps)
 
 
 def _arrived(tunnel: Tunnel) -> Stage:
@@ -1404,6 +1412,9 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     could be neither seen nor abandoned. Its waiting row is in flight, saying what its last search found and
     when the next one runs.
 
+    A SEARCH ASKED OF ITS FOLLOW puts a row in flight until the pass has concluded it: what stood refused or
+    unfound is being looked for again, and an older verdict says nothing of it.
+
     Args:
         acquisition: The acquisition.
         down: The trackers that do not answer.
@@ -1413,6 +1424,8 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
+    if acquisition.search_under_way and not acquisition.owned:
+        return _Bucket.IN_FLIGHT
     unmoving = None if not _asked_once(acquisition) else _Bucket.IN_FLIGHT
     state = derive_episode_state(
         owned=acquisition.owned,
@@ -1443,6 +1456,23 @@ def _asked_once(acquisition: Acquisition) -> bool:
     return bool(acquisition.requesters) and all(one.via is RequesterVia.REQUEST for one in acquisition.requesters)
 
 
+def _said_aside(tunnels: Sequence[Tunnel], left_as_is: Collection[TunnelId]) -> set[tuple[int | None, str]]:
+    """What the set-aside cards stand for: each its row, with the torrent its folder came from.
+
+    Args:
+        tunnels: Every tunnel.
+        left_as_is: The tunnels at their end whose folder a person left as it is and whose card is served.
+
+    Returns:
+        The rows, each with that torrent's hash, lowercase; none for a folder that names no torrent.
+    """
+    return {
+        (tunnel.wanted_id, tunnel.info_hash.lower())
+        for tunnel in tunnels
+        if tunnel.id in left_as_is and tunnel.info_hash is not None
+    }
+
+
 class CardReads:
     """The one card derivation for ``readAcquisitionQueue``, ``readJourney`` and ``readStaging``."""
 
@@ -1457,6 +1487,7 @@ class CardReads:
         staging_root: str | PathLike[str],
         trackers: TrackerFacts | None = None,
         medium_waits: Callable[[TunnelId], bool] | None = None,
+        paused: Callable[[], bool] | None = None,
         show_dirs: Collection[str] = (),
         film_dirs: Collection[str] = (),
         ingested: Callable[[str], bool] | None = None,
@@ -1476,6 +1507,7 @@ class CardReads:
                 outage is then read.
             medium_waits: Whether a tunnel's last execution was refused at a media folder's lock still
                 held (``tunnel_waits_on_held``); ``None`` when none is wired, and no such wait is read.
+            paused: Whether the pipeline is paused (``hold.pipeline_paused``); ``None`` when no pause is wired.
             show_dirs: The staging's show directories, by name under the root: a tunnel whose folder left
                 the staging is still read as a series by the directory it was opened in.
             film_dirs: The staging's film directories, likewise: a film.
@@ -1491,6 +1523,7 @@ class CardReads:
         self._tunnels = tunnels
         self._trackers = trackers
         self._medium_waits = medium_waits
+        self._paused = paused
         self._acquisitions = acquisitions
         self._downloads = downloads
         self._folders = folders
@@ -1505,10 +1538,11 @@ class CardReads:
             actor: The reader.
 
         Returns:
-            The buckets: each tunnel's card in ``arrivals`` (none for a tunnel at its end, nor for a
-            closure the reader saw), the acquisitions no open tunnel carries in K3's three. A complete
-            download the triage keeps is one card: none for the episodes its pack absorbed beside the
-            season's, and none beside the closure card of the same torrent while that closure is to read.
+            The buckets: each tunnel's card in ``arrivals`` (none for a tunnel at its end, save one whose
+            folder a person left as it is, nor for a closure the reader saw), the acquisitions no open
+            tunnel carries in K3's three. A complete download the triage keeps is one card: none for the
+            episodes its pack absorbed beside the season's, and none beside the closure card of the same
+            torrent while that closure is to read.
         """
         tunnels = self._tunnels.listed()
         # A tunnel names its staged medium only while the staging still lists its own folder (row 106).
@@ -1518,8 +1552,14 @@ class CardReads:
         stopped: Counter[str] = Counter()
         # The torrents a closure card of this reading already says (lowercase): one card for one download.
         closure_said: set[str] = set()
+        # A folder a person left as it is keeps its card, set aside, while the staging lists it.
+        left_as_is = {
+            tunnel.id
+            for media_id, tunnel in ended_holds(tunnels, self._staging_root).items()
+            if tunnel.set_aside and tunnel.folder_taken_by is None and media_id in staged
+        }
         for tunnel in tunnels:
-            if tunnel.state is TunnelState.DONE:
+            if tunnel.state is TunnelState.DONE and tunnel.id not in left_as_is:
                 continue
             if tunnel.state is TunnelState.CLOSED and self._tunnels.has_seen(tunnel.id, actor.account_id):
                 continue
@@ -1535,7 +1575,7 @@ class CardReads:
             if self._readable(actor, card):
                 arrivals.append(card)
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
-        buckets, held = self._before_a_tunnel(actor, tunnels, closure_said, down)
+        buckets, held = self._before_a_tunnel(actor, tunnels, left_as_is, closure_said, down)
         seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
         return Queue(
             takeable=tuple(buckets[_Bucket.TAKEABLE]),
@@ -1550,16 +1590,25 @@ class CardReads:
         )
 
     def _before_a_tunnel(
-        self, actor: Actor, tunnels: Sequence[Tunnel], closure_said: set[str], down: Sequence[TrackerDown]
+        self,
+        actor: Actor,
+        tunnels: Sequence[Tunnel],
+        left_as_is: Collection[TunnelId],
+        closure_said: set[str],
+        down: Sequence[TrackerDown],
     ) -> tuple[dict[_Bucket, list[Card]], Counter[str]]:
         """Place the cards of the acquisitions no open tunnel carries, one card for one download.
 
         A complete download the triage keeps (:meth:`_placed`) is said once: the episodes a kept pack absorbed
         have no card beside their season's, and a row has none beside the closure card of its own torrent.
 
+        A folder a person left as it is says its row only while its card is served, and only for the torrent it
+        came from: a row searched again, or on a later release, is on its way and has its own card.
+
         Args:
             actor: The reader.
             tunnels: Every tunnel, oldest first.
+            left_as_is: The tunnels at their end whose folder a person left as it is and whose card is served.
             closure_said: The torrents, lowercase, a closure card this reader is served already says.
             down: The trackers that do not answer now.
 
@@ -1567,6 +1616,7 @@ class CardReads:
             The cards the reader may see, by bucket; and how many of them wait on each tracker down.
         """
         carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        aside = _said_aside(tunnels, left_as_is)
         # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
         # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
         tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
@@ -1575,7 +1625,8 @@ class CardReads:
         left_alone: set[int] = set()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
-            if acquisition.wanted_id in carried:
+            torrent = (acquisition.grabbed_hash or "").lower()
+            if acquisition.wanted_id in carried or (acquisition.wanted_id, torrent) in aside:
                 continue
             bucket, download = self._placed(acquisition, tunneled, down)
             if bucket is None:
@@ -1711,7 +1762,8 @@ class CardReads:
             ``settled`` a tunnel at its Plex check, which carries no folder once filed (one staged at
             its old name is another medium, with its own card); ``stuck`` a blocked one before it, and
             a folder a ``superseded`` tunnel holds (stopped before its filing, its torrent left
-            seeding), its closure named, with no card once the actor saw that closure; ``moving`` the
+            seeding), its closure named, with no card once the actor saw that closure, and one a person
+            left as it is, set aside on the rung it stands on; ``moving`` the
             rest and every folder no tunnel carries or holds yet (it waits at « arrivé » for the sweep that opens its
             tunnel, O-7 A), one listed at a name a reclassification moved a medium out of among them
             (the held folder is elsewhere), save one a medium was reclassified into, which has no
@@ -1741,7 +1793,7 @@ class CardReads:
         # By mediaId on both sides: a tunnel's path and the folder's may differ in their Unicode form
         # (NFD on macOS) or in being relative to the staging root.
         carried = {self._media_id(tunnel.staging_path) for tunnel in tunnels if tunnel.carries_staged_folder}
-        held = superseded_holds(tunnels, self._staging_root)
+        held = ended_holds(tunnels, self._staging_root)
         # A medium moved aside as no medium has left the staging read, as it leaves the acquisitions.
         reclassified = reclassified_places(self._tunnels.reclassifications(), self._staging_root)
         for folder in staged:
@@ -2159,13 +2211,20 @@ class CardReads:
             stop = next((at for at, stage in enumerate(ladder) if stage.state not in _PASSED_OR_NEVER), None)
             kept = stop if tunnel.state is TunnelState.CLOSED else None
             return tuple(stage if at == kept else _not_coming(stage) for at, stage in enumerate(ladder))
-        if not self._waits_on_medium(tunnel):
+        # A PAUSED PIPELINE STARTS NO TUNNEL: one stopped at a rung boundary stands on the rung it has not
+        # entered, and « copie dans la zone de tri » over it promised a move nothing was making.
+        paused = tunnel.state is TunnelState.QUEUED and self._paused is not None and self._paused()
+        if paused:
+            reason, stands = StageWait.PIPELINE_PAUSED, _MOVING | {StageState.PENDING}
+        elif self._waits_on_medium(tunnel):
+            # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.
+            reason, stands = StageWait.MEDIUM_HELD, _MOVING
+        else:
             return ladder
-        # Refused at the lock a sibling's filing holds: the rung it stands on waits for that filing.
-        standing = next((index for index, stage in enumerate(ladder) if stage.state in _MOVING), None)
+        standing = next((index for index, stage in enumerate(ladder) if stage.state in stands), None)
         if standing is None:
             return ladder
-        return (*ladder[:standing], _waiting_on_medium(ladder[standing]), *ladder[standing + 1 :])
+        return (*ladder[:standing], _waiting_on(ladder[standing], reason), *ladder[standing + 1 :])
 
     def _waits_on_medium(self, tunnel: Tunnel) -> bool:
         """Whether a tunnel on its way waits for the lock of a media folder another tunnel holds.
@@ -2244,7 +2303,11 @@ class CardReads:
                 ladder = self._tunnel_ladder(season_tunnel, season)
             elif season is not None:
                 ladder = self._acquisition_ladder(season)
-        refused = acquisition.status == _PENDING and acquisition.last_search_outcome in _REFUSAL_OUTCOMES
+        # What its last search concluded stands until the search asked since reaches it.
+        concluded = acquisition.status == _PENDING and not acquisition.search_under_way
+        # The releases kept for a person's pick outlive a search that concluded nothing, and so does why.
+        kept = acquisition.last_search_refusals is not None and acquisition.last_search_refusals.leaves_a_pick
+        refused = concluded and (acquisition.last_search_outcome in _REFUSAL_OUTCOMES or kept)
         return Card(
             journey_id=None,
             title=acquisition.title,
@@ -2262,10 +2325,9 @@ class CardReads:
             release_cost=acquisition.release_cost,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,
-            found_nothing=acquisition.status == _PENDING
-            and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
-            all_filtered=acquisition.status == _PENDING and acquisition.last_search_outcome == _FILTERED_OUTCOME,
-            next_search_at=acquisition.next_search_at,
+            found_nothing=concluded and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
+            all_filtered=concluded and acquisition.last_search_outcome == _FILTERED_OUTCOME,
+            next_search_at=None if acquisition.search_under_way else acquisition.next_search_at,
             # A FILM NOT OUT YET (row 813), said while its row still waits on a search.
             release_date=acquisition.release_date if acquisition.status == _PENDING else None,
             release_undated=acquisition.release_undated and acquisition.status == _PENDING,
@@ -2278,8 +2340,7 @@ class CardReads:
             search_refusals=acquisition.last_search_refusals if refused else None,
             searched_at=int(acquisition.last_search_at) if refused and acquisition.last_search_at else None,
             search_queued=acquisition.status == _PENDING and acquisition.search_queued,
-            tracker_key_refused=acquisition.status == _PENDING
-            and acquisition.last_search_outcome == _KEY_REFUSED_OUTCOME,
+            tracker_key_refused=concluded and acquisition.last_search_outcome == _KEY_REFUSED_OUTCOME,
         )
 
     @staticmethod
@@ -2319,6 +2380,8 @@ class CardReads:
         holding = _held_by(acquisition, down)
         if acquisition.status == _SEARCHING:
             searched = Stage(LadderRung.SEARCHED, StageState.NOW)
+        elif acquisition.search_under_way:
+            searched = Stage(LadderRung.SEARCHED, StageState.WAITING if acquisition.search_queued else StageState.NOW)
         elif holding:
             searched = Stage(
                 LadderRung.SEARCHED,

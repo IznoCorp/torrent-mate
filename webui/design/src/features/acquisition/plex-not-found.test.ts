@@ -142,7 +142,7 @@ describe("the card of a folder Plex shows no item for", () => {
   it("says nothing was found, names the title searched, and never says « à confirmer »", async () => {
     await i18next.changeLanguage("fr");
     const words = wordsOf(mediumCardMarkup(card));
-    expect(words).toContain(`Plex ne montre aucun élément pour ce dossier. Titre cherché : « ${HELD} ».`); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(words).toContain(`Plex ne montre pas ce qui a été rangé. Recherché : « ${HELD} ».`); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).toContain("vérification dans Plex — introuvable"); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).not.toContain("à confirmer"); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(words).not.toContain("reconnu");
@@ -156,6 +156,13 @@ describe("the card of a folder Plex shows no item for", () => {
     expect(buttonWords(markup, "data-plex-correct")).toEqual(["Corriger"]);
     expect(buttonWords(markup, "data-journey-requeue")).toEqual(["Revérifier"]); // french-ok: the rendered copy the test asserts, fr.json's words
     expect(wordsOf(markup)).not.toContain("Confirmer"); // french-ok: the rendered copy the test asserts, fr.json's words
+  });
+
+  it("says on the sheet whether the episode itself is checked", async () => {
+    const { stageName } = await import("./panel-journey");
+    expect(stageName("verified", { ...card, season: 1, episode: 13 })).toBe(i18next.t("surfaces.ladder.verifiedEpisode"));
+    expect(stageName("verified", { ...card, season: 1, episode: null })).toBe(i18next.t("surfaces.ladder.verifiedSeason"));
+    expect(stageName("verified", undefined)).toBe(i18next.t("surfaces.ladder.rungs.verified"));
   });
 
   it("never says « vérifié dans Plex » alone on its panel's chip", async () => {
@@ -201,7 +208,7 @@ describe("the resolution screen of a folder Plex shows no item for", () => {
 
   it("says nothing was found and shows the title searched, its identity beside it", async () => {
     const words = wordsOf(await screen());
-    expect(words).toContain("Plex ne montre aucun élément pour ce dossier : il n&#x27;y a rien à confirmer."); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(words).toContain("Plex ne montre pas ce qui a été rangé : il n&#x27;y a rien à confirmer."); // french-ok: the rendered copy the test asserts, fr.json's words
     // THE CARD'S OWN TITLE, never the page's words: the folder printed above it starts with the same.
     const titles = [...(await screen()).matchAll(/data-part="card\/title"[^>]*>([^<]*)</g)].map(([, title]) => title);
     expect(titles).toEqual([HELD]);

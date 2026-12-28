@@ -10,6 +10,7 @@ import { useState, type KeyboardEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { scheduleInWords, validSchedule } from "../../lib/setting-words";
 import { formControl } from "../../ui/variants";
+import { FieldRefusal, useFieldRefusal } from "./field-refusal";
 import { dropRefusal } from "./refusal-toast";
 import { SCHEDULE_KINDS, INTERVALS, choiceAs, choiceOf, codeOf, type ScheduleChoice, type ScheduleKind } from "./schedule-choice";
 import { fieldInput, fieldUnit, panelField, scheduleControl, scheduleMeaning } from "./variants";
@@ -35,6 +36,7 @@ export function ScheduleField({ id, label, held, fallback, onKeyDown }: {
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
 }): ReactElement {
   const { t } = useTranslation();
+  const { refusal, control } = useFieldRefusal(id);
   const [code, setCode] = useState(held);
   const [choice, setChoice] = useState<ScheduleChoice | null>(() => (held === "" ? { kind: "day", time: "" } : choiceOf(held)));
   const say = (key: string, values?: Record<string, unknown>) => t(`settings.field.schedule.${key}`, values ?? {});
@@ -89,7 +91,7 @@ export function ScheduleField({ id, label, held, fallback, onKeyDown }: {
           <span>{say("code")}</span>
           <input className={fieldInput({ mono: true })} data-part="field/input" data-field={id} type="text" value={code}
             autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false}
-            onChange={(event) => { dropRefusal(); setCode(event.currentTarget.value); }} onKeyDown={onKeyDown} />
+            onChange={(event) => { dropRefusal(); setCode(event.currentTarget.value); }} onKeyDown={onKeyDown} {...control} />
           <span className={fieldUnit({ sentence: true })}>{t("settings.field.scheduleFormat")}</span>
         </label>
       ) : (
@@ -97,12 +99,13 @@ export function ScheduleField({ id, label, held, fallback, onKeyDown }: {
           <label className={scheduleControl()}>
             <span>{say(choice.kind === "hours" ? "from" : "at")}</span>
             <input className={formControl()} data-part="field/schedule-time" type="time" value={choice.time}
-              onChange={(event) => choose({ ...choice, time: event.currentTarget.value })} onKeyDown={onKeyDown} />
+              onChange={(event) => choose({ ...choice, time: event.currentTarget.value })} onKeyDown={onKeyDown} {...control} />
           </label>
           <input type="hidden" data-part="field/input" data-field={id} value={code} readOnly />
         </>
       )}
       <p className={scheduleMeaning()} data-part="field/schedule-meaning" aria-live="polite">{meaning}</p>
+      <FieldRefusal refusal={refusal} />
     </div>
   );
 }

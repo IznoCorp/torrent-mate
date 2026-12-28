@@ -8,15 +8,16 @@ from pathlib import Path
 
 import typer
 
+from personalscraper.cli_helpers.output import for_interface, print_payload
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import FINDINGS_EXIT
 from personalscraper.i18n import t
 from personalscraper.indexer.failures import failure_words
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.cli")
 
-# The disk table is drawn for a phone too: the web interface prints this output as is, wrapped, and
-# a line wider than ~56 characters breaks its last column onto a second line (dev pass 2026-12-22, N2).
+# A terminal's table: the web interface words the same facts itself (``for_interface``).
 # The widths below and the ``disks_header`` catalogue line are one layout (51 characters).
 _LABEL_WIDTH = 12
 _MOUNTED_WIDTH = 7
@@ -61,8 +62,9 @@ def library_status_command(
 
     Exit codes:
     - ``0`` — healthy.
-    - ``1`` — repair queue oldest > 7 days OR depth > 1 000 OR any category
-      orphans exist, or an infrastructure error occurred.
+    - ``FINDINGS_EXIT`` — repair queue oldest > 7 days OR depth > 1 000 OR any category
+      orphans exist.
+    - ``1`` — an infrastructure error occurred.
 
     Args:
         config_path: Optional explicit path to the config directory. When
@@ -76,9 +78,16 @@ def library_status_command(
             key: value lines).
 
     Returns:
-        ``0`` on success, ``1`` on infrastructure error or unhealthy state.
+        ``0`` on success, ``FINDINGS_EXIT`` on an unhealthy state, ``1`` on infrastructure error.
     """
     log.info("indexer.cli.status", config_path=str(config_path) if config_path else None)
+
+    worded_elsewhere = output_format == "rich" and for_interface()
+
+    def say(line: str, *, err: bool = False) -> None:
+        """Print one line of the terminal's view, which the interface does not read."""
+        if not worded_elsewhere:
+            typer.echo(line, err=err)
 
     from personalscraper.conf.loader import (  # noqa: PLC0415
         ConfigNotFoundError,
@@ -121,8 +130,9 @@ def library_status_command(
             disk_rows = conn.execute(
                 "SELECT id, label, is_mounted, last_seen_at, merkle_root FROM disk ORDER BY label"
             ).fetchall()
-            typer.echo(t("cli_library.indexer_query.disks_header"))
+            say(t("cli_library.indexer_query.disks_header"))
             disks_data: list[dict[str, object]] = []
+            seen: list[dict[str, object]] = []
             for d_id, label, is_mounted, last_seen_at, merkle_root in disk_rows:
                 mounted_str = (
                     t("cli_library.indexer_query.mounted_yes")
@@ -138,7 +148,8 @@ def library_status_command(
                 row = (
                     f"{label:<{_LABEL_WIDTH}} {mounted_str:<{_MOUNTED_WIDTH}} {last_seen_str:<{_SEEN_WIDTH}} {root_str}"
                 )
-                typer.echo(row)
+                say(row)
+                seen.append({"disk": label, "mounted": is_mounted == 1, "seen_at": last_seen_at})
                 disks_data.append(
                     {
                         "label": label,
@@ -156,13 +167,13 @@ def library_status_command(
 
             latest_scan: dict[str, object] | None = None
             if row is None:
-                typer.echo(t("cli_library.indexer_query.no_scans"))
+                say(t("cli_library.indexer_query.no_scans"))
             else:
                 run_id, finished_at, status, generation, disk_filter = row
                 disk_scope = (
                     t("cli_library.indexer_query.scan_disk_scope", disk=str(disk_filter)) if disk_filter else ""
                 )
-                typer.echo(
+                say(
                     t(
                         "cli_library.indexer_query.latest_scan",
                         id=str(run_id),
@@ -188,21 +199,21 @@ def library_status_command(
                 oldest_label = t("cli_library.indexer_query.never")
             else:
                 oldest_label = f"{oldest_pending_age_seconds // 3600}h"
-            typer.echo(t("cli_library.indexer_query.repair_queue", depth=pending_depth, oldest=oldest_label))
+            say(t("cli_library.indexer_query.repair_queue", depth=pending_depth, oldest=oldest_label))
 
             # --- Outbox pending depth ---
             outbox_depth = conn.execute("SELECT COUNT(*) FROM index_outbox WHERE status = 'pending'").fetchone()[0]
-            typer.echo(t("cli_library.indexer_query.outbox_pending", total=str(outbox_depth)))
+            say(t("cli_library.indexer_query.outbox_pending", total=str(outbox_depth)))
 
             # --- Deleted items count ---
             deleted_count = conn.execute("SELECT COUNT(*) FROM deleted_item").fetchone()[0]
-            typer.echo(t("cli_library.indexer_query.deleted_items", total=str(deleted_count)))
+            say(t("cli_library.indexer_query.deleted_items", total=str(deleted_count)))
 
             # --- Enrich-pending count ---
             enrich_pending = conn.execute(
                 "SELECT COUNT(*) FROM media_file WHERE enriched_at IS NULL AND deleted_at IS NULL"
             ).fetchone()[0]
-            typer.echo(t("cli_library.indexer_query.enrich_pending", total=str(enrich_pending)))
+            say(t("cli_library.indexer_query.enrich_pending", total=str(enrich_pending)))
 
             # --- Category-orphan count (DESIGN §17.2) ---
             known_ids: frozenset[str] = cfg.all_category_ids
@@ -213,14 +224,14 @@ def library_status_command(
                     f"SELECT COUNT(*) FROM media_item WHERE category_id NOT IN ({placeholders})",
                     list(known_ids),
                 ).fetchone()[0]
-            typer.echo(t("cli_library.indexer_query.category_orphans", total=orphan_count))
+            say(t("cli_library.indexer_query.category_orphans", total=orphan_count))
 
             # --- Health warnings ---
             unhealthy = False
             if (
                 oldest_pending_age_seconds is not None and oldest_pending_age_seconds > 7 * 86400
             ) or pending_depth > 1000:
-                typer.echo(
+                say(
                     t(
                         "cli_library.indexer_query.warn_repair_queue",
                         depth=pending_depth,
@@ -231,8 +242,22 @@ def library_status_command(
                 unhealthy = True
 
             if orphan_count > 0:
-                typer.echo(t("cli_library.indexer_query.warn_category_orphans", total=orphan_count), err=True)
+                say(t("cli_library.indexer_query.warn_category_orphans", total=orphan_count), err=True)
                 unhealthy = True
+
+            if worded_elsewhere:
+                print_payload(
+                    {
+                        "library_disks": seen,
+                        "last_scan_at": row[1] if row is not None else None,
+                        "never_scanned": row is None,
+                        "pending_repairs": pending_depth,
+                        "outbox_pending": outbox_depth,
+                        "enrich_pending": enrich_pending,
+                        "category_orphans": orphan_count,
+                        "deleted_items": deleted_count,
+                    }
+                )
 
             if output_format == "json":
                 import json  # noqa: PLC0415
@@ -255,7 +280,7 @@ def library_status_command(
                 typer.echo(json.dumps(status_dict, default=str, indent=2))
                 return 0
 
-            return 1 if unhealthy else 0
+            return FINDINGS_EXIT if unhealthy else 0
     except IndexerCeremonyError:
         return 1
 

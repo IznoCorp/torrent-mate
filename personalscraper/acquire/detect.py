@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
@@ -42,6 +42,8 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
@@ -629,7 +631,7 @@ class DetectService:
         if not unhealed:
             return asked
         try:
-            tmdb = self._registry.get("tmdb")
+            tmdb = cast("TMDBClient", self._registry.get("tmdb"))
         except Exception:  # noqa: BLE001 — no TMDB in the chain: nothing to heal with
             # WARNING, not debug: with no TMDB registered the cross-language
             # identity fix silently never heals a single row — the operator
@@ -649,7 +651,8 @@ class DetectService:
             if mf.kind == "movie" and mf.id is not None:
                 asked.films.add(mf.id)
             try:
-                method = tmdb.get_movie if mf.kind == "movie" else tmdb.get_tv  # type: ignore[attr-defined]
+                assert mf.media_ref.tmdb_id is not None  # filtered above
+                method = tmdb.get_movie if mf.kind == "movie" else tmdb.get_tv
                 details = method(mf.media_ref.tmdb_id)
                 if mf.kind == "movie" and mf.id is not None:
                     self._keep_film_release(mf.id, details, now=now)
@@ -746,14 +749,14 @@ class DetectService:
             return
         due.sort(key=lambda one: one[0])
         try:
-            tmdb = self._registry.get("tmdb")
+            tmdb = cast("TMDBClient", self._registry.get("tmdb"))
         except Exception:  # noqa: BLE001 — no TMDB in the chain: nothing to read the date from
             log.warning("acquire.detect.film_release_no_tmdb", unread=len(due))
             return
         for _, mf in due[:places]:
-            assert mf.id is not None  # filtered above
+            assert mf.id is not None and mf.media_ref.tmdb_id is not None  # filtered above
             try:
-                details = tmdb.get_movie(mf.media_ref.tmdb_id)  # type: ignore[attr-defined]
+                details = tmdb.get_movie(mf.media_ref.tmdb_id)
                 self._keep_film_release(mf.id, details, now=now)
             except Exception as exc:  # noqa: BLE001 — a date is never worth aborting detect
                 log.warning("acquire.detect.film_release_read_failed", followed_id=mf.id, error=str(exc))
@@ -799,7 +802,7 @@ class DetectService:
         """
         assert mf.id is not None and mf.media_ref.tvdb_id is not None  # filtered by the caller
         try:
-            details = self._registry.get("tvdb").get_tv(mf.media_ref.tvdb_id)  # type: ignore[attr-defined]
+            details = cast("TVDBClient", self._registry.get("tvdb")).get_tv(mf.media_ref.tvdb_id)
             language = _healed_language(details)
             self._store.follow.merge_metadata(
                 mf.id, poster_url=None, overview=None, year=None, original_language=language

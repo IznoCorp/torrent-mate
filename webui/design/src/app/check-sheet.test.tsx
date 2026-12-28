@@ -126,7 +126,10 @@ describe("the « ⋮ » sheet, open while its check goes", () => {
     net.verbs.get("watch-now")!("");
     net.open[0].resolve({ runUid: "new" });
     await settled();
-    expect(button(sheet())).toContain(i18next.t("panels.standby.runNow"));
+    // BUSY WHILE ITS CHECK GOES: given back at the answer, each press sent the ask again (play of 2026-12-27).
+    expect(button(sheet())).toContain('disabled=""');
+    net.verbs.get("watch-now")!("");
+    expect(net.open).toHaveLength(1);
     // ACCEPTED, ITS RUN NOT READ YET: the previous check's hour stood there as if nothing had been asked.
     expect(text(sheet())).toContain(i18next.t("screens.system.watchAsked"));
     expect(text(sheet())).not.toContain(momentOf(BEFORE));
@@ -134,12 +137,18 @@ describe("the « ⋮ » sheet, open while its check goes", () => {
     const found = { detected: 3, enqueued: 3, skipped_owned: 0 };
     client.setQueryData([HISTORY, "new"], run("new", AFTER, "running", { ...found, available: 1, grabbed: 0, unsearched: 2 }));
     expect(text(sheet())).toContain("En cours… 3 nouveaux films ou épisodes détectés, 1 disponible, 0 récupéré"); // french-ok: the rendered line
+    expect(button(sheet())).toContain('disabled=""');
+    net.verbs.get("watch-now")!("");
+    expect(net.open).toHaveLength(1);
 
     client.setQueryData([HISTORY, "new"], run("new", AFTER, "success", { ...found, available: 2, grabbed: 2, unsearched: 0 }));
     const said = text(sheet());
     expect(said).toContain("3 nouveaux films ou épisodes détectés, 2 disponibles, 2 récupérés"); // french-ok: the rendered line
     expect(said).toContain(momentOf(AFTER));
     expect(said).not.toContain(momentOf(BEFORE));
+    expect(button(sheet())).not.toContain('disabled=""');
+    net.verbs.get("watch-now")!("");
+    expect(net.open).toHaveLength(2);
     expect(said).not.toContain("En cours"); // french-ok: the rendered line
   });
 

@@ -28,7 +28,7 @@ def test_acquire_context_is_frozen_dataclass() -> None:
 
 
 def test_acquire_context_fields() -> None:
-    """AcquireContext has the eight injection-handle fields (RP5c + RP6 ownership + cross_seed + film_year)."""
+    """AcquireContext has the injection-handle fields (RP5c + RP6 ownership + cross_seed + film_year)."""
     from personalscraper.acquire.context import AcquireContext
 
     fields = {f.name for f in dataclasses.fields(AcquireContext)}
@@ -42,6 +42,7 @@ def test_acquire_context_fields() -> None:
         "ownership",
         "film_year",
         "other_series",
+        "other_film",
     }
 
 

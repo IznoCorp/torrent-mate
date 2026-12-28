@@ -40,7 +40,7 @@ vi.mock("../../lib/queue", async (original) => {
     queueNow: () => ({ takeable: [], blocked: [], stuck: stuckCards }),
     queueActions: {
       pick: (...args: unknown[]) => void received.push(["pick", ...args]),
-      leave: (...args: unknown[]) => (received.push(["leave", ...args]), true),
+      leave: (...args: unknown[]) => (received.push(["leave", ...args]), Promise.resolve("left")),
       resolve: (...args: unknown[]) => void received.push(["resolve", ...args]),
     },
   };

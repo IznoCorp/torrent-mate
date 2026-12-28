@@ -180,7 +180,7 @@ class _World:
             It.
         """
         bus = EventBus()
-        config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+        config = SimpleNamespace(acquire=AcquireConfig(cadence=CadenceConfig()))
         registry = MagicMock()
         registry.transports.return_value = {"c411": MagicMock()}
 

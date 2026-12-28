@@ -28,7 +28,9 @@ from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import WantedAbandoned
 from personalscraper.acquire.orchestrator import SearchVerdict
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.service import AcquisitionService
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 
 NOW = 2_000_000
@@ -356,3 +358,53 @@ def test_search_pass_claims_a_due_item() -> None:
     store.wanted.record_search_outcome.assert_called_once_with(10, "available", 2, best=None, refusals=None)
     store.wanted.set_status_from.assert_called_once_with(10, "available", expected="searching")
     assert summary.available == 1
+
+
+@pytest.mark.parametrize("asked", [True, False], ids=["asked", "scheduled"])
+def test_a_search_asked_of_one_follow_is_made_at_once(asked: bool) -> None:
+    """« Chercher » searches what is not due: the cadence spaces the schedule's pass alone (the play of 2026-12-27).
+
+    Args:
+        asked: The pass is asked of the follow, or the schedule's.
+    """
+    item = _pending_item(enqueued_at=ENQUEUED_RECENT, last_search_at=NOW - 60)
+    svc, _store, orchestrator, _bus = _make_service([item])
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=NOW):
+        summary = svc.run_search(followed_id=1 if asked else None)
+
+    assert orchestrator.search.called is asked
+    assert (summary.waiting, summary.skipped) == ((1, 0) if asked else (0, 1))
+
+
+@pytest.mark.parametrize(
+    ("ceiling", "freeleech_only", "due"),
+    [(2.0, ["c411"], False), (1.0, ["c411"], False), (5.0, ["c411"], True), (None, ["c411"], True), (2.0, [], True)],
+    ids=["unchanged", "lowered", "raised", "lifted", "tracker-freed"],
+)
+def test_a_raised_cost_limit_makes_what_it_refused_due(
+    ceiling: float | None, freeleech_only: list[str], due: bool
+) -> None:
+    """A row the size ceiling or the freeleech-only limit refused is searched by the next pass once it is raised.
+
+    Args:
+        ceiling: The size ceiling now; the search ran under 2 GB.
+        freeleech_only: The freeleech-only trackers now; the search refused one of c411's.
+        due: Whether the schedule's pass searches it before its cadence.
+    """
+    refused = SearchRefusals(
+        raw=3,
+        causes={RefusalCause.OVER_SIZE: 2, RefusalCause.NOT_FREELEECH: 1},
+        max_release_size_gb=2.0,
+        freeleech_only_trackers=("c411",),
+    )
+    item = replace(_pending_item(ENQUEUED_RECENT, last_search_at=NOW - 60), last_search_refusals=refused)
+    svc, _store, orchestrator, _bus = _make_service([item])
+    svc._config.acquire = AcquireConfig(max_release_size_gb=ceiling, freeleech_only_trackers=freeleech_only)
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+
+    with patch("personalscraper.acquire.service.time.time", return_value=NOW):
+        svc.run_search()
+
+    assert orchestrator.search.called is due

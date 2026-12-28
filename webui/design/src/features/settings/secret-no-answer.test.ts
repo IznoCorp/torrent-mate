@@ -32,6 +32,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   sharedQueryClient: {
     invalidateQueries: async (filter: unknown) => void shown.marked.push(filter),
     refetchQueries: async () => undefined,
+    getQueryData: () => undefined,
   },
 }));
 

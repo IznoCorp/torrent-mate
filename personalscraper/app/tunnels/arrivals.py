@@ -77,9 +77,9 @@ from personalscraper.app.tunnels.read_model import (
     ParkedFolder,
     StagedFolder,
     StagedFolderFacts,
+    ended_holds,
     reclassified_places,
     staging_media_id,
-    superseded_holds,
 )
 from personalscraper.core.media_types import FileType
 from personalscraper.core.sqlite import is_mounted
@@ -558,14 +558,14 @@ class ArrivalWatch:
         return arrived
 
     def _holders(self) -> tuple[set[str], dict[str, Tunnel]]:
-        """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest left ``superseded``.
+        """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest that ended holding it.
 
         A tunnel open on its Plex check has filed its medium: its folder left the staging, so a folder
         of that name staged meanwhile is a new release.
 
         Returns:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
-            folder it closed ``superseded`` and still holds (not seen gone since).
+            folder it still holds, closed ``superseded`` or left as it is by a person (not seen gone since).
         """
         tunnels = self._tunnels.listed()
         open_on = {
@@ -573,7 +573,7 @@ class ArrivalWatch:
             for tunnel in tunnels
             if tunnel.staging_path is not None and tunnel.carries_staged_folder
         }
-        return open_on, superseded_holds(tunnels, self._staging_root)
+        return open_on, ended_holds(tunnels, self._staging_root)
 
     def _release_gone(self, held: dict[str, Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.
@@ -612,7 +612,7 @@ class ArrivalWatch:
 
         A folder a medium was reclassified into is never one of them.
 
-        A folder a ``superseded`` tunnel holds, now gone, is released first. The folders are read
+        A folder an ended tunnel holds, now gone, is released first. The folders are read
         before the tunnels and the quiet after them: a folder a worker moved while they were read is
         then either on its tunnel's row, or the worker still runs. A folder is still when its
         footprint has not changed for the settle, timed from the tick that first read it: the first

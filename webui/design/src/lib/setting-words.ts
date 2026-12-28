@@ -28,6 +28,7 @@
 // producer of interface copy as a component is, and CLAUDE.md's rule does not
 // stop at the component boundary: « no UI string lives in the code ».
 import i18next from "i18next";
+import fr from "../i18n/fr.json";
 
 /** How many members of a list are named before the rest are counted. */
 const NAMED_MEMBERS = 3;
@@ -304,6 +305,19 @@ function durationInWords(value: unknown): string {
   const count = Number(written[1]);
   // ZERO HAS ONE WORDING, whatever unit the file wrote it in: « 0h » is the nothing whole seconds say « 0 seconde ».
   return say(`duration.${count === 0 ? "s" : written[2].toLowerCase()}`, { count });
+}
+
+/**
+ * What a setting emptied on purpose says in place of a value: « aucune valeur » read as a threshold nobody had set,
+ * over an alert that was switched off.
+ *
+ * @param key The setting's key; a tracker's entry stands under `*` in the table.
+ * @returns The words, or undefined for a setting whose emptiness has no effect of its own.
+ */
+export function withoutValue(key: string): string | undefined {
+  const held = i18next.getResource?.(i18next.resolvedLanguage ?? i18next.language, "translation", "settings.withoutValue");
+  const table: Record<string, string> = held ?? fr.settings.withoutValue;
+  return table[key.replace(/^(tracker\.providers)\.[^.]+\./, "$1.*.")];
 }
 
 /**

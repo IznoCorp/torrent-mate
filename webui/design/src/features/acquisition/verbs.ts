@@ -19,6 +19,7 @@ import { dialParts, landOnCard, staysOn } from "./landing";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { followSegment } from "../../lib/follow-key";
+import { fly } from "../../lib/acts-in-flight";
 import { idOn } from "../../lib/act-ids";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
@@ -85,6 +86,17 @@ const SEARCH_RESULTS_READ_FROM = [["/api/v1/acquisition/followed"], ["/api/v1/ac
  * @param key The follow's key (K3-G1), as its act carried it.
  */
 async function searchNow(title: string, key: string): Promise<void> {
+  // ONE ASK AT A TIME FOR ONE FOLLOW: a second tap while the first is out asks nothing.
+  await fly(`search:${key}`, "", () => askSearch(title, key));
+}
+
+/**
+ * The ask itself, and what the server answered, said.
+ *
+ * @param title The follow's title.
+ * @param key The follow's key.
+ */
+async function askSearch(title: string, key: string): Promise<void> {
   const sent = await sendVerb<{ queued: boolean; runUid: string }>(
     "POST", `/api/v1/acquisition/followed/${followSegment(key)}/search`);
   // HELD: the outbox keeps the search, nothing was queued, and nothing is announced as queued.

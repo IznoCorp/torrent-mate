@@ -190,7 +190,7 @@ def removed_of(op: str, path: str, actor: str, detail: str | None) -> RemovedKin
         return "work"
     if actor == _DISK_CLEAN_ACTOR and (detail or "").endswith(JUNK_FILE_LABEL):
         return "file"
-    said = (detail or "").removeprefix(INTENT_PREFIX).removeprefix(UNKNOWN_PREFIX)
+    said = (detail or "").removeprefix(INTENT_PREFIX).removeprefix(UNKNOWN_PREFIX).removeprefix(PARTIAL_PREFIX)
     return "download" if actor in _DOWNLOAD_ACTORS or said.startswith(DOWNLOAD_DETAIL) else None
 
 
@@ -356,6 +356,9 @@ class JournalEntry:
         run_uid: The run it belongs to, when known.
         rewritten: What a refresh wrote over its previous copy (:func:`rewritten_of`).
         removed: What a deletion removed, when its row says it (:func:`removed_of`).
+        partial: Whether the act stopped part-way: some of the content went, the rest stayed.
+        unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
+            or its process stopped in the middle of it), or its call raised after it was made.
     """
 
     ts: float
@@ -365,6 +368,8 @@ class JournalEntry:
     run_uid: str | None
     rewritten: tuple[RewrittenKind, ...] | None = None
     removed: RemovedKind | None = None
+    partial: bool = False
+    unconfirmed: bool = False
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
@@ -436,6 +441,8 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
             run_uid,
             rewritten_of(op, path, detail),
             removed_of(op, path, actor, detail),
+            (detail or "").startswith(PARTIAL_PREFIX),
+            (detail or "").startswith((INTENT_PREFIX, UNKNOWN_PREFIX)),
         )
         for ts, op, path, actor, run_uid, detail in rows
     )

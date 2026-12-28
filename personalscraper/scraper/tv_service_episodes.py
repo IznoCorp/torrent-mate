@@ -19,7 +19,7 @@ via re-exports in the parent module.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.scraper.confidence import MatchResult
     from personalscraper.scraper.decision_candidate import DecisionCandidate
 
@@ -36,7 +38,7 @@ log = get_logger("scraper")
 
 
 def match_tvshow_single_detailed(
-    provider: object,
+    provider: TVDBClient | TMDBClient,
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
@@ -70,9 +72,9 @@ def match_tvshow_single_detailed(
 
     name = getattr(provider, "provider_name", "")
     if name == "tvdb":
-        return match_tvshow_tvdb_detailed(provider, title, year, local_seasons=local_seasons)
+        return match_tvshow_tvdb_detailed(cast("TVDBClient", provider), title, year, local_seasons=local_seasons)
     if name == "tmdb":
-        return _match_tvshow_tmdb_detailed(provider, title, year)
+        return _match_tvshow_tmdb_detailed(cast("TMDBClient", provider), title, year)
     log.debug("tvshow_match_unknown_provider", provider=name)
     return None, []
 
@@ -182,9 +184,9 @@ def ordered_episode_providers(
 
         def _fetch(season: int) -> list[tuple[int, dict[str, Any]]]:
             if name == "tvdb":
-                detail = provider.get_series_episodes(provider_id, season)
+                detail = cast("TVDBClient", provider).get_series_episodes(provider_id, season)
             elif name == "tmdb":
-                detail = provider.get_tv_season(provider_id, season)
+                detail = cast("TMDBClient", provider).get_tv_season(provider_id, season)
             else:
                 # Future TV providers should be added explicitly here
                 # so the operator notices the integration gap.
@@ -263,8 +265,8 @@ def xref_fetch_tmdb_season(registry: ProviderRegistry, tmdb_id: int, season: int
     per-episode external_ids accessible without restructuring the
     xref helper API.
     """
-    tmdb_client = registry.get("tmdb")
-    detail = tmdb_client.get_tv_season(tmdb_id, season)  # type: ignore[attr-defined]
+    tmdb_client = cast("TMDBClient", registry.get("tmdb"))
+    detail = tmdb_client.get_tv_season(tmdb_id, season)
     return {ep.episode_number: dict(ep.external_ids) for ep in detail.episodes}
 
 
@@ -273,8 +275,8 @@ def xref_fetch_tvdb_season(registry: ProviderRegistry, tvdb_id: int, season: int
 
     Legitimately direct dispatch — see :func:`xref_fetch_tmdb_season`.
     """
-    tvdb_client = registry.get("tvdb")
-    detail = tvdb_client.get_series_episodes(tvdb_id, season)  # type: ignore[attr-defined]
+    tvdb_client = cast("TVDBClient", registry.get("tvdb"))
+    detail = tvdb_client.get_series_episodes(tvdb_id, season)
     return {ep.episode_number: dict(ep.external_ids) for ep in detail.episodes}
 
 

@@ -301,6 +301,23 @@ class Tunnel:
         return self.state in _ON_ITS_RUNGS and not self.filed
 
     @property
+    def set_aside(self) -> bool:
+        """Whether a person left its folder as it is, unidentified (« Laisser tel quel »).
+
+        Its decision was dismissed with no identity to keep: it ended standing on its scrape, nothing
+        filed, and its folder stays in the staging until the person takes it up again.
+
+        Returns:
+            Whether it was.
+        """
+        return (
+            self.state is TunnelState.DONE
+            and self.filed_path is None
+            and self.rung is Rung.SCRAPE
+            and self.block_reason is BlockReason.IDENTITY_PENDING
+        )
+
+    @property
     def lifted_match(self) -> LiftedBlock | None:
         """The Plex match it was last lifted from, whose corrected or relaunched check this is.
 
@@ -634,29 +651,31 @@ class Tunnel:
         self.updated_at = now
 
     def folder_left(self, now: int) -> None:
-        """Record that a closed tunnel's folder is gone from the staging: it holds that folder no longer.
+        """Record that an ended tunnel's folder is gone from the staging: it holds that folder no longer.
 
         Args:
             now: When it was seen gone.
 
         Raises:
-            IllegalMove: The tunnel is not closed.
+            IllegalMove: The tunnel is neither closed nor left as it is by a person.
         """
-        self._require("folder_left", TunnelState.CLOSED)
+        if not self.set_aside:
+            self._require("folder_left", TunnelState.CLOSED)
         self.folder_left_at = now
         self.updated_at = now
 
     def folder_taken(self, medium: str, now: int) -> None:
-        """Record that a reclassification took the folder a closed tunnel holds away from its name.
+        """Record that a reclassification took the folder an ended tunnel holds away from its name.
 
         Args:
             medium: The medium moved out of the name: the held folder's.
             now: When.
 
         Raises:
-            IllegalMove: The tunnel is not closed.
+            IllegalMove: The tunnel is neither closed nor left as it is by a person.
         """
-        self._require("folder_taken", TunnelState.CLOSED)
+        if not self.set_aside:
+            self._require("folder_taken", TunnelState.CLOSED)
         self.folder_taken_by = medium
         self.updated_at = now
 
@@ -667,9 +686,10 @@ class Tunnel:
             now: When.
 
         Raises:
-            IllegalMove: The tunnel is not closed.
+            IllegalMove: The tunnel is neither closed nor left as it is by a person.
         """
-        self._require("folder_returned", TunnelState.CLOSED)
+        if not self.set_aside:
+            self._require("folder_returned", TunnelState.CLOSED)
         self.folder_taken_by = None
         self.updated_at = now
 

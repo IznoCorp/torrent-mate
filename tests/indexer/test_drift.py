@@ -74,6 +74,7 @@ from personalscraper.indexer.drift import (
     clamp_mtime_ns,
     detect_rename,
     mark_missed_files,
+    pending_misses,
     purge_old_tombstones,
     reconcile_file,
     reset_strikes_on_reappearance,
@@ -650,6 +651,26 @@ def test_soft_delete_after_n_strikes() -> None:
     assert tombstone[0] == "file"
     assert tombstone[1] == file_id
     assert tombstone[2] == "n_strikes"
+    conn.close()
+
+
+def test_a_file_missed_once_is_counted_before_it_goes() -> None:
+    """The passes that keep a file they did not find say so: they used to say 0 while it stayed owned."""
+    conn = _open_mem_db()
+    disk_id = _seed_disk(conn)
+    path_id = _seed_path(conn, disk_id)
+    _seed_file(conn, path_id=path_id, filename="gone.mkv", generation=1)
+    assert pending_misses(conn, [disk_id], 3) == {"count": 0, "first": []}
+
+    for generation, left in ((2, 2), (3, 1)):
+        mark_missed_files(conn, disk_id=disk_id, current_generation=generation)
+        assert apply_soft_deletes(conn, disk_id=disk_id, n_strikes_for_softdelete=3) == 0
+        expected = {"count": 1, "first": [{"title": "gone.mkv", "passes_left": left}]}
+        assert pending_misses(conn, [disk_id], 3) == expected
+
+    mark_missed_files(conn, disk_id=disk_id, current_generation=4)
+    assert apply_soft_deletes(conn, disk_id=disk_id, n_strikes_for_softdelete=3) == 1
+    assert pending_misses(conn, [disk_id], 3)["count"] == 0
     conn.close()
 
 

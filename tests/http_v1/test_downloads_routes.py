@@ -348,6 +348,7 @@ class TestReadDownloads:
                 "replacementWithheld": None,
                 "freeleech": None,
                 "ratioCost": None,
+                "askedFor": None,
             }
         ]
 
@@ -813,6 +814,7 @@ class TestServedWhole:
             ),
             freeleech=True,
             ratio_cost=RatioCost(4_000, 0.5),
+            asked_for="Avatar 5",
         )
         held = Downloads(
             client_available=True,
@@ -858,6 +860,7 @@ class TestServedWhole:
             "replacementWithheld": {"reason": "all_stalled", "since": NOW - 600, "readAt": NOW},
             "freeleech": True,
             "ratioCost": {"sizeBytes": 4_000, "downloadFactor": 0.5, "costBytes": 2_000},
+            "askedFor": "Avatar 5",
         }
         assert response.json()["crossSeedQuota"] == {"used": 1, "perDay": 2, "delaySeconds": 3}
 

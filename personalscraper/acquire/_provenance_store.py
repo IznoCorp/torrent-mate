@@ -27,11 +27,12 @@ import unicodedata
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from personalscraper.acquire._store_rows import _media_ref_from_json, _media_ref_to_json
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.path_forms import is_same_or_under
 from personalscraper.logger import get_logger
 
 log = get_logger(__name__)
@@ -513,6 +514,26 @@ class _ProvenanceSubStore:
             f"UPDATE staging_provenance SET {set_clause} WHERE info_hash IN ({placeholders})",  # noqa: S608
             (*params, *hashes),
         )
+
+    def release_filed_at(self, path: Path) -> str | None:
+        """The name of the release last filed at *path* or below it.
+
+        Args:
+            path: A library folder.
+
+        Returns:
+            Its grab-time name; ``None`` when nothing recorded was filed there, or when the last filing is of a
+            torrent no grab named (an older filing's name says nothing of the copy in place).
+        """
+        try:
+            rows = self._conn.execute(
+                "SELECT release_name, dispatch_path FROM staging_provenance "
+                "WHERE dispatch_path IS NOT NULL ORDER BY dispatched_at DESC"
+            ).fetchall()
+        except Exception as exc:  # noqa: BLE001 — fail-soft: a read error names no release
+            log.warning("acquire.provenance.release_unread", error=str(exc))
+            return None
+        return next((name or None for name, filed in rows if is_same_or_under(filed, path)), None)
 
     def move_path(self, old_path: str, new_path: str) -> None:
         """Re-point the tracked SUBTREE at *old_path* onto *new_path* (sort/rename).

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 
 from personalscraper.acquire._filters import filter_to_episode, filter_to_season
 from personalscraper.acquire.other_series import CACHE_ENTRIES, CACHE_SECONDS, FAILURE_SECONDS, ProviderOtherSeries
+from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.core._contracts import ApiError
 from personalscraper.core.identity import MediaRef
@@ -141,7 +142,7 @@ class TestProviderOtherSeries:
 
     def test_tmdb_is_asked_by_the_follow_s_tmdb_id(self) -> None:
         """A follow held by its TMDB id is read in TMDB's series search, one page."""
-        tmdb = MagicMock()
+        tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.search_tv.return_value = [_series("990200", "NCIS : Sydney", original_title="NCIS: Sydney")]
         assert ProviderOtherSeries(_registry(tmdb=tmdb))(MediaRef(tmdb_id=990199), "NCIS Sydney") is True
         tmdb.search_tv.assert_called_once_with("NCIS Sydney", max_pages=1)
@@ -172,7 +173,7 @@ class TestProviderOtherSeries:
         catalogue = ProviderOtherSeries(_registry(tvdb=_tvdb()))
         for n in range(CACHE_ENTRIES + 5):
             catalogue(SHOW, f"Invented Show Number{n}x")
-        assert len(catalogue._cache) == CACHE_ENTRIES
+        assert len(catalogue._catalogue._cache) == CACHE_ENTRIES
 
 
 class TestTheSearchChainAsksTheCatalogue:

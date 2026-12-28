@@ -2398,7 +2398,7 @@ export interface components {
             subtitlesAccepted?: boolean;
             /** @description why the release a person picked for this acquisition was not taken, while its row is held for that pick and waits to be taken again: the card says the limit or the loss in words. Left out for a row no pick holds. */
             pickHeld?: components["schemas"]["HeldPick"];
-            /** @description what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. Left out otherwise (row 886). */
+            /** @description what THIS acquisition's own last search found and which demand refused it, while it waits on a search that kept none: each request names the cause of its own refusal, never the latest of its follow's rows. The cause `year` stays through a search that concludes nothing, as long as the releases it kept for a person's pick are listed. Left out otherwise (row 886). */
             searchRefusals?: components["schemas"]["SearchRefusals"];
             /** @description a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise. */
             searchQueued?: boolean;
@@ -2522,7 +2522,7 @@ export interface components {
             searchKeyRefused?: boolean;
             /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
-            /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
+            /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». The cause `year` stays through a search that concludes nothing (served beside `searchInconclusive`), as long as the releases it kept for a person's pick are listed. Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];
             /** @description why the release a person picked for one of the follow's rows was not taken, while that row waits to be taken again; of several, the oldest. Left out when no row is held for a pick */
             pickHeld?: components["schemas"]["HeldPick"];
@@ -2723,6 +2723,8 @@ export interface components {
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
             episode: number | null;
+            /** @description the release is a film's and its name states no year: which film of that title it is, the name does not tell; false for a season and for an episode */
+            yearUnsaid: boolean;
         };
         /** @description one step of the pipeline, by its code: the interface words it (D-L08-5, row 106) */
         PipelineStep: {
@@ -2807,6 +2809,10 @@ export interface components {
              * @enum {string|null}
              */
             removed?: "download" | "library-folder" | "library-file" | "index" | "index-duplicate" | "work" | null;
+            /** @description the act stopped part-way: a folder whose deletion failed once some of its files were gone, a merge that moved some of its files; the rest is still where it was. False for an act done whole */
+            partial?: boolean;
+            /** @description how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded */
+            unconfirmed?: boolean;
         };
         DeletionJournal: {
             total: number;
@@ -2891,6 +2897,8 @@ export interface components {
             choices?: string[];
             /** @description the schedule that applies when the key is emptied, a cron expression: a job whose cadence is not set follows its catalogue's. Left out for every other setting. */
             fallback?: string;
+            /** @description the number that applies while no file writes the key, for a number that may be emptied and has such a default (a tracker's `economy.alert_threshold`). Emptied, the setting holds none, which is another thing: the alert is switched off. Left out for every other setting. */
+            defaultNumber?: number;
         };
         SettingsTopic: {
             /** @description the topic, by the address the page opens it at; the interface words it */
@@ -3139,20 +3147,20 @@ export interface components {
             replacementWithheld?: components["schemas"]["ReplacementWithheld"];
         };
         /**
-         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
+         * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
          * @enum {string}
          */
-        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech";
+        HeldPick: "gone" | "failed" | "over_size" | "not_freeleech" | "not_better";
         /**
          * @description WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download, torrent or files, was gone before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end).
          * @enum {string}
          */
         GrabFailure: "fetch_failed" | "client_refused" | "key_refused" | "already_in_client" | "unverifiable" | "no_seeders" | "trackers_silent" | "gone_from_client" | "switched" | "failed";
         /**
-         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`).
+         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and `pipeline_paused`, the rung a journey stands on while the pipeline is paused: it waits in the queue (resumes null) and climbs on at the resume; and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`).
          * @enum {string}
          */
-        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued" | "medium_held" | "kept_for_seeding" | "not_own" | "already_taken" | "superseded";
+        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued" | "medium_held" | "pipeline_paused" | "kept_for_seeding" | "not_own" | "already_taken" | "superseded";
         Problem: {
             status: number;
             /** @description what went wrong, in one English line, for logs — never shown */
@@ -3199,10 +3207,10 @@ export interface components {
          */
         DecisionRoute: "pick" | "search_override";
         /**
-         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
+         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
          * @enum {string}
          */
-        RunOutcome: "success" | "error" | "killed" | "incomplete" | "running" | "paused" | "queued";
+        RunOutcome: "success" | "error" | "killed" | "incomplete" | "warned" | "running" | "paused" | "queued";
         /**
          * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
          * @enum {string}
@@ -3427,7 +3435,7 @@ export interface components {
         /** @description the medium Plex matched a shelved folder to — what « Confirmer » and « Corriger » act on */
         PlexMatch: {
             title: string;
-            /** @description false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
+            /** @description false when Plex shows no item for the filed folder after the wait, or knows the show and not the episode filed (`title` then names it): nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
             found?: boolean;
             /** @description true when Plex's item carries the identifier held under ANOTHER TITLE: the match is the right one, a correction would change nothing, and the card offers « Confirmer » alone. Absent otherwise (a match on another identifier, or nothing found) */
             titleSuspect?: boolean;
@@ -3587,6 +3595,8 @@ export interface components {
             freeleech?: boolean | null;
             /** @description what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand) */
             ratioCost?: components["schemas"]["RatioCost"] | null;
+            /** @description the film this torrent was grabbed for, when its release names another one: `title` then says what it holds. Null when its name contradicts nothing */
+            askedFor?: string | null;
         };
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
         ReplacementWithheld: {
@@ -4029,10 +4039,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better";
+        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "year";
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];

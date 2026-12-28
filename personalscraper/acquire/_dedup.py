@@ -13,6 +13,10 @@ orchestrator can distinguish "all trackers down" from "clean zero hits").
    catches the same release re-packed per tracker (divergent info_hash,
    slightly divergent size) — the load-bearing ``-QTZ`` cross-tracker case.
 
+Which copy of a release is kept is the operator's ranking's to say
+(:class:`CopyChoice`), so the seeders of a tracker he ranks last never bring it
+back over the one he prefers.
+
 VF/VOSTFR/VO language markers are PRESERVED in the token-set core (never
 dropped) so a VF cut and a VOSTFR cut always produce distinct keys and never
 merge — a hard requirement of DESIGN §4.
@@ -26,11 +30,12 @@ stdlib-pure), and stdlib.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 
 from personalscraper.acquire.desired import Resolution
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.dedup")
@@ -331,61 +336,70 @@ def _fuzzy_key(result: TrackerResult) -> tuple[frozenset[str], int | None, int]:
     return (core, year, tier)
 
 
-def _provenance_sort_key(
-    result: TrackerResult, eligible: Callable[[TrackerResult], bool] | None = None
-) -> tuple[int, int, int, int, int]:
-    """Deterministic best-provenance ranking key (higher tuple wins).
+@dataclass(frozen=True, kw_only=True)
+class CopyChoice:
+    """What tells two copies of one release apart, read from the ranking and the configured rules.
 
-    Priority order, all max-wins:
+    The operator's ranking decides (his ruling A of 2026-12-23): :attr:`score_of` is the ranking's own score,
+    never a second formula. What it leaves equal falls to a fixed order (:meth:`key`).
 
-    1. eligibility (``eligible``) — a copy the ranking would keep over one it
-       would drop, ahead of every other term: keeping a copy it then drops would
-       lose the release.
-    2. freeleech (``is_freeleech``) — free traffic next.
-    3. silverleech (``is_silverleech``) — then partial-free.
-    4. standing — a tracker not ``under_floor`` (``tracker_ratio_state``) over
-       one that is: a download there costs a ratio already below its floor. The
-       caller fills the field only when a ranking criterion names it, so with
-       none every result reads ``None`` and this term never decides.
-    5. seeders — more seeders = healthier swarm.
+    Attributes:
+        score_of: The ranking's score of a copy, higher first, or ``None`` when the ranking would drop it
+            (too few seeders, already tried). ``None`` as a whole scores every copy the same.
+        seed_time_of: Tracker name to the seeding time its written rule asks, in seconds; ``None`` when no
+            rule is written, which reads as the longest: an unknown obligation is never a short one.
+    """
 
-    Tracker priority is applied by the caller via stable ordering of the input
-    list (the registry already yields results in tracker-priority order), so a
-    fully-tied group keeps the highest-priority tracker's representative.
+    score_of: Callable[[TrackerResult], tuple[int, ...] | None] | None = None
+    seed_time_of: Callable[[str], int | None] | None = None
+
+    def key(self, result: TrackerResult, place: Mapping[str, int]) -> tuple[bool, bool, tuple[float, ...]]:
+        """Order a copy among the copies of its release; the greatest is the one taken.
+
+        In order: a copy the ranking keeps over one it drops, a copy somebody seeds over a dead one, the
+        ranking's score, freeleech, silverleech, the shorter seeding time, the tracker's priority, the seeders.
+
+        Args:
+            result: The copy.
+            place: Tracker name to its place in the operator's priority order, the first being 0.
+
+        Returns:
+            The sort key.
+        """
+        score = () if self.score_of is None else self.score_of(result)
+        seed_time = None if self.seed_time_of is None else self.seed_time_of(result.provider)
+        order = (
+            *(score or ()),
+            result.is_freeleech,
+            result.is_silverleech,
+            float("-inf") if seed_time is None else -seed_time,
+            -place[result.provider],
+            result.seeders,
+        )
+        return score is not None, result.seeders > 0, order
+
+
+def same_release(result: TrackerResult, name: str, size_bytes: int | None) -> bool:
+    """Whether a tracker's result is the release of a given name, whatever tracker holds it.
+
+    The dedup's own test of one release on two trackers: the same name, or the same title core, year and
+    resolution at a size within the tolerance.
 
     Args:
-        result: The :class:`TrackerResult` to score.
-        eligible: Whether the ranking would keep a result; ``None`` leaves every
-            result equal on this term.
+        result: The tracker's result.
+        name: The release's name.
+        size_bytes: Its size, ``None`` when unknown: the names then answer alone.
 
     Returns:
-        A 5-tuple ranked descending by ``max``.
+        ``True`` when both are one release.
     """
-    return (
-        int(eligible is None or eligible(result)),
-        int(result.is_freeleech),
-        int(result.is_silverleech),
-        int(result.tracker_ratio_state != "under_floor"),
-        result.seeders,
-    )
-
-
-def _best_provenance(group: list[TrackerResult], eligible: Callable[[TrackerResult], bool] | None) -> TrackerResult:
-    """Pick the best representative from a group of duplicate results.
-
-    Uses :func:`_provenance_sort_key` (eligibility > freeleech > silverleech >
-    standing > seeders).
-    ``max`` is stable on ties — the first element wins — so the input order
-    (tracker priority) is the final, deterministic tie-break.
-
-    Args:
-        group: Non-empty list of results sharing a dedup key.
-        eligible: Passed to :func:`_provenance_sort_key`.
-
-    Returns:
-        The best-provenance :class:`TrackerResult`.
-    """
-    return max(group, key=lambda result: _provenance_sort_key(result, eligible))
+    if result.title.casefold() == name.casefold():
+        return True
+    known = replace(result, title=name, resolution=parse_title_quality(name)["resolution"])
+    if _fuzzy_key(known) != _fuzzy_key(result):
+        return False
+    size = result.size.bytes
+    return not size_bytes or not size or abs(size - size_bytes) <= min(size, size_bytes) * _SIZE_TOLERANCE
 
 
 def _cluster_by_size(group: list[TrackerResult]) -> list[list[TrackerResult]]:
@@ -422,13 +436,11 @@ def _cluster_by_size(group: list[TrackerResult]) -> list[list[TrackerResult]]:
 # ---------------------------------------------------------------------------
 
 
-def dedup(
-    results: list[TrackerResult], *, eligible: Callable[[TrackerResult], bool] | None = None
-) -> list[TrackerResult]:
-    """Collapse exact-hash and fuzzy duplicates; return best-provenance survivors.
+def dedup(results: list[TrackerResult], choice: CopyChoice | None = None) -> list[TrackerResult]:
+    """Collapse exact-hash and fuzzy duplicates; return, of each release, the copy to take.
 
     **Pass 1 — info_hash primary key.** Results sharing the same non-empty,
-    lowercased ``info_hash`` are collapsed to their best-provenance member. This
+    lowercased ``info_hash`` are collapsed to the copy :class:`CopyChoice` takes. This
     reliably folds exact within-tracker re-announces. Cross-tracker re-packs have
     *different* hashes, so they fall through to pass 2 (the whole point of the
     ``-QTZ`` golden).
@@ -436,7 +448,7 @@ def dedup(
     **Pass 2 — fuzzy fallback key.** The pass-1 survivors plus all hash-less
     results are grouped by :func:`_fuzzy_key` ``(title_core, year, tier)``, then
     each group is sub-clustered by size within ±2 % (:func:`_cluster_by_size`).
-    Each size-cluster collapses to one best-provenance survivor.
+    Each size-cluster collapses to one survivor, chosen the same way.
 
     Because the token-set core preserves VF/VOSTFR/VO markers, a VF cut and a
     VOSTFR cut never share a fuzzy key and never merge — even at identical size.
@@ -446,13 +458,20 @@ def dedup(
     Args:
         results: Raw :class:`TrackerResult` list from one or more trackers,
             in tracker-priority order.
-        eligible: Whether the ranking would keep a result; such a copy is
-            preferred over every one it would drop.
+        choice: What tells two copies of one release apart; ``None`` knows no
+            ranking and no rule, and leaves the fixed order alone to decide.
 
     Returns:
-        Deduplicated list — one best-provenance representative per detected
-        release.
+        Deduplicated list — one representative per detected release.
     """
+    chosen_by = choice or CopyChoice()
+    place: dict[str, int] = {}
+    for r in results:
+        place.setdefault(r.provider, len(place))
+
+    def best(group: list[TrackerResult]) -> TrackerResult:
+        return max(group, key=lambda result: chosen_by.key(result, place))
+
     # --- Pass 1: exact info_hash (primary key) ------------------------------
     hash_groups: dict[str, list[TrackerResult]] = {}
     hash_order: list[str] = []
@@ -467,7 +486,7 @@ def dedup(
         else:
             no_hash.append(r)
 
-    pass1: list[TrackerResult] = [_best_provenance(hash_groups[h], eligible) for h in hash_order]
+    pass1: list[TrackerResult] = [best(hash_groups[h]) for h in hash_order]
 
     # --- Pass 2: fuzzy key + size-tolerance sub-clustering ------------------
     fuzzy_pool = pass1 + no_hash
@@ -483,7 +502,7 @@ def dedup(
     survivors: list[TrackerResult] = []
     for key in fuzzy_order:
         for cluster in _cluster_by_size(fuzzy_groups[key]):
-            survivors.append(_best_provenance(cluster, eligible))
+            survivors.append(best(cluster))
 
     log.debug(
         "dedup_complete",
@@ -494,6 +513,7 @@ def dedup(
 
 
 __all__ = [
+    "CopyChoice",
     "SearchOutcome",
     "dedup",
     "normalize_title_core",

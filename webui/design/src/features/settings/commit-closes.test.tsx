@@ -266,12 +266,12 @@ describe("a number that may be left empty", () => {
     expect(shown.closed).toBe(1);
   });
 
-  it("calls a default by its name, never a saved value, where no file writes the key", () => {
+  it("says an alert threshold emptied switches the alert off, never that it holds no value", () => {
     const identifier = "tracker:tracker.providers.c411.economy.alert_threshold";
-    const said = i18next.t("panels.setting.emptyDropsDefault", { value: "1,2" });
 
-    expect(notesOf(identifier)).toContain(said);
+    expect(notesOf(identifier).some((note) => note.includes("coupe l'alerte"))).toBe(true); // french-ok: the app's rendered output
     expect(notesOf(identifier)).not.toContain(i18next.t("panels.setting.emptyRemoves", { value: "1,2" }));
+    expect(notesOf(identifier)).not.toContain(i18next.t("panels.setting.emptyDropsDefault", { value: "1,2" }));
     expect(notesOf("acquire:acquire.held_size_gb")).toContain(i18next.t("panels.setting.emptyRemoves", { value: "80" }));
   });
 

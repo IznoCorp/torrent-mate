@@ -13,6 +13,8 @@ matching lives in :mod:`personalscraper.scraper._match_tv`.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from personalscraper.api.metadata._base import SearchResult
 from personalscraper.logger import get_logger
 from personalscraper.scraper._match_score import (
@@ -27,11 +29,14 @@ from personalscraper.scraper._match_score import (
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.tmdb import TMDBClient
+
 log = get_logger("confidence")
 
 
 def _search_with_language(
-    tmdb_client: object,
+    tmdb_client: TMDBClient,
     title: str,
     year: int | None,
     language: str,
@@ -47,13 +52,11 @@ def _search_with_language(
     Returns:
         List of SearchResult items.
     """
-    return tmdb_client.search_movie(  # type: ignore[attr-defined,no-any-return]
-        title, year, language=language
-    )
+    return tmdb_client.search_movie(title, year, language=language)
 
 
 def match_movie_detailed(
-    tmdb_client: object,
+    tmdb_client: TMDBClient,
     title: str,
     year: int | None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
@@ -74,7 +77,7 @@ def match_movie_detailed(
     Languages are read from the TMDB client configuration.
 
     Args:
-        tmdb_client: TMDBClient instance (typed as object to avoid circular import).
+        tmdb_client: TMDBClient instance.
         title: Movie title from the local folder.
         year: Release year (None if not detected).
 
@@ -184,7 +187,7 @@ def match_movie_detailed(
 
 
 def match_movie(
-    tmdb_client: object,
+    tmdb_client: TMDBClient,
     title: str,
     year: int | None,
 ) -> MatchResult | None:
@@ -199,7 +202,7 @@ def match_movie(
     Languages are read from the TMDB client configuration.
 
     Args:
-        tmdb_client: TMDBClient instance (typed as object to avoid circular import).
+        tmdb_client: TMDBClient instance.
         title: Movie title from the local folder.
         year: Release year (None if not detected).
 

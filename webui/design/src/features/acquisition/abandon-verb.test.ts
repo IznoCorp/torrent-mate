@@ -15,14 +15,18 @@ const runner = (globalThis as unknown as {
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
 const invalidated: unknown[] = [];
+let closed = 0;
 let refusal: unknown = null;
 let answer: unknown;
+/** What the server's answer waits for: at once unless a test holds it. */
+let network: Promise<void> = Promise.resolve();
 const addressed: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   send: async (method: string, address: string) => {
     addressed.push(`${method} ${address}`);
+    await network;
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -35,6 +39,7 @@ vi.mock("../../lib/query-client", () => ({
 vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => said.push(message) },
+  panel: { close: () => { closed += 1; } },
 }));
 // THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
 const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
@@ -59,6 +64,7 @@ function tap(title: string, carried?: string): void {
 }
 
 await import("./abandon-verb");
+const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
 
 /**
  * Taps « Abandonner » on a card and runs the action that confirms it, as the dialog's button does.
@@ -82,6 +88,7 @@ describe("abandoning a tunnel error", () => {
     said.length = 0;
     invalidated.length = 0;
     escaped.length = 0;
+    closed = 0;
     refusal = null;
     answer = { quarantine_path: "/q/Lucky" };
     runner.on("unhandledRejection", catchEscaped);
@@ -95,16 +102,32 @@ describe("abandoning a tunnel error", () => {
     expect(addressed).toEqual(["POST /api/v1/staging/media/staged-Lucky/discard"]);
   });
 
-  it("says where the folder went when the layer accepts", async () => {
+  it("says the folder is set aside when the layer accepts, with no path of the server's", async () => {
     await confirm("Lucky");
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Lucky", path: "/q/Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Lucky" })]);
+    expect(said[0]).not.toContain("/q/");
     expect(invalidated).toHaveLength(3);
   });
 
   it("says that the act waits its turn when something holds the folder, never where it went", async () => {
+    panelOpened();
     answer = { act: "act-1" };
     await confirm("Lucky");
     expect(said).toEqual([i18next.t("acts.taken", { what: i18next.t("acts.what.discard_staged"), title: "Lucky" })]);
+    expect(closed).toBe(1);
+    panelLeft();
+  });
+
+  it("closes the panel it was tapped in once the folder is gone, and keeps it on a refusal", async () => {
+    panelOpened();
+    refusal = { status: 409, title: "held", code: "library.locked" };
+    await confirm("Lucky");
+    expect(closed).toBe(0);
+    refusal = null;
+    opened.length = 0;
+    await confirm("Lucky");
+    expect(closed).toBe(1);
+    panelLeft();
   });
 
   it("says the refusal and lets nothing escape the act", async () => {
@@ -141,6 +164,30 @@ describe("abandoning a tunnel error", () => {
     expect(addressed).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
     expect(invalidated).toEqual([]);
+  });
+
+  it("is sent once while the server has not answered, and can be asked again once it has", async () => {
+    let arrives = () => undefined as void;
+    network = new Promise((settle) => { arrives = settle; });
+    tap("Lucky", "staged-Lucky");
+    const sure = opened[0].actions.find((action) => action.tone === "danger");
+    void sure?.run?.();
+    // THE SAME CONFIRMATION TAPPED TWICE, then the act tapped again on the card, which opens none.
+    void sure?.run?.();
+    tap("Lucky", "staged-Lucky");
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(addressed).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+    expect(said).toEqual([i18next.t("message.underWay", { act: i18next.t("verbs.acquisition.abandon.confirm") })]);
+    // Another card's own act is not held by it.
+    tap("Other", "staged-Other");
+    expect(opened).toHaveLength(2);
+
+    arrives();
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(said.at(-1)).toBe(i18next.t("verbs.acquisition.abandon.done", { title: "Lucky" }));
+    tap("Lucky", "staged-Lucky");
+    expect(opened).toHaveLength(3);
   });
 
   it("sends nothing and says it failed for an act no card drew", async () => {

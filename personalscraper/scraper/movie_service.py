@@ -11,6 +11,7 @@ import requests
 
 from personalscraper.api.metadata._base import MediaDetails, Notations
 from personalscraper.api.metadata._contracts import MovieDetailsProvider
+from personalscraper.api.metadata.registry import AttemptOutcome, RegistryProviderName
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.logger import get_logger
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.filing_port import FiledRecords
@@ -52,6 +54,11 @@ _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
 _EPISODE_STRICT_RE = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})? - .+\.\w+$")
 _EPISODE_FALLBACK_RE = re.compile(r"^S\d{2}E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
+
+
+def _is_tmdb(provider: object) -> bool:
+    """Tell TMDB, the one provider a film is identified at, from the others of the chain."""
+    return getattr(provider, "provider_name", None) == "tmdb"
 
 
 class MovieServiceMixin:
@@ -119,6 +126,11 @@ class MovieServiceMixin:
         (even if low-confidence — the confidence threshold is the caller's
         responsibility, see ``_select_best_candidate``).
 
+        ONLY TMDB IDENTIFIES A FILM: its id is what the NFO, the artwork, a hand choice and the
+        duplicate checks name a film by, and the scoring below knows its search alone. TVDB, second
+        in the chain for a film's details, is never asked: a film TMDB does not know is not
+        identified, and waits for a person (« below_threshold »); TMDB out of reach is an error.
+
         Args:
             title: Movie title to search for.
             year: Optional release year to narrow the search.
@@ -141,7 +153,7 @@ class MovieServiceMixin:
 
         item_context: dict[str, Any] = {"title": title, "year": year, "media_type": "movie"}
 
-        def _attempt_match(provider: Any) -> tuple[MatchResult, list[DecisionCandidate]] | None:
+        def _attempt_match(provider: TMDBClient) -> tuple[MatchResult, list[DecisionCandidate]] | None:
             """Match against one provider; ``None`` signals an empty result."""
             best, candidates = match_movie_detailed(provider, title, year)
             if best is None:
@@ -153,7 +165,21 @@ class MovieServiceMixin:
         # ``ProviderExhausted`` raise (DESIGN §6.2). A classified error-exhaustion
         # propagates ``ProviderExhausted`` — ``scrape_movie`` catches it and
         # surfaces the ACC-13 fail-soft ``result.error`` shape.
-        outcome = run_chain(self._registry, MovieDetailsProvider, _attempt_match, item_context=item_context)
+        outcome = run_chain(
+            self._registry,
+            MovieDetailsProvider,
+            _attempt_match,
+            item_context=item_context,
+            source_filter=_is_tmdb,
+        )
+        eligible = self._registry.chain(MovieDetailsProvider)  # type: ignore[type-abstract]
+        if outcome is None and not any(map(_is_tmdb, eligible)):
+            # TMDB held off by its open circuit was not asked: that is an outage, never « unknown to TMDB ».
+            attempted = [AttemptOutcome(provider=RegistryProviderName("tmdb"), reason="circuit_open")]
+            self._registry.emit_provider_exhausted(
+                capability=MovieDetailsProvider.__name__, attempted=attempted, item=item_context
+            )
+            raise ProviderExhausted(capability=MovieDetailsProvider, attempted=attempted, item_context=item_context)
         if outcome is None:
             # Empty chain or every provider returned an empty result → legacy
             # "no confident match" path (caller branches on the None return to

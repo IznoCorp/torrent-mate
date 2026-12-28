@@ -11,6 +11,7 @@ from personalscraper import cli_helpers
 from personalscraper.app.composition import build_engine_ports
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
+from personalscraper.cli_helpers.output import for_interface, print_payload
 from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
 from personalscraper.core.app_store import ensure_app_schema
@@ -218,7 +219,8 @@ def library_clean(
             if apply
             else "[bold yellow]" + t("cli_library.maintenance.mode_dry_run") + "[/bold yellow]"
         )
-        console.print("[bold]" + t("cli_library.maintenance.cleaning", mode=mode) + "[/bold]")
+        if not for_interface():
+            console.print("[bold]" + t("cli_library.maintenance.cleaning", mode=mode) + "[/bold]")
         if apply:
             # A deletion refuses while its journal does not answer (R-5): bring the journal's store up
             # first, as the application does at boot, so a fresh install cleans. A store that cannot be
@@ -240,6 +242,22 @@ def library_clean(
             run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
             journal=build_engine_ports(config).destruction,
         )
+
+        if for_interface():
+            print_payload(
+                {
+                    "dry_run": result.dry_run,
+                    "would_remove" if result.dry_run else "removed": result.deleted_count,
+                    "would_free_bytes" if result.dry_run else "freed_bytes": result.freed_bytes,
+                    "kept_for_sharing": result.skipped_by_obligation,
+                    "not_removed": result.error_count,
+                }
+            )
+            # EVERY ENTRY, on a trial as on a real run: the counts alone name nothing.
+            for line in [*result.details, *result.errors]:
+                typer.echo(line)
+            echo_unread(result.unread)
+            return
 
         if result.dry_run:
             console.print(
@@ -384,7 +402,7 @@ def library_validate(
         personalscraper library-validate --from-index
     """
     from personalscraper.io_utils import write_json
-    from personalscraper.verify.library_checks import validate_from_index, validate_library
+    from personalscraper.verify.library_checks import Correction, validate_from_index, validate_library
 
     console = state["console"]
     if list_checks:
@@ -407,6 +425,7 @@ def library_validate(
         raise typer.Exit(0)
     only = frozenset(check) if check else None
     deletions: list[str] = []
+    corrections: list[Correction] = []
     unread: list[Unread] = []
     if only is not None:
         from personalscraper.verify.checks.base import CheckStage
@@ -488,7 +507,8 @@ def library_validate(
         finally:
             conn.close()
     else:
-        console.print("[bold]" + t("cli_library.maintenance.validating") + "[/bold]")
+        if not for_interface():
+            console.print("[bold]" + t("cli_library.maintenance.validating") + "[/bold]")
         try:
             result = validate_library(
                 config,
@@ -498,6 +518,7 @@ def library_validate(
                 apply=apply,
                 only=only,
                 deletions=deletions,
+                corrections=corrections,
                 unread=unread,
                 # The maintenance runner's run (see library-clean); none when typed by hand.
                 run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
@@ -508,6 +529,37 @@ def library_validate(
 
     output_path = config.paths.data_dir / "library_validation.json"
     write_json(result, output_path)
+
+    if for_interface():
+        # THE MEDIA THEMSELVES, each with what is wrong with it, never the name of the file written on the server.
+        print_payload(
+            {
+                "apply": fix and apply,
+                "validated_ok": result.valid_count,
+                # EVERY CORRECTION, the trial's as the real run's, and that of a medium another defect keeps among
+                # the problems: a folder deleted or renamed is said wherever its medium ends.
+                "corrected": [
+                    {
+                        "title": one.title,
+                        "year": one.year,
+                        "removed": one.removed,
+                        "renamed": [{"from": old, "to": new} for old, new in one.renamed],
+                    }
+                    for one in corrections
+                ],
+                "problems": [
+                    {"title": one.title, "year": one.year, "checks": one.errors, "to_improve": one.warnings}
+                    for one in result.items
+                    if one.status == "issues"
+                ],
+            }
+        )
+        # The corrections above name each folder; « nothing » is said only over none, by a trial.
+        if fix and apply or corrections:
+            echo_unread(unread)
+        else:
+            echo_trial([], unread)
+        return
 
     console.print(
         t(

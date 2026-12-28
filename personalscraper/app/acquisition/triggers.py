@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.acquire.domain import takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
@@ -194,7 +195,7 @@ class AcquisitionRuns:
             AppForbidden: ``acquisition.not_requester`` on an acquisition that is not the actor's, or
                 the instance's own refusals.
             AppConflict: ``follow.ambiguous`` when two rows hold the key;
-                ``acquisition.release_unavailable`` when the picked release's row is not ``available``.
+                ``acquisition.release_unavailable`` when the picked release's row takes no pick.
         """
         release: str | None = None
         wanted_id: int | None = None
@@ -327,7 +328,7 @@ def _picked(store: AcquireStore, followed_id: int, key: AcquisitionKey, release_
     Raises:
         AppBadRequest: ``request.invalid`` naming ``releaseId``: a malformed handle, a row that is not
             the acquisition's, or a release its stored set no longer holds.
-        AppConflict: ``acquisition.release_unavailable`` when the release's row is not ``available``.
+        AppConflict: ``acquisition.release_unavailable`` when the release's row takes no pick (:func:`takes_a_pick`).
     """
     head = release_id.partition(_HANDLE_SEPARATOR)[0]
     # The length first: Python refuses to parse a number of thousands of digits (a ValueError, not a miss).
@@ -336,7 +337,7 @@ def _picked(store: AcquireStore, followed_id: int, key: AcquisitionKey, release_
         if row is not None and row.id is not None and row.followed_id == followed_id:
             for candidate in store.candidates.list_for(row.id):
                 if release_handle(row.id, candidate) == release_id:
-                    if row.status != "available":
+                    if not takes_a_pick(row):
                         log.info("app.acquisition.release_unavailable", followed_id=followed_id, status=row.status)
                         raise refuse_release_unavailable(key)
                     return row.id, candidate.title

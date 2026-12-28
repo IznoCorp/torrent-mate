@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from personalscraper.core.ownership import NullOwnershipChecker
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cross_seed import CrossSeedService
@@ -92,6 +92,9 @@ class AcquireContext:
         other_series: Tells whether a release's title is another series' own than a
             followed show's (:class:`~personalscraper.acquire.other_series.ProviderOtherSeries`),
             or ``None``. BORROWED like ``film_year``, and handed on the same way (row 798).
+        other_film: Tells whether another film bears a followed film's title
+            (:class:`~personalscraper.acquire.other_film.ProviderOtherFilm`), or ``None``.
+            BORROWED like ``film_year``, and handed on the same way.
     """
 
     tracker_registry: TrackerRegistry
@@ -103,6 +106,7 @@ class AcquireContext:
     ownership: OwnershipChecker = field(default_factory=NullOwnershipChecker)
     film_year: Callable[[MediaRef], int | None] | None = None
     other_series: Callable[[MediaRef, str], bool | None] | None = None
+    other_film: Callable[[MediaRef, Sequence[str | None], int | None], bool | None] | None = None
 
     def close(self) -> None:
         """Close OWNED resources: tracker_registry, store, and ownership.

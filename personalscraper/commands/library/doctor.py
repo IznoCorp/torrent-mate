@@ -40,6 +40,7 @@ from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_state import state
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import FINDINGS_EXIT
 from personalscraper.i18n import Language, t, use_language
 
 # ---------------------------------------------------------------------------
@@ -72,12 +73,19 @@ class CheckResult:
         status: One of ``ok``, ``warn``, ``fail``, ``skip``.
         message: Human-readable description of the finding.
         detail: Optional diagnostic detail (counts, sample rows, etc.).
+        count: How many things the check found, for a reader that words them itself; ``None`` when
+            the finding has no count.
+        disks: The disks the check could not read, by name.
+        unread: Whether what the check reads could not be read at all: nothing was counted.
     """
 
     name: str
     status: CheckStatus
     message: str
     detail: str = ""
+    count: int | None = None
+    disks: tuple[str, ...] = ()
+    unread: bool = False
 
     def as_dict(self) -> dict[str, str]:
         """Serialise to a plain dict for JSON output.
@@ -121,12 +129,29 @@ class DoctorReport:
 
     @property
     def exit_code(self) -> int:
-        """Return 0 if overall_status is ok or skip-only, non-zero otherwise.
+        """Return 0 if overall_status is ok or skip-only, :data:`FINDINGS_EXIT` otherwise.
 
         Returns:
-            0 when all checks pass (or were skipped), 1 otherwise.
+            0 when all checks pass (or were skipped), :data:`FINDINGS_EXIT` otherwise: the diagnosis
+            did not fail, it found something.
         """
-        return 0 if self.overall_status in (CheckStatus.OK, CheckStatus.SKIP) else 1
+        return 0 if self.overall_status in (CheckStatus.OK, CheckStatus.SKIP) else FINDINGS_EXIT
+
+    def for_interface(self) -> dict[str, object]:
+        """The report as the interface words it: codes, counts and disks' names, no sentence.
+
+        Returns:
+            Dict with the ``checks`` alone, each a name, a status and what it counted; the disks it could not
+            read, and that it read nothing, when so.
+        """
+        return {
+            "checks": [
+                {"check": c.name, "status": c.status.value, "count": c.count}
+                | ({"disks": list(c.disks)} if c.disks else {})
+                | ({"unread": True} if c.unread else {})
+                for c in self.checks
+            ]
+        }
 
     def as_dict(self) -> dict[str, object]:
         """Serialise to a plain dict for JSON output.
@@ -222,6 +247,7 @@ def _check_fk_orphans(conn: sqlite3.Connection) -> CheckResult:
         name="foreign_key_check",
         status=CheckStatus.FAIL,
         message=t("cli_library.doctor.fk_orphans.found", number=len(orphans)),
+        count=len(orphans),
         detail=t("cli_library.doctor.fk_orphans.found_detail", sample=sample),
     )
 
@@ -302,6 +328,7 @@ def _check_no_stuck_scan_run(conn: sqlite3.Connection, stuck_threshold_s: int = 
         name="no_stuck_scan_run",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.stuck_scan.found", number=len(rows), threshold=stuck_threshold_s),
+        count=len(rows),
         detail=t("cli_library.doctor.stuck_scan.found_detail", sample=str(sample)),
     )
 
@@ -337,6 +364,7 @@ def _check_repair_queue_backlog(conn: sqlite3.Connection, threshold: int = 100) 
         name="repair_queue_backlog",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.repair_queue.backlog", number=count, threshold=threshold),
+        count=count,
         detail=t("cli_library.doctor.repair_queue.backlog_detail", number=count),
     )
 
@@ -424,6 +452,7 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
             name="index_outbox_failed",
             status=CheckStatus.WARN,
             message=t("cli_library.doctor.index_outbox.failed_unread", error=str(exc)),
+            unread=True,
         )
     count = len(lost)
     if not count:
@@ -436,6 +465,7 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
         name="index_outbox_failed",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.index_outbox.failed_for_good", number=count, window=FAILED_RETRY_WINDOW_S),
+        count=count,
         detail=t(
             "cli_library.doctor.index_outbox.failed_for_good_detail",
             created_at=min(row.created_at for row in lost),
@@ -493,6 +523,7 @@ def _check_merkle_drift(
         name="merkle_drift",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.merkle.drifted", number=len(drifted)),
+        count=len(drifted),
         detail=t("cli_library.doctor.merkle.drifted_detail", disks=str(drifted)),
     )
 
@@ -552,6 +583,7 @@ def _check_canonical_provider_populated(conn: sqlite3.Connection, threshold_pct:
         name="canonical_provider_populated",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.canonical.low", pct=f"{pct:.1f}"),
+        count=total - populated,
         detail=t("cli_library.doctor.canonical.low_detail", populated=populated, total=total, threshold=threshold_pct),
     )
 
@@ -594,6 +626,7 @@ def _check_nfo_missing(conn: sqlite3.Connection) -> CheckResult:
         name="nfo_missing",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.nfo.missing", number=count),
+        count=count,
     )
 
 
@@ -635,13 +668,21 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
         unverified = t("cli_library.doctor.phantom.unverified", disks=", ".join(found.unverified_disks))
         if missing:
             unverified = f"{unverified}; {t('cli_library.doctor.phantom.found', number=len(missing))}"
-        return CheckResult(name="phantom_paths", status=CheckStatus.WARN, message=unverified, detail=detail)
+        return CheckResult(
+            name="phantom_paths",
+            status=CheckStatus.WARN,
+            message=unverified,
+            detail=detail,
+            count=len(missing),
+            disks=tuple(found.unverified_disks),
+        )
     if not missing:
         return CheckResult(name="phantom_paths", status=CheckStatus.OK, message=t("cli_library.doctor.phantom.none"))
     return CheckResult(
         name="phantom_paths",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.phantom.found", number=len(missing)),
+        count=len(missing),
         detail=detail,
     )
 
@@ -686,6 +727,7 @@ def _check_acquire_quarantine(acquire_db: Path | None) -> CheckResult:
         name="acquire_quarantine",
         status=CheckStatus.FAIL,
         message=t("cli_library.doctor.acquire_quarantine.found", files=", ".join(p.name for p in quarantined)),
+        count=len(quarantined),
     )
 
 
@@ -792,7 +834,7 @@ def library_doctor(
     """
     import os as _os  # noqa: PLC0415
 
-    from personalscraper.cli_helpers.output import emit  # noqa: PLC0415
+    from personalscraper.cli_helpers.output import emit, for_interface, print_payload  # noqa: PLC0415
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
     from personalscraper.indexer import migrations as _migrations_pkg  # noqa: PLC0415
     from personalscraper.indexer.commands._bootstrap import build_fs_type_overrides  # noqa: PLC0415
@@ -836,7 +878,7 @@ def library_doctor(
 
     emit(
         report.as_dict(),
-        rich_renderer=lambda: _print_table(report),
+        rich_renderer=lambda: print_payload(report.for_interface()) if for_interface() else _print_table(report),
     )
 
     raise typer.Exit(code=report.exit_code)

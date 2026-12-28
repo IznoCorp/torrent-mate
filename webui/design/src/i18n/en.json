@@ -589,6 +589,12 @@
           "both": "Films and series"
         }
       }
+    },
+    "emptied": {
+      "tracker.providers.*.economy.alert_threshold": "Leaving this field empty switches this tracker's ratio alert off: no notification reports it any more."
+    },
+    "withoutValue": {
+      "tracker.providers.*.economy.alert_threshold": "alert off"
     }
   },
   "screens": {
@@ -831,6 +837,7 @@
       "sourcesUnknown": "Sources unknown",
       "added": "Added on {{date}}",
       "addedUnknown": "Date added unknown",
+      "notAsked": "This is not the film asked for ({{asked}}).",
       "swipeRemove": "Remove",
       "panel": {
         "name": "Name",
@@ -969,7 +976,10 @@
       "subject": "the releases",
       "notReleased": "Not searched yet: the release is due on {{date}}, and nothing is searched automatically before then.",
       "notReleasedUndated": "Not searched yet: the film is announced with no release date, and nothing is searched automatically before it is out.",
-      "neverSearched": "Not searched yet: no search has run for this title."
+      "neverSearched": "Not searched yet: no search has run for this title.",
+      "yearUnsaid": "the name does not state the year",
+      "yearUnsaidAll": "None is taken automatically: another film has this title, and none of these names states the year. The choice is yours.",
+      "pickThis": "Take this one"
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -1269,7 +1279,7 @@
       "noteRest": "the list being read: on a phone, you never saw it.",
       "noMediaIdentified": "No title identified. Here is what the providers suggest for this name.",
       "plexHeld": "Plex recognised it as “{{title}}”. If it is the right one, choose it; otherwise, look for the right identity.",
-      "plexNotFound": "Plex shows no item for this folder: there is nothing to confirm.",
+      "plexNotFound": "Plex does not show what was filed: there is nothing to confirm.",
       "plexSearched": "Title searched",
       "noCandidates": "The providers returned no candidate for this name. There is nothing to choose: manual search is the only way.",
       "emptyTitle": "None of these?",
@@ -1387,7 +1397,9 @@
       "boundEdit": "Adjust",
       "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
-      "pauseAll": "Pause everything",
+      "pauseAll": "Pause shelving",
+      "pauseScope": "The pause stops sorting, identification, shelving and maintenance writes. Searches and downloads go on.",
+      "pausedScope": "Sorting, identification, shelving and maintenance writes are paused. Searches and downloads go on.",
       "leverAsked": {
         "pause": "Pause asked…",
         "resume": "Resume asked…",
@@ -1558,6 +1570,7 @@
       "lastPass": "last whole pass: {{when}}",
       "lastPassFailed": "last pass failed: {{when}}",
       "lastPassIncomplete": "last pass incomplete: {{when}}",
+      "lastPassWarned": "last pass with warnings: {{when}}",
       "noPassYet": "last pass: none, the first is to come",
       "noPassOff": "last pass: none",
       "schedulerOffBy": {
@@ -1588,6 +1601,7 @@
       },
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
+      "schedulerWarned": "last pass with warnings",
       "outboxWaiting": "waiting",
       "outboxOldest": "the oldest has waited since {{moment}}",
       "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",
@@ -1657,6 +1671,7 @@
         "paused": "paused",
         "queued": "waiting",
         "incomplete": "incomplete",
+        "warned": "with warnings",
         "blocked": "blocked",
         "lateFailure": "succeeded, then {{step}} failed",
         "lateFailureAt": "succeeded, then {{step}} failed, {{time}}",
@@ -1665,6 +1680,7 @@
       },
       "triggeredBy": "trigger: {{trigger}}",
       "dryRun": "dry run",
+      "result": "Result",
       "steps": "Steps",
       "step": {
         "ingest": "Copy to the sorting area",
@@ -1689,7 +1705,8 @@
         "unknown": "—",
         "blocked": "blocked",
         "unfinished": "not finished",
-        "incomplete": "incomplete"
+        "incomplete": "incomplete",
+        "warned": "with warnings"
       },
       "endedAfterRun": {
         "success": "finished after the run, {{time}}",
@@ -2090,7 +2107,11 @@
           "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
         },
         "offProfile_one": "{{count}} release off profile",
-        "offProfile_other": "{{count}} releases off profile"
+        "offProfile_other": "{{count}} releases off profile",
+        "year": {
+          "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film has this title",
+          "notStated_other": "{{count}} pass the profile, but no name states the year and another film has this title"
+        }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
@@ -2109,6 +2130,7 @@
       "pickHeld": {
         "over_size": "The release you picked is above the maximum size of the settings: it was not taken. Pick another, or raise the limit.",
         "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
+        "not_better": "The release you picked is no better than the version in place, or is the same release: it was not taken. Pick another.",
         "gone": "The release you picked is no longer offered by the trackers: it was not taken. Pick another.",
         "failed": "The release you picked could not be taken. Pick another, or search again."
       },
@@ -2280,7 +2302,8 @@
         "door": "See in System"
       },
       "emptyFilterBody_one": " Your only follow does not have this name. The filter ignores case and accents.",
-      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents."
+      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents.",
+      "pickDoor": "Choose a release"
     },
     "accountPage": {
       "install": {
@@ -2573,7 +2596,7 @@
         },
         "library-ghost-audit": {
           "title": "Ghost files audit",
-          "description": "Detects the NTFS-over-macFUSE ghost entries on the disks."
+          "description": "Looks for the files the disks list but cannot open."
         },
         "library-relink": {
           "title": "Relink orphan files",
@@ -2676,6 +2699,14 @@
         "index": "record removed from the index, its folder was already gone",
         "index-duplicate": "duplicate record removed from the index, no file deleted",
         "work": "working file deleted, outside the library"
+      },
+      "partial": {
+        "library-folder": "the folder's deletion stopped before the end: part of it is gone, the rest is still on the disk",
+        "other": "{{sentence}}, in part only: the operation stopped before the end"
+      },
+      "unconfirmed": {
+        "library-folder": "the folder's deletion started and its end is not known: it is still running, or it stopped on the way",
+        "other": "{{sentence}}, unconfirmed: how the operation ended is not known"
       }
     },
     "settings": {
@@ -3159,7 +3190,7 @@
       },
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexTitleSuspect": "Plex holds the right identifier, under another title: “{{title}}”. Confirm if it is this medium.",
-      "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
+      "plexNotFound": "Plex does not show what was filed. Searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
       "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
@@ -3242,6 +3273,7 @@
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
+        "pipeline_paused": "Paused: shelving is stopped. This journey goes on by itself once it resumes.",
         "plex_match": "The Plex match is waiting for your confirmation.",
         "ratio_below_threshold": "Deferred: this torrent's ratio on {{tracker}} is below {{minimum}}.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
@@ -3287,12 +3319,16 @@
         "step_error": "step failed",
         "queued": "waiting its turn",
         "medium_held": "media folder held by another season",
+        "pipeline_paused": "shelving paused",
         "kept_for_seeding": "torrent kept for seeding only",
         "already_taken": "torrent already taken once",
         "superseded": "release replaced by another",
         "not_own": "torrent outside this instance"
       },
-      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
+      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it.",
+      "verifiedEpisode": "episode verified in Plex",
+      "verifiedSeason": "episodes verified in Plex",
+      "yearUnsaid": "year not stated"
     },
     "withheld": {
       "chip": "Replacement suspended",
@@ -3515,6 +3551,7 @@
         "successDry": "Done as a blank run: nothing was modified.",
         "error": "Failed.",
         "incomplete": "Ended without handling everything: part of it was deferred. Run it again for the rest.",
+        "warned": "Finished, with points to look at. Nothing failed.",
         "killed": "Interrupted before the end.",
         "paused": "Paused.",
         "wroteNothing": "The command wrote nothing.",
@@ -3530,7 +3567,13 @@
       "result": {
         "fact": "{{label}}: {{value}}",
         "more": "The rest of the result is on the run's page.",
+        "moreHere": "The rest of the result is in the raw log, below.",
         "untold": "The command returned a technical result: it is on the run's page.",
+        "untoldHere": "The command returned a technical result: it is in the raw log, below.",
+        "seeOthers_one": "See {{count}} more",
+        "seeOthers_other": "See the {{count}} others",
+        "seeLines_one": "See {{count}} more line",
+        "seeLines_other": "See the {{count}} other lines",
         "fields": {
           "older_than_days": "Minimum age, in days",
           "rows_to_delete": "Settled writes that would be deleted",
@@ -3629,7 +3672,76 @@
           "budget_exhausted": "The time allowed ran out before the end.",
           "ghost_items_lower_bound": "In a dry run, the entries whose folder no longer exists may be more than this count.",
           "interrupted": "The read was interrupted before the end.",
-          "frozen": "This disk was not checked: it did not answer as usual."
+          "frozen": "This disk was not checked: it did not answer as usual.",
+          "checks_problems": "To look at",
+          "checks_ok": "In order",
+          "checks_skipped": "Not applicable here",
+          "library_disks": "Library disks",
+          "last_scan_at": "Last index scan",
+          "never_scanned": "The library has not been indexed yet.",
+          "pending_repairs": "Repairs waiting",
+          "outbox_pending": "Changes not yet carried to the index",
+          "enrich_pending": "Files whose tracks remain to be read",
+          "category_orphans": "Entries in an unknown category",
+          "deleted_items": "Deletion traces kept",
+          "total_findings": "Differences between the index and the disks",
+          "path_missing_count": "Folders of the index missing from the disks",
+          "dispatch_path_missing_count": "Entries whose folder no longer exists",
+          "items_without_files_count": "Entries with no file",
+          "files_without_release": "Files attached to no entry",
+          "release_orphans_count": "Versions with no file",
+          "season_count_drift_count": "Seasons with a wrong episode count",
+          "enrich_stale": "Files changed since they were last read",
+          "drifted_disks": "Disks whose index changed since their last index scan",
+          "nfo_missing_count": "Entries without a valid NFO",
+          "broken_links": "Index lines attached to nothing",
+          "disks_checked": "Disks checked",
+          "unread_disks": "Unreadable disks",
+          "ghost_entries": "Files listed by a disk but not found",
+          "linked": "Files attached to their entry",
+          "would_link": "Files that would be attached to their entry",
+          "unmatched": "Files no entry matches",
+          "span_repaired": "Files of several episodes whose last one is filled in",
+          "rebound": "Files attached to their episode instead of the series",
+          "analysed_items": "Titles analysed",
+          "analysed_files": "Files analysed",
+          "never_enriched": "No file has been read in detail yet: the enrichment task will do it on its next pass.",
+          "codecs": "Video codecs, in files",
+          "audio_profiles": "Audio languages, in files",
+          "estimated_savings_bytes": "Space that would be saved, estimated",
+          "recommendations": "Titles to improve",
+          "rescraped": "Titles completed",
+          "left_as_is": "Titles left as they are",
+          "rescrape_failures": "Titles that failed",
+          "library_items": "Titles",
+          "library_size_bytes": "Space used",
+          "disk_space": "Disks",
+          "categories": "Categories, in titles",
+          "nfo_invalid_count": "Titles without a valid NFO",
+          "poster_missing_count": "Titles without a poster",
+          "hygiene": "Folders to clean, by reason",
+          "validated_ok": "Titles in order",
+          "validated_with_problems": "Titles to fix",
+          "problems_by_check": "Failed checks, in titles",
+          "warnings_by_check": "Checks to improve, in titles",
+          "recommendations_known": "Titles to improve",
+          "largest": "The largest titles",
+          "removed": "Entries deleted",
+          "would_remove": "Entries that would be deleted",
+          "freed_bytes": "Space freed",
+          "would_free_bytes": "Space that would be freed",
+          "kept_for_sharing": "Kept, as still to be shared",
+          "not_removed": "Entries that could not be deleted",
+          "corrected": "Titles fixed",
+          "problems": "Titles to fix",
+          "copies_deleted": "Copies deleted",
+          "copies_to_delete": "Copies to delete",
+          "copies_not_deleted": "Copies whose deletion failed",
+          "kept_whole": "Titles whose copies are all kept",
+          "copy_groups": "Titles with several copies",
+          "files_not_found": "Files not found, still counted as owned",
+          "reprojected": "Follows recomputed",
+          "follows": "Follows involved"
         },
         "trial": {
           "items_updated": "Entries that would be completed",
@@ -3640,7 +3752,12 @@
           "external_ids_seeded_alone": "Ids that would be filled in alone",
           "plan": "Groups that would be handled",
           "episode_level_fixed": "Files that would be attached to an episode",
-          "item_level_fixed": "Files that would be attached to an entry"
+          "item_level_fixed": "Files that would be attached to an entry",
+          "rescraped": "Titles that would be completed",
+          "corrected": "Titles that would be fixed",
+          "span_repaired": "Files of several episodes whose last one would be filled in",
+          "rebound": "Files that would be attached to their episode instead of the series",
+          "files_not_found": "Files earlier index scans did not find, still counted as owned"
         },
         "reasons": {
           "no_dispatch_path": "no known folder",
@@ -3652,7 +3769,94 @@
           "nfo_legacy_ids_conflict": "contradictory ids in the NFO",
           "no_provider_id": "no id in the NFO",
           "no_default_uniqueid": "no main id in the NFO",
-          "unsupported_no_fallback": "id of an unsupported provider"
+          "unsupported_no_fallback": "id of an unsupported provider",
+          "actors_dir_present": "unused actor photos",
+          "bad_dir_naming": "folder name without a year",
+          "empty_subdir": "empty subfolders",
+          "junk_files": "junk files",
+          "ntfs_unsafe_name": "names the disk forbids",
+          "release_group_artifact": "download leftovers"
+        },
+        "entry": {
+          "diskSpace_one": "{{count}} title, {{size}}",
+          "diskSpace_other": "{{count}} titles, {{size}}",
+          "free": "{{size}} free",
+          "mounted": "connected",
+          "unmounted": "not connected",
+          "seen": "seen {{moment}}",
+          "neverSeen": "never seen",
+          "priority": {
+            "high": "high priority",
+            "medium": "medium priority",
+            "low": "low priority"
+          },
+          "failing": "checks not passed: {{checks}}",
+          "toImprove": "checks to improve: {{checks}}",
+          "passesLeft_one": "removed from the library if the next full index scan does not find it",
+          "passesLeft_other": "removed from the library after {{count}} more full index scans without finding it",
+          "others_one": "and {{count}} other",
+          "others_other": "and {{count}} others",
+          "didRemove": "empty folder deleted: {{name}}",
+          "wouldRemove": "empty folder that would be deleted: {{name}}",
+          "didRename": "“{{from}}” renamed to “{{to}}”",
+          "wouldRename": "“{{from}}” would be renamed to “{{to}}”",
+          "disksAway_one": "disk not connected, its folders were not checked: {{disks}}",
+          "disksAway_other": "disks not connected, their folders were not checked: {{disks}}",
+          "checkUnread": "could not be read: nothing was counted. Run the diagnosis again"
+        },
+        "check": {
+          "integrity_check": {
+            "name": "Database integrity",
+            "found": "the database is damaged: restore a backup"
+          },
+          "foreign_keys_pragma": {
+            "name": "Protection of the database's links",
+            "found": "the database is not protected against broken links"
+          },
+          "foreign_key_check": {
+            "name": "Links between entries",
+            "found": "{{count}} lines attached to nothing"
+          },
+          "schema_version_coherent": {
+            "name": "Database version",
+            "found": "the database is not at the expected version"
+          },
+          "no_stuck_scan_run": {
+            "name": "Running index scans",
+            "found": "index scans started and never finished: {{count}}"
+          },
+          "repair_queue_backlog": {
+            "name": "Repair queue",
+            "found": "repairs waiting: {{count}}"
+          },
+          "index_outbox_lag": {
+            "name": "Changes to carry to the index",
+            "found": "the oldest one has waited too long"
+          },
+          "index_outbox_failed": {
+            "name": "Lost changes",
+            "found": "changes that never reached the index: {{count}}. A full index scan catches them up"
+          },
+          "merkle_drift": {
+            "name": "Index unchanged since the last index scan",
+            "found": "disks whose index changed since their last index scan: {{count}}. A full index scan settles them"
+          },
+          "canonical_provider_populated": {
+            "name": "Reference provider of the entries",
+            "found": "entries without a reference provider: {{count}}"
+          },
+          "phantom_paths": {
+            "name": "Folders of the index present on the disks",
+            "found": "folders missing from the disks: {{count}}"
+          },
+          "nfo_missing": {
+            "name": "NFO of the titles",
+            "found": "titles without a valid NFO: {{count}}. “Identify the whole library again” makes them again"
+          },
+          "acquire_quarantine": {
+            "name": "Acquisitions database",
+            "found": "a database is quarantined or unreadable: restore a backup"
+          }
         }
       },
       "runForRealMention": "after the dry run",
@@ -3742,7 +3946,8 @@
       "restartToast": "A restart is needed for it to apply.",
       "keptByServerToast": "{{files}} is not saved yet. {{reason}} The changes stay pending.",
       "namedIn": "{{settings}}, in {{file}}",
-      "rankingElsewhere": "The criteria and their weights are set on the “Release ranking” screen."
+      "rankingElsewhere": "The criteria and their weights are set on the “Release ranking” screen.",
+      "backToDefault": "To go back to the default value, enter {{value}}."
     },
     "sort": {
       "title": "Sort the library",
@@ -4008,7 +4213,7 @@
         "bodyFollow": " The follow continues: another release will be searched for.",
         "confirm": "Quarantine",
         "cancel": "Cancel",
-        "done": "“{{title}}” quarantined: {{path}}",
+        "done": "“{{title}}” put in quarantine: nothing is deleted.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
@@ -4055,6 +4260,7 @@
         "held": "Offline: the deletion of “{{title}}” will go out when the network is back, the folder is still on disk.",
         "failed": "The network did not answer: the folder is still on disk."
       },
+      "leaving": "Setting “{{title}}” aside: taken, it is in progress.",
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",
       "resolved": "Identified as “{{choice}}” — the pipeline resumes through to the library.",
       "closureSeen": "“{{title}}” marked as seen: its card leaves “To handle”.",
@@ -4117,6 +4323,7 @@
       "forbidden": "“{{title}}”: your role does not give you this right on this follow.",
       "actRefused": "“{{title}}”: the change did not go through.",
       "already": "“{{title}}” is already in your follows: nothing was added.",
+      "underWay": "“{{title}}”: the request has already left, its answer is on its way.",
       "restored": "“{{title}}” is back in your follows.",
       "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone."
     },
@@ -4137,7 +4344,9 @@
       "replaceRefused": "The key could not be replaced.",
       "replaceEmpty": "Enter the new value before confirming.",
       "removeDone": "Key removed.",
-      "removeRefused": "The key could not be removed."
+      "removeRefused": "The key could not be removed.",
+      "addDone": "Key added.",
+      "addRefused": "The key could not be added."
     },
     "system": {
       "watchLaunched": "Check launched — what it detects is searched for and grabbed at once, its result will appear here and in System.",
@@ -4687,7 +4896,7 @@
       "current": "This is the session you are using: sign out to close it."
     },
     "plex_correction": {
-      "no_match": "The correction was not made: Plex shows no item for this folder.",
+      "no_match": "The correction was not made: Plex does not show what was filed.",
       "plex_unreachable": "The correction was not made: Plex is not answering. Try again later.",
       "identity_not_held": "The correction was not made: the choice sent is not the identity held for this title.",
       "ambiguous": "The correction was not made: Plex offers several matches for this identity, and none is picked for you.",
@@ -4701,7 +4910,7 @@
       "not_closed": "This journey is not closed: there is nothing to mark as seen.",
       "running": "This journey is running: it can be abandoned once it stops.",
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
-      "nothing_to_confirm": "Nothing to confirm: Plex shows no item for this folder."
+      "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
       "medium_filed": "This title is already filed in the library: it is no longer in the staging."

@@ -85,7 +85,7 @@ class TestTvdbWholeShow:
         """A list cut at the last page read would say a season whole that is not."""
         transport = MagicMock()
         page = _page(_episode(1, 1, "One", season=1))
-        page["links"] = {"next": "page=1", "total_items": 5588, "page_size": 500}
+        page["links"] = {"next": "page=1", "total_items": 30_001, "page_size": 500}
         transport.get.side_effect = lambda path, params: page
 
         with pytest.raises(ApiError):
@@ -105,6 +105,18 @@ class TestTvdbWholeShow:
         episodes = _tvdb_client(transport).get_every_episode(81797, [1])
 
         assert [one.season_number for one in episodes] == [1, 2, 3]
+
+    def test_a_daily_of_more_than_three_thousand_episodes_is_read_too(self) -> None:
+        """Its list is long, not endless: refused, every season of it read « airing unknown »."""
+        transport = MagicMock()
+        transport.get.side_effect = lambda path, params: {
+            **_page(_episode(params["page"] + 1, 1, "Opener", season=params["page"] + 1)),
+            "links": {"next": "more" if params["page"] < 11 else None, "total_items": 5588, "page_size": 500},
+        }
+
+        episodes = _tvdb_client(transport).get_every_episode(71753, [1])
+
+        assert [one.season_number for one in episodes] == list(range(1, 13))
 
 
 class TestTvdbAsksTheClientLanguage:
@@ -393,8 +405,48 @@ class TestTvdbDefaultListIsTheReference:
 
         assert [(ep.title, ep.title_fallback) for ep in season.episodes] == [(_ENGLISH, True), ("Second Wind", True)]
 
+    def test_the_translated_list_is_read_once_for_every_season_of_a_pass(self) -> None:
+        """It answers the whole show whatever the season asked: three seasons read its two pages once."""
+        translated = [_episode(n * 10, 1, f"Titre {n}", season=n) for n in (1, 2, 3)]
+        transport = MagicMock()
+
+        def answer(path: str, params: dict[str, Any]) -> dict[str, Any]:
+            if path.endswith("/fra"):
+                page = _page(*(translated[:2] if params["page"] == 0 else translated[2:]))
+                page["links"] = {"next": "page=1" if params["page"] == 0 else None}
+                return page
+            return _page(_episode(params["season"] * 10, 1, _ENGLISH, season=params["season"]))
+
+        transport.get.side_effect = answer
+        client = _tvdb_client(transport)
+
+        titles = [client.get_series_episodes(81797, season).episodes[0].title for season in (1, 2, 3)]
+
+        assert titles == ["Titre 1", "Titre 2", "Titre 3"]
+        paths = [call.args[0] for call in transport.get.call_args_list]
+        assert paths.count("/series/81797/episodes/default/fra") == 2
+
+    def test_a_translated_list_is_read_again_once_its_pass_is_over(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A title corrected at the provider reaches the next pass."""
+        now = [1000.0]
+        monkeypatch.setattr("personalscraper.api.metadata._tvdb_translated.time.monotonic", lambda: now[0])
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(11, 1, _FRENCH)),
+            _page(_episode(11, 1, _ENGLISH)),
+            _page(_episode(11, 1, _SECOND_FRENCH)),
+            _page(_episode(11, 1, _ENGLISH)),
+        ]
+        client = _tvdb_client(transport)
+
+        first = client.get_series_episodes(81189, 1).episodes[0].title
+        now[0] += 601.0
+        second = client.get_series_episodes(81189, 1).episodes[0].title
+
+        assert (first, second) == (_FRENCH, _SECOND_FRENCH)
+
     def test_every_page_of_both_lists_is_read_for_the_asked_season(self) -> None:
-        """Two pages of each list: each page is asked for the season, and every episode is named and kept."""
+        """Two pages of each list: the default one is asked for the season, and every episode is named and kept."""
         transport = MagicMock()
 
         def two_pages(first: dict[str, Any], second: dict[str, Any]) -> list[dict[str, Any]]:
@@ -411,8 +463,8 @@ class TestTvdbDefaultListIsTheReference:
 
         calls = [(call.args[0], call.kwargs.get("params")) for call in transport.get.call_args_list]
         assert calls == [
-            ("/series/81189/episodes/default/fra", {"season": 1, "page": 0}),
-            ("/series/81189/episodes/default/fra", {"season": 1, "page": 1}),
+            ("/series/81189/episodes/default/fra", {"page": 0}),
+            ("/series/81189/episodes/default/fra", {"page": 1}),
             ("/series/81189/episodes/default", {"season": 1, "page": 0}),
             ("/series/81189/episodes/default", {"season": 1, "page": 1}),
         ]

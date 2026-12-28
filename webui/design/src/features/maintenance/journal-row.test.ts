@@ -66,6 +66,37 @@ describe("a deletion's line", () => {
   });
 });
 
+// A folder half of which was still on the disk read « dossier supprimé de la médiathèque ».
+describe("an act that stopped part-way", () => {
+  it("says that a folder's deletion left some of it on the disk", () => {
+    const line = journalRow(row({ op: "delete", kind: "movie", removed: "library-folder", partial: true })).secondaryLine;
+    expect(line).toContain(i18next.t("screens.maintenance.partial.library-folder"));
+    // french-ok: the words of a folder wholly gone
+    expect(line).not.toContain("dossier supprimé");
+  });
+
+  it("says it of any other act, after what it did", () => {
+    expect(journalRow(row({ op: "move", partial: true })).secondaryLine)
+      .toContain(i18next.t("screens.maintenance.partial.other", { sentence: i18next.t("screens.maintenance.op.move") }));
+  });
+});
+
+// A deletion the server stopped in the middle of, or that still runs, read as done.
+describe("an act whose end is not known", () => {
+  it("never says the folder deleted", () => {
+    const line = journalRow(row({ op: "delete", kind: "movie", removed: "library-folder", unconfirmed: true })).secondaryLine;
+    expect(line).toContain(i18next.t("screens.maintenance.unconfirmed.library-folder"));
+    // french-ok: the words of a folder wholly gone
+    expect(line).not.toContain("dossier supprimé");
+  });
+
+  it("says it of any other act, after what it was", () => {
+    const sentence = i18next.t("screens.maintenance.removed.download");
+    expect(journalRow(row({ op: "delete", removed: "download", unconfirmed: true })).secondaryLine)
+      .toContain(i18next.t("screens.maintenance.unconfirmed.other", { sentence }));
+  });
+});
+
 // Journeys of 2026-12-25: a line's title comes from the live index, so every past line of a medium deleted since
 // has none — and was named by its path's last segment, a sidecar's file name.
 describe("a journal row about a medium the index no longer holds", () => {

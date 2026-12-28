@@ -103,6 +103,7 @@ class ReleaseModel(ContractModel):
         ratio_cost: What taking it would add to the account's counted download, as its search read it.
         season: The season it numbers, ``None`` for a film.
         episode: The episode it numbers, ``None`` for a season and for a film.
+        year_unsaid: Whether it is a film's and its name states no year.
     """
 
     id: str
@@ -118,6 +119,7 @@ class ReleaseModel(ContractModel):
     ratio_cost: RatioCostModel
     season: int | None
     episode: int | None
+    year_unsaid: bool
 
     @classmethod
     def from_offer(cls, offer: ReleaseOffer) -> ReleaseModel:
@@ -144,6 +146,7 @@ class ReleaseModel(ContractModel):
             ratio_cost=RatioCostModel.from_cost(candidate.ratio_cost),
             season=candidate.season,
             episode=candidate.episode,
+            year_unsaid=offer.year_unsaid,
         )
 
 
