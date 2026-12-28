@@ -4,7 +4,7 @@
 // refused half-way keeps what was asked, a refusal is put back when the server says no, and nothing is asked for before
 // the question « Tout demander » opens was answered.
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Sent = { method: string; address: string; body: unknown };
 type Action = { text: string; run?: () => unknown; dismiss?: boolean };
@@ -42,7 +42,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
 
 const { default: i18next } = await import("../../i18n");
 await import("./rule-acts");
-const { changeRule, creationFailure, requestAll } = await import("./rule-acts");
+const { changeRule, creationFailure, requestAll, settleDeletion } = await import("./rule-acts");
 const { ruleMatchesQuery, rulePreviewQuery } = await import("./queries");
 const { isSaving, requestingOf } = await import("./requesting");
 const { followRulesQuery } = await import("../../lib/follow-rules");
@@ -68,6 +68,8 @@ const LOST: [string, unknown][] = [
 ];
 /** A refusal the server did answer: nothing was written. */
 const REFUSED = { status: 409, code: "rule.not_found" };
+/** What the server answers of a rule that is no more. */
+const GONE = { status: 404, title: "Not found", detail: "no such rule", code: "rule.not_found" };
 const asked = (sent: Sent) => (sent.body as { matchIds: string[] }).matchIds;
 
 beforeEach(async () => {
@@ -254,6 +256,50 @@ describe("the rule itself", () => {
     expect(net.back).toBe(0);
     expect([held(), net.client!.getQueryData(followRulesQuery.queryKey), net.client!.getQueryData(stated.queryKey)])
       .toEqual([undefined, undefined, undefined]);
+  });
+
+  describe("its deletion left without an answer, then found done", () => {
+    const deleted = () => i18next.t("verbs.rules.deleted", { label: "A24" });
+    /** Deletes the rule from its own screen, over a server that answers its next read as told. */
+    const deleting = async (read: () => Promise<Response>) => {
+      vi.stubGlobal("location", { pathname: "/acquisition/rules/7" });
+      vi.stubGlobal("fetch", read);
+      tap("rule-delete", "7");
+      await net.asked!.actions[0].run!();
+    };
+    const down = async () => { throw new TypeError("Failed to fetch"); };
+    afterEach(() => { vi.unstubAllGlobals(); settleDeletion(7, GONE); });
+
+    it.each(LOST)("%s, and the read finds it gone: it is said deleted, and its screen closes", async (_how, lost) => {
+      net.answer = () => { throw lost; };
+      await deleting(async () => new Response(JSON.stringify(GONE), { status: 404 }));
+      expect(net.toasts.at(-1)!.message).toBe(deleted());
+      expect(net.back).toBe(1);
+    });
+
+    it("is said deleted by a later read, once", async () => {
+      net.answer = () => { throw new TypeError("Failed to fetch"); };
+      await deleting(down);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([0, i18next.t("verbs.rules.deleteUnknown", { label: "A24" })]);
+      expect(settleDeletion(7, { status: 502 })).toBe(false);
+      expect(settleDeletion(7, GONE)).toBe(true);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([1, deleted()]);
+      expect(settleDeletion(7, GONE)).toBe(false);
+    });
+
+    it("is said deleted when deleted again: the first one had gone through", async () => {
+      net.answer = () => { throw new TypeError("Failed to fetch"); };
+      await deleting(down);
+      net.answer = () => { throw GONE; };
+      await deleting(down);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([1, deleted()]);
+    });
+
+    it("without a lost answer, a rule not found keeps the refusal's own sentence", async () => {
+      net.answer = () => { throw GONE; };
+      await deleting(down);
+      expect([net.back, net.toasts.at(-1)!.message]).toEqual([0, i18next.t("refusals.rule.not_found")]);
+    });
   });
 
   it("stands, and is drawn, when its deletion was refused", async () => {
