@@ -2,7 +2,8 @@
 
 An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts
 otherwise) or misnumbered. Nothing here says which. :meth:`OffCatalogue.read` lists each file with what the catalogue
-holds near it; the person says it is right (:meth:`OffCatalogue.accept`), and it leaves the queue for good.
+holds near it; the person says it is right (:meth:`OffCatalogue.accept`), and it leaves the queue for good, or says
+which episode it is (:mod:`~personalscraper.app.library.episode_correction`).
 
 Read from the index and the catalogue the daily refresh stored; no disk and no provider is asked. A show with no
 provider id, or whose catalogue was never fetched or is empty, has nothing to be compared with: it is counted, and none
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppConflict, RefusalCode
+from personalscraper.app.errors import AppConflict, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
@@ -341,6 +342,25 @@ class OffCatalogue:
         log.info("app.library.off_catalogue_answered", files=len(said), accepted=accepted, by=actor.account_id)
         self._bus.emit(OffCatalogueAnswered(files=len(said)))
         return len(said)
+
+    def waiting_file(self, reader: LibraryReader, file_id: int) -> tuple[ShowOfFile, EpisodeFile]:
+        """Find one file of the queue.
+
+        Args:
+            reader: The open index.
+            file_id: The file.
+
+        Returns:
+            Its show and itself.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when it does not wait: renamed, gone, known or accepted since.
+        """
+        for show, files in _kept(self._unknown(reader)[0], self._store.off_catalogue.accepted(), said=False):
+            for file in files:
+                if file.file_id == file_id:
+                    return show, file
+        raise AppNotFound("No such file waits.", code=RefusalCode.MEDIA_NOT_FOUND)
 
     def show_of(self, row: IndexItem) -> ShowOfFile | None:
         """A show with the catalogue its files are judged by.

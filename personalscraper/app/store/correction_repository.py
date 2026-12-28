@@ -1,0 +1,219 @@
+"""The episode files renamed as the episode they are, in ``app.db`` (migration 036): what an undo puts back."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from personalscraper.core.sqlite import serialised
+from personalscraper.indexer.episode_files import FileMove
+
+__all__ = ["Correction", "CorrectionRepository"]
+
+
+@dataclass(frozen=True, slots=True)
+class Correction:
+    """A file renamed to another episode.
+
+    Attributes:
+        id: What names it.
+        by: The account that asked it.
+        title: Its show.
+        disk_id: The index's disk.
+        root: The disk's root the moves are relative to.
+        moves: Every file renamed, the video first.
+        size_bytes: The video's size, read on the disk right before its rename.
+        mtime_ns: Its modification time then.
+        nfo_before: What its NFO said, ``None`` when it had none.
+        begun_at: When it began, epoch seconds.
+        done_at: When it was whole; ``None`` when it never was.
+        undo_begun_at: When its undo began; ``None`` when none did, or when the last one put everything back.
+    """
+
+    id: int
+    by: str
+    title: str
+    disk_id: int
+    root: Path
+    moves: tuple[FileMove, ...]
+    size_bytes: int
+    mtime_ns: int
+    nfo_before: str | None
+    begun_at: float
+    done_at: float | None = None
+    undo_begun_at: float | None = None
+
+    @property
+    def whole(self) -> bool:
+        """Whether the act ended: the correction did, and no undo of it is under way.
+
+        Returns:
+            ``False`` when one of them was stopped in the middle.
+        """
+        return self.done_at is not None and self.undo_begun_at is None
+
+
+_COLUMNS = (
+    "id, corrected_by, title, disk_id, root, moves, size_bytes, mtime_ns, nfo_before, begun_at, done_at, undo_begun_at"
+)
+
+
+def _moves(moves: tuple[FileMove, ...]) -> str:
+    """Write renames as the table holds them.
+
+    Args:
+        moves: The renames, the video first.
+
+    Returns:
+        Their JSON.
+    """
+    return json.dumps([[str(move.old), str(move.new)] for move in moves], ensure_ascii=False)
+
+
+def _correction(row: tuple[object, ...]) -> Correction:
+    """Build a correction from its row, in :data:`_COLUMNS` order.
+
+    Args:
+        row: The row.
+
+    Returns:
+        The correction.
+    """
+    values = list(row)
+    values[4] = Path(str(row[4]))
+    values[5] = tuple(FileMove(PurePosixPath(old), PurePosixPath(new)) for old, new in json.loads(str(row[5])))
+    return Correction(*values)  # type: ignore[arg-type]
+
+
+class CorrectionRepository:
+    """The table over one ``app.db`` connection it is GIVEN; it opens nothing."""
+
+    def __init__(self, conn: sqlite3.Connection, *, lock: threading.RLock | None = None) -> None:
+        """Wrap an open, migrated ``app.db`` connection.
+
+        Args:
+            conn: The connection, in autocommit mode.
+            lock: The lock every user of ``conn`` holds around it (the store's); a lock of its own when
+                ``conn`` is this repository's alone.
+        """
+        self._conn = conn
+        self._lock = lock if lock is not None else threading.RLock()
+
+    @serialised
+    def begin(self, correction: Correction) -> int:
+        """Keep a correction before its first rename.
+
+        Args:
+            correction: The correction; its id is not read.
+
+        Returns:
+            Its id.
+        """
+        cursor = self._conn.execute(
+            "INSERT INTO episode_correction (corrected_by, title, disk_id, root, moves, size_bytes,"
+            " mtime_ns, nfo_before, begun_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                correction.by,
+                correction.title,
+                correction.disk_id,
+                str(correction.root),
+                _moves(correction.moves),
+                correction.size_bytes,
+                correction.mtime_ns,
+                correction.nfo_before,
+                correction.begun_at,
+            ),
+        )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    @serialised
+    def done(self, correction_id: int, now: float) -> None:
+        """Say a correction is whole.
+
+        Args:
+            correction_id: The correction.
+            now: Epoch seconds.
+        """
+        self._conn.execute("UPDATE episode_correction SET done_at = ? WHERE id = ?", (now, correction_id))
+
+    @serialised
+    def undoing(self, correction_id: int, now: float, moves: tuple[FileMove, ...]) -> None:
+        """Say an undo begins, before its first rename, and of which files.
+
+        Args:
+            correction_id: The correction.
+            now: Epoch seconds.
+            moves: Every file it puts back, those that came since the correction included.
+        """
+        self._conn.execute(
+            "UPDATE episode_correction SET undo_begun_at = ?, moves = ? WHERE id = ?",
+            (now, _moves(moves), correction_id),
+        )
+
+    @serialised
+    def not_undone(self, correction_id: int) -> None:
+        """Say an undo put everything back where the correction had it: the correction is whole again.
+
+        Args:
+            correction_id: The correction.
+        """
+        self._conn.execute("UPDATE episode_correction SET undo_begun_at = NULL WHERE id = ?", (correction_id,))
+
+    @serialised
+    def forget(self, correction_id: int) -> None:
+        """Drop a correction: its files are back, or it was closed. The former NFO's text goes with it.
+
+        Args:
+            correction_id: The correction.
+        """
+        self._conn.execute("DELETE FROM episode_correction WHERE id = ?", (correction_id,))
+
+    @serialised
+    def correction(self, correction_id: int) -> Correction | None:
+        """Read one correction.
+
+        Args:
+            correction_id: The correction.
+
+        Returns:
+            It, ``None`` when there is none.
+        """
+        row = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM episode_correction WHERE id = ?",  # noqa: S608 — fixed names
+            (correction_id,),
+        ).fetchone()
+        return None if row is None else _correction(tuple(row))
+
+    @serialised
+    def corrections(self, *, since: float) -> tuple[Correction, ...]:
+        """Read the latest corrections that stand, whole or stopped on the way.
+
+        Args:
+            since: The oldest whole one read, epoch seconds; one stopped in the middle is read whatever its age.
+
+        Returns:
+            Those stopped in the middle, then the others, the latest first.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM episode_correction WHERE "  # noqa: S608 — idem
+            "(done_at IS NULL OR undo_begun_at IS NOT NULL OR begun_at >= ?)"
+            " ORDER BY (done_at IS NULL OR undo_begun_at IS NOT NULL) DESC, id DESC",
+            (since,),
+        ).fetchall()
+        return tuple(_correction(tuple(row)) for row in rows)
+
+    @serialised
+    def expire(self, *, before: float) -> None:
+        """Drop the whole corrections too old to be undone, with the former NFO they kept.
+
+        Args:
+            before: Epoch seconds; one stopped in the middle is kept whatever its age.
+        """
+        self._conn.execute(
+            "DELETE FROM episode_correction WHERE done_at IS NOT NULL AND undo_begun_at IS NULL AND begun_at < ?",
+            (before,),
+        )

@@ -49,7 +49,7 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 83 production event classes. The count is pinned by
+The catalogue defines exactly 84 production event classes. The count is pinned by
 `tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 83`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
@@ -75,8 +75,9 @@ Producers, by module:
 - `personalscraper.verify.events`: `verify.run.run_verify`, once per media item (`VerifyItemDone`, with the error codes).
 - `personalscraper.trailers.events`: the trailers orchestrator, on a download (`TrailerDownloaded`).
 - `personalscraper.indexer.events`: the scanner (`LibraryScanCompleted`, `LibraryScanSkipped`), the free-space guard
-  (`DiskFullWarning`), the ids backfill (`Backfill*`), the library deletion (`LibraryItemsDeleted`), and
-  the answer given for files the catalogue does not know (`OffCatalogueAnswered`).
+  (`DiskFullWarning`), the ids backfill (`Backfill*`), the library deletion (`LibraryItemsDeleted`),
+  the answer given for files the catalogue does not know (`OffCatalogueAnswered`), and an episode file renamed as
+  another episode, put back, stopped on the way or its correction closed (`LibraryEpisodesCorrected`).
 - `personalscraper.core.circuit`: every circuit breaker, on its transitions (`CircuitBreakerOpened`, `Closed`,
   `HalfOpened`). The breaker is built with the bus and the event captures the run's correlation id.
 - `personalscraper.api.metadata.registry._events`: the provider registry (`ProviderFallbackTriggered`,
@@ -118,6 +119,7 @@ The payload fields of every class, generated from the code:
 | `BackfillCompleted` | `personalscraper.indexer.events` | `scope: str`, `scanned: int`, `updated: int`, `skipped: int`, `failed: int`, `ids_added_count: int`, `ratings_added_count: int` |
 | `LibraryItemsDeleted` | `personalscraper.indexer.events` | `media_count: int` |
 | `OffCatalogueAnswered` | `personalscraper.indexer.events` | `files: int` |
+| `LibraryEpisodesCorrected` | `personalscraper.indexer.events` | `files: int` |
 | `CircuitBreakerOpened` | `personalscraper.core.circuit` | `breaker: str`, `failure_count: int`, `last_error_class: str`, `last_error_message: str`, `cooldown_seconds: float \| None` |
 | `CircuitBreakerClosed` | `personalscraper.core.circuit` | `breaker: str` |
 | `CircuitBreakerHalfOpened` | `personalscraper.core.circuit` | `breaker: str` |
