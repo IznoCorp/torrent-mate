@@ -495,3 +495,37 @@ class TestAuthorisation:
         with pytest.raises(AppForbidden):
             service.read(_actor(rights=frozenset()), None)
         assert not library.closed
+
+
+class TestRefresh:
+    """How often the deck is rebuilt, as its schedule says it."""
+
+    @pytest.mark.parametrize("cron", ["0 6 * * *", None])
+    def test_the_first_page_alone_tells_the_schedule(
+        self, store: ConcreteAcquireStore, tmp_path: Path, cron: str | None
+    ) -> None:
+        """Read at each call; ``None`` says nothing rebuilds it by itself, which is told too."""
+        store.suggestions.replace_deck([_row("tmdb", str(i)) for i in range(6)])
+        service = Suggestions(
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            open_ownership=_Library,
+            open_index=lambda: nullcontext(_NoTitles()),
+            cursor_key=lambda: b"k" * 32,
+            rejections=_Rejections({}),
+            owner=lambda: "account-owner",
+            bus=EventBus(),
+            refresh_cron=lambda: cron,
+        )
+
+        first = service.read(_actor(), None, limit=5)
+        second = service.read(_actor(), first.after, limit=5)
+
+        assert (first.refresh_told, first.refresh_cron) == (True, cron)
+        assert (second.refresh_told, second.refresh_cron) == (False, None)
+
+    def test_a_service_not_told_the_schedule_says_nothing_of_it(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Unknown is not « never »."""
+        store.suggestions.replace_deck([_row("tmdb", "1")])
+        assert _service(tmp_path)[0].read(_actor(), None).refresh_told is False

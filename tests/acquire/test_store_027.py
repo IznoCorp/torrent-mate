@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -121,10 +122,33 @@ class TestRequesters:
         """An upserted requester reads back as written."""
         followed_id = _follow(store)
         row = _requester(followed_id, "acc-1", via="request", floor=2160, paused=True, since=321)
+        follower = _requester(followed_id, "acc-2", since=400)
 
         store.requesters.upsert(row)
+        store.requesters.upsert(follower)
 
-        assert store.requesters.list_for(followed_id) == [row]
+        assert store.requesters.list_for(followed_id) == [row, follower]
+
+    def test_a_follow_nobody_follows_is_read_as_followed_by_its_requesters(self, store: ConcreteAcquireStore) -> None:
+        """A season asked once, then the show followed: stored « request » under a follow, read right, then written."""
+        followed_id = _follow(store)
+        asked = _requester(followed_id, "acc-1", via="request", floor=720, since=321)
+        store.requesters.upsert(asked)
+        one_off = _follow(store, 2, "Two")
+        store.requesters.save_follow(
+            one_off,
+            [_requester(one_off, "acc-1", via="request")],
+            removed_at=None,
+            min_resolution=None,
+            active=True,
+            scope="request",
+        )
+
+        assert store.requesters.list_for(followed_id) == [replace(asked, via="follow")]
+        assert [one.via for one in store.requesters.list_for(one_off)] == ["request"]
+        assert (store.requesters.align_vias(), store.requesters.align_vias()) == (1, 0)
+        stored = store._ensure_open().execute("SELECT followed_id, via FROM acquisition_requester ORDER BY followed_id")
+        assert [tuple(row) for row in stored] == [(followed_id, "follow"), (one_off, "request")]
 
     def test_upsert_replaces_the_row_of_the_same_account(self, store: ConcreteAcquireStore) -> None:
         """A second upsert of (follow, account) updates the row, never adds one."""

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.conf.sandbox_guard import ROOT_MARKERS
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.dispatch.copy_hold import COPY_RECORD_PREFIX
@@ -128,3 +129,26 @@ def test_the_rows_an_earlier_scan_wrote_for_a_copy_go_at_the_next(disk: Path, mo
     assert _live(conn) == {_FILM, _EPISODE}
     assert conn.execute("SELECT COUNT(*) FROM deleted_item WHERE reason = 'dispatch_mark'").fetchone()[0] == 5
     assert sum(1 for one in disk.rglob("*") if one.is_file()) == 7, "no file on the disk was touched"
+
+
+@pytest.mark.parametrize("marker", sorted(ROOT_MARKERS.values()))
+def test_a_sandbox_s_root_marker_is_no_medium(disk: Path, marker: str) -> None:
+    """It declares the disk a sandbox's: indexed, it was one file of the library no medium owns.
+
+    Design: docs/reference/indexer.md#the-dispatchs-own-folders
+    Contract: no walk writes a row for it, and one an older scan wrote goes at the next.
+    """
+    (disk / marker).write_text("")
+    conn, row = _index(disk)
+    with (
+        patch("personalscraper.indexer.scanner._exclusions.EXCLUDED_NAMES", frozenset()),
+        patch("personalscraper.indexer.scanner.retire_dispatch_marks", return_value=0),
+    ):
+        _scan(conn, row, ScanMode.full, 1)
+    assert any(path.endswith(marker) for path in _live(conn))
+
+    _scan(conn, _disk(conn), ScanMode.quick, 2)
+
+    assert _live(conn) == {_FILM, _EPISODE}
+    assert conn.execute("SELECT COUNT(*) FROM deleted_item WHERE reason = 'root_marker'").fetchone()[0] == 1
+    assert (disk / marker).exists()

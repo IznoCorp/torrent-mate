@@ -435,7 +435,7 @@ class TestLedgerRead:
     @pytest.mark.parametrize(
         ("next_reading", "state"),
         [
-            # 5 h 30 after the last one: what moved between them is in neither day.
+            # 5 h 30 after the last one: what moved between them is counted on the day it was read.
             ("2026-03-08 02:30", DayState.PARTIAL),
             ("2026-03-09 10:00", DayState.PARTIAL),
             # 3 h 15 after it, the most that is no gap: the step is the next day's, nothing is lost.
@@ -460,17 +460,32 @@ class TestLedgerRead:
         day = _of(ledger, _at(f"2026-03-08 {now}")).days[-2]
         assert (day.day, day.state) == ("2026-03-07", state)
 
-    def test_a_day_read_without_a_step_to_measure_is_not_a_day_never_read(
+    def test_a_first_reading_measures_nothing_and_the_next_day_s_counts_from_it(
         self, ledger: LedgerRead, store: ConcreteAcquireStore
     ) -> None:
-        """The first reading after a night's outage: the account was read, its volume is unknown."""
+        """The first day was read, its volume is unknown; what moved over the night's outage is the next day's."""
         _keep(store, [_read("2026-03-09 20:00", 100, 10), _read("2026-03-10 09:00", 500, 90)])
         found = _of(ledger, _NOW)
-        assert [(day.uploaded_bytes, day.state) for day in found.days[-3:]] == [
-            (None, DayState.UNREAD),
-            (None, DayState.UNMEASURED),
-            (None, DayState.UNMEASURED),
+        assert [(day.uploaded_bytes, day.downloaded_bytes, day.state) for day in found.days[-3:]] == [
+            (None, None, DayState.UNREAD),
+            (None, None, DayState.UNMEASURED),
+            (400, 80, DayState.PARTIAL),
         ]
+
+    def test_what_moved_between_two_days_far_apart_is_counted_where_it_was_read(
+        self, ledger: LedgerRead, store: ConcreteAcquireStore
+    ) -> None:
+        """The days all read nothing beside a rate that had seen the rise; a counter gone down counts nothing."""
+        _keep(store, [_read("2026-03-06 23:30", 1_000, 100), _read("2026-03-07 08:00", 5_000, 400)])
+        _keep(store, [_read("2026-03-07 09:00", 5_010, 400), _read("2026-03-09 12:00", 9_000, 400)])
+        _keep(store, [_read("2026-03-10 09:00", 3, 1)])
+        measured = {
+            day.day[-2:]: (day.uploaded_bytes, day.downloaded_bytes, day.state) for day in _of(ledger, _NOW).days
+        }
+        assert measured["07"] == (4_010, 300, DayState.PARTIAL)
+        assert measured["08"] == (None, None, DayState.UNREAD)
+        assert measured["09"] == (3_990, 0, DayState.PARTIAL)
+        assert measured["10"] == (None, None, DayState.UNMEASURED)
 
     def test_the_thresholds_are_the_ones_set_in_their_order(self, ledger: LedgerRead) -> None:
         """An alert switched off and a floor at 0 are no threshold."""

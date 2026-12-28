@@ -468,7 +468,20 @@ cycle, closes it; `deleteFollow` sent again by whoever held the follow does the 
 answer). A torrent the client no longer holds, and that no journey files, is awaited by nobody: the watch cycle closes
 its ask once the absence is confirmed, on the reconciliation's own marks and delay, and the act does so at once for a
 grab older than that delay. Both publish `WantedAbandoned('follow_removed')`, and
-neither touches the torrent nor its seeding obligation.
+neither touches the torrent nor its seeding obligation. The same look closes what such a follow still asks for with no
+torrent behind it, the episodes absorbed by a season that ended included: no pass takes those rows, and no screen shows
+them.
+
+**A one-off request, then a follow.** A season asked once is a follow of scope `request`, its asker `via` `request`. The
+asker who then follows the show follows it: its `via` becomes `follow`. A stored follow of scope `follow` that no
+requester follows is read as followed by them all, and the watch cycle writes it so. « Abandonner la demande » sends
+`requestOnly=1`: on a medium followed meanwhile, `deleteFollow` refuses it `acquisition.now_followed` and the follow
+stands.
+
+**A season beside its episodes.** Detection decides one show and writes it in one transaction, its events after the
+commit: no reader sees the episodes of a finished season waiting before the season absorbs them. A season reopened absorbs
+them as a new one does. The queue and the counters leave out a waiting episode whose season is asked for
+(`season.without_covered`); one that holds a torrent, or waits on a person, stays.
 
 **Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
 inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together and

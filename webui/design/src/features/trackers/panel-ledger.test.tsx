@@ -46,11 +46,11 @@ function drawn(fields: Partial<Ledger> = {}): string {
 }
 
 describe("a day of the ledger", () => {
-  it("says a measured zero and an unknown apart, and a part of a day as a minimum", () => {
+  it("says a measured zero and an unknown apart, and a part of a day by its readings", () => {
     const day = { day: "2026-10-01", uploadedBytes: 0, downloadedBytes: 12 * GIB };
     expect(daySentence({ ...day, state: "whole" })).toBe("1 octobre : 0 o envoyés, 12 Gio téléchargés."); // french-ok: the rendered line
     expect(daySentence({ ...day, state: "running" })).toContain("jusqu'ici"); // french-ok: the rendered line
-    expect(daySentence({ ...day, state: "partial" })).toContain("au moins"); // french-ok: the rendered line
+    expect(daySentence({ ...day, state: "partial" })).toContain("relevés incomplets"); // french-ok: the rendered line
     const unread = daySentence({ day: "2026-10-01", uploadedBytes: null, downloadedBytes: null, state: "unread" });
     expect(unread).toContain("pas de relevé, volumes inconnus"); // french-ok: the rendered line
     expect(unread).not.toContain("0");

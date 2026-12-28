@@ -171,6 +171,8 @@ function followedFrom(title: string) {
 // What an address that names no follow is answered with (the contract's 404).
 const NO_FOLLOW = "no follow answers to that key";
 const NOT_FOUND = 404;
+const NOW_FOLLOWED = "the medium is followed now";
+const CONFLICT = 409;
 const FORBIDDEN = 403;
 
 // The statuses `updateFollow` accepts — the contract's own enum.
@@ -352,6 +354,8 @@ export function acquisitionRoutes(): MockRoute[] {
         // A ONE-OFF REQUEST IS A FOLLOW OF SCOPE `request` on the server: its asker leaves it the same way (row 1016).
         if (standing === undefined && dropOneOffRequest(request.parameters.followedId)) return { ok: true };
         if (standing === undefined) return refused(NOT_FOUND, NO_FOLLOW, "acquisition.not_found");
+        // A REQUEST DROPPED WHERE A FOLLOW STANDS would end the follow: refused, as the server does.
+        if (request.query.get("requestOnly") === "1") return refused(CONFLICT, NOW_FOLLOWED, "acquisition.now_followed");
         const title = standing.title;
         // A FOLLOW OTHERS ASKED FOR TOO STAYS FOR THEM: the caller alone
         // leaves its requesters; it goes with its last one (round 9 Q16).

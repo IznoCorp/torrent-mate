@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import sqlite3
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -52,7 +54,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests.conftest import LoggedEvents
-from tests.fixtures.acquire_rows import cadence_json
+from tests.fixtures.acquire_rows import cadence_json, remove_follow_row
 from tests.unit.app.acquisition.follow_world import (
     ACCOUNTS,
     ALICE,
@@ -1754,6 +1756,42 @@ class TestAnAskWhoseFollowIsAlreadyGone:
         world.follows.remove(actor(ALICE), SHOW)
         assert world.follows.end_left_asks() == 0
         assert world.status(standing) == "grabbed"
+
+    def test_the_watch_ends_what_waits_on_no_torrent_under_a_removed_follow(self, world: FollowWorld) -> None:
+        """Left open since before a removal closed its asks: no pass took them, and no screen showed them.
+
+        The episodes their season had absorbed end with it; those of a season on its way stay on it, and a
+        standing follow keeps everything. No client is needed.
+        """
+        row = _create(world, ALICE)
+        standing = world.season_row(row, 9)
+        assert world.follows.end_left_asks() == 0
+        remove_follow_row(world.store, row, now=NOW)
+        waiting, coming = world.season_row(row, 1), world.season_row(row, 2)
+        of_waiting, of_coming = world.episode(row, 1, 1, "pending"), world.episode(row, 2, 1, "pending")
+        world.store.wanted.absorb_episodes(waiting, (of_waiting,))
+        world.store.wanted.absorb_episodes(coming, (of_coming,))
+        world.store.wanted.mark_grabbed(coming, "c" * 40)
+        world.client_silent = True
+        heard: list[str] = []
+        world.bus.subscribe(WantedAbandoned, lambda event: heard.append(event.reason))
+
+        assert (world.follows.end_left_asks(), world.follows.end_left_asks()) == (2, 0)
+
+        assert [world.status(one) for one in (standing, waiting, of_waiting)] == ["abandoned"] * 3
+        assert [world.status(one) for one in (coming, of_coming)] == ["grabbed", "absorbed"]
+        assert heard == ["follow_removed"] * 2
+
+    def test_the_watch_writes_who_follows_a_standing_follow(self, world: FollowWorld) -> None:
+        """A follow stored with its asker « by request » is written right, with no hand."""
+        row = _create(world, ALICE)
+        with closing(sqlite3.connect(world.acquire_db)) as conn, conn:
+            conn.execute("UPDATE acquisition_requester SET via = 'request'")
+
+        world.follows.end_left_asks()
+
+        with closing(sqlite3.connect(world.acquire_db)) as conn:
+            assert conn.execute("SELECT followed_id, via FROM acquisition_requester").fetchall() == [(row, "follow")]
 
     def test_a_replacement_ends_with_its_ask(self, world: FollowWorld) -> None:
         """A film's replacement flag left raised would ask the film again at each detection."""
