@@ -21,7 +21,7 @@ def test_step_report_details_payload_accepts_dataclass_and_flattens_to_dict() ->
 
     Sub-phase 3.1: the field annotation moved from ``Any | None`` to
     ``dict[str, Any] | None`` so the value round-trips through
-    ``event_to_envelope`` / ``event_from_envelope``. Producers may still pass
+    ``event_to_envelope`` and back. Producers may still pass
     a typed dataclass — the coercion runs automatically.
     """
 

@@ -854,17 +854,14 @@ class TestWatchHelpers:
         assert kept == [frozenset(), frozenset(), frozenset({"h"})]
 
     def test_the_state_goes_to_the_acquire_store(self, test_config: Config) -> None:
-        """The pending run and a success are written to the acquire store; none is a no-op."""
+        """A success is written to the acquire store; without one it is a no-op."""
         store = MagicMock()
         helpers = supervise_command.WatchHelpers(test_config, MagicMock(), store, event_bus=EventBus())
-        helpers.publish_pending(fires_at=5.0, active_downloads=2, now=3.0)
         helpers.record_success(7.0)
 
-        store.watch.set_pending_run.assert_called_once_with(fires_at=5.0, active_downloads=2, now=3.0)
         store.watch.set_last_successful_run_at.assert_called_once_with(7.0)
 
         bare = supervise_command.WatchHelpers(test_config, MagicMock(), None, event_bus=EventBus())
-        bare.publish_pending(fires_at=None, active_downloads=0, now=1.0)
         bare.record_success(1.0)
 
 
@@ -892,9 +889,6 @@ class _Completed:
             sentinel_present=False,
             pipeline_lock_held=False,
         )
-
-    def publish_pending(self, fires_at: float | None, active_downloads: int, now: float) -> None:
-        """Nothing reads it here."""
 
     def record_success(self, now: float) -> None:
         """No run succeeds here."""

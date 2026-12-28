@@ -101,13 +101,6 @@ def test_adding_the_medium_again_makes_the_row_stand_with_no_kept_ask(store: Con
     assert store.requesters.left_ask(followed_id) is None
 
 
-def test_mark_removed_leaves_no_ask_of_an_earlier_life(store: ConcreteAcquireStore) -> None:
-    """A standing row removed with no ask to keep holds none."""
-    followed_id = _standing_with_stale_ask(store)
-    assert store.follow.mark_removed(followed_id, now=30) is True
-    assert store.requesters.left_ask(followed_id) is None
-
-
 def test_ending_a_request_leaves_no_ask_of_an_earlier_life(store: ConcreteAcquireStore) -> None:
     """A one-off request ended with its season holds no ask."""
     followed_id = _standing_with_stale_ask(store)

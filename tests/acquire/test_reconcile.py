@@ -27,6 +27,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests._follows import follow_of
+from tests.fixtures.acquire_rows import file_journey
 
 
 class _StubOwnership:
@@ -728,7 +729,7 @@ def _dispatched_journey(
         season=season,
     )
     store.provenance.set_ingest(info_hash, ingest_path="/staging/097-TEMP/pack", ingested_at=now + 60)
-    store.provenance.set_dispatch(info_hash, dispatch_path="/disk/series/Silo", dispatched_at=now + 120)
+    file_journey(store, info_hash, dispatch_path="/disk/series/Silo", dispatched_at=now + 120)
 
 
 def _capture(bus: EventBus, event_type: type) -> list:

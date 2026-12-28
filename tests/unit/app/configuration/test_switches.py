@@ -76,11 +76,11 @@ def test_a_switch_written_shows_at_the_next_read(config_dir: Path, loaded: Confi
 
     _edit(config_dir / "watch_seed.json5", "enabled: false", "enabled: true")
     _edit(config_dir / "tracker.json5", "cross_seed: false", "cross_seed: true")
-    _edit(config_dir / "tracker.json5", "max_total_results: 50", "max_total_results: 51")
+    _edit(config_dir / "tracker.json5", 'priority: ["c411", "draupnirr"', 'priority: ["draupnirr", "c411"')
     read = live.read()
 
     assert _switches(read) == (True, True)
-    assert read.tracker.max_total_results == 50
+    assert read.tracker.priority == ["c411", "draupnirr", "v3x", "digitalcore"]
 
 
 def test_a_tracker_taken_out_of_the_files_reads_switched_off(config_dir: Path, loaded: Config) -> None:
@@ -120,7 +120,7 @@ def test_a_refused_file_keeps_the_last_switches(config_dir: Path, loaded: Config
         ("tracker", "cross_seed: false", "cross_seed: true", False),
         ("watch_seed", "// max_searches_per_day: 250", "max_searches_per_day: 100", True),
         ("watch_seed", "watch: {\n    enabled: false", "watch: {\n    enabled: true", True),
-        ("tracker", "max_total_results: 50", "max_total_results: 51", False),
+        ("tracker", 'priority: ["c411", "draupnirr"', 'priority: ["draupnirr", "c411"', True),
         ("tracker", "enabled: false", "enabled: true", True),
         ("tracker", "accepts_uploads: false", "accepts_uploads: true", False),
     ],

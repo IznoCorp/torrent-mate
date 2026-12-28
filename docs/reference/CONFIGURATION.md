@@ -207,7 +207,6 @@ library check) is documented with its default in [`trailers.md`](trailers.md#con
 | `indexer.scan.drop_indexes_during_full_scan` | bool | true | Drop and rebuild the non-primary indexes around a full cold scan. |
 | `indexer.scan.paranoia_window_seconds` | int | 86400 | The look-back of the quick mode's paranoia branch. |
 | `indexer.drift.merkle_delta_freeze_threshold` | float | 0.5 | A scan halts when the Merkle delta exceeds this fraction (a bulk restore); 1.0 disables the freeze. |
-| `indexer.spotlight.use_when_available` | bool | true | Delegate change detection to Spotlight where it exists. |
 | `indexer.log.deleted_item_retention_days` | int | 365 | Days a deletion tombstone is kept before the hard purge. |
 | `indexer.post_dispatch_maintenance.enabled` | bool | true | Run the index maintenance automatically after a dispatch. |
 
@@ -232,7 +231,7 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `metadata.priorities.episode_scraping` | map name → int | `{}` | The order of the providers an episode is fetched from; lower wins. The only order any code reads: `movie_scraping`, `series_scraping`, `recommendations` and `notations` are still accepted in a file but ignored, and the settings page does not list them (the recommendation sources are `providers.RecommendationProvider`). |
+| `metadata.priorities.episode_scraping` | map name → int | `{}` | The order of the providers an episode is fetched from; lower wins. |
 | `metadata.episode_scraping_policy.lock_to_series_provider` | bool | true | An episode is scraped from the provider that owns the series. |
 | `metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched` | bool | false | Rename an episode no provider matched to a synthetic title. Read by the staging scrape only: the library rescrape never invents a name. |
 | `metadata.season_pack_policy.enabled` | bool | true | Recognise season packs by name. |
@@ -273,9 +272,6 @@ How the scopes keep the environments apart is [`operations.md`](operations.md#th
 | `tracker.providers.<name>.economy.alert_threshold` | float or null | 1.2 | A ratio alert under this value; null switches it off. Absent applies 1.2, also with no economy block. |
 | `tracker.priority` | list | `[]` | The order the trackers are searched and preferred. An enabled tracker the list leaves out is searched after the listed ones, in the file's order of `providers`, and the boot logs one line naming them (`tracker_unlisted_in_priority`); only `enabled: false` switches a tracker off. |
 | `tracker.priority_by_media_type` | map `movie`/`tv` → list | `{}` | A different order for one media type. |
-| `tracker.max_total_results` | int | 50 | The results kept across all trackers. |
-| `tracker.max_per_tracker` | int | 30 | The results kept per tracker. |
-| `tracker.timeout_per_tracker` | seconds | 15 | The time each tracker has to answer a search. |
 | `ranking.criteria[]` | list | the template's | The scoring of a result. Each criterion: `field` (`resolution`, `codec`, `format`, `audio`, `language`, `source`, `seeders`, `size`, `provider`), `weight` (default 1.0) and either `values` (a token → score map) or `thresholds` (`[{at, score}]`, with `prefer: higher` or `lower`). Sizes accept strings such as `"5GB"`. |
 | `ranking.bonuses.freeleech`, `.silverleech` | int | 10, 5 | Added when a result is freeleech or silverleech. |
 | `ranking.min_seeders` | int | 1 | A release with fewer seeders is excluded. |
@@ -335,8 +331,6 @@ The job ids, their default cadence per environment and which of them are heavy a
 | `web.stream_key` | string | `personalscraper:events` | The Redis stream's key; each environment needs its own, and `staging` refuses the default. |
 | `web.stream_maxlen` | int | 10000 | The entries the stream keeps. |
 | `web.session_idle_days` | int > 0 | 30 | A session ends after this many days unused; each use renews it. |
-| `web.session_ttl_hours` | int | 720 | v0's session cookie lifetime: accepted and read by nothing on v1 (`session_idle_days` is the one), so Réglages does not list it. |
 | `web.cookie_secure` | bool | true | The session cookie carries the `Secure` flag (HTTPS only). |
-| `web.dev_mode` | bool | false | Allow the web to boot without a built interface (a Vite dev proxy). |
 | `web.plex_forward_url` | string | none | Where plex.tv sends the sign-in window once the person confirms: the interface's public address. Configuration only, never derived from a request. `web` refuses to start without it under `prod` and `staging`. |
 | `web.plex_sign_in_only` | bool | false | `PLEX_TOKEN` serves the Plex sign-in alone: the door keeps its server client and its vault, and the post-dispatch section refresh, the deletion's refresh and empty-trash, the match correction and the tunnels' match rung, the lift and dependency probes and `plex-guard` get no client. The dependencies page then says « sign-in only » for Plex. For an environment on a copy of the production library that shares the production Plex server (the K9 rehearsal's preprod). Without a `PLEX_TOKEN` it changes nothing: no server, no sign-in. |

@@ -868,24 +868,6 @@
         ]
       },
       {
-        "file": "tracker",
-        "key": "tracker.max_total_results",
-        "type": "number",
-        "raw": 50
-      },
-      {
-        "file": "tracker",
-        "key": "tracker.max_per_tracker",
-        "type": "number",
-        "raw": 30
-      },
-      {
-        "file": "tracker",
-        "key": "tracker.timeout_per_tracker",
-        "type": "number",
-        "raw": 15
-      },
-      {
         "file": "thresholds",
         "key": "thresholds.min_free_space_staging_gb",
         "type": "number",
@@ -1257,12 +1239,6 @@
       },
       {
         "file": "indexer",
-        "key": "indexer.spotlight.use_when_available",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "indexer",
         "key": "indexer.log.deleted_item_retention_days",
         "type": "number",
         "raw": 365
@@ -1317,12 +1293,6 @@
       },
       {
         "file": "web",
-        "key": "web.session_ttl_hours",
-        "type": "number",
-        "raw": 720
-      },
-      {
-        "file": "web",
         "key": "web.session_idle_days",
         "type": "number",
         "raw": 30
@@ -1332,12 +1302,6 @@
         "key": "web.cookie_secure",
         "type": "boolean",
         "raw": true
-      },
-      {
-        "file": "web",
-        "key": "web.dev_mode",
-        "type": "boolean",
-        "raw": false
       },
       {
         "file": "config",

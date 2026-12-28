@@ -25,7 +25,7 @@ from personalscraper.app.errors import AppForbidden
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
-from personalscraper.conf.models.api_config import DEFAULT_ALERT_THRESHOLD, MetadataPriorities
+from personalscraper.conf.models.api_config import DEFAULT_ALERT_THRESHOLD
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.preferences import RESOLUTIONS, VIDEO_CODECS
 from personalscraper.conf.models.schedules import JobId
@@ -272,70 +272,6 @@ def test_a_key_local_overrides_is_answered_as_it_applies(config_dir: Path, actor
     assert (setting.file, setting.raw) == ("local", 5)
 
 
-_UNREAD_ORDERS = (
-    "metadata.priorities.movie_scraping",
-    "metadata.priorities.series_scraping",
-    "metadata.priorities.recommendations",
-    "metadata.priorities.notations",
-)
-
-
-def test_an_order_nothing_reads_is_not_served_as_a_setting_even_when_a_file_holds_it(
-    config_dir: Path, actor_with: Callable[..., Actor]
-) -> None:
-    """The settings page shows only what acts: the TV scraper reads ``episode_scraping``, nobody the four others."""
-    (config_dir / "metadata.json5").write_text(
-        """{
-  metadata: {
-    priorities: {
-      movie_scraping: { tmdb: 1 },
-      series_scraping: { tvdb: 1 },
-      episode_scraping: { tvdb: 1, tmdb: 2 },
-      recommendations: { trakt: 1 },
-      notations: { omdb: 1 },
-    },
-  },
-}
-""",
-        encoding="utf-8",
-    )
-
-    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
-
-    # An order is served by its entries: ``episode_scraping.tvdb`` is one setting.
-    assert "metadata.priorities.episode_scraping.tvdb" in found
-    assert [key for key in found if key.startswith(tuple(f"{order}." for order in _UNREAD_ORDERS))] == []
-
-
-def test_a_switch_nothing_reads_is_no_setting_even_when_a_file_holds_it(
-    config_dir: Path, actor_with: Callable[..., Actor]
-) -> None:
-    """Trakt's switch read « inactif » while Trakt answered: a provider runs by its chain and its key alone."""
-    (config_dir / "metadata.json5").write_text(
-        """{
-  metadata: {
-    providers: { trakt: { enabled: false }, tmdb: { enabled: true } },
-    priorities: { episode_scraping: { tvdb: 1 } },
-    defaults: { language: "fr-FR", fallback_language: "en-US", prefer_local_title: true },
-  },
-}
-""",
-        encoding="utf-8",
-    )
-
-    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
-
-    assert "metadata.priorities.episode_scraping.tvdb" in found
-    assert [key for key in found if key.startswith(("metadata.providers.", "metadata.defaults."))] == []
-
-
-def test_a_configuration_still_holding_an_unread_order_loads(config_dir: Path) -> None:
-    """The field stays accepted and ignored: no deployed file is refused for the order it carries."""
-    held = MetadataPriorities.model_validate({"recommendations": {"trakt": 1}, "notations": {"omdb": 1}})
-
-    assert held.recommendations == {"trakt": 1}
-
-
 def test_a_number_carries_the_bounds_its_field_declares(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
     """The bounds of a number are the model's own, so the interface refuses where it is typed what a save refuses.
 
@@ -409,9 +345,6 @@ def test_no_size_no_duration_and_no_count_is_served_without_its_floor(
             "library.video.max_size_episode_gb",
             "acquire.cadence.cutoff_days",
             "web.stream_maxlen",
-            "tracker.max_total_results",
-            "tracker.max_per_tracker",
-            "tracker.timeout_per_tracker",
             "ranking.min_seeders",
         )
     }
@@ -420,19 +353,8 @@ def test_no_size_no_duration_and_no_count_is_served_without_its_floor(
         "library.video.max_size_episode_gb": (None, 0),
         "acquire.cadence.cutoff_days": (1, None),
         "web.stream_maxlen": (1, None),
-        "tracker.max_total_results": (0, None),
-        "tracker.max_per_tracker": (0, None),
-        "tracker.timeout_per_tracker": (1, None),
         "ranking.min_seeders": (0, None),
     }
-
-
-def test_v0_s_session_lifetime_is_no_setting(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
-    """``web.session_ttl_hours`` is read by nothing on v1: served, it took 0 and -3 and changed no session."""
-    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
-
-    assert "web.session_ttl_hours" not in found
-    assert "web.session_idle_days" in found
 
 
 def test_a_path_says_it_is_required_and_absolute(config_dir: Path, actor_with: Callable[..., Actor]) -> None:

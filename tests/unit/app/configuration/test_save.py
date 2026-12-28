@@ -279,9 +279,9 @@ def test_a_save_changes_the_value_and_nothing_else(rig: Rig, writer: Actor) -> N
     path = rig.config_dir / "tracker.json5"
     before = path.read_bytes()
 
-    rig.save.update(writer, "tracker", {"tracker.max_total_results": 51}, rig.digest("tracker"))
+    rig.save.update(writer, "tracker", {"tracker.providers.c411.accepts_uploads": True}, rig.digest("tracker"))
 
-    assert path.read_bytes() == before.replace(b"max_total_results: 50", b"max_total_results: 51")
+    assert path.read_bytes() == before.replace(b"accepts_uploads: false", b"accepts_uploads: true", 1)
 
 
 def test_declaring_a_new_overlay_keeps_the_master_s_comments(rig: Rig, writer: Actor) -> None:
@@ -358,9 +358,9 @@ def test_a_save_keeps_a_crlf_file_s_line_ends(rig: Rig, writer: Actor) -> None:
     before = path.read_bytes().replace(b"\n", b"\r\n")
     path.write_bytes(before)
 
-    rig.save.update(writer, "tracker", {"tracker.max_total_results": 51}, rig.digest("tracker"))
+    rig.save.update(writer, "tracker", {"tracker.providers.c411.accepts_uploads": True}, rig.digest("tracker"))
 
-    assert path.read_bytes() == before.replace(b"max_total_results: 50", b"max_total_results: 51")
+    assert path.read_bytes() == before.replace(b"accepts_uploads: false", b"accepts_uploads: true", 1)
 
 
 def test_a_list_written_whole_logs_the_comments_it_drops(
@@ -985,12 +985,12 @@ def test_a_flagged_save_that_drops_a_tracker_stops_its_cross_seeds_alone(seeding
 def test_a_directory_that_does_not_load_has_no_switch_to_turn_off(seeding: Rig, writer: Actor) -> None:
     """The files cannot say what was on: the save that mends them stops nothing."""
     path = seeding.config_dir / "tracker.json5"
-    path.write_bytes(path.read_bytes().replace(b"max_total_results: 50", b'max_total_results: "many"'))
+    path.write_bytes(path.read_bytes().replace(b"accepts_uploads: false", b'accepts_uploads: "many"', 1))
 
     seeding.save.update(
         writer,
         "tracker",
-        {"tracker.max_total_results": 50, "tracker.providers.c411.cross_seed": False},
+        {"tracker.providers.c411.accepts_uploads": False, "tracker.providers.c411.cross_seed": False},
         seeding.digest("tracker"),
         stop_running_cross_seeds=True,
     )
@@ -1034,7 +1034,7 @@ def test_a_digest_conflict_stops_nothing(seeding: Rig, writer: Actor) -> None:
 @pytest.mark.parametrize(
     "edits",
     [
-        {"tracker.max_total_results": 51},
+        {"tracker.providers.c411.accepts_uploads": True},
         {"tracker.providers.c411.cross_seed": True},
         {"tracker.providers.digitalcore.cross_seed": False},
         {"tracker.providers.c411.enabled": False},

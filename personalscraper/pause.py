@@ -109,12 +109,3 @@ class PauseController:
         from personalscraper.pipeline_events import PipelineResumed
 
         self._event_bus.emit(PipelineResumed())
-
-    def is_paused(self) -> bool:
-        """Return ``True`` if the pause sentinel currently exists.
-
-        Read-only probe intended for the web status route
-        (``GET /api/pipeline/status``). The pause file is consumed by
-        the checkpoint loop, not by this method.
-        """
-        return self._pause_file.exists()

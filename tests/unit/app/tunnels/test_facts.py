@@ -16,7 +16,7 @@ import pytest
 
 import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
-from personalscraper.acquire.desired import cadence_from_config, cadence_to_json
+from personalscraper.acquire.desired import cadence_from_config
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
@@ -41,6 +41,7 @@ from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, Sche
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
+from tests.fixtures.acquire_rows import cadence_json, file_journey, place_journey, remove_follow_row
 
 _HASH = "d" * 40
 _OWNER = AccountId("account-owner")
@@ -206,7 +207,7 @@ class TestNextSearch:
         """A follow holding its own tiers is searched by them."""
         own = Cadence(tiers=(CadenceTier(1000, 60),), cutoff_s=1000)
         with _store(test_config) as store:
-            wanted = self._waiting(store, cadence_json=cadence_to_json(own))
+            wanted = self._waiting(store, cadence_json=cadence_json(own))
 
         acquisition = _facts(test_config, cadence=_CADENCE, clock=lambda: 200).acquisition(wanted)
 
@@ -563,7 +564,7 @@ class TestAcquisition:
                     info_hash, followed_id=followed, media_ref=MediaRef(tvdb_id=81189), kind="season", grabbed_at=30
                 )
                 ids.append(wanted)
-            store.provenance.set_dispatch("1" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
+            file_journey(store, "1" * 40, dispatch_path="/library/Breaking Bad (2008)", dispatched_at=40)
 
         facts = _facts(test_config)
 
@@ -673,7 +674,7 @@ class TestAcquisition:
                 for number, status in enumerate(("pending", "searching", "available", "grabbed"), start=1)
             }
             store.wanted.mark_grabbed(ids["grabbed"], _HASH)
-            store.follow.mark_removed(followed, now=30)
+            remove_follow_row(store, followed, now=30)
 
         listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
 
@@ -840,7 +841,7 @@ class TestAcquisition:
                 store.provenance.upsert_grab(
                     info_hash, followed_id=followed, media_ref=MediaRef(tvdb_id=81189), kind="season", grabbed_at=30
                 )
-                store.provenance.set_current_path(info_hash, path=f"{place}/Season {season}")
+                place_journey(store, info_hash, path=f"{place}/Season {season}")
                 ids.append(wanted)
             store.wanted.mark_done(ids[0])
 

@@ -36,9 +36,6 @@ _ACQUIRE_KEY: Final = "acquire"
 #: cadence is not one: the next search's date is computed by the web.
 _READ_BY_EACH_PASS: Final = ("max_release_size_gb", "freeleech_only_trackers", "accepted_audio", "bandwidth")
 
-#: The tracker limits no long-running process reads.
-_TRACKER_LIMITS: Final = ("max_total_results", "max_per_tracker", "timeout_per_tracker")
-
 #: The switches of each tracker's own block.
 _PROVIDER_SWITCHES: Final = ("cross_seed", "accepts_uploads")
 
@@ -152,8 +149,6 @@ def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | N
     if acquire not in (None, {}):
         held[_ACQUIRE_KEY] = acquire
     tracker = held.get(_TRACKER_KEY)
-    if isinstance(tracker, dict):
-        tracker = held[_TRACKER_KEY] = {key: value for key, value in tracker.items() if key not in _TRACKER_LIMITS}
     if isinstance(tracker, dict) and isinstance(tracker.get("providers"), dict):
         providers = {
             name: {key: value for key, value in provider.items() if key not in _PROVIDER_SWITCHES}

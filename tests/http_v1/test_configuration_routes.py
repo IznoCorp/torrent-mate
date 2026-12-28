@@ -431,10 +431,11 @@ class TestSave:
         path = config_dir / "tracker.json5"
         before = path.read_bytes()
 
-        response = _save(client_for(_WRITE), "tracker", {"tracker.max_per_tracker": 31}, _digest(config_dir, "tracker"))
+        edits = {"tracker.providers.c411.accepts_uploads": True}
+        response = _save(client_for(_WRITE), "tracker", edits, _digest(config_dir, "tracker"))
 
         assert response.status_code == 200
-        assert path.read_bytes() == before.replace(b"max_per_tracker: 30", b"max_per_tracker: 31")
+        assert path.read_bytes() == before.replace(b"accepts_uploads: false", b"accepts_uploads: true", 1)
 
     def test_a_save_after_a_start_owes_a_restart_and_is_announced(
         self, client_for: Callable[..., TestClient], config_dir: Path, env_path: Path

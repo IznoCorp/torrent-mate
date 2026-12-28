@@ -73,7 +73,6 @@ from personalscraper.indexer.scanner._scan_orchestrator import (
     unfinished_listed_disks,
 )
 from personalscraper.indexer.scanner._shutdown import install_sigterm_handler, reset_shutdown
-from personalscraper.indexer.scanner._spotlight import SpotlightChangeDetector, probe_spotlight
 from personalscraper.indexer.scanner._types import (
     IndexerConfigError,
     IndexerScanActiveError,
@@ -160,8 +159,6 @@ def scan(
     backfill_streams: bool = False,
     max_workers: int = 4,
     read_rate_mb_per_sec: float | None = None,
-    staging_dir: str | None = None,
-    spotlight_enabled: bool = False,
     paranoia_window_seconds: int = 86400,
     no_enqueue: bool = False,
     fs_type_overrides: dict[str, str] | None = None,
@@ -276,16 +273,6 @@ def scan(
             installed for the duration of this scan and consulted by every
             ``os.read`` site in fingerprint/mediainfo.  Sourced from
             ``IndexerScanConfig.read_rate_mb_per_sec``.
-        staging_dir: Optional absolute path to the staging directory.  When
-            provided, :func:`~personalscraper.indexer.scanner._spotlight.probe_spotlight`
-            is run against this path in addition to all disk mount points.
-            ``None`` skips the staging-dir probe.
-        spotlight_enabled: Whether Spotlight-based change detection is enabled
-            for this scan run (maps to ``IndexerSpotlightConfig.use_when_available``).
-            When ``False`` (the default), the Spotlight probe still runs to log
-            availability, but :class:`SpotlightChangeDetector` will not attach.
-            When ``True``, the detector attaches on APFS paths where Spotlight
-            reports "Indexing enabled"; macFUSE paths are silently refused.
         paranoia_window_seconds: Look-back window (seconds) for the quick-mode
             paranoia branch (DESIGN §17.1).  Recent ``scan_event`` rows with
             ``event LIKE 'outbox.%'`` are re-checked against on-disk state to
@@ -357,8 +344,6 @@ def scan(
             backfill_streams=backfill_streams,
             max_workers=max_workers,
             read_rate_mb_per_sec=read_rate_mb_per_sec,
-            staging_dir=staging_dir,
-            spotlight_enabled=spotlight_enabled,
             paranoia_window_seconds=paranoia_window_seconds,
             no_enqueue=no_enqueue,
             fs_type_overrides=fs_type_overrides,
@@ -408,8 +393,6 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
     backfill_streams = request.backfill_streams
     max_workers = request.max_workers
     read_rate_mb_per_sec = request.read_rate_mb_per_sec
-    staging_dir = request.staging_dir
-    spotlight_enabled = request.spotlight_enabled
     paranoia_window_seconds = request.paranoia_window_seconds
     no_enqueue = request.no_enqueue
     fs_type_overrides = request.fs_type_overrides
@@ -439,17 +422,15 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
     # ``None`` rate yields a passthrough bucket (no throttling).
     set_active_bucket(TokenBucket(read_rate_mb_per_sec))
 
-    # Pre-walk setup: mount-flags check, Spotlight probe, scan_run insertion,
+    # Pre-walk setup: mount-flags check, scan_run insertion,
     # circuit-breaker resolution, dir-mtime reliability check.
-    scan_run_id, breaker, _spotlight_detector, dir_mtime_reliable = _setup_scan_run(
+    scan_run_id, breaker, dir_mtime_reliable = _setup_scan_run(
         disks,
         mode,
         generation,
         conn,
         disk_filter,
         started_at,
-        spotlight_enabled=spotlight_enabled,
-        staging_dir=staging_dir,
         disk_breaker=disk_breaker,
         event_bus=event_bus,
         check_mount_flags=_orch._check_mount_flags,
@@ -639,7 +620,6 @@ __all__ = [
     "ScanMode",
     "ScanRequest",
     "ScanRunResult",
-    "SpotlightChangeDetector",
     "_RECOMMENDED_MOUNT_FLAGS",
     "_build_disk_fingerprints",
     "_check_mount_flags",
@@ -654,7 +634,6 @@ __all__ = [
     "_verify_dir_mtime_reliable",
     "filter_disks",
     "guard_disk_mounted",
-    "probe_spotlight",
     "scan",
     "scan_with",
     "verify_disk_mounted",

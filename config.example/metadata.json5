@@ -16,8 +16,6 @@
   // No switch here: a provider runs because providers.json5 lists it and its key is provisioned.
   metadata: {
     priorities: {
-      // Only the episodes' order is read (the TV scraper). The movie, series, recommendations and notations
-      // orders are accepted and ignored: nothing reads them, so they are not listed here.
       episode_scraping: { tvdb: 1, tmdb: 2 },
     },
   },

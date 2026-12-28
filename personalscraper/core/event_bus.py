@@ -8,7 +8,7 @@ Single substrate for cross-component asynchronous communication:
 - per-subscriber try/except, ``event_emit_failed`` WARNING, snapshot
   iteration (re-entrant subscribe/unsubscribe/emit are all safe).
 - ``event_to_dict`` pure-payload JSON-safe encoder.
-- ``event_to_envelope`` / ``event_from_envelope`` + class registry
+- ``event_to_envelope`` + class registry
   (auto-populated via ``Event.__init_subclass__``, module-path filtered).
 
 See ``docs/reference/event-bus.md`` for the public API.
@@ -18,16 +18,14 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
-import types
-import typing
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import UTC as UTC  # re-exported: other modules import it from here
 from datetime import datetime
 from enum import Enum
-from pathlib import Path, PurePath
-from typing import Any, TypeVar, get_args, get_origin
+from pathlib import PurePath
+from typing import Any, TypeVar
 from uuid import UUID, uuid4
 
 from personalscraper.logger import get_logger
@@ -40,13 +38,6 @@ from personalscraper.logger import get_logger
 # (Invariant 9). Public re-exports for tests live below in __all__.
 _EVENT_CLASS_REGISTRY: dict[str, type] = {}
 
-# Both Union origins must be recognized: ``typing.Union[X, None]`` (PEP 484)
-# and ``X | None`` (PEP 604) produce different ``get_origin`` results — the
-# former returns ``typing.Union``, the latter ``types.UnionType``. Treating
-# only one form silently broke datetime / dataclass round-trip whenever a
-# field used the modern ``X | None`` syntax (PEP 604).
-_UNION_ORIGINS: tuple[Any, ...] = (typing.Union, types.UnionType)
-
 # Module-path prefix considered "production" for registry inclusion.
 _PRODUCTION_MODULE_PREFIX = "personalscraper."
 
@@ -56,112 +47,9 @@ _PRODUCTION_MODULE_PREFIX = "personalscraper."
 _log = get_logger(__name__)
 
 
-def _decode_sequence(value: Any, origin: Any, annotation: Any) -> Any:
-    """Decode a ``list[...]`` / ``tuple[...]`` value against its annotation.
-
-    Args:
-    value: The JSON list to decode.
-    origin: ``list`` or ``tuple``, the annotation's origin.
-    annotation: The full generic annotation.
-
-    Returns:
-    A list for ``list[X]``, a tuple for every ``tuple[...]`` form.
-    """
-    args = get_args(annotation)
-    if origin is tuple and len(args) == 2 and args[1] is Ellipsis:
-        # Homogeneous variadic tuple ``tuple[X, ...]``: ``get_args`` yields
-        # ``(X, Ellipsis)``. Decode every element with the single item type
-        # ``X`` and drop the ``Ellipsis`` sentinel.
-        decoded = [_decode_field_value(item, args[0]) for item in value]
-        return tuple(decoded)
-    if origin is tuple and len(args) > 1:
-        # Heterogeneous fixed-length tuple ``tuple[X, Y, ...]``: decode each
-        # position with its own declared type (positional pairing).
-        # ``strict=True`` fails loud (``ValueError``) on a length mismatch
-        # between the decoded value and the declared positions, rather than
-        # silently truncating to the shorter sequence — a malformed envelope
-        # must surface, not be partially reconstructed.
-        return tuple(_decode_field_value(item, arg) for item, arg in zip(value, args, strict=True))
-    # ``list[X]`` or single-element ``tuple[X]`` — one item type for all.
-    (item_type,) = args or (Any,)
-    decoded = [_decode_field_value(item, item_type) for item in value]
-    return tuple(decoded) if origin is tuple else decoded
-
-
-def _decode_class_value(value: Any, annotation: type) -> Any:
-    """Decode ``value`` against a plain class annotation (path, enum or dataclass).
-
-    Args:
-        value: The JSON value to decode.
-        annotation: The annotation, already known to be a class.
-
-    Returns:
-        The reconstructed object, or ``value`` unchanged for any other class.
-    """
-    if issubclass(annotation, PurePath):
-        # Always reconstruct as Path (OS-aware) regardless of subclass.
-        return Path(value)
-    if issubclass(annotation, Enum):
-        return annotation(value)
-    if dataclasses.is_dataclass(annotation):
-        sub_hints = typing.get_type_hints(annotation)
-        kw = {f.name: _decode_field_value(value[f.name], sub_hints[f.name]) for f in fields(annotation)}
-        return annotation(**kw)
-    return value
-
-
-def _decode_field_value(value: Any, annotation: Any) -> Any:
-    """Inverse of ``event_to_dict`` — walk ``annotation`` to coerce ``value``."""
-    if value is None:
-        return None
-    origin = get_origin(annotation)
-    if origin in _UNION_ORIGINS:
-        # ``X | None`` → pick the non-None member for non-None values.
-        # Covers both PEP 484 (``typing.Union[X, None]``) and PEP 604
-        # (``X | None``) — see ``_UNION_ORIGINS`` rationale at module top.
-        non_none = [a for a in get_args(annotation) if a is not type(None)]
-        if len(non_none) == 1:
-            return _decode_field_value(value, non_none[0])
-        return value
-    if origin in (list, tuple):
-        return _decode_sequence(value, origin, annotation)
-    if origin is dict:
-        args = get_args(annotation)
-        val_type: Any = args[1] if len(args) == 2 else Any
-        return {k: _decode_field_value(v, val_type) for k, v in value.items()}
-    if annotation is datetime:
-        return datetime.fromisoformat(value)
-    if annotation is UUID:
-        return UUID(value)
-    if isinstance(annotation, type):
-        return _decode_class_value(value, annotation)
-    return value  # primitives / Any pass through
-
-
 def event_to_envelope(event: Event) -> dict[str, Any]:
     """Wrap ``event`` in a tagged envelope ``{"_type", "data"}``."""
     return {"_type": type(event).__name__, "data": event_to_dict(event)}
-
-
-def event_from_envelope(envelope: dict[str, Any]) -> Event:
-    """Reconstruct an ``Event`` from its tagged envelope.
-
-    Raises ``KeyError`` (fail-loud) if ``envelope["_type"]`` is unknown.
-    """
-    type_name = envelope["_type"]
-    cls = _EVENT_CLASS_REGISTRY.get(type_name)
-    if cls is None:
-        raise KeyError(f"Unknown event type: {type_name!r}")
-    # typing.get_type_hints walks the MRO and uses each class's own module
-    # globals, so inherited Event fields resolve correctly (e.g. event_id:
-    # UUID resolves via core/event_bus.py even when cls lives in a test).
-    hints = typing.get_type_hints(cls)
-    data = envelope["data"]
-    kwargs = {f.name: _decode_field_value(data[f.name], hints[f.name]) for f in fields(cls)}
-    instance = cls(**kwargs)
-    # Narrow type — the registry only ever stores Event subclasses.
-    assert isinstance(instance, Event)
-    return instance
 
 
 # JSON-safe encoder (1.5) — rules per DESIGN §JSON serialization contract:
@@ -533,7 +421,6 @@ __all__ = [
     "EventBus",
     "SubscriptionToken",
     "current_correlation_id",
-    "event_from_envelope",
     "event_to_dict",
     "event_to_envelope",
 ]

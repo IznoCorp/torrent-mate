@@ -79,20 +79,11 @@ class TestMetadataConfig:
     """MetadataConfig model tests."""
 
     def test_an_overlay_holding_the_retired_switches_still_loads(self) -> None:
-        """The switches and languages nothing read are dropped, never refused: installed overlays hold them."""
-        held = {
-            "providers": {"trakt": {"enabled": False}},
-            "defaults": {"language": "fr-FR"},
-            "priorities": {"episode_scraping": {"tvdb": 1}},
-        }
+        """The provider switches nothing read are dropped, never refused: installed overlays hold them."""
+        held = {"providers": {"trakt": {"enabled": False}}, "priorities": {"episode_scraping": {"tvdb": 1}}}
         cfg = MetadataConfig.model_validate(held)
         assert cfg.model_dump().keys() == {"priorities", "episode_scraping_policy", "season_pack_policy"}
         assert cfg.priorities.episode_scraping == {"tvdb": 1}
-
-    def test_a_key_nobody_knows_is_refused_still(self) -> None:
-        """Only the retired keys are dropped."""
-        with pytest.raises(ValueError, match="provider_switches"):
-            MetadataConfig.model_validate({"provider_switches": {}})
 
 
 class TestTorrentConfig:
@@ -151,12 +142,6 @@ class TestSandboxCategories:
 
 class TestTrackerConfig:
     """TrackerConfig model tests."""
-
-    def test_defaults(self) -> None:
-        """Default TrackerConfig has expected caps."""
-        cfg = TrackerConfig()
-        assert cfg.max_total_results == 50
-        assert cfg.timeout_per_tracker == 15
 
     def test_priority_list(self) -> None:
         """Priority list is ordered."""
