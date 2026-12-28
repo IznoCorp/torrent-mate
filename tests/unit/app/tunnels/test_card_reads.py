@@ -1245,6 +1245,34 @@ def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
     assert found[LadderRung.VERIFIED].state is StageState.SKIPPED
 
 
+def test_a_correction_checking_plex_reads_its_filing_done(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """A filed film's correction passed its scrape in place: it is filed, so nothing of it is on its way.
+
+    It never dispatches. Read pending, its deletion said that a new version was coming (replay of 2026-12-28).
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-correction",
+            staging_path="/disk/films/Heat (1995)",
+            filed_path="/disk/films/Heat (1995)",
+            rung=Rung.PLEX,
+            state=TunnelState.BLOCKED,
+            block_reason=BlockReason.PLEX_UNREACHABLE,
+            resumes=Resumes.AUTO,
+            blocked_since=1500,
+            rungs=[*_passed(Rung.SCRAPE), RungEntry(Rung.PLEX, RungState.BLOCKED, 1400)],
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert _rung(card.ladder, LadderRung.SHELVED).state is StageState.DONE
+    assert _rung(card.ladder, LadderRung.VERIFIED).state is StageState.BLOCKED
+
+
 def test_a_filed_tunnel_ended_queued_on_plex_reads_verified_aside(
     reads: CardReads, repository: TunnelRepository
 ) -> None:

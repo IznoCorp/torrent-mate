@@ -1067,7 +1067,8 @@ def _laid(
     The rung the tunnel stands on lends its state (running → ``now``, queued → ``waiting``, blocked
     → ``blocked`` with its block); the element reads ``done`` once a rung of ``done_on`` passed; any
     other ``pending``. A closed tunnel's rung stays ``blocked`` when a block was named on it,
-    ``pending`` otherwise. A tunnel at its end reads ``done`` only the rungs it really left done (or
+    ``pending`` otherwise. A filed medium's correction on its Plex check reads the filing's rungs ``done``,
+    undated. A tunnel at its end reads ``done`` only the rungs it really left done (or
     the filing's, once its medium is filed); the rung it ended on without passing it reads ``aside``,
     dated when it ended, and the rungs it never reached stay ``pending``.
 
@@ -1110,7 +1111,9 @@ def _laid(
             )
         return Stage(token, StageState.PENDING, blocks=lifted)
     passed = _left(tunnel, finished)
-    if passed is not None:
+    # A correction scrapes its medium where it is filed: past its scrape, the filing it never climbed is behind it.
+    behind = tunnel.rung is Rung.PLEX and tunnel.filed_path is not None and finished <= _FILING
+    if passed is not None or behind:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
 

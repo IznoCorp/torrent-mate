@@ -4471,7 +4471,7 @@
         "plexEntryValue": "{{count}} · to check",
         "followedOne": "“{{title}}” is followed.",
         "followedMany": "{{count}} of these titles are followed.",
-        "followedText": "Unless you act, these episodes will be downloaded again on the next search.",
+        "followedText": "Unless you act, what is followed will be downloaded again on the next search.",
         "onItsWay": {
           "lead_one": "A new version of “{{title}}” is on its way.",
           "lead_other": "New versions of {{count}} of these media are on their way.",
@@ -4495,7 +4495,7 @@
           "refused": "Setting it aside was refused.",
           "nothingDeleted": "The new version could not be set aside: nothing was deleted from the library. {{why}}"
         },
-        "followedTextStopped": "Automatic search is stopped: unless you act, these episodes will be downloaded again once it resumes.",
+        "followedTextStopped": "Automatic search is stopped: unless you act, what is followed will be downloaded again once it resumes.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
         "deleteAndKeep": "Delete, keep following",

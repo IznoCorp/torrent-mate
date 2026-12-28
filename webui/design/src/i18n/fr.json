@@ -4471,7 +4471,7 @@
         "plexEntryValue": "{{count}} · à vérifier",
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
-        "followedText": "Sans action de votre part, ces épisodes seront re-téléchargés à la prochaine recherche.",
+        "followedText": "Sans action de votre part, ce qui est suivi sera re-téléchargé à la prochaine recherche.",
         "onItsWay": {
           "lead_one": "Une nouvelle version de « {{title}} » est en route.",
           "lead_other": "De nouvelles versions de {{count}} de ces médias sont en route.",
@@ -4495,7 +4495,7 @@
           "refused": "La mise en quarantaine a été refusée.",
           "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
         },
-        "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ces épisodes seront re-téléchargés quand elle reprendra.",
+        "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ce qui est suivi sera re-téléchargé quand elle reprendra.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
         "deleteAndKeep": "Supprimer, garder le suivi",
