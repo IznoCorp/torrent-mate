@@ -35,6 +35,7 @@ from personalscraper.api.metadata._contracts import (
     TvDetailsProvider,
     VideoProvider,
 )
+from personalscraper.api.metadata._tmdb_catalogue import TmdbCatalogueReads
 from personalscraper.api.metadata._tmdb_parsers import (
     parse_artwork,
     parse_external_ids,
@@ -79,6 +80,7 @@ _TITLE_CONFIRM_SCORE = 80.0
 
 class TMDBClient(
     MetadataClient,
+    TmdbCatalogueReads,
     Searchable,
     MovieDetailsProvider,
     TvDetailsProvider,

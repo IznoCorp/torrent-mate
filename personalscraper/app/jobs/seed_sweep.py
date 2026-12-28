@@ -239,6 +239,7 @@ def run(
             "written_absent": report.written_absent,
             "backfill_skipped": report.backfill_skipped,
             "backfill_error": int(report.backfill_error),
+            "files_unknown": report.files_unknown,
         }
         if row is not None:
             row.record_counts(counts)

@@ -112,7 +112,7 @@ from personalscraper.acquire.file_footprint import FileFootprints
 from personalscraper.api.torrent._base import list_whole, lookup_scoped, triage_skip_reason
 from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.source_absent import every_content_missing
-from personalscraper.core.sqlite import is_mounted
+from personalscraper.core.sqlite import is_mounted, names_a_volume
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -345,28 +345,6 @@ def _free_bytes(path: str) -> int:
     return shutil.disk_usage(path).free
 
 
-#: Where volumes are mounted: a path under none of these is on the system disk.
-_VOLUME_PARENTS = (("/", "Volumes"), ("/", "mnt"), ("/", "media"), ("/", "run", "media"))
-
-
-def _names_a_volume(path: str) -> bool:
-    """Whether a path names a volume that can be unmounted, not a folder of the system disk.
-
-    :func:`~personalscraper.core.sqlite.is_mounted` answers false for every folder of the system disk (it
-    refuses the root filesystem, to tell a mounted volume from a folder left under its unmounted path). A
-    download root that IS on the system disk, under no volume's path, is always there: read through it alone,
-    it withheld every pass as « unmounted ».
-
-    Args:
-        path: An absolute path.
-
-    Returns:
-        ``True`` for a path under a folder where volumes are mounted, with a volume's name below it.
-    """
-    parts = Path(path).parts
-    return any(parts[: len(parent)] == parent and len(parts) > len(parent) for parent in _VOLUME_PARENTS)
-
-
 def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
     """Say why the download root of an incomplete torrent cannot be read as able to receive it (RS-4 a b).
 
@@ -393,7 +371,7 @@ def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
         return None
     if not os.path.isdir(written):
         return "download_root_absent"
-    if _names_a_volume(written) and not is_mounted(written):
+    if names_a_volume(written) and not is_mounted(written):
         return "download_root_unmounted"
     try:
         free = _free_bytes(written)

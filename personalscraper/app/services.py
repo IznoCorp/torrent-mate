@@ -39,6 +39,7 @@ from personalscraper.core.event_bus import EventBus
 
 if TYPE_CHECKING:
     from personalscraper.app.acquisition.completeness import FollowCompleteness
+    from personalscraper.app.acquisition.follow_rules import FollowRules
     from personalscraper.app.acquisition.follows import FollowService
     from personalscraper.app.acquisition.ranking import RankingPreview
     from personalscraper.app.acquisition.recommendation_sources import RecommendationSources
@@ -93,6 +94,7 @@ class AcquisitionServices:
         suggestions: The deck of titles worth following.
         sources: How the last suggestions refresh's ask of each recommendation source ended.
         triggers: The detect, search and grab passes asked of the supervisor, and the schedule.
+        rules: The follow rules and what they propose.
     """
 
     follows: FollowService
@@ -104,6 +106,7 @@ class AcquisitionServices:
     suggestions: Suggestions
     sources: RecommendationSources
     triggers: AcquisitionRuns
+    rules: FollowRules
 
 
 @dataclass(frozen=True)

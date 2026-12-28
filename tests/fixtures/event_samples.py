@@ -533,6 +533,7 @@ from personalscraper.acquire.events import (  # noqa: E402
     GrabFailed,
     GrabReswitched,
     GrabSucceeded,
+    LostSeedMoved,
     PreprodPurgeCompleted,
     RatioAlertRaised,
     RatioMeasured,
@@ -638,6 +639,12 @@ def make_seed_obligation_recorded() -> SeedObligationRecorded:
         min_seed_time_s=86400,
         dispatched_path="/Volumes/Disk1/TV Shows/Breaking Bad (2008)",
     )
+
+
+@register_factory(LostSeedMoved)
+def make_lost_seed_moved() -> LostSeedMoved:
+    """Realistic LostSeedMoved factory."""
+    return LostSeedMoved(info_hash="a" * 40, source_tracker="c411", files="back")
 
 
 @register_factory(SeedObligationBreached)

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import Account, PlexLink
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.roster import RosterService
@@ -567,3 +568,16 @@ class TestClose:
         sessions.close(token)
         sessions.close("not-a-session")
         assert _rows(store)[0][3] == first
+
+
+def test_an_account_whose_access_is_cut_acts_on_nothing_it_left_standing(
+    store: AppStore, sessions: SessionService
+) -> None:
+    """Its sessions are gone; what it left standing (a follow rule) finds no actor either, until it is given back."""
+    actor = sessions.current_actor(AccountId(_ACCOUNT_ID))
+    assert actor is not None and actor.account_id == _ACCOUNT_ID
+    store.accounts.set_sign_in_allowed(AccountId(_ACCOUNT_ID), allowed=False, now=2.0)
+    assert sessions.current_actor(AccountId(_ACCOUNT_ID)) is None
+    store.accounts.set_sign_in_allowed(AccountId(_ACCOUNT_ID), allowed=True, now=3.0)
+    assert sessions.current_actor(AccountId(_ACCOUNT_ID)) is not None
+    assert sessions.current_actor(AccountId("account-nobody")) is None

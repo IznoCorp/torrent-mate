@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.service import RunService
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import LiveTitles
 
 NO_CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 READ_ONLY = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
@@ -74,6 +75,8 @@ PILOT = RoleId("role-pilot")
 MANAGER = RoleId("role-manager")
 #: A member who may follow and restore, but not ask for a medium (no ``acquisition.request``).
 WATCHER = RoleId("role-watcher")
+#: A member who may ask for a medium, but state and keep no follow of a kind (no ``acquisition.follow``).
+ASKER = RoleId("role-asker")
 #: A member who may also delete from the library: a replacement replaces the copy held (row 1012).
 LIBRARIAN = RoleId("role-librarian")
 
@@ -83,6 +86,7 @@ ROLES: dict[RoleId, frozenset[Right]] = {
     PILOT: MEMBER_RIGHTS | {Right.ACQUISITION_PILOT_ANY},
     MANAGER: MEMBER_RIGHTS | {Right.ACQUISITION_REASSIGN, Right.ACQUISITION_PILOT_ANY},
     WATCHER: MEMBER_RIGHTS - {Right.ACQUISITION_REQUEST},
+    ASKER: MEMBER_RIGHTS - {Right.ACQUISITION_FOLLOW},
     LIBRARIAN: MEMBER_RIGHTS | {Right.LIBRARY_DELETE},
 }
 ACCOUNTS: dict[AccountId, RoleId] = {
@@ -100,6 +104,31 @@ ACCOUNTS: dict[AccountId, RoleId] = {
 SYSTEM = Actor.system(NO_CEILING, account_id=OWNER, name="owner")
 
 
+@dataclass(frozen=True)
+class _AnyTitle(LiveTitles):
+    """The titles held, a whole kind of them at once when the test says so.
+
+    Attributes:
+        movies: Whether every film is held.
+        shows: Whether every show is.
+    """
+
+    movies: bool = False
+    shows: bool = False
+
+    def holds(self, kind: str, ref: MediaRef) -> bool:
+        """Whether a title is held.
+
+        Args:
+            kind: ``"movie"`` or ``"show"``.
+            ref: Its ids.
+
+        Returns:
+            ``True`` when its kind is held whole, or one of its ids is.
+        """
+        return (self.movies if kind == "movie" else self.shows) or super().holds(kind, ref)
+
+
 @dataclass
 class FakeOwnership:
     """The library's ownership, as the test sets it.
@@ -107,10 +136,14 @@ class FakeOwnership:
     Attributes:
         pairs: The ``(season, episode)`` pairs held, for any show.
         movies: Whether a film is held.
+        unknown: Why the library cannot say what it holds, ``None`` when it can.
+        held_ids: The ``(kind, provider, id)`` held, when the test tells titles apart.
     """
 
     pairs: set[tuple[int, int]] = field(default_factory=set)
     movies: bool = False
+    unknown: str | None = None
+    held_ids: set[tuple[str, str, str]] = field(default_factory=set)
 
     def owns(
         self,
@@ -143,6 +176,14 @@ class FakeOwnership:
             A copy of the held pairs.
         """
         return set(self.pairs)
+
+    def live_titles(self) -> LiveTitles:
+        """Every title held: the ids the test names, or any film (``movies``) and any show (``pairs``).
+
+        Returns:
+            The titles.
+        """
+        return _AnyTitle(frozenset(self.held_ids), self.unknown, movies=self.movies, shows=bool(self.pairs))
 
     def close(self) -> None:
         """Nothing to release."""

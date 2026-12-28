@@ -67,9 +67,12 @@ ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 _ENV_EXAMPLE: Final = Path(__file__).resolve().parents[2] / ".env.example"
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from personalscraper.acquire._ports import AcquireStore, TrackerHealthSubStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
+    from personalscraper.acquire.follow_rules import Catalogue
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent import TorrentItem
@@ -535,7 +538,7 @@ class LazyProviders:
             UnknownProviderError,
         )
 
-        registry = self._resolve()
+        registry = self.registry()
         if registry is None:
             return None
         try:
@@ -552,7 +555,7 @@ class LazyProviders:
             if self._registry is not None:
                 self._registry.close()
 
-    def _resolve(self) -> ProviderRegistry | None:
+    def registry(self) -> ProviderRegistry | None:
         """Return the registry, building it once; ``None`` once it failed to build or is closed.
 
         Returns:
@@ -686,7 +689,7 @@ def build_app_services(
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.
     push_relay = build_push_relay(config, app_store, push_channel)
     push_relay.subscribe(event_bus)
-    acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus)
+    acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus, sessions)
     trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
     tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
@@ -1019,6 +1022,7 @@ def _build_tunnel_services(
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.lost_seeds import AcquireLostSeeds  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
@@ -1105,6 +1109,7 @@ def _build_tunnel_services(
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
+            lost=AcquireLostSeeds(lambda: build_acquire_store(config.acquire)),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
         )
 
@@ -1311,12 +1316,13 @@ def _build_tracker_services(
 
 def _build_acquisition_services(
     config: Config,
-    providers: ProviderLookup,
+    providers: LazyProviders,
     app_store: AppStore,
     runs: RunService,
     credentials: CredentialService,
     view: CatalogueView,
     event_bus: EventBus,
+    sessions: SessionService,
 ) -> AcquisitionServices:
     """Build the acquisition's services (K3), inert, and subscribe the follows to the rights' moves.
 
@@ -1334,10 +1340,13 @@ def _build_acquisition_services(
         credentials: Names the account an unattended or requester-less act is the ask of (ruling 9).
         view: The aired catalogue and the ownership the library services share.
         event_bus: The process's bus, whose ``AccountRightsChanged`` re-projects the follows.
+        sessions: Names the actor an account is, for a follow rule that asks by itself.
 
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.airing import seasons_out  # noqa: PLC0415 — idem
+    from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE  # noqa: PLC0415 — idem
     from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — idem
         DeleteAuthority,
         build_delete_authority,
@@ -1352,6 +1361,7 @@ def _build_acquisition_services(
         FollowCompleteness,
     )
     from personalscraper.app.acquisition.follow_repository import FollowRepository  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.follow_rules import FollowRules  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.model import FollowId  # noqa: PLC0415 — idem
@@ -1476,6 +1486,13 @@ def _build_acquisition_services(
         else None,
     )
     follows.subscribe(event_bus)
+
+    def show_seasons_out(ref: MediaRef, title: str, today: date) -> int | None:
+        """Count the seasons a show's follow would ask for on a day; ``None`` when they cannot be read."""
+        registry = providers.registry()
+        return None if registry is None else seasons_out(ref, title, registry, today=today)
+
+    ceiling = config.acquire.max_release_size_gb
     return AcquisitionServices(
         follows=follows,
         seasons=SeasonAsk(
@@ -1527,6 +1544,19 @@ def _build_acquisition_services(
             runs=runs,
             owner=owner,
             schedules=schedules,
+        ),
+        rules=FollowRules(
+            open_store=open_store,
+            open_ownership=open_ownership,
+            open_index=LibraryIndex(index_db).reader,
+            catalogue=lambda: cast("Catalogue | None", providers.get("tmdb")),
+            seasons_out=show_seasons_out,
+            follows=follows,
+            rejections=AccountRejections(app_store),
+            actor_of=sessions.current_actor,
+            owner=owner,
+            bus=event_bus,
+            max_release_bytes=None if ceiling is None else ceiling * BYTES_PER_GIGABYTE,
         ),
     )
 

@@ -388,6 +388,7 @@ def test_seed_sweep_gives_its_counts_and_its_events_reach_the_callers_bus(test_c
         "written_absent": 0,
         "backfill_skipped": 0,
         "backfill_error": 0,
+        "files_unknown": 0,
     }
     assert (result.code, result.counts) == (0, counts)
     assert row.counts == [counts]

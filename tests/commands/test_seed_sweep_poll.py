@@ -41,6 +41,7 @@ _SWEEP_REPORT = {
     "written_absent": 0,
     "backfill_skipped": 0,
     "backfill_error": False,
+    "files_unknown": 0,
 }
 
 

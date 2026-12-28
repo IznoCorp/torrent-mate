@@ -1,4 +1,4 @@
--- 036: the episode files renamed as the episode they are, with what an undo puts back.
+-- 037: the episode files renamed as the episode they are, with what an undo puts back.
 --
 -- A row is written before the first rename and dropped once every file is back, once a person closed it, or thirty days
 -- after a whole correction. It keeps what was asked, never where the files are: that is read on the disk each time.
@@ -22,6 +22,6 @@ CREATE TABLE episode_correction (
     undo_begun_at REAL
 );
 
-PRAGMA user_version = 36;
+PRAGMA user_version = 37;
 
 COMMIT;

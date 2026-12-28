@@ -286,7 +286,12 @@ are still open.
 
 - **Follow rules by criterion** (studio, director, franchise, title, IMDb id), from the first roadmap
   under his « choix du meilleur torrent selon plusieurs critères (ratio, qualité, piste audio…) »
-  (2026-06-01). Missing: all of it; issue torrent-mate#193 is open.
+  (2026-06-01). Built (torrent-mate#193, `feat/follow-rules`: Acquisition › Suivis › « Règles de
+  suivi »): a rule's titles are proposed, accepted one by one or together under their count and size;
+  « demander automatiquement » is a switch of the rule, for coming releases alone, each asked for once
+  it is out, bounded by a number a week over all the account's rules (a film counts one, a show one for
+  each season out, then for each that starts; a show with more seasons out than the number is left to
+  the person). A title it could not ask for says why on its card. An account has 30 rules at most. Missing: a TV network as a criterion (a studio is a production company alone).
 - **« The copy taken »** — his ruling A of 2026-12-23: between two copies of one release his ranking
   chooses, and the preview shows exactly the copy that would be taken. Built (`CopyChoice`,
   `acquire/_dedup.py`): the ranking's own score, then freeleech, the shorter seeding time, the
