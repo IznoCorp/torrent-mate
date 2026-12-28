@@ -233,6 +233,10 @@ plus one utility mode. The mode is chosen with `--mode` on the CLI.
 | `full`        | Every file on every disk, regardless of cached mtimes.              | Cold rebuild; after disk replacement.            |
 | `verify`      | Re-stat every file; enqueue a repair on mismatch; no soft-delete. | On-demand quality gate (wraps `library-verify`). |
 
+A filing reads its own files at once (`dispatch/post_maintenance.py`, `read_filed_files`): the headers of the files below
+the folder just filed or corrected, for 30 s at most, with no lock held while a file is read. What the budget leaves,
+and what no filing brought, is the `index_enrich` job's.
+
 `--disk LABEL` narrows any mode to a single disk and forces `max_workers=1` to
 prevent accidental parallel I/O on the USB hub.
 

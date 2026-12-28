@@ -516,6 +516,7 @@ def _scan_disk_enrich(
     budget_exhausted: list[bool],
     scan_run_id: int,
     quick_enrich: bool = False,
+    within: tuple[str, list[object]] | None = None,
 ) -> None:
     """Run the enrich-mode pass for a single disk.
 
@@ -552,6 +553,8 @@ def _scan_disk_enrich(
             budget exhaustion).
         quick_enrich: When ``True``, uses ``parse_speed=0.5`` for pymediainfo
             (faster but may skip optional tags).  Default ``False`` → ``parse_speed=1.0``.
+        within: A condition on the ``path`` row (alias ``p``) and its parameters, to enrich part of the
+            disk alone; ``None`` enriches all of it.
     """
     if disk.mount_path is None:
         log.warning("indexer.enrich.disk_no_mount", disk_id=disk.id, label=disk.label)
@@ -576,8 +579,9 @@ def _scan_disk_enrich(
     # Query files that need enrichment, ordered by owning item's date_modified DESC.
     # Files with no release linkage (release_id IS NULL) sort last.
     conn.row_factory = sqlite3.Row
+    within_sql, within_params = within if within is not None else ("1", [])
     pending = conn.execute(
-        """
+        f"""
         SELECT mf.id            AS file_id,
                mf.filename      AS filename,
                mf.mtime_ns      AS mtime_ns,
@@ -588,6 +592,7 @@ def _scan_disk_enrich(
           JOIN path p ON p.id = mf.path_id
           LEFT JOIN media_release mr ON mr.id = mf.release_id
          WHERE p.disk_id = ?
+           AND {within_sql}
            AND mf.deleted_at IS NULL
            AND (
                  mf.enriched_at IS NULL
@@ -600,8 +605,8 @@ def _scan_disk_enrich(
                    FROM media_item mi
                   WHERE mi.id = mr.item_id
                ) DESC NULLS LAST
-        """,
-        (disk.id,),
+        """,  # noqa: S608 — the caller's condition holds placeholders alone
+        (disk.id, *within_params),
     ).fetchall()
     conn.row_factory = None
 

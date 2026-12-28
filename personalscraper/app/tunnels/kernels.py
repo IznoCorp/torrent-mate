@@ -970,7 +970,7 @@ class EngineKernels:
             scraped: The folder after it.
             media_type: ``movie`` or ``tvshow``, as the scrape says it.
         """
-        from personalscraper.dispatch.post_maintenance import run_scoped_refresh  # noqa: PLC0415 — idem
+        from personalscraper.dispatch.post_maintenance import read_filed_files, run_scoped_refresh  # noqa: PLC0415
         from personalscraper.indexer.reidentify import (  # noqa: PLC0415 — the indexer loads when a correction runs
             retire_emptied,
             stage_corrected_folder,
@@ -1002,6 +1002,7 @@ class EngineKernels:
             retire_emptied(db_path, left)
         except Exception:  # the disk's next scan catches the index up
             log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
+        read_filed_files(self.config, {disk.id: {scraped}}, event_bus=self.event_bus)
 
     @staticmethod
     def _typed_on(tunnel: Tunnel, folder: Path) -> int | None:
@@ -1326,7 +1327,11 @@ class EngineKernels:
         from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
+        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
+            collect_touched_destinations,
+            maybe_run_post_dispatch_maintenance,
+            read_filed_files,
+        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
@@ -1408,6 +1413,8 @@ class EngineKernels:
                 fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
                 if reconcile is not None:
                     reconcile.settle()
+                # Last: nothing waits on the quality of what was filed.
+                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
             except Exception:  # the batch's next maintenance and reconcile catch up
                 log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:
