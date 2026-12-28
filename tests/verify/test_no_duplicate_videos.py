@@ -10,6 +10,7 @@ and are not covered here.
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.verify.checks.base import CheckContext, CheckResult, CheckStage
 from personalscraper.verify.checks.dedup import NoDuplicateVideos
 
@@ -17,7 +18,13 @@ from personalscraper.verify.checks.dedup import NoDuplicateVideos
 def _check(movie_dir: Path) -> CheckResult:
     """Run the registered check over a movie folder."""
     [result] = NoDuplicateVideos().run(
-        CheckContext(media_dir=movie_dir, media_type="movie", stage=CheckStage.DISPATCH, config=MagicMock())
+        CheckContext(
+            media_dir=movie_dir,
+            media_type="movie",
+            stage=CheckStage.DISPATCH,
+            config=MagicMock(),
+            patterns=NamingPatterns(),
+        )
     )
     return result
 

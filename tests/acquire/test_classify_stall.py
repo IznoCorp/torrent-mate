@@ -100,7 +100,7 @@ class TestStalledDead:
         # Audit A2: the deadline is read on the stall's duration, not on the age since the grab.
         verdict, _reason = classify_stall_reason(
             item, _DEAD_AFTER + 1, dead_after_s=_DEAD_AFTER, stalled_for_s=_DEAD_AFTER + 1
-        )[0]
+        )
         assert verdict is StallVerdict.STALLED_DEAD
 
     def test_stalled_past_deadline_is_dead_even_with_live_swarm(self) -> None:
@@ -109,7 +109,7 @@ class TestStalledDead:
         # Audit A2: the deadline is read on the stall's duration, not on the age since the grab.
         verdict, _reason = classify_stall_reason(
             item, _DEAD_AFTER + 1, dead_after_s=_DEAD_AFTER, stalled_for_s=_DEAD_AFTER + 1
-        )[0]
+        )
         assert verdict is StallVerdict.STALLED_DEAD
 
 

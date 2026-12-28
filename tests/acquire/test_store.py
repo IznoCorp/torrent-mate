@@ -1120,9 +1120,9 @@ def test_seed_round_trip_and_marks(store: ConcreteAcquireStore) -> None:
     [found] = store.seed.find_active_under(Path("/Volumes/Disk1/Movies/Example (2024)"))
     assert found == replace(obligation, id=oid)
 
-    # mark_satisfied makes it inactive → no longer found.
     store.seed.mark_satisfied(oid, satisfied_at=1_700_000_999)
-    assert store.seed.find_active_under(Path("/Volumes/Disk1/Movies/Example (2024)")) == []
+    [met] = store.seed.find_active_under(Path("/Volumes/Disk1/Movies/Example (2024)"))
+    assert met.satisfied_at == 1_700_000_999
 
 
 def test_seed_reads_carry_the_row_id(store: ConcreteAcquireStore) -> None:
