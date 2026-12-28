@@ -106,8 +106,8 @@ export function LibraryHead(): ReactElement {
   const counted = lens !== "inc" || incomplete !== undefined;
   return (
     <>
-      <Tabs tabs={lenses} selected={String(state.libLens)} attribute="data-lens" data-region="library/tabs" />
-      <div className={filterZone()} data-region="library/filters">
+      <Tabs tabs={lenses} selected={String(state.libLens)} attribute="data-lens" />
+      <div className={filterZone()}>
         <div className={searchField()}>
           <Icon paths={icons.search} />
           <input
@@ -146,7 +146,7 @@ export function LibraryHead(): ReactElement {
               if (element.value !== query) element.value = query;
               // The ATTRIBUTE too. `defaultValue` writes it at mount only, and
               // the legacy re-emitted it on every draw — so anything reading
-              // the serialised markup (the fidelity oracle included) would see
+              // the serialised markup would see
               // an empty field over one that shows a word.
               if (element.getAttribute("value") !== query)
                 element.setAttribute("value", query);

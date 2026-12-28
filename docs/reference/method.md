@@ -47,15 +47,13 @@ keep, no reading to owe, no rule to add.
    into `develop`, with a regression test seen red for each defect fixed. Never one pull request per
    defect, never a chain of small follow-ups.
 5. **CI is the gate, and only its required checks.** A pull request merges as soon as they are green
-   (11 to 14 minutes). `harness-full` is not one of them (25 to 30 minutes): nobody waits for it, a
-   red there is read afterwards. An independent reading is asked ONLY for a diff that can delete,
+   (11 to 14 minutes). An independent reading is asked ONLY for a diff that can delete,
    rename or overwrite a file, that spends the ratio, or that writes seeding obligations; one round,
    real defects only, and it runs while the checks run, never after them. A display or a dependency
    change merges on its checks and its screenshots.
-6. **The harness is not extended.** Its rules read the mock, never the real server. No new rule, no
-   new named state, no time spent on a flaky rule: a rule that fails on an intended change or at
-   random is deleted in the pull request that meets it. The interface is checked on the real
-   application, by the journeys.
+6. **The interface is checked on the real application**, by the journeys. In CI: vitest, the guards,
+   and `tests/app_e2e`, the built application against a real v1 server (every main screen at 390 px).
+   What a finger or an eye judges is read on tm-design.
 7. **Agents.** The session doing the work decides alone how many agents it starts and for what;
    there is no orchestrator, auditor, coordinator round or review session to wait for. A delegated
    job comes back with what was changed and what was seen, and the session that delegated it answers
@@ -117,7 +115,7 @@ squash-merged keeps its `rebase --onto`.
 | Before a push | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
 | Push (hook) | ruff, mypy | < 1 min |
 | Before a pull request | `make check`: lint, the cheap guards, frontend (typecheck, eslint, vitest, build, OpenAPI and contract-type drift) | ~2 min |
-| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks; on a pull request touching the maquette, every harness rule in four shards, not required; all of it again on `develop` after every merge | 11–14 min required, the harness 25–30 |
+| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after every merge | 11–14 min |
 
 A pull request runs only the Python tests in relation with its diff, plus the cheap pins
 (`scripts/choose-tests.py`; the map: `docs/reference/testing.md` « CI: the related tests »); an
@@ -131,7 +129,7 @@ read: the first deployable commit is the squash of the pull request that brought
 (`docs/reference/operations.md` « The way back ») moves no branch and never runs `promote.sh`, so
 the gate does not stand in its way.
 
-The pytest and the harness run on GitHub, not on the machine that also serves production. A
+The pytest runs on GitHub, not on the machine that also serves production. A
 new guard or check comes only from a defect that reached him or the product (09-12).
 
 ## Defects
@@ -161,14 +159,7 @@ new guard or check comes only from a defect that reached him or the product (09-
   transcode 1 at its start; while a transcode that is not throttled runs under speed 1.5 no run is
   admitted, and under 1.1 the most recent run heavy.sh admitted is stopped (SIGSTOP) until the
   speed is back above 1.5, then continued. Tools default to half the processors. Kill what you start (his 09-02: « Toujours nettoyer […] TOUT ! »).
-- The queue is first-in first-out, save for a head held off for a reason of its own (12-24): it
-  says so in a marker, `held/<ticket>` under `HEAVY_HOME`, and a later demand passes it for two
-  reasons only. The served copy (`browser`, `rule`): a `test` or a `build` passes, never a
-  `browser` or a `rule`; no bound, since a test never takes the copy and the head's reason changes
-  the moment the copy is free. Memory: a demand with a strictly lower floor passes, for
-  `HEAVY_PASS_SECONDS` (900) from the head's first refusal for memory, a clock no change of reason
-  resets, then the head holds a reservation and nothing behind it is admitted until it is in. Plex,
-  the budget, the idle cores, the pressure and the load stay strictly first-in first-out. A dead holder's marker falls like a dead ticket.
+- The queue is first-in first-out, and a run is a `test` or a `build` (`--class`, `test` by default).
 - Building agents have no fixed ceiling (10-01): one more only while `memory_pressure` is normal,
   its heavy runs waiting their turn in `heavy.sh`'s budget.
 - Never a server on 8710/8711; never qBittorrent's localhost bypass; `personalscraper run` in the

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import i18next from "../../i18n";
 import { lotsKey, type LotsDocument } from "./queries";
 import { DevLotsScreen } from "./screen";
-import { SAMPLE_LOTS } from "../../harness/states/dev-lots-sample";
+import { SAMPLE_LOTS } from "./sample-lots";
 
 /**
  * Renders the screen over a read that already answered.

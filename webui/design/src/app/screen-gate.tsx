@@ -39,7 +39,7 @@ function ScreenRefused({ page, asks }: { page: string; asks?: Right[] }): ReactE
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-refused/body">
+        <div className={body()} data-part="surface/body">
           {row !== undefined ? <ReservedPlace row={{ labelKey: row.labelKey, opens: asks ?? row.opens }} /> : <NotFoundPage />}
         </div>
       </div>

@@ -107,9 +107,7 @@ def ring_from_staging(prod: Path, staging: Path, output: Path) -> int:
             # How far the pixel travelled from the background towards the full
             # ring colour — that is its coverage, antialiasing included.
             numerator = max(abs(r1 - r0), abs(g1 - g0), abs(b1 - b0))
-            denominator = max(
-                abs(CYAN[0] - BACKGROUND[0]), abs(CYAN[1] - BACKGROUND[1]), abs(CYAN[2] - BACKGROUND[2])
-            )
+            denominator = max(abs(CYAN[0] - BACKGROUND[0]), abs(CYAN[1] - BACKGROUND[1]), abs(CYAN[2] - BACKGROUND[2]))
             coverage = min(1.0, numerator / denominator)
             pixels_base[x, y] = (
                 round(r0 + coverage * (YELLOW[0] - r0)),

@@ -22,7 +22,7 @@
 //
 // AND IT DOES NOT DEDUPLICATE ON THE TIMESTAMP, which a first version did and
 // which is invisible until it is fatal. `dataUpdatedAt` comes from `Date.now()`,
-// and the ORACLE MEASURES UNDER A FROZEN CLOCK — every landing carries the same
+// and under a FROZEN CLOCK — every landing carries the same
 // instant, so « skip what I have already seen » skipped every redraw after the
 // first, and the discover deck measured at 311.8 px where the page really draws
 // 4 497. The live page was right and the instrument saw an empty deck; a

@@ -1,9 +1,9 @@
 // The address model, tested where a browser rule cannot reach.
 //
 // D1 lives in this file: the path carries the identity, the query carries the
-// state. Every browser rule that walks an address proves ONE journey through
-// it; these prove the table itself — including the cases no named state
-// drives, which is where a naming convention quietly stops being one.
+// state. A walk through an address proves ONE journey; these prove the table
+// itself — including the cases no walk takes, which is where a naming
+// convention quietly stops being one.
 //
 // WHAT THIS FILE DOES NOT READ: whether the router mounts what the table
 // names. That is read in a browser, on the application itself — a table can be

@@ -61,7 +61,7 @@ function askFirst(from: string, to: string): boolean {
  * @param leave What leaves, once the choice allows it.
  * @param stay What « Rester » closes besides the confirmation, if anything.
  */
-export function askToLeave(from: string, leave: () => void, stay?: () => void): void {
+function askToLeave(from: string, leave: () => void, stay?: () => void): void {
   const edits = pendingEdits();
   if (edits === undefined) {
     leave();
@@ -211,7 +211,6 @@ function steppedBackOn(ask: () => void): boolean {
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error("heldBack: stepping back onto the page failed", error);
-    window.__navEchec = true;
     return false;
   }
   walk.afterUnwind = () => {

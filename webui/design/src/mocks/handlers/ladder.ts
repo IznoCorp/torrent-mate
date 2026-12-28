@@ -7,10 +7,7 @@
 // card and `readJourney` answer the SAME array — and a verb that moves the
 // journey moves the card with it.
 import JOURNEY_STAGES from "../seeds/journey-stages.json" with { type: "json" };
-import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json" with { type: "json" };
 import { mockState } from "../state.ts";
-import { filingOf } from "./posed-filing.ts";
-import { withheldOf } from "./posed-withheld.ts";
 import type { components } from "../../contract/types";
 
 type Rung = components["schemas"]["JourneyStage"];
@@ -65,7 +62,6 @@ const SKIPPED = "skipped";
 // THE MOMENT EACH SEED WAS WRITTEN AT, epoch seconds — what its running rungs' times are counted
 // from: the journey's « identifié » had been going 4 min, the enrichment's « rangé » 3 min.
 const SEED_MOMENT = 1786327800;
-const ENRICHMENT_MOMENT = 1786329240;
 
 /**
  * A running rung's start, moved onto the reader's clock.
@@ -80,17 +76,6 @@ const ENRICHMENT_MOMENT = 1786329240;
  */
 function onReaderClock(at: number, moment: number): number {
   return Math.floor(Date.now() / 1000) - Math.max(0, moment - at);
-}
-
-/**
- * Moves every running rung and step of a ladder onto the reader's clock, in place.
- *
- * @param rung The rung, with its steps.
- * @param moment The moment its seed was written at.
- */
-function runningOnReaderClock(rung: Rung, moment: number): void {
-  if (rung.state === RUNNING_NOW && rung.at != null) rung.at = onReaderClock(rung.at, moment);
-  for (const step of rung.steps ?? []) runningOnReaderClock(step, moment);
 }
 
 // The card strip's five positions stand on the ladder's third to seventh rungs:
@@ -134,33 +119,6 @@ function laid(seeded: Rung, state: RungState): Rung {
       laid(step, state === DONE ? DONE : index === 0 && state !== PENDING ? state : PENDING));
   }
   return rung;
-}
-
-/**
- * Lays one medium's ladder in the middle of its enrichment: « rangé » running,
- * « trié » done, « enrichi » running — its metadata fetched, its posters being
- * fetched, its trailer still to come.
- *
- * EACH STEP WITH ITS OWN TIME, read off the seed of that moment: a done one
- * when it ended, a running one since when, one not reached « à venir ». A step
- * drawn with no time at all read « — » for all three alike.
- *
- * WITH ITS POSTERS FAILED on demand: the posters stopped on an unreachable provider, which the
- * sheet's metadata line names (row 867, the auditor's safeguard).
- *
- * @param subject The medium.
- * @param options `postersFailed`: the posters failed instead of running.
- */
-export function placeInEnrichment(subject: string, options: { postersFailed?: boolean } = {}): void {
-  delete mockState().journeyStages[subject];
-  const ladder = ladderOf(subject, { current: rungIndex("shelved"), state: RUNNING_NOW });
-  const enrichment = structuredClone(JOURNEY_ENRICHMENT as Rung);
-  if (options.postersFailed === true) {
-    const posters = enrichment.steps?.find((step) => step.rung === "enriched")?.steps?.find((part) => part.rung === "posters");
-    if (posters !== undefined) Object.assign(posters, { state: "blocked", reason: "provider_unreachable" });
-  }
-  runningOnReaderClock(enrichment, ENRICHMENT_MOMENT);
-  ladder[rungIndex("shelved")] = enrichment;
 }
 
 /**
@@ -265,20 +223,6 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
   const settledAt = state.identifiedAt[subject];
   if (settledAt !== undefined && identified.state === DONE && identified.at == null) identified.at = settledAt;
   state.journeyStages[subject] = ladder;
-  // A DEAD DOWNLOAD'S HELD-BACK REPLACEMENT rides its running « téléchargement » rung, as the server serves it (row 954).
-  const withheld = withheldOf(subject);
-  const downloading = ladder[rungIndex("downloading")];
-  if (withheld !== undefined && downloading.state === RUNNING_NOW) downloading.replacementWithheld = withheld;
-  // A COPY UNDER WAY rides « rangé » while that rung runs, as the server serves it.
-  const filing = filingOf(subject);
-  const shelved = ladder[rungIndex("shelved")];
-  if (filing !== undefined && shelved.state === RUNNING_NOW) {
-    shelved.filing = filing;
-    // THE MOVE IS THE LAST OF ITS STEPS: the others, and what they carry, are passed when a copy runs.
-    shelved.steps = shelved.steps?.map((step, index, all) => index === all.length - 1
-      ? { ...step, state: RUNNING_NOW }
-      : { ...step, state: DONE, ...(step.steps ? { steps: step.steps.map((part) => ({ ...part, state: DONE })) } : {}) });
-  }
   return ladder;
 }
 
@@ -292,17 +236,6 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
 export function isVerifiedInPlex(subject: string): boolean {
   const held = mockState().journeyStages[subject];
   return held !== undefined && held[held.length - 1].state === DONE;
-}
-
-/**
- * Lays one medium's ladder again, one event away from the last rung: every rung
- * before « vérifié dans Plex » done, that one pending.
- *
- * @param subject The medium.
- */
-export function placeAtPlexCheck(subject: string): void {
-  delete mockState().journeyStages[subject];
-  ladderOf(subject, { current: TEMPLATE.length - 1, state: PENDING });
 }
 
 /**

@@ -8,7 +8,7 @@ import { accountRoutes } from "./accounts";
 import { acquisitionRoutes } from "./acquisition";
 import { acquisitionVerbRoutes } from "./acquisition-verbs";
 import { authenticationRoutes } from "./authentication";
-import { closureRoutes } from "./posed-closure";
+import { closureRoutes } from "./closures";
 import { completenessRoutes } from "./completeness";
 import { configurationRoutes } from "./configuration";
 import { crossSeedRoutes } from "./cross-seed";

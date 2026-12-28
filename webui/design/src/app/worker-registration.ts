@@ -72,7 +72,7 @@ let updateAsked = false;
 // WHETHER THIS DOCUMENT HAS EVER HAD A CONTROLLER. Read SYNCHRONOUSLY at module
 // evaluation, and UPDATED on the first claim — a constant would say « no » for
 // the document's whole life, so a page that booted uncontrolled (a first visit,
-// a harness context, or any load after a sign-out unregistered the worker)
+// or any load after a sign-out unregistered the worker)
 // would read every LATER swap as a first claim too, complete the shell, and
 // never reload. It self-heals on the next check, which is why this is a `let`
 // and not an alarm. `clients.claim()` gives a first worker
@@ -361,16 +361,14 @@ export function installUpdateDiscipline(): void {
     // the worker's `activate` makes the FIRST worker take over pages that were
     // loaded without one, which fires `controllerchange` on the very first
     // visit of every visitor. Unguarded, this listener would reload the
-    // application once on first load, every time — and in the harness, where a
-    // rule opens a fresh context per run, that is a reload in the middle of
-    // every measurement in the suite. A first claim is not an update; only a
+    // application once on first load, every time. A first claim is not an update; only a
     // swap under a page that already HAD a controller is.
     container?.addEventListener("controllerchange", () => {
       if (!hasEverHadController) {
         // A FIRST CLAIM, NOT AN UPDATE — and the moment the shell can finally
         // be completed. `completeShell` returns silently when there is no
         // controller, so on a load where the worker activates after the boot
-        // (a fresh profile, and every harness context) nothing would ever have
+        // (a fresh profile) nothing would ever have
         // asked it to cache anything for the whole session.
         completeShell(container);
         hasEverHadController = true;

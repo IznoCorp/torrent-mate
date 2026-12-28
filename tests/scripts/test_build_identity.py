@@ -5,8 +5,7 @@ the command-logging hook writes `.claude/logs/bash-commands.log` under the
 current directory of any session that shells there. Measured on 2026-09-11 by
 L21's implementer: `dist/build.json` moved from `c133d97cc1ff` to `22c6c46fbb42`
 between two builds of an UNCHANGED source, the two last lines of that log being
-the steward's own greps. The identity the design host publishes — and the
-oracle's served-copy stamp reads — followed shell commands rather than code.
+the steward's own greps. The identity the design host publishes followed shell commands rather than code.
 
 WHERE THIS TEST LIVES, AND WHY IT IS PYTHON. The maquette's own vitest suite
 runs nowhere in continuous integration: the `frontend` job runs `npm run test`
@@ -28,7 +27,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from _repo_paths import DESIGN, HARNESS, MAQUETTE
+from _repo_paths import DESIGN, MAQUETTE
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = DESIGN / "build-identity.mjs"
@@ -158,22 +157,10 @@ def test_the_root_files_are_part_of_the_identity(tmp_path: Path) -> None:
 
 
 # ── A build INPUT is a third end (B-384, learned the expensive way) ─────────
-# Extracting `buildIdentity` into its own module added a file the build cannot
-# start without, and `switchover.py` assembles a scratch design tree by NAMING
-# the files it copies. It did not know about the new one, so the full harness
-# suite went red on four holds and a `FileNotFoundError` — about a host that
-# was perfectly fine. The rule's own comment says it: « A build INPUT is a
-# third end: adding one means every place that assembles a build tree learns
-# about it in the same move. » These holds are that sentence, armed.
-
-# `worker-source.mjs` (the push texts the worker build writes) went the same
-# way: switchover.py and serve.py were named here, and `dense_boot.py` and the
-# fresh-build test, which assemble a tree too, were not — the harness went red
-# on the dense build. Every assembler is named, not two. `app-bundle.mjs` then
-# missed the design-host switches fixture, which went red in CI only.
+# A module the build cannot start without is copied by NAME into every scratch
+# tree and read by name in the freshness check: each of them must learn about a
+# new one in the same move. Every assembler is named.
 ASSEMBLERS = {
-    "switchover.py's scratch tree": HARNESS / "switchover.py",
-    "dense_boot.py's scratch tree": HARNESS / "dense_boot.py",
     "test_design_fresh_build.py's BUILD_FILES": ROOT / "tests" / "scripts" / "test_design_fresh_build.py",
     "test_design_host_switches.py's scratch design root": ROOT / "tests" / "scripts" / "test_design_host_switches.py",
     "serve.py's BUILD_INPUTS": MAQUETTE / "serve.py",
@@ -198,8 +185,7 @@ def test_every_build_input_at_the_design_root_is_known_to_every_assembler() -> N
 def test_the_identity_is_computable_outside_any_repository(tmp_path: Path) -> None:
     """A scratch build tree under /tmp is a legitimate thing to build.
 
-    `switchover.py` assembles one on every run of the suite, and git cannot
-    account for it at all. Refusing there would make the identity's repair a
+    Git cannot account for it at all. Refusing there would make the identity's repair a
     broken build; falling back SILENTLY would make the fallback the behaviour.
     So it falls back and says so on stderr.
     """

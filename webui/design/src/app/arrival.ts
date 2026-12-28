@@ -23,7 +23,7 @@ const INITIAL_STATE = {
   ...OPENING_DIALS,
   /* The real world, in every build. tm-design used to open dense (B-572), a mock
      world over the real server that nothing there can switch off again (row 601,
-     D-11). A named state pins its own scenario on drive (`drive.ts`'s `reset()`). */
+     D-11). */
   scen: "real",
   /* The pipeline's state, as the pilot's bar shows it — idle, running, or a run
      asked for while one is running, which DOIT-4 requires be QUEUED visibly
@@ -192,7 +192,6 @@ export function installArrival(store: Store): void {
         bridge.replace(history.state, addressOf(arrival.page, store.read().state, arrival.panel));
       } catch (error) {
         console.error("boot: taking an unknown dial value off the address failed", error);
-        window.__navEchec = true;
       }
     }
     loadingDone?.();
@@ -213,7 +212,6 @@ export function installArrival(store: Store): void {
     bridge.replace(navigationState(), arrivalAddress);
   } catch (error) {
     console.error("boot: writing the arrival address failed", error);
-    window.__navEchec = true;
   }
   /* The interface exists from here on, so the startup screen has nothing left
      to cover — but it comes off when the wait it covers RESOLVES, which is the
@@ -224,10 +222,9 @@ export function installArrival(store: Store): void {
      can be inserted below the entry a document opens on, so the guard has to BE
      that entry. */
   try {
-    bridge.replace({ tm: "garde", [TRAIL_KEY]: [] }); // french-ok: the exit guard's entry marker, matched by the ladder and the harness
+    bridge.replace({ tm: "garde", [TRAIL_KEY]: [] }); // french-ok: the exit guard's entry marker, matched by the ladder
   } catch (error) {
     console.error("boot: writing the exit guard failed", error);
-    window.__navEchec = true;
   }
   /* AND THE STACK UNDER IT IS SYNTHESISED FROM THE HIERARCHY. A link opened from
      a message, a bookmark or a restored tab has no stack to unwind, so what a
@@ -266,7 +263,6 @@ export function installArrival(store: Store): void {
       if (under === homePage) walk.homeFloorExists = true;
     } catch (error) {
       console.error("boot: recording the entry beneath the arrival failed", error);
-      window.__navEchec = true;
     }
   }
   /* Pushed with the address one ARRIVED at rather than with the one the state
@@ -282,7 +278,6 @@ export function installArrival(store: Store): void {
     if (arrival.page === homePage) walk.homeFloorExists = true;
   } catch (error) {
     console.error("boot: recording the arrival entry failed", error);
-    window.__navEchec = true;
   }
   /* AND THE PANEL LAST OF ALL, so its layer entry sits on top of the arrival
      entry exactly as one opened from inside the application does. It PUSHES

@@ -34,7 +34,6 @@ from tests.app_e2e.conftest import (
     OWNER_PASSWORD,
     PAGE_TIMEOUT_MS,
     AppServer,
-    assert_the_app_document,
     running,
 )
 from tests.unit.app.accounts.test_plex_sign_in import SERVER_TOKEN, USER_TOKEN, _Clock, _PlexTv, _Server
@@ -162,7 +161,6 @@ def test_the_owner_makes_the_first_admin_by_plex_from_the_served_page(
     me = page.evaluate("async () => (await fetch('/api/v1/auth/me')).json()")
     assert me["role"]["kind"] == "admin"
     assert production.services.credentials.owner_account_id() is not None
-    assert_the_app_document(page)
 
 
 def test_a_plex_identity_without_access_is_refused_in_words(production: PlexDoor, context: BrowserContext) -> None:
@@ -223,7 +221,6 @@ def test_a_former_address_signs_in_to_the_home(app_server: AppServer, context: B
     page.click('[data-part="login/submit"]')
 
     page.wait_for_url("**/acquisition")
-    assert_the_app_document(page)
 
 
 def test_a_former_address_signed_in_links_home(app_server: AppServer, signed_in_page: Page) -> None:

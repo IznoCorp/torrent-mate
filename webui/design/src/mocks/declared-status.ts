@@ -5,8 +5,8 @@
 // declare something else — `grabSeasonForFollow` a 201, `requeueJourney` and
 // `rescrapeJourney` a 202 — so no rule could hold a declared success code, and
 // a sentence saying the layer « answers 201 » was false ON THE CODE while the
-// payload beside it was right. Measured by R158 on its first run: four season
-// grabs, four `status: 200` in `window.__mocks.answered()`.
+// payload beside it was right. Measured: four season
+// grabs, four `status: 200`.
 //
 // IT READS THE CONTRACT AND NEVER A TABLE. A hand-written map from operation to
 // status is a second declaration of something the contract already says, and
@@ -83,18 +83,4 @@ for (const methods of Object.values(PATHS)) {
  */
 export function declaredSuccessStatus(operationId: string): number {
   return DECLARED.get(operationId) ?? PLAIN_SUCCESS;
-}
-
-/**
- * Every declared success status, by operation.
- *
- * Published so a rule can read what the contract says WITHOUT re-implementing
- * the walk above — a rule that parsed the contract itself would be a second
- * reader that can agree with a broken one.
- *
- * Returns:
- *     A copy, so a reader cannot edit the map it is reading.
- */
-export function declaredSuccessStatuses(): Record<string, number> {
-  return Object.fromEntries(DECLARED);
 }

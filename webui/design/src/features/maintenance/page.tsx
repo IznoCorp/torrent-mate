@@ -55,7 +55,7 @@ export function MaintenancePage(): ReactElement | null {
   const journal = useDeletionJournal();
   const correcting = mayCorrect(useRights());
 
-  // A REFUSED READ IS SAID WHATEVER THE PHASE: only the harness sets the error phase, so a real refusal
+  // A REFUSED READ IS SAID WHATEVER THE PHASE: nothing served sets the error phase, so a real refusal
   // would otherwise leave the page drawn over nothing. The PAGE is the actions' (the rubric menu); the journal is
   // read by its own section alone, which says its own refusal. Refused AND HOLDING NOTHING: a refused REFETCH keeps
   // the cache's data (`isError` stays true), and that data stays drawn.
@@ -126,10 +126,6 @@ export function MaintenancePage(): ReactElement | null {
 
   return (
     <>
-      <div className="note" data-part="note">
-        <b>{t("screens.maintenance.introLead")}</b>
-        {t("screens.maintenance.introRest")}
-      </div>
       {correcting ? <OffCatalogueRow /> : null}
       {MAINTENANCE_TOPICS.map((entry) => {
         const inside = MAINT_ACTIONS.filter((action) => action.group === entry);

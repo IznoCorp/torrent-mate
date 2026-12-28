@@ -14,7 +14,7 @@ import { outcomeSentence } from "../../lib/follow-outcome";
 import {
   REFUSED_FOLLOWS,
   refusedFollow,
-} from "../../mocks/handlers/posed-refusals";
+} from "../../mocks/refused-follow-samples";
 
 type Follow = Schemas["Follow"];
 
@@ -101,8 +101,8 @@ describe("the release list's empty note", () => {
   });
 });
 
-// The releases screen of a follow whose last search kept nothing says what « Suivis » says (row 857, the named states
-// `releases-refused-french-only` and `releases-nothing-on-trackers`), never « 0 candidat retenu » beside it.
+// The releases screen of a follow whose last search kept nothing says what « Suivis » says (row 857),
+// never « 0 candidat retenu » beside it.
 describe("the release list of a follow whose last search kept nothing", () => {
   it("releases-refused-french-only: says how many were found and that none is in French", async () => {
     reads.title = REFUSED_FOLLOWS.frenchOnly.title;

@@ -10,7 +10,7 @@
 //
 // IT RENDERS INSIDE THE REACT ROOT, which `app/shell.tsx` re-parents into
 // `.device` before the first render — so a layer drawn here resolves its
-// `position: absolute` against the phone frame exactly as the engine's own
+// `position: absolute` against it exactly as the engine's own
 // markup does, and paints in the document order the stacking already assumes.
 import type { ReactElement } from "react";
 

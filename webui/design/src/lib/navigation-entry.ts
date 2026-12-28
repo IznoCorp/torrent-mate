@@ -27,7 +27,7 @@ const ENTRY_DIALS = ["acqTab", "libLens", "libMode", "libCat", "maintTopic", "tr
 
    Carried under ONE key, so a pop that reads the page's dials never mistakes
    them for a dial, and so the three travel or go missing together. */
-export const CARRIED_KEY = "carried";
+const CARRIED_KEY = "carried";
 const CARRIED_FIELDS = ["title", "poster", "ids"] as const;
 
 /** What a tap knew: a title, a poster address or null, and the provider identifiers. */

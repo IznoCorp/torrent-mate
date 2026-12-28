@@ -146,7 +146,7 @@ describe("the gate's landing after a sign-in", () => {
     expect(await signInFrom(undefined)).toEqual({ page: "lib", dials: { libCat: "movies" } });
   });
 
-  it("keeps no place for a gate the harness drives", async () => {
+  it("keeps no place for a gate raised silently", async () => {
     vi.stubGlobal("location", { pathname: "/media", search: "" });
     const { showSignIn } = await import("./entry");
     showSignIn(false, true);

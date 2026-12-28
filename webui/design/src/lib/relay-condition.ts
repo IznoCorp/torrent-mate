@@ -38,14 +38,6 @@ let attempts = 0;
 let buildCommit: string | null = null;
 let currentSince: number | null = null;
 
-// A condition the HARNESS asked for, overriding what the transport is really
-// doing. It exists because a named state is driven SYNCHRONOUSLY — `__go` calls
-// its function and does not await — while three of the four conditions take a
-// backoff delay and a handshake to reach for real. So this drives the DRAWING,
-// and the transport's own walk into each condition is R93's, measured against a
-// real socket.
-let forced: RelayCondition | null = null;
-
 // The snapshot is REBUILT ONLY WHEN SOMETHING CHANGES. `useSyncExternalStore`
 // compares by identity and re-renders on every new object, so a getter that
 // built a fresh one per call would re-render the shell on every unrelated
@@ -56,7 +48,7 @@ const listeners = new Set<() => void>();
 
 /** Rebuilds the snapshot and tells everyone watching. */
 function publish(): void {
-  snapshot = { condition: forced ?? condition, attempts, buildCommit, currentSince };
+  snapshot = { condition, attempts, buildCommit, currentSince };
   for (const listener of [...listeners]) listener();
 }
 
@@ -109,14 +101,4 @@ export function subscribeToCondition(listener: () => void): () => void {
  */
 export function readCondition(): RelaySnapshot {
   return snapshot;
-}
-
-/**
- * Asks for a condition, for the harness alone.
- *
- * @param wanted The condition to draw, or null to go back to the real one.
- */
-export function forceCondition(wanted: RelayCondition | null): void {
-  forced = wanted;
-  publish();
 }

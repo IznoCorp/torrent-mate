@@ -11,7 +11,7 @@ import { sayRestartUnderWay } from "../lib/restart-under-way";
 const link = vi.hoisted(() => ({ condition: "lost" }));
 vi.mock("../lib/relay-condition", () => {
   const read = () => link;
-  return { readCondition: read, subscribeToCondition: () => () => undefined, reportCondition: vi.fn(), forceCondition: vi.fn() };
+  return { readCondition: read, subscribeToCondition: () => () => undefined, reportCondition: vi.fn() };
 });
 vi.mock("../lib/relay", () => ({ reconnectNow: vi.fn() }));
 vi.mock("../lib/navigate", () => ({ go: vi.fn() }));

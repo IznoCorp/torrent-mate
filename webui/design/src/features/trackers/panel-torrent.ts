@@ -365,7 +365,7 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
 registerProducer("torrent", {
   produce: torrentPanel,
   // A FUNCTION, NOT A LIST: resolved when a panel is asked for, never prefilled at
-  // boot — a boot-time read would answer before a named state poses its entries.
+  // boot.
   needs: () => [
     accountQuery,
     { queryKey: downloadsKey, queryFn: async () => read<Schemas["Downloads"]>(downloadsKey[0]) },

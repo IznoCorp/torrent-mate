@@ -26,7 +26,6 @@ from nofrench_lexicon import (
     walk,
     DICTIONARY_EXCEPTIONS,
     FROZEN_IDENTIFIERS,
-    HARNESS,
     MAQUETTE,
     ROOT,
     SCRIPTS,
@@ -105,7 +104,6 @@ def declared_names() -> list[tuple[str, str, int]]:
     out: list[tuple[str, str, int]] = []
     python = (
         maquette_servers()
-        + sorted(walk(HARNESS, "*.py", recursive=False))
         + [p for p in sorted(walk(SCRIPTS, "*.py")) if p.name != Path(__file__).name]
         + sorted(walk((ROOT / "personalscraper"), "*.py"))
         + sorted(walk((ROOT / "tests"), "*.py"))
@@ -114,7 +112,6 @@ def declared_names() -> list[tuple[str, str, int]]:
         for name, line_no in python_declarations(read(path)):
             out.append((relative(path), name, line_no))
     web = [p for p in walk(SHELL, "*") if p.is_file() and p.suffix in {".ts", ".tsx"}]
-    web += sorted(walk(HARNESS, "*.mjs", recursive=False))
     for path in sorted(web):
         if "i18n" in path.parts:
             continue

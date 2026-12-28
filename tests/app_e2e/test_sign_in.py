@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_PASSWORD, AppServer, assert_the_app_document
+from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_PASSWORD, AppServer
 
 if TYPE_CHECKING:
     from playwright.sync_api import BrowserContext, Page
@@ -44,7 +44,6 @@ def test_a_visitor_lands_on_the_gate(app_server: AppServer, context: BrowserCont
     assert page.locator(_GATE).is_visible()
     assert page.locator('[data-part="login/plex-submit"]').is_visible()
     assert page.locator('script[type="module"]').count() == 0
-    assert_the_app_document(page)
 
 
 def test_the_owner_signs_in_with_the_password(app_server: AppServer, context: BrowserContext) -> None:
@@ -58,7 +57,6 @@ def test_the_owner_signs_in_with_the_password(app_server: AppServer, context: Br
     page.wait_for_url("**/acquisition")
     page.locator(_GATE).wait_for(state="hidden")
     assert any(cookie["name"] == "tm_v1_session" for cookie in context.cookies())
-    assert_the_app_document(page)
 
 
 def test_a_wrong_password_keeps_the_gate(app_server: AppServer, context: BrowserContext) -> None:

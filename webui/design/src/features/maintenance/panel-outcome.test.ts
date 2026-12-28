@@ -144,7 +144,7 @@ describe("the mock's real run", () => {
 
   it("names its run and sends no event, as the lock it holds says nothing settled yet", () => {
     // A REAL RUN HOLDS THE LOCK until the layer resets: an event announcing it settled would move the levers
-    // the harness holds still until an event arrives (rule levers_stay_live).
+    // that hold still until an event arrives.
     resetMockState();
     const emitted = vi.spyOn(stream, "emit");
     const asked = ask(false) as { uid: string };

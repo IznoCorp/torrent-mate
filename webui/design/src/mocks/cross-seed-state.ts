@@ -274,38 +274,24 @@ export function stopRunningOn(tracker: string): string[] {
   return stopped;
 }
 
-/** The dials a named state turns to reach a cross-seed state no verb produces. */
+/** The dials a test turns to reach a cross-seed state no verb produces. */
 export type CrossSeedDials = {
   poseCrossSeedEngineOff: () => void;
-  poseCrossSeedSwitchOff: (tracker: string) => void;
   poseCrossSeedPair: (infoHash: string, tracker: string, fields: Partial<Schemas["CrossSeedPair"]>) => void;
-  crossSeedSearches: () => CrossSeedHeld["searches"];
-  poseCrossSeedQuotaSpent: () => void;
   poseUploadsOff: (tracker: string) => void;
   poseUploadOutcome: (infoHash: string, tracker: string, reason: UploadRefusal | "unanswered" | null) => void;
   poseSheetIssues: (infoHash: string, tracker: string, issues: Schemas["UploadIssue"][]) => void;
-  posePairRefusedByUpload: (infoHash: string, tracker: string, reason: UploadRefusal) => void;
-  crossSeedUploads: () => CrossSeedHeld["uploads"];
 };
 
 /** Those dials, over the cross-seed subject. */
 export const crossSeedDials: CrossSeedDials = {
   // « LE MOTEUR EST COUPÉ » — the engine's own switch off; nothing running moves (M6).
   poseCrossSeedEngineOff: () => setSwitch(ENGINE_KEY, false),
-  // ONE TRACKER'S OWN SWITCH OFF, its running pairs untouched.
-  poseCrossSeedSwitchOff: (tracker: string) => setSwitch(crossSeedKey(tracker), false),
   // A DERIVATION, SHOWN AS ONE: a pair posed in a state no seed row holds.
   poseCrossSeedPair: (infoHash: string, tracker: string, fields: Partial<Schemas["CrossSeedPair"]>) => {
     const pair = crossSeedState().torrents[infoHash]?.pairs.find((one) => one.tracker === tracker);
     if (pair !== undefined) Object.assign(pair, fields);
   },
-  // THE ENGINE'S DAILY QUOTA SPENT: a search asked now waits for tomorrow, still « en file ».
-  poseCrossSeedQuotaSpent: () => {
-    const quota = crossSeedState().quota;
-    quota.used = quota.perDay;
-  },
-  // NOT A DIAL — a reading: the searches the layer was asked for.
-  crossSeedSearches: () => structuredClone(crossSeedState().searches),
   // ONE TRACKER'S « ACCEPTE LES UPLOADS » OFF, its cross-seed switch untouched (round 11 OPEN 2 = B).
   poseUploadsOff: (tracker: string) => setSwitch(uploadsKey(tracker), false),
   // HOW AN UPLOAD ON ONE PAIR WILL END: the engine's refusal is a scenario, never the default.
@@ -317,16 +303,4 @@ export const crossSeedDials: CrossSeedDials = {
   poseSheetIssues: (infoHash: string, tracker: string, issues: Schemas["UploadIssue"][]) => {
     crossSeedState().sheetIssues[`${infoHash}:${tracker}`] = issues;
   },
-  // A DERIVATION, SHOWN AS ONE: a pair an upload was refused on, as its outcome leaves it.
-  posePairRefusedByUpload: (infoHash: string, tracker: string, reason: UploadRefusal) => {
-    const pair = crossSeedState().torrents[infoHash]?.pairs.find((one) => one.tracker === tracker);
-    if (pair === undefined) return;
-    // A creation may fail with no issue to name — a file that moved while it was read (K7 DESIGN § 2.2).
-    Object.assign(pair, refusalOf(reason), {
-      state: "error", via: "upload", candidate: null, waitReason: null, at: nowSeconds(), excluded: false,
-      uploadIssue: null, publication: null,
-    });
-  },
-  // NOT A DIAL — a reading: the uploads the layer was asked for.
-  crossSeedUploads: () => structuredClone(crossSeedState().uploads),
 };

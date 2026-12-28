@@ -243,7 +243,7 @@ function stagingHeld(staging: Staging | undefined): Staging | undefined {
  * @param title The medium's title, or its folder.
  * @returns The journey's id, or null where no decision names one.
  */
-export function decisionJourneyOf(decisions: Decisions | undefined, title: string): string | null {
+function decisionJourneyOf(decisions: Decisions | undefined, title: string): string | null {
   // NOT YET READ — or read short of its two lists — names no journey.
   if (!Array.isArray(decisions?.pending) || !Array.isArray(decisions?.settled)) return null;
   const pending = decisions.pending.find((decision) => decision.title === title || decision.folder === title);
