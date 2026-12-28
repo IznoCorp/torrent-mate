@@ -1746,6 +1746,9 @@ def test_a_folder_is_asked_for_by_whoever_its_downloads_were_grabbed_for(
 
     assert askers and all(ALICE in one for one in askers)
 
+    acquisitions.staged["/staging/001-TV Shows/Silo"].append(_acquisition(2, BOB))
+    assert any(ALICE not in one for one in reads.folder_askers("/staging/001-TV Shows/Silo", [batch]))
+
 
 def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(
     reads: CardReads,

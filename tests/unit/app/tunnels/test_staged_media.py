@@ -1573,6 +1573,32 @@ class TestDeleteSafety:
         assert [one.uid for one in store.runs.open_for_tunnel(tunnel.id)] == [request.uid]
         assert [one.media_id for one in moved] == [media_id]
 
+    def test_a_quarantine_whose_source_could_not_be_removed_leaves_the_journeys_waiting(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The whole copy is in the quarantine: set going again, the journey would file what is left of the source."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        tunnel = _tunnel_on(store, folder, state=TunnelState.QUEUED)
+        bus, moved = EventBus(), []
+        bus.subscribe(StagingChanged, moved.append)
+        media = _media(config, store, tracker, bus=bus)
+        confirmed = _whole(config, media_id)
+
+        def elsewhere(*_args: object) -> None:
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+        monkeypatch.setattr(staging_module.os, "rename", elsewhere)
+        monkeypatch.setattr(staging_module, "copy_verified", lambda *_args, **_kwargs: True)
+        monkeypatch.setattr(staging_module.shutil, "rmtree", _denied)
+
+        with pytest.raises(StagingMoveFailed):
+            media.discard(_OPERATOR, media_id, confirmed)
+
+        kept = store.tunnels.get(tunnel.id)
+        assert folder.is_dir() and kept is not None
+        assert kept.state is TunnelState.BLOCKED and removal_unfinished(kept) is not None
+        assert [one.media_id for one in moved] == [media_id]
+
     @pytest.mark.parametrize("act", ["delete", "discard"])
     def test_what_fails_after_the_removal_never_turns_its_answer(
         self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch, act: str
