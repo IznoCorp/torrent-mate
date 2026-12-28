@@ -1,26 +1,20 @@
 #!/usr/bin/env python3
-"""Block ripgrep (``rg``) commands without an explicit type/glob filter.
+"""Block the ripgrep (``rg``) commands that can read the 14 GB video fixture.
 
-``rg`` mmap's every file it scans. The repo contains ``tests/e2e/perf/.fixture/``
-(~14 GB of binary media). Without a type or glob filter, ``rg`` loads it all into
-RAM and either:
+``tests/e2e/perf/.fixture/`` holds about 14 GB of binary media. An ``rg`` that read
+it took more than 40 GB of RAM (incident 2026-05-28, killed by hand). Git and
+``.rgignore`` both exclude it since, so a plain ``rg`` never enters it: measured on
+2026-12-28, an unfiltered search of the whole repository takes 0.12 s and 8 MB.
 
-- consumes 40+ GB of RAM (incident 2026-05-28, operator had to kill manually);
-- gets OOM-killed silently;
-- crashes the machine (PID 39685 prior incident).
+Two kinds of command can still reach it, and only those are refused:
 
-This hook enforces that every ``rg`` invocation carries at least one of:
+- one that turns the exclusions off: ``-u`` / ``-uu`` / ``--unrestricted`` and the
+  ``--no-ignore`` family;
+- one that names the fixture's directory.
 
-- ``-t TYPE`` / ``--type TYPE``       (e.g. ``-t py``)
-- ``-T TYPE`` / ``--type-not TYPE``
-- ``-g PATTERN`` / ``--glob PATTERN``
-- ``--iglob PATTERN``
-- ``--files-from FILE``
-
-Meta-only invocations (``--help``, ``--version``, ``--type-list``) are exempt.
-
-``.rgignore`` at repo root is defense-in-depth; the type/glob filter is the
-authoritative safeguard because new fixtures appear and ``.rgignore`` lag.
+Either passes with a filter that limits what is read (``-t TYPE``, ``-g PATTERN``,
+``--iglob PATTERN``), and so does one that reads no file's content (``--files``,
+``--help``, ``--version``, ``--type-list``).
 """
 
 from __future__ import annotations
@@ -29,45 +23,51 @@ import json
 import re
 import sys
 
-# Match a top-level ``rg`` invocation: either at the start of the command, after
-# a shell separator (``|``, ``;``, ``&``), or after whitespace. Accept absolute
-# bin paths (e.g. ``/opt/homebrew/bin/rg``). Followed by a space (i.e., has args)
-# OR end of string (bare ``rg``).
-_RG_CMD = re.compile(r"(?:^|[|;&\s])(?:/[^\s]+/)?rg(?:\s|$)")
+# ``rg`` as a command word of one segment of the line, bare or by its path. What
+# follows it is its arguments.
+_RG_CMD = re.compile(r"(?:^|\s)(?:/\S+/)?rg(?=\s|$)(?P<args>.*)", re.DOTALL)
 
-# Meta flags that don't scan files at all — exempt from the filter requirement.
-_META_FLAGS = re.compile(
-    r"(?:^|\s)(?:--help|-h|--version|-V|--type-list|--type-add\s+\S+\s*$|--pcre2-version)\b"
-)
+# What ends a command: its flags are never read with another's (``rg x | sort -u``).
+_SEPARATORS = re.compile(r"[|;&\n]")
 
-# Scope-limiting flags that satisfy the filter requirement. Each must have an
-# argument (``\S+``) to be a real filter (bare ``-t`` would be a typo).
-# Combined as a single alternation to keep regex compilation cheap.
-_FILTER_FLAGS = re.compile(
-    r"(?:^|\s)(?:"
-    r"-t\s+\S+"
-    r"|--type[= ]\S+"
-    r"|-T\s+\S+"
-    r"|--type-not[= ]\S+"
-    r"|-g\s+\S+"
-    r"|--glob[= ]\S+"
-    r"|--iglob[= ]\S+"
-    r"|--files-from[= ]\S+"
-    r")"
-)
+# The invocations that read no file's content.
+_META_FLAGS = re.compile(r"(?:^|\s)(?:--files|--help|-h|--version|-V|--type-list|--pcre2-version)(?=\s|$)")
+
+# The flags that turn the exclusions off. In a cluster (``-nuu``), only flags that take
+# no value may come before the ``u``: ``-tlua`` is a type.
+_NO_EXCLUSIONS = re.compile(r"(?:^|\s)(?:--no-ignore\S*|--unrestricted|-[acFHiIlLnNoPqsSUvwxz0.]*u\w*)(?=\s|$)")
+
+_FIXTURE = re.compile(r"e2e/perf/\.fixture")
+
+# The filters that limit what is read. ``--type-not`` does not: the videos stay in.
+_FILTER_FLAGS = re.compile(r"(?:^|\s)(?:-t\s*\S+|--type[= ]\S+|-g\s*\S+|--glob[= ]\S+|--iglob[= ]\S+)")
 
 
-def _strip_quoted(command: str) -> str:
-    """Strip single- and double-quoted substrings so a ``rg`` reference inside
-    a quoted argument (e.g. ``echo "use rg foo"``) doesn't trip the detector.
+def _blank_quoted(command: str) -> str:
+    """Put one word in place of each quoted substring.
 
-    Imperfect (does not handle escapes) but sufficient for typical CLI usage.
+    A ``rg`` or a separator inside quotes is data, and a quoted value (``-g '*.py'``)
+    still counts as one. Escaped quotes are not handled.
     """
-    return re.sub(r"'[^']*'|\"[^\"]*\"", "", command)
+    return re.sub(r"'[^']*'|\"[^\"]*\"", "QUOTED", command)
+
+
+def reads_the_fixture(command: str) -> bool:
+    """Whether one ``rg`` of the command line can read the fixture's videos."""
+    for segment in _SEPARATORS.split(_blank_quoted(command)):
+        call = _RG_CMD.search(segment)
+        if call is None:
+            continue
+        args = call.group("args")
+        if _META_FLAGS.search(args) or _FILTER_FLAGS.search(args):
+            continue
+        if _NO_EXCLUSIONS.search(args) or _FIXTURE.search(args):
+            return True
+    return False
 
 
 def main() -> None:
-    """Block ``rg`` calls missing a type/glob filter."""
+    """Block the ``rg`` calls that can read the video fixture."""
     try:
         input_data = json.load(sys.stdin)
     except Exception:
@@ -79,17 +79,8 @@ def main() -> None:
         return
 
     command: str = input_data.get("tool_input", {}).get("command", "")
-    scrubbed = _strip_quoted(command)
 
-    if not _RG_CMD.search(scrubbed):
-        print(json.dumps({"continue": True}))
-        return
-
-    if _META_FLAGS.search(scrubbed):
-        print(json.dumps({"continue": True}))
-        return
-
-    if _FILTER_FLAGS.search(scrubbed):
+    if not reads_the_fixture(command):
         print(json.dumps({"continue": True}))
         return
 
@@ -98,14 +89,11 @@ def main() -> None:
             {
                 "decision": "block",
                 "reason": (
-                    "BLOCKED: rg call missing a type/glob filter. "
-                    "Without --type/--glob, rg scans tests/e2e/perf/.fixture/ "
-                    "(~14 GB of binary media) and exhausts RAM (40 GB+ incident "
-                    "2026-05-28). Add one of:\n"
+                    "BLOCKED: this rg can read tests/e2e/perf/.fixture/ (~14 GB of "
+                    "binary media; 40 GB+ of RAM, incident 2026-05-28). Drop "
+                    "-u/--no-ignore, or limit what is read:\n"
                     "  -t py                       (Python files only)\n"
-                    "  -g '*.py' -g '*.md'         (multi-extension glob)\n"
-                    "  --type-not log              (exclude logs)\n"
-                    "See CLAUDE.md §'Search Safety' for the rule."
+                    "  -g '*.py' -g '*.md'         (multi-extension glob)"
                 ),
             }
         )
