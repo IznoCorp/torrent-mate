@@ -215,6 +215,7 @@ function FollowProfile({ subject }: { subject: string }) {
   const searches = changes > 0 && (exception !== storedException || overrideMoved || floorMoves(chosen, follow!))
     ? follow?.refusedByProfile ?? 0 : 0;
   const inPlace = follow?.replacedCopy;
+  const inForce: Resolution | null = follow === undefined || chosen === stored || !floorMoves(chosen, follow) ? (follow?.quality ?? null) as Resolution | null : chosen;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
   const { data: listed } = useReleases(
     title ? baseTitle(title) : "",
@@ -350,9 +351,12 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
 
-      {/* WHAT A REPLACEMENT MAY LOWER WAS FIXED BY WHO CONFIRMED IT: put first since, a preference does not count for it. */}
-      {settable && unconfirmed(override, inPlace) ? (
-        <p className={ruleNote()} data-part="profile/keeps-better">{t("screens.profile.keepsBetter")}</p>
+      {/* WHAT A REPLACEMENT TAKES WAS FIXED BY WHO CONFIRMED IT: changed since, the profile narrows it, never widens it.
+          A copy whose resolution or source is unknown is not replaced at all meanwhile. */}
+      {settable && inPlace !== undefined && unconfirmed({ floor: inForce, subtitlesAccepted: exception, override }, inPlace) ? (
+        <p className={ruleNote()} data-part="profile/keeps-better">
+          {t(inPlace.resolution === undefined || inPlace.source === undefined ? "screens.profile.waitsConfirmation" : "screens.profile.keepsBetter")}
+        </p>
       ) : settable && inPlace !== undefined && mayLower(override, inPlace) ? (
         <p className={ruleNote()} data-part="profile/may-lower">
           {t("screens.profile.mayLower", { held: [inPlace.resolution, inPlace.source].filter(Boolean).join(" ") })}

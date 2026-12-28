@@ -284,7 +284,7 @@ class QueueRepository:
         """
         row = self._conn.execute(
             "SELECT asked_by FROM run_request WHERE kind = ? AND json_extract(options_json, '$.wanted_id') = ?"
-            " ORDER BY asked_at DESC LIMIT 1",
+            " ORDER BY asked_at DESC, rowid DESC LIMIT 1",
             (RunKind.ACQUISITION.value, wanted_id),
         ).fetchone()
         return None if row is None or row[0] is None else str(row[0])

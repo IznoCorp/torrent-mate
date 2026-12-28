@@ -1193,7 +1193,8 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "mayLower": "What comes first here may take a version lower than the one in place ({{held}}): it will replace it.",
-      "keepsBetter": "A replacement is already requested. What this title puts first does not count for it yet: only a version the general ranking scores above the one in place is taken, until someone allowed to delete from the library confirms it again, from “Replace”."
+      "keepsBetter": "A replacement is already requested, confirmed under another profile. Only a version both profiles accept and the general ranking scores above the one in place is taken, until someone allowed to delete from the library confirms it again, from “Replace”.",
+      "waitsConfirmation": "A replacement is already requested, confirmed under another profile, and the resolution or the source of the version in place is not known. Nothing is taken until someone allowed to delete from the library confirms it again, from “Replace”."
     },
     "add": {
       "back": "Back",
@@ -4530,9 +4531,10 @@
       "searched": "A new version will be searched for and downloaded. ",
       "staysUntilFiled": "The version in place stays in your library until the new one is filed, which then replaces it.",
       "onlyBetter": "Only a version your ranking scores above the one in place is taken: while there is none, nothing is downloaded or replaced.",
+      "profile": "This film's profile",
       "profileUnread": {
         "heading": "This film's profile was not read.",
-        "text": "What this film puts first could not be read: this confirmation does not say which version will be taken. The server decides."
+        "text": "This film's profile could not be read: this confirmation does not say which version will be taken. The server decides."
       },
       "uncompared": {
         "heading": "Quality in place unknown.",

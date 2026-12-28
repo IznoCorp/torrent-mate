@@ -95,7 +95,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
-from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
+from personalscraper.acquire.held_copy import is_held_release, serving_trackers, takes_place
 from personalscraper.acquire.profile_override import language_scored, ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
@@ -530,7 +530,7 @@ def rank_candidates(
         cost_limits=cost_limits,
     )
     # What this acquisition prefers edits the operator's ranking for it alone; the formula stays rank()'s.
-    ranking = ranking_for(ranking, profile.override)
+    ranking = ranking_for(ranking, profile.scoring)
 
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
@@ -561,7 +561,7 @@ def rank_candidates(
             exclude_hashes=exclude_hashes,
             media_kind=media_kind,
             language_of=lambda result: language_scored(
-                result, profile.override, result.language or unmarked_language(result, original_language)
+                result, profile.scoring, result.language or unmarked_language(result, original_language)
             ),
         )
         # A stable sort keeps the ranking within each group.
@@ -1448,7 +1448,8 @@ class GrabOrchestrator:
             return serving_trackers(
                 screened.survivors,
                 held_copy_of(item.criteria_json),
-                ranking_for(self._ranking, profile.override),
+                self._ranking,
+                profile,
                 exclude_hashes=exclude_hashes,
                 media_kind=item.kind,
             )
@@ -1734,12 +1735,12 @@ class GrabOrchestrator:
 
         Returns:
             ``(kept, refused)``; every pair and ``0`` for a want that replaces nothing, or whose held copy
-            the library could not describe (the person confirmed knowing it).
+            the library could not describe (the person confirmed knowing it, under this very profile).
         """
         held = held_copy_of(item.criteria_json)
         if held is None:
             return ranked, 0
-        return above_held(ranked, held, ranking_for(self._ranking, profile.override), media_kind=item.kind)
+        return takes_place(ranked, held, self._ranking, profile, media_kind=item.kind)
 
     def _original_language_of(self, item: WantedItem) -> str | None:
         """Read the medium's original language through the resolver, when one is wired.

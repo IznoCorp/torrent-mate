@@ -99,7 +99,7 @@ export type CopyInPlace = Schemas["ReplacedCopy"];
  * @param copy The copy in place, as it is known.
  * @returns True when it may; false where nothing is known to compare.
  */
-export function mayLower(override: ProfileOverride | undefined, copy: CopyInPlace | undefined): boolean {
+export function mayLower(override: ProfileOverride | undefined, copy: Pick<CopyInPlace, "resolution" | "source"> | undefined): boolean {
   const { resolution, source } = override?.prefers ?? {};
   if (copy === undefined) return false;
   const order: readonly string[] = PREFERRED_RESOLUTIONS;
@@ -107,27 +107,35 @@ export function mayLower(override: ProfileOverride | undefined, copy: CopyInPlac
   return source !== undefined && source !== copy.source && (copy.source !== undefined || copy.resolution !== undefined);
 }
 
+/** The whole profile a film is searched under, which a replacement's confirmation shows and fixes. */
+export type ProfileInForce = Schemas["ProfileInForce"];
+
 /**
- * What a title puts first that a replacement compares the copy in place by: its resolution and its source.
+ * Whether a standing replacement was confirmed under another profile than the one a title has now.
  *
- * @param prefers What it puts first.
- * @returns Those two alone, in one order, so that equal ones read equal.
+ * @param now The title's profile.
+ * @param copy The copy in place, with the profile its confirmation showed.
+ * @returns True when they differ in any part: the replacement then takes nothing the confirmed one would not.
  */
-export function qualityPreferences(prefers: ProfileOverride["prefers"]): NonNullable<ProfileOverride["prefers"]> {
-  const { resolution, source } = prefers ?? {};
-  return { ...(resolution === undefined ? {} : { resolution }), ...(source === undefined ? {} : { source }) };
+export function unconfirmed(now: ProfileInForce, copy: CopyInPlace | undefined): boolean {
+  if (copy === undefined) return false;
+  const { floor, subtitlesAccepted, override } = copy.confirmed;
+  return floor !== now.floor || subtitlesAccepted !== now.subtitlesAccepted || !sameOverride(override, now.override);
 }
 
 /**
- * Whether a standing replacement goes by the general ranking alone: the title puts first what nobody confirmed for it.
+ * Everything a title changes in the default profile, in words.
  *
- * @param override What the title changes.
- * @param copy The copy in place, with what its confirmation showed.
- * @returns True when a preference of the title does not count for the replacement.
+ * @param now The title's profile.
+ * @param t The catalogue.
+ * @returns « 1080p ou mieux · VOSTFR acceptée · BluRay seulement »; an empty text where it changes nothing.
  */
-export function unconfirmed(override: ProfileOverride | undefined, copy: CopyInPlace | undefined): boolean {
-  const now = JSON.stringify(qualityPreferences(override?.prefers));
-  return copy !== undefined && now !== "{}" && now !== JSON.stringify(qualityPreferences(copy.confirmed));
+export function profileWords(now: Omit<ProfileInForce, "floor"> & { floor: string | null }, t: TFunction): string {
+  return [
+    now.floor === null ? "" : `${now.floor} ${t("screens.profile.orBetter")}`,
+    now.subtitlesAccepted ? t("surfaces.card.subtitlesAccepted") : "",
+    overrideWords(now.override, t),
+  ].filter((one) => one !== "").join(" · ");
 }
 
 /**

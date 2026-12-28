@@ -53,11 +53,12 @@ export function askReplacement(request: MockRequest): unknown {
   const held = heldFilm(field(request.body, "provider"), field(request.body, "providerId"));
   if (held === undefined) return refused(CONFLICT, NOT_HELD, "replacement.not_held");
   // WHAT IT IS COMPARED WITH, and what the confirmation showed: the profile's page reads both.
-  const confirmed = field(request.body, "confirmed") as Schemas["ProfilePreferences"] | undefined;
+  const confirmed = field(request.body, "confirmed") as Schemas["ProfileInForce"] | undefined;
   const resolution = held.ownedCopy?.quality;
   const replacedCopy: Schemas["ReplacedCopy"] = {
     ...(resolution == null ? {} : { resolution }),
-    ...(confirmed === undefined || Object.keys(confirmed).length === 0 ? {} : { confirmed }),
+    confirmed: confirmed ?? { floor: null, subtitlesAccepted: false, override: {} },
+    confirmable: false,
   };
   const state = mockState();
   const title = text(request.body, "title") || held.title;

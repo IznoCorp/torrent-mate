@@ -22,6 +22,7 @@ import {
   keepOnly,
   overrideWords,
   prefer,
+  profileWords,
   PREFERRED_AS,
   PREFERRED_RESOLUTIONS,
   type KeptCriterion,
@@ -284,11 +285,7 @@ export function ProfileApplied({ floor, exception, override }: {
   override: ProfileOverride;
 }) {
   const { t } = useTranslation();
-  const changes = [
-    floor === null ? "" : `${floor} ${t("screens.profile.orBetter")}`,
-    exception ? t("surfaces.card.subtitlesAccepted") : "",
-    overrideWords(override, t),
-  ].filter((one) => one !== "").join(" · ");
+  const changes = profileWords({ floor, subtitlesAccepted: exception, override }, t);
   return (
     <div className={factsPanel()} data-part="profile/applied">
       <div className={keyValueRow()} data-part="key-value">

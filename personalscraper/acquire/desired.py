@@ -96,9 +96,6 @@ OVERRIDE_PREFERENCES: Final[Mapping[str, tuple[str, ...]]] = {
     "language": OVERRIDE_TRACKS,
 }
 
-#: The preferences a replacement compares the copy in place under: what may make a lower version pass it.
-QUALITY_PREFERENCES: Final = ("resolution", "source")
-
 #: The stored overrides already logged as unreadable in part, so each is logged once per process.
 _UNKNOWN_OVERRIDES_LOGGED: set[str] = set()
 
@@ -127,18 +124,6 @@ def _preferences(data: object) -> dict[str, str]:
     """
     pairs = data.items() if isinstance(data, Mapping) else ()
     return {name: str(value) for name, value in pairs if value in OVERRIDE_PREFERENCES.get(name, ())}
-
-
-def quality_preferences(prefers: Mapping[str, str]) -> dict[str, str]:
-    """What a title puts first that a replacement compares the copy in place by.
-
-    Args:
-        prefers: The values put first, by criterion.
-
-    Returns:
-        Its resolution and its source alone.
-    """
-    return {name: prefers[name] for name in QUALITY_PREFERENCES if name in prefers}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -240,6 +225,9 @@ class QualityProfile:
             (``3D``, ``Full-SBS``, ``Half-SBS``, ``Over-Under`` tokens) — they
             are unwatchable on a 2D setup. Set ``False`` for a 3D-capable rig.
         override: What this acquisition changes in the profile for itself alone; empty by default.
+        confirmed: On a replacement whose profile CHANGED since a person confirmed it (:func:`effective_quality`), the
+            profile it was confirmed under: a release is taken only when that one accepts it too. ``None`` everywhere
+            else. Resolved for one attempt, never stored with the profile.
     """
 
     min_resolution: Resolution | None = None
@@ -247,6 +235,12 @@ class QualityProfile:
     require_known_resolution: bool = False
     exclude_3d: bool = True
     override: ProfileOverride = field(default_factory=ProfileOverride)
+    confirmed: QualityProfile | None = None
+
+    @property
+    def scoring(self) -> ProfileOverride:
+        """The override releases are scored by: none of it, whatever its fields, while nobody confirmed the change."""
+        return self.override if self.confirmed is None else ProfileOverride()
 
 
 @dataclass(frozen=True)
@@ -260,28 +254,33 @@ class HeldCopy:
         size_bytes: The size of its largest video file, ``None`` when the index holds none.
         release: The name of the release it was filed from, ``None`` when no grab recorded one: that very
             release is no better copy, whatever tracker offers it.
-        confirmed: What the title put first (:data:`QUALITY_PREFERENCES`) as the person who confirmed the
-            replacement was shown it. WHAT A REPLACEMENT MAY LOWER IS FIXED THERE: under any other preference the
-            copy is compared by the general ranking (:func:`effective_quality`).
+        confirmed: The WHOLE profile in force when a person who may delete from the library confirmed the
+            replacement, as the confirmation showed it; the plain profile when it could not. WHAT THE REPLACEMENT
+            MAY TAKE IS FIXED THERE: a profile changed since narrows it, never widens it (:func:`effective_quality`).
     """
 
     resolution: str | None = None
     source: str | None = None
     size_bytes: int | None = None
     release: str | None = None
-    confirmed: Mapping[str, str] = field(default_factory=dict)
+    confirmed: QualityProfile = field(default_factory=QualityProfile)
 
     @property
     def known(self) -> bool:
         """Whether the copy can be compared with a release: its resolution is known."""
         return self.resolution is not None
 
+    @property
+    def fully_known(self) -> bool:
+        """Whether its resolution and its source are both known: what a profile nobody confirmed is held to."""
+        return self.resolution is not None and self.source is not None
+
     def to_dict(self) -> dict[str, Any]:
         """Encode the facts for the want's criteria.
 
         Returns:
-            ``{"resolution": ..., "source": ..., "size_bytes": ..., "release": ...}``, and ``confirmed`` when the
-            confirmation showed a preference.
+            ``{"resolution": ..., "source": ..., "size_bytes": ..., "release": ...}``, and ``confirmed`` when it is
+            not the plain profile.
         """
         facts: dict[str, Any] = {
             "resolution": self.resolution,
@@ -289,7 +288,7 @@ class HeldCopy:
             "size_bytes": self.size_bytes,
             "release": self.release,
         }
-        return facts | ({"confirmed": dict(self.confirmed)} if self.confirmed else {})
+        return facts | ({} if self.confirmed == QualityProfile() else {"confirmed": _profile_to_dict(self.confirmed)})
 
     @classmethod
     def from_dict(cls, data: object) -> HeldCopy | None:
@@ -310,7 +309,7 @@ class HeldCopy:
             source=str(source) if source else None,
             size_bytes=int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) else None,
             release=str(release) if release else None,
-            confirmed=quality_preferences(_preferences(data.get("confirmed"))),
+            confirmed=_confirmed_of(data.get("confirmed")),
         )
 
 
@@ -347,14 +346,14 @@ class SourceCriteria:
 SUBTITLES_ACCEPTED: Final = frozenset({"VF", "VOSTFR"})
 
 
-def quality_profile_to_json(p: QualityProfile) -> str:
-    """Serialize a :class:`QualityProfile` to a compact JSON string.
+def _profile_to_dict(p: QualityProfile) -> dict[str, object]:
+    """Encode a :class:`QualityProfile`, its attempt-only ``confirmed`` left out.
 
     Args:
-        p: The profile to serialize.
+        p: The profile to encode.
 
     Returns:
-        JSON string suitable for storage in ``quality_profile_json`` column.
+        Its stored fields.
     """
     data: dict[str, object] = {
         "min_resolution": p.min_resolution.value if p.min_resolution is not None else None,
@@ -364,7 +363,19 @@ def quality_profile_to_json(p: QualityProfile) -> str:
     }
     if not p.override.empty:  # a profile nobody overrode keeps its shape
         data["override"] = p.override.to_dict()
-    return json.dumps(data)
+    return data
+
+
+def quality_profile_to_json(p: QualityProfile) -> str:
+    """Serialize a :class:`QualityProfile` to a compact JSON string.
+
+    Args:
+        p: The profile to serialize.
+
+    Returns:
+        JSON string suitable for storage in ``quality_profile_json`` column.
+    """
+    return json.dumps(_profile_to_dict(p))
 
 
 def quality_profile_from_json(blob: str | None) -> QualityProfile:
@@ -381,9 +392,34 @@ def quality_profile_from_json(blob: str | None) -> QualityProfile:
     Returns:
         The reconstructed :class:`QualityProfile`.
     """
-    if blob is None:
+    return QualityProfile() if blob is None else _profile_from_dict(json.loads(blob))
+
+
+def _confirmed_of(data: object) -> QualityProfile:
+    """Decode the profile a replacement was confirmed under.
+
+    Args:
+        data: The stored ``confirmed``, or ``None``.
+
+    Returns:
+        The profile; the plain one when none is stored or it cannot be read, which confirms nothing special.
+    """
+    try:
+        return _profile_from_dict(data) if isinstance(data, dict) else QualityProfile()
+    except (ValueError, TypeError):
+        log.warning("acquire.replacement_confirmed_unread", stored=json.dumps(data, default=str))
         return QualityProfile()
-    data = json.loads(blob)
+
+
+def _profile_from_dict(data: Mapping[str, Any]) -> QualityProfile:
+    """Decode a :class:`QualityProfile` from its stored fields.
+
+    Args:
+        data: The stored fields.
+
+    Returns:
+        The profile.
+    """
     min_res_val = data.get("min_resolution")
     return QualityProfile(
         min_resolution=Resolution(min_res_val) if min_res_val is not None else None,
@@ -589,8 +625,10 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
     **RP5b: decode-only** — no live producer until Follow D4.  This helper is
     shipped so the precedence is tested, not speculative.
 
-    A replacement keeps the preferences of resolution and source its confirmation showed, and no other
-    (:attr:`HeldCopy.confirmed`): a profile changed since never lets a lower copy replace the one held.
+    A replacement carries the profile it was confirmed under (:attr:`HeldCopy.confirmed`). Once the series profile is
+    no longer that one, WHATEVER FIELD CHANGED, both must accept a release, the general ranking alone scores it, and
+    the copy in place is held to both (:func:`~personalscraper.acquire.held_copy.takes_place`): a change may make the
+    replacement wait, never take what the confirmed profile would not.
 
     Item fields override series fields only when explicitly set (non-None /
     non-empty): a ``SourceCriteria()`` with all defaults leaves the series
@@ -605,14 +643,28 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
     Returns:
         Effective :class:`QualityProfile` to use for the grab attempt.
     """
-    held, prefers = item.held_copy, series.override.prefers
-    if held is not None and quality_preferences(prefers) != held.confirmed:
-        # NOBODY CONFIRMED A LOWER COPY UNDER THIS PREFERENCE: the general ranking alone compares, and chooses.
-        others = {name: value for name, value in prefers.items() if name not in QUALITY_PREFERENCES}
-        series = replace(series, override=replace(series.override, prefers=others))
-    min_res = item.preferred_resolution if item.preferred_resolution is not None else series.min_resolution
-    audio = item.required_audio if item.required_audio else series.required_audio
-    return replace(series, min_resolution=min_res, required_audio=audio)
+
+    def for_item(profile: QualityProfile) -> QualityProfile:
+        """Overlay the item's own demands on a profile.
+
+        Args:
+            profile: The profile.
+
+        Returns:
+            The profile, the item's demands over its own.
+        """
+        return replace(
+            profile,
+            min_resolution=(
+                item.preferred_resolution if item.preferred_resolution is not None else profile.min_resolution
+            ),
+            required_audio=item.required_audio if item.required_audio else profile.required_audio,
+        )
+
+    held = item.held_copy
+    if held is None or series == held.confirmed:
+        return for_item(series)
+    return replace(for_item(series), confirmed=for_item(held.confirmed))
 
 
 __all__ = [
@@ -621,7 +673,6 @@ __all__ = [
     "OVERRIDE_RESOLUTIONS",
     "OVERRIDE_SOURCES",
     "OVERRIDE_TRACKS",
-    "QUALITY_PREFERENCES",
     "HeldCopy",
     "ProfileOverride",
     "QualityProfile",
@@ -636,7 +687,6 @@ __all__ = [
     "effective_quality",
     "held_copy_of",
     "override_of",
-    "quality_preferences",
     "quality_profile_from_json",
     "quality_profile_to_json",
     "source_criteria_from_json",

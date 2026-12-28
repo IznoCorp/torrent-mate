@@ -3,7 +3,7 @@
 // WHAT MAKES THIS NON-VACUOUS. The sheet of an owned film offered a rescrape and a deletion only: a better
 // version could be had only by deleting the copy first, which loses the film while the new one is fetched. The
 // act is drawn by the film's TMDB id (what the request sends), absent for an account that may not delete from
-// the library, for a series, and for a film with no id; while the replacement runs it gives way to its card.
+// the library, for a series, and for a film with no id; it stays while a replacement runs, to be confirmed again.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -67,9 +67,7 @@ describe("the acts of a film the library holds", () => {
     expect(markup({ ...OWNED, owns: false }).replace(/<[^>]*>/g, " ")).not.toMatch(/\/\/|sheet-refresh/);
   });
 
-  it("gives way to the running acquisition's card: one replacement at a time", () => {
-    const html = markup({ ...OWNED, acquiring: true, acquisitionPanel: "journey:j-1" });
-    expect(html).not.toContain("data-replacefilm");
-    expect(html).toContain('data-panel="journey:j-1"');
+  it("stays offered while a replacement runs: a profile changed since is confirmed again from here", () => {
+    expect(markup({ ...OWNED, acquiring: true, acquisitionPanel: "journey:j-1" })).toContain('data-replacefilm="438631"');
   });
 });

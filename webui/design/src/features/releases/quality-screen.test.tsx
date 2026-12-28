@@ -127,6 +127,9 @@ const DUNE = {
   quality: "2160p",
 };
 
+/** The profile of a title that changes nothing. */
+const PLAIN = { floor: null, subtitlesAccepted: false, override: {} };
+
 beforeEach(() => {
   route.search = {};
   held.follow = undefined;
@@ -198,7 +201,7 @@ describe("a replacement a preference may take lower", () => {
   it("is warned of above the save, with the version held", async () => {
     const { keepDraft } = await import("../../lib/screen-draft");
     route.name = "tmdb:438631";
-    held.follow = { ...DUNE, replacedCopy: { resolution: "2160p", source: "BluRay", confirmed: { resolution: "720p" } } };
+    held.follow = { ...DUNE, replacedCopy: { resolution: "2160p", source: "BluRay", confirmed: { ...PLAIN, floor: DUNE.quality, override: { prefers: { resolution: "720p" } } } } };
     expect((await readQualityScreen()).html).not.toContain('data-part="profile/may-lower"');
 
     keepDraft("/quality/tmdb:438631", { override: { prefers: { resolution: "720p" } } });
@@ -209,20 +212,28 @@ describe("a replacement a preference may take lower", () => {
   });
 });
 
-describe("a preference nobody confirmed for the replacement that stands", () => {
-  it("is said not to count, and is not said to lower anything", async () => {
+describe("a profile nobody confirmed for the replacement that stands", () => {
+  // EVERY PART COUNTS: a kept list set after the confirmation let a lower copy through while the page said nothing.
+  it.each([
+    [{ override: { prefers: { resolution: "720p" } } }], [{ override: { sources: ["DVDRip"] } }],
+    [{ floor: "2160p" }], [{ exception: true }],
+  ] as [{ floor?: string; exception?: boolean; override?: object }][])("is said to narrow it, never to lower anything (%j)", async (draft) => {
     const { keepDraft } = await import("../../lib/screen-draft");
-    route.name = "tmdb:438631";
-    for (const replacedCopy of [{ resolution: "2160p" }, { resolution: "2160p", confirmed: { resolution: "1080p" } }, {}]) {
+    const spoken = async (replacedCopy: object) => {
       held.follow = { ...DUNE, replacedCopy };
-      keepDraft("/quality/tmdb:438631", { override: { prefers: { resolution: "720p" } } });
       const { text, html } = await readQualityScreen();
-      expect(text).toContain((i18next.t("screens.profile.keepsBetter") as string).replace(/[ \n]+/g, " "));
       expect(html).not.toContain('data-part="profile/may-lower"');
-    }
-    // A CODEC FIRST LOWERS NOTHING: nothing is said of it.
-    keepDraft("/quality/tmdb:438631", { override: { prefers: { codec: "x264" } } });
-    expect((await readQualityScreen()).html).not.toContain('data-part="profile/keeps-better"');
+      return text;
+    };
+    const flat = (key: string) => (i18next.t(`screens.profile.${key}`) as string).replace(/[ \n]+/g, " ");
+    route.name = "tmdb:438631";
+    const known = { resolution: "2160p", source: "BluRay", confirmed: { ...PLAIN, floor: DUNE.quality } };
+    expect(await spoken(known)).not.toContain(flat("keepsBetter"));
+
+    keepDraft("/quality/tmdb:438631", draft);
+    if (draft.floor === undefined) expect(await spoken(known)).toContain(flat("keepsBetter"));
+    else expect(await spoken({ ...known, confirmed: PLAIN })).toContain(flat("keepsBetter"));
+    expect(await spoken({ resolution: "2160p", confirmed: PLAIN })).toContain(flat("waitsConfirmation"));
     keepDraft("/quality/tmdb:438631", {});
   });
 });

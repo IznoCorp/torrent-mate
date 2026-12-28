@@ -17,6 +17,10 @@ of the copy's quality.
 
 A COPY WHOSE RESOLUTION WAS NEVER READ SETS NO FLOOR (:attr:`HeldCopy.known`): its size alone says nothing
 of its quality. The confirmation says so and the person confirms knowing it; the profile alone chooses.
+
+WHAT WAS CONFIRMED BOUNDS WHAT FOLLOWS (:func:`takes_place`): under a profile changed since the confirmation, a release
+must beat the copy by the general ranking AND as the confirmed profile compares it, and a copy whose resolution or
+source is unknown is not replaced at all until someone who may delete from the library confirms again.
 """
 
 from __future__ import annotations
@@ -27,12 +31,14 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire._dedup import same_release
 from personalscraper.acquire.desired import HeldCopy
 from personalscraper.acquire.domain import unhashable_token
+from personalscraper.acquire.profile_override import ranking_for
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker._ranking import RankingBonuses, rank
 from personalscraper.core.units import ByteSize
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.desired import QualityProfile
     from personalscraper.api.tracker._ranking import RankingConfig
 
 __all__ = [
@@ -44,6 +50,7 @@ __all__ = [
     "resolution_named",
     "serving_trackers",
     "source_named",
+    "takes_place",
 ]
 
 #: The fields of a release a held copy can answer: what its files say of it.
@@ -162,10 +169,41 @@ def above_held(
     return kept, offered - len(kept)
 
 
+def takes_place(
+    ranked: list[tuple[TrackerResult, int]],
+    held: HeldCopy,
+    ranking: RankingConfig,
+    profile: QualityProfile,
+    *,
+    media_kind: str | None,
+) -> tuple[list[tuple[TrackerResult, int]], int]:
+    """Keep the ranked releases that may take the held copy's place under one effective profile.
+
+    Args:
+        ranked: The ranked ``(release, score)`` pairs, best first.
+        held: The copy in place.
+        ranking: The operator's ranking, no title's preference in it.
+        profile: The effective profile of the attempt.
+        media_kind: The want's kind, for the per-kind size thresholds.
+
+    Returns:
+        ``(kept, refused)``, as :func:`above_held`.
+    """
+    if profile.confirmed is not None and not held.fully_known:
+        # NOTHING SAYS WHAT WOULD BE LOST, and nobody confirmed losing it under this profile.
+        return [], len(ranked)
+    kept, refused = above_held(ranked, held, ranking_for(ranking, profile.scoring), media_kind=media_kind)
+    if profile.confirmed is not None:
+        kept, more = above_held(kept, held, ranking_for(ranking, profile.confirmed.scoring), media_kind=media_kind)
+        refused += more
+    return kept, refused
+
+
 def serving_trackers(
     survivors: Iterable[TrackerResult],
     held: HeldCopy | None,
     ranking: RankingConfig,
+    profile: QualityProfile,
     *,
     exclude_hashes: frozenset[str],
     media_kind: str | None,
@@ -179,7 +217,8 @@ def serving_trackers(
     Args:
         survivors: The releases the hard filters kept, before the dedup.
         held: The copy in place, ``None`` for a want that replaces nothing.
-        ranking: The operator's ranking.
+        ranking: The operator's ranking, no title's preference in it.
+        profile: The effective profile of the attempt.
         exclude_hashes: What the want's grab tried already: lower-case hashes, and the tokens of the
             releases that have none (:func:`~personalscraper.acquire.domain.unhashable_token`).
         media_kind: The want's kind, for the per-kind size thresholds.
@@ -192,7 +231,8 @@ def serving_trackers(
         for one in survivors
         if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
     ]
-    takeable = rank(untried, ranking, exclude_hashes=exclude_hashes, media_kind=media_kind)
+    scoring = ranking_for(ranking, profile.scoring)
+    takeable = rank(untried, scoring, exclude_hashes=exclude_hashes, media_kind=media_kind)
     if held is not None:
-        takeable, _refused = above_held(takeable, held, ranking, media_kind=media_kind)
+        takeable, _refused = takes_place(takeable, held, ranking, profile, media_kind=media_kind)
     return frozenset(one.provider for one, _score in takeable)

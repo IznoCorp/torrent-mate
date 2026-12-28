@@ -9,19 +9,27 @@ written, so is a film the library does not hold.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from personalscraper.acquire._pass_gates import resolve_effective_profile
-from personalscraper.acquire.desired import HeldCopy, ProfileOverride, held_copy_of
+from personalscraper.acquire.desired import (
+    HeldCopy,
+    ProfileOverride,
+    QualityProfile,
+    held_copy_of,
+    quality_profile_from_json,
+)
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.held_films import HeldFilm
-from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
+from personalscraper.app.acquisition.owned_copy import ProfileInForce
 from personalscraper.app.errors import AppConflict, AppForbidden, AppUnavailable, RefusalCode
 from tests.unit.app.acquisition.follow_world import ALICE, GRACE, HEIDI, NOW, FollowWorld, actor
 
@@ -403,13 +411,14 @@ class TestRemovalEnds:
 
 
 LOWER_FIRST = {"resolution": "720p"}
+SHOWN = ProfileInForce(override=ProfileOverride(prefers=LOWER_FIRST))
 
 
 class TestWhatAReplacementMayLower:
-    """Fixed when it is confirmed, by who may delete from the library; no later profile lets a lower copy replace."""
+    """Fixed when it is confirmed, by who may delete from the library; no later profile lets another copy replace."""
 
     @staticmethod
-    def _asked(world: FollowWorld, confirmed: dict[str, str] | None = None) -> int:
+    def _asked(world: FollowWorld, confirmed: ProfileInForce | None = None) -> int:
         """Ask the replacement of a held 2160p.
 
         Args:
@@ -437,7 +446,7 @@ class TestWhatAReplacementMayLower:
         Returns:
             The preferences.
         """
-        return dict(resolve_effective_profile(world.store, _want(world, followed_id)).override.prefers)
+        return dict(resolve_effective_profile(world.store, _want(world, followed_id)).scoring.prefers)
 
     def test_an_account_that_joins_and_prefers_a_lower_version_confirms_nothing(self, world: FollowWorld) -> None:
         """REGRESSION: with no right to delete, « 720p first » let the engine replace the 2160p by a 720p."""
@@ -448,14 +457,14 @@ class TestWhatAReplacementMayLower:
             actor(ALICE), FILM, ChosenProfile(override=ProfileOverride(prefers={**LOWER_FIRST, "codec": "x265"}))
         )
 
-        assert self._prefers(world, followed_id) == {"codec": "x265"}
+        assert self._prefers(world, followed_id) == {}
 
     def test_the_confirmation_that_showed_it_lets_it(self, world: FollowWorld) -> None:
         """Shown and confirmed: compared under it, until the film puts something else first."""
         world.follows.create(actor(GRACE), FILM, title="Film", kind="movie", year=1999)
         world.follows.set_profile(actor(GRACE), FILM, ChosenProfile(override=ProfileOverride(prefers=LOWER_FIRST)))
 
-        followed_id = self._asked(world, LOWER_FIRST)
+        followed_id = self._asked(world, SHOWN)
         assert self._prefers(world, followed_id) == LOWER_FIRST
 
         both = {**LOWER_FIRST, "source": "HDTV"}
@@ -480,17 +489,17 @@ class TestWhatAReplacementMayLower:
             want.id, "all_filtered", 0, refusals=SearchRefusals(raw=1, causes={RefusalCause.NOT_BETTER: 1})
         )
         world.store.wanted.set_status(want.id, "pending")
-        for shown in (None, {"resolution": "1080p"}):
+        for shown in (None, ProfileInForce(), replace(SHOWN, floor=QualityFloor.P1080)):
             with pytest.raises(AppConflict):
                 world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=shown)
 
-        world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=LOWER_FIRST)
+        world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=SHOWN)
 
         assert self._prefers(world, followed_id) == LOWER_FIRST
         assert _want(world, followed_id).last_search_at is None
         assert world.primes() == [followed_id]
         with pytest.raises(AppConflict):
-            world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=LOWER_FIRST)
+            world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=SHOWN)
 
     def test_only_who_may_delete_confirms_again(self, world: FollowWorld) -> None:
         """The right is the first ask's."""
@@ -499,7 +508,7 @@ class TestWhatAReplacementMayLower:
         world.follows.set_profile(actor(ALICE), FILM, ChosenProfile(override=ProfileOverride(prefers=LOWER_FIRST)))
 
         with pytest.raises(AppForbidden):
-            world.follows.ask_replacement(actor(ALICE), FILM, title="Film", year=1999, confirmed=LOWER_FIRST)
+            world.follows.ask_replacement(actor(ALICE), FILM, title="Film", year=1999, confirmed=SHOWN)
 
     def test_a_release_already_taken_is_past_confirming(self, world: FollowWorld) -> None:
         """Its torrent is in flight: the second ask is refused as ever."""
@@ -510,4 +519,48 @@ class TestWhatAReplacementMayLower:
         world.grabbed(want.id, "c" * 40)
 
         with pytest.raises(AppConflict):
-            world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=LOWER_FIRST)
+            world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=SHOWN)
+
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            ChosenProfile(override=ProfileOverride(sources=frozenset({"DVDRip"}))),
+            ChosenProfile(floor=QualityFloor.P720),
+            ChosenProfile(subtitles_accepted=True),
+        ],
+        ids=["kept-lists", "floor", "exception"],
+    )
+    def test_whatever_part_changes_it_is_to_confirm_again_whole(
+        self, world: FollowWorld, changed: ChosenProfile
+    ) -> None:
+        """REGRESSION: only the preferences were fixed; « DVDRip only », set by who may not delete, was applied."""
+        followed_id = self._asked(world, ProfileInForce())
+        (view,) = world.follows.read_follows(actor(GRACE))
+        assert view.replacement_confirmable is False
+        world.follows.create(actor(ALICE), FILM, title="Film", kind="movie", year=1999)
+
+        world.follows.set_profile(actor(ALICE), FILM, changed)
+
+        (view,) = world.follows.read_follows(actor(GRACE))
+        assert view.replacement_confirmable is True
+        assert view.replaced_copy is not None and view.replaced_copy.confirmed == QualityProfile()
+        assert resolve_effective_profile(world.store, _want(world, followed_id)).confirmed == QualityProfile()
+
+        row = world.row(followed_id)
+        now = quality_profile_from_json(row.quality_profile_json)
+        world.follows.ask_replacement(actor(GRACE), FILM, title="Film", year=1999, confirmed=ProfileInForce.of(now))
+
+        assert resolve_effective_profile(world.store, _want(world, followed_id)) == now != QualityProfile()
+
+    def test_a_profile_moved_since_it_was_shown_is_not_confirmed(self, world: FollowWorld) -> None:
+        """Changed between the dialog and the tap: nobody read the one in force, the plain one is confirmed."""
+        world.follows.create(actor(ALICE), FILM, title="Film", kind="movie", year=1999)
+        world.follows.set_profile(
+            actor(ALICE), FILM, ChosenProfile(override=ProfileOverride(sources=frozenset({"DVDRip"})))
+        )
+
+        followed_id = self._asked(world, ProfileInForce())
+
+        assert resolve_effective_profile(world.store, _want(world, followed_id)).confirmed == QualityProfile()
+        (view,) = world.follows.read_follows(actor(GRACE))
+        assert view.replacement_confirmable is True

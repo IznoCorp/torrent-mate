@@ -23,7 +23,11 @@
           "films/La Guerre des étoiles (1977)"
         ],
         "quality": "1080p",
-        "prefers": {},
+        "profile": {
+          "floor": null,
+          "subtitlesAccepted": false,
+          "override": {}
+        },
         "confirmable": false
       }
     },
@@ -62,7 +66,11 @@
           "films/Star Wars : The Mandalorian and Grogu (2026)"
         ],
         "quality": "2160p",
-        "prefers": {},
+        "profile": {
+          "floor": null,
+          "subtitlesAccepted": false,
+          "override": {}
+        },
         "confirmable": false
       }
     },

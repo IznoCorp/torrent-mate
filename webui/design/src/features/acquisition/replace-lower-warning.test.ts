@@ -25,6 +25,9 @@ vi.mock("../../lib/shell-doors", () => ({
 const { askBeforeReplace, replacementAsked } = await import("./replace-film");
 const COPY = { quality: "2160p", folders: ["movies/Dune"], replacing: false, seedDuty: "none", seedOwedUntil: null, diskReadable: true };
 
+/** A profile that changes the override alone. */
+const over = (override: Record<string, unknown>) => ({ profile: { floor: null, subtitlesAccepted: false, override } });
+
 /** The held film, as the search answers it. */
 const film = (copy: Record<string, unknown>) =>
   ({ title: "Dune", kind: "movie", ids: { tmdb: 438631 }, owned: true, ownedCopy: { ...COPY, confirmable: false, ...copy } }) as unknown as SearchResult;
@@ -45,30 +48,32 @@ beforeEach(async () => {
 
 describe("the replacement of a film whose profile puts something first", () => {
   it("warns with the version held, before the tap, and promises nothing better", () => {
-    const lower = asked({ prefers: { resolution: "720p" } });
+    const lower = asked(over({ prefers: { resolution: "720p" } }));
     expect(lower).toContain(say("mayLower.text", { held: "2160p" }));
     expect(lower).not.toContain(say("onlyBetter"));
-    const plain = asked({ prefers: {} });
+    const plain = asked(over({}));
     expect(plain).not.toContain(say("mayLower.heading"));
     expect(plain).toContain(say("onlyBetter"));
   });
 
-  it.each([[{ prefers: null }], [{}]])("says the profile was not read, and does not claim a better version alone (%o)", (copy) => {
+  it.each([[{ profile: null }], [{}], [{ profile: null, quality: null }]])("says the profile was not read, and does not claim a better version alone (%o)", (copy) => {
     const unread = asked(copy);
     expect(unread).toContain(say("profileUnread.text"));
     expect(unread).not.toContain(say("onlyBetter"));
   });
 
-  it("sends what it showed, resolution and source alone, and nothing where nothing was read", async () => {
-    for (const prefers of [{ codec: "x265", source: "BluRay", resolution: "720p" }, {}, null]) {
-      asked({ prefers });
+  it("shows the whole profile it confirms, sends that one, and nothing where nothing was read", async () => {
+    const whole = { floor: "1080p", subtitlesAccepted: true, override: { sources: ["BluRay"], prefers: { codec: "x265" } } };
+    for (const profile of [whole, over({}).profile, null]) {
+      const body = asked({ profile });
+      expect(body.includes(`"${say("profile")}"`)).toBe(profile === whole);
+      if (profile === whole) expect(body).toContain("1080p ou mieux · VOSTFR acceptée · BluRay seulement · x265 d'abord"); // french-ok: the profile's words
       await (opened[0].actions?.[0] as { run: () => Promise<void> }).run();
     }
-    expect(sent.map(([, , body]) => (body as { confirmed?: unknown }).confirmed))
-      .toEqual([{ resolution: "720p", source: "BluRay" }, {}, undefined]);
+    expect(sent.map(([, , body]) => (body as { confirmed?: unknown }).confirmed)).toEqual([whole, over({}).profile, undefined]);
   });
 
-  it("is offered again once the film puts first what was not confirmed", () => {
+  it("is offered again once its profile is no longer the one confirmed", () => {
     expect(replacementAsked(film({ replacing: true }))).toBe(true);
     expect(replacementAsked(film({ replacing: true, confirmable: true }))).toBe(false);
   });

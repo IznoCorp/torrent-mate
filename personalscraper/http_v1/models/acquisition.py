@@ -31,6 +31,7 @@ from personalscraper.app.acquisition.follows import (
     binary_gigabytes,
 )
 from personalscraper.app.acquisition.model import UNSET, QualityFloor
+from personalscraper.app.acquisition.owned_copy import ProfileInForce
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
@@ -128,7 +129,24 @@ GrabFailure = Literal[
 ]
 
 
-class PreferencesModel(ContractModel):
+class _SetAlone(ContractModel):
+    """A body that holds only what is set."""
+
+    @model_serializer(mode="wrap")
+    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
+    def _omit_unset(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """Leave a field nothing sets out of the body: the contract names no null there.
+
+        Args:
+            handler: Pydantic's own serialisation of the model.
+
+        Returns:
+            The body, its values alone.
+        """
+        return {name: value for name, value in handler(self).items() if value is not None}
+
+
+class PreferencesModel(_SetAlone):
     """The contract's ``ProfilePreferences``: the value one acquisition puts first, by criterion.
 
     Attributes:
@@ -143,21 +161,8 @@ class PreferencesModel(ContractModel):
     codec: CodecName | None = None
     language: TrackName | None = None
 
-    @model_serializer(mode="wrap")
-    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
-    def _omit_unset(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
-        """Leave a criterion nothing is put first of out of the body: the contract names no null there.
 
-        Args:
-            handler: Pydantic's own serialisation of the model.
-
-        Returns:
-            The body, its values alone.
-        """
-        return {name: value for name, value in handler(self).items() if value is not None}
-
-
-class ProfileOverrideModel(ContractModel):
+class ProfileOverrideModel(_SetAlone):
     """The contract's ``ProfileOverride``: what one acquisition changes in the quality profile, for itself alone.
 
     A field left out follows the profile, its later edits included.
@@ -189,18 +194,60 @@ class ProfileOverrideModel(ContractModel):
         )
 
 
+class ProfileInForceModel(ContractModel):
+    """The contract's ``ProfileInForce``: the profile a film is searched under, which a confirmation shows and fixes.
+
+    Attributes:
+        floor: The resolution floor in force, ``null`` for none.
+        subtitles_accepted: Whether a release subtitled in French is taken as well.
+        override: What the film changes in the profile for itself; empty when nothing.
+    """
+
+    floor: ProfileOrDefault
+    subtitles_accepted: bool
+    override: ProfileOverrideModel
+
+    @classmethod
+    def from_profile(cls, profile: ProfileInForce) -> ProfileInForceModel:
+        """Map a profile in force.
+
+        Args:
+            profile: The service's profile.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            floor=profile_of(profile.floor),
+            subtitles_accepted=profile.subtitles_accepted,
+            override=ProfileOverrideModel(**profile.override.to_dict()),
+        )
+
+    def shown(self) -> ProfileInForce:
+        """The profile as the service compares it.
+
+        Returns:
+            The profile.
+        """
+        return ProfileInForce(
+            floor=floor_of(self.floor), subtitles_accepted=self.subtitles_accepted, override=self.override.to_engine()
+        )
+
+
 class ReplacedCopyModel(ContractModel):
     """The contract's ``ReplacedCopy``: what is known of the film copy a replacement would replace.
 
     Attributes:
         resolution: Its frame size; left out when its streams were never read.
         source: The source its file's name tells; left out when it tells none.
-        confirmed: What the film put first when its replacement was confirmed; left out when nothing.
+        confirmed: The film's profile when its replacement was confirmed, which bounds what it takes.
+        confirmable: The profile in force is another one, and the replacement may be confirmed again under it.
     """
 
     resolution: str | None = None
     source: str | None = None
-    confirmed: PreferencesModel | None = None
+    confirmed: ProfileInForceModel
+    confirmable: bool
 
 
 class RefusalCountModel(ContractModel):
@@ -481,11 +528,12 @@ class FollowModel(ContractModel):
         if view.refused_by_profile > 0:
             exception["refused_by_profile"] = view.refused_by_profile
         if view.replaced_copy is not None:
-            shown = view.replaced_copy.confirmed
+            confirmed = ProfileInForce.of(view.replaced_copy.confirmed)
             copy: dict[str, Any] = {
                 "resolution": view.replaced_copy.resolution,
                 "source": view.replaced_copy.source,
-                "confirmed": PreferencesModel.model_validate(shown) if shown else None,
+                "confirmed": ProfileInForceModel.from_profile(confirmed),
+                "confirmable": view.replacement_confirmable,
             }
             exception["replaced_copy"] = ReplacedCopyModel(**{k: v for k, v in copy.items() if v is not None})
         return cls(
@@ -581,8 +629,8 @@ class AskReplacementBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
-        confirmed: What the film's profile puts first, as the confirmation showed it; left out when it could not be
-            read. The replacement takes a version lower than the one held under that preference alone.
+        confirmed: The film's profile as the confirmation showed it; left out when it could not be read. The
+            replacement takes nothing that profile would not.
     """
 
     title: str
@@ -590,7 +638,7 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
-    confirmed: PreferencesModel | None = None
+    confirmed: ProfileInForceModel | None = None
 
 
 class UpdateFollowBody(ContractModel):

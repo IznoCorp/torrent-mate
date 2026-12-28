@@ -378,12 +378,12 @@
       },
       "AskReplacementBody": {
         "additionalProperties": false,
-        "description": "The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).\n\n``createFollow``'s identity, the pair required: a replacement names the film the library holds.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie``; any other kind is refused ``replacement.film_only``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    confirmed: What the film's profile puts first, as the confirmation showed it; left out when it could not be\n        read. The replacement takes a version lower than the one held under that preference alone.",
+        "description": "The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).\n\n``createFollow``'s identity, the pair required: a replacement names the film the library holds.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie``; any other kind is refused ``replacement.film_only``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    confirmed: The film's profile as the confirmation showed it; left out when it could not be read. The\n        replacement takes nothing that profile would not.",
         "properties": {
           "confirmed": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PreferencesModel"
+                "$ref": "#/components/schemas/ProfileInForceModel"
               },
               {
                 "type": "null"
@@ -5878,7 +5878,7 @@
       },
       "OwnedCopyModel": {
         "additionalProperties": false,
-        "description": "The contract's ``OwnedCopy``: the copy the library holds of a film, as the replacement dialog reads it.\n\nAttributes:\n    seed_duty: What filing a replacement does to the held copy's torrent's seeding, from the filing's own\n        functions: ``none`` (nothing owed), ``seedsElsewhere`` (owed, the torrent seeds its own files),\n        ``waits`` (owed, the torrent seeds from the folder's own files: the filing waits until the seeding\n        is met), ``unknown`` (owed, where the torrent seeds from cannot be read: the filing waits as well);\n        ``None`` when the obligations cannot be read (the new version then waits in the staging).\n    seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.\n    disk_readable: Every folder of the copy answers on its disk.\n    replacing: A replacement of the film is already asked and not ended.\n    folders: The copy's media folders as the library names them: what the replacement replaces.\n    quality: The frame size of its largest video file, ``None`` when its streams were never read.\n    prefers: What the film's profile puts first, whoever chose it; empty when nothing, ``None`` when it cannot\n        be read.\n    confirmable: The replacement asked may be confirmed again: the film puts first since what its confirmation\n        did not show.",
+        "description": "The contract's ``OwnedCopy``: the copy the library holds of a film, as the replacement dialog reads it.\n\nAttributes:\n    seed_duty: What filing a replacement does to the held copy's torrent's seeding, from the filing's own\n        functions: ``none`` (nothing owed), ``seedsElsewhere`` (owed, the torrent seeds its own files),\n        ``waits`` (owed, the torrent seeds from the folder's own files: the filing waits until the seeding\n        is met), ``unknown`` (owed, where the torrent seeds from cannot be read: the filing waits as well);\n        ``None`` when the obligations cannot be read (the new version then waits in the staging).\n    seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.\n    disk_readable: Every folder of the copy answers on its disk.\n    replacing: A replacement of the film is already asked and not ended.\n    folders: The copy's media folders as the library names them: what the replacement replaces.\n    quality: The frame size of its largest video file, ``None`` when its streams were never read.\n    profile: The film's profile in force, whoever chose it, which a confirmation fixes for the replacement;\n        ``None`` when it cannot be read.\n    confirmable: The replacement asked may be confirmed again: the film's profile is no longer the one it was\n        confirmed under.",
         "properties": {
           "confirmable": {
             "title": "Confirmable",
@@ -5895,10 +5895,10 @@
             "title": "Folders",
             "type": "array"
           },
-          "prefers": {
+          "profile": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PreferencesModel"
+                "$ref": "#/components/schemas/ProfileInForceModel"
               },
               {
                 "type": "null"
@@ -5953,7 +5953,7 @@
           "replacing",
           "folders",
           "quality",
-          "prefers",
+          "profile",
           "confirmable"
         ],
         "title": "OwnedCopyModel",
@@ -6558,6 +6558,39 @@
           "code"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "ProfileInForceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ProfileInForce``: the profile a film is searched under, which a confirmation shows and fixes.\n\nAttributes:\n    floor: The resolution floor in force, ``null`` for none.\n    subtitles_accepted: Whether a release subtitled in French is taken as well.\n    override: What the film changes in the profile for itself; empty when nothing.",
+        "properties": {
+          "floor": {
+            "enum": [
+              "720p",
+              "1080p",
+              "2160p",
+              null
+            ],
+            "title": "Floor",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverrideModel"
+          },
+          "subtitlesAccepted": {
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "floor",
+          "subtitlesAccepted",
+          "override"
+        ],
+        "title": "ProfileInForceModel",
         "type": "object"
       },
       "ProfileOverrideModel": {
@@ -8524,17 +8557,14 @@
       },
       "ReplacedCopyModel": {
         "additionalProperties": false,
-        "description": "The contract's ``ReplacedCopy``: what is known of the film copy a replacement would replace.\n\nAttributes:\n    resolution: Its frame size; left out when its streams were never read.\n    source: The source its file's name tells; left out when it tells none.\n    confirmed: What the film put first when its replacement was confirmed; left out when nothing.",
+        "description": "The contract's ``ReplacedCopy``: what is known of the film copy a replacement would replace.\n\nAttributes:\n    resolution: Its frame size; left out when its streams were never read.\n    source: The source its file's name tells; left out when it tells none.\n    confirmed: The film's profile when its replacement was confirmed, which bounds what it takes.\n    confirmable: The profile in force is another one, and the replacement may be confirmed again under it.",
         "properties": {
+          "confirmable": {
+            "title": "Confirmable",
+            "type": "boolean"
+          },
           "confirmed": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PreferencesModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ProfileInForceModel"
           },
           "resolution": {
             "anyOf": [
@@ -8559,6 +8589,10 @@
             "title": "Source"
           }
         },
+        "required": [
+          "confirmed",
+          "confirmable"
+        ],
         "title": "ReplacedCopyModel",
         "type": "object"
       },

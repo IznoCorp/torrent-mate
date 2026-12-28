@@ -1193,7 +1193,8 @@
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
       "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
       "mayLower": "Ce qui passe en premier ici peut faire prendre une version inférieure à celle en place ({{held}}) : elle la remplacera.",
-      "keepsBetter": "Un remplacement est déjà demandé. Ce que ce titre fait passer en premier n'y compte pas encore : seule une version que le classement général note au-dessus de celle en place sera prise, tant qu'une personne autorisée à supprimer de la médiathèque ne l'a pas confirmé de nouveau, depuis « Remplacer »."
+      "keepsBetter": "Un remplacement est déjà demandé, confirmé sous un autre profil. Seule sera prise une version que ces deux profils acceptent et que le classement général note au-dessus de celle en place, tant qu'une personne autorisée à supprimer de la médiathèque ne l'a pas confirmé de nouveau, depuis « Remplacer ».",
+      "waitsConfirmation": "Un remplacement est déjà demandé, confirmé sous un autre profil, et la définition ou la source de la version en place n'est pas connue. Rien ne sera pris tant qu'une personne autorisée à supprimer de la médiathèque ne l'a pas confirmé de nouveau, depuis « Remplacer »."
     },
     "add": {
       "back": "Retour",
@@ -4530,9 +4531,10 @@
       "searched": "Une nouvelle version sera recherchée et téléchargée. ",
       "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée : elle la remplacera alors.",
       "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
+      "profile": "Profil de ce film",
       "profileUnread": {
         "heading": "Profil de ce film non lu.",
-        "text": "Ce que ce film fait passer en premier n'a pas pu être lu : cette confirmation ne dit pas quelle version sera prise. Le serveur en décide."
+        "text": "Le profil de ce film n'a pas pu être lu : cette confirmation ne dit pas quelle version sera prise. Le serveur en décide."
       },
       "uncompared": {
         "heading": "Qualité en place inconnue.",

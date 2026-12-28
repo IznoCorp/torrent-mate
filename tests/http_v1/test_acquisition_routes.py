@@ -13,20 +13,29 @@ so two accounts of one test follow and read the same rows.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from _repo_paths import CONTRACT, SERVED_CONTRACT
 from fastapi.testclient import TestClient
 
 from personalscraper.acquire.cadence import next_search_at
-from personalscraper.acquire.desired import cadence_from_config
+from personalscraper.acquire.desired import (
+    OVERRIDE_CODECS,
+    OVERRIDE_PREFERENCES,
+    OVERRIDE_RESOLUTIONS,
+    OVERRIDE_SOURCES,
+    OVERRIDE_TRACKS,
+    ProfileOverride,
+    cadence_from_config,
+)
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -41,6 +50,14 @@ from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.http_v1.models.acquisition import (
+    CodecName,
+    PreferencesModel,
+    ProfileOverrideModel,
+    QualityProfile,
+    SourceName,
+    TrackName,
+)
 from personalscraper.http_v1.routes import acquisition as acquisition_routes
 
 ClientFactory = Callable[..., TestClient]
@@ -1244,12 +1261,14 @@ def test_the_follow_serves_the_copy_replaced_and_how_many_requests_the_profile_r
     plain = _follow(client, SILO)
     assert "replacedCopy" not in plain and "refusedByProfile" not in plain
 
-    asked = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "confirmed": {"resolution": "720p"}})
+    shown = {"floor": None, "subtitlesAccepted": False, "override": {}}
+    asked = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "confirmed": shown})
     assert asked.status_code == 200, asked.text
     assert asked.json()["replacedCopy"] == {
         "resolution": "2160p",
         "source": "BluRay",
-        "confirmed": {"resolution": "720p"},
+        "confirmed": shown,
+        "confirmable": False,
     }
 
     store = build_acquire_store(test_config.acquire)
@@ -1267,6 +1286,16 @@ def test_the_follow_serves_the_copy_replaced_and_how_many_requests_the_profile_r
     served = {one["title"]: one for one in client.get("/acquisition/followed").json()}
     assert served["Heat"]["refusedByProfile"] == 1
     assert served["Heat"]["replacedCopy"]["resolution"] == "2160p"
+
+
+def test_what_an_acquisition_may_choose_is_what_the_engine_reads() -> None:
+    """The wire's lists are the engine's, in its order: a value offered on one side alone is refused or dropped."""
+    assert get_args(SourceName) == OVERRIDE_SOURCES
+    assert get_args(CodecName) == OVERRIDE_CODECS
+    assert get_args(TrackName) == OVERRIDE_TRACKS
+    assert set(get_args(QualityProfile)) == set(OVERRIDE_RESOLUTIONS)
+    assert set(PreferencesModel.model_fields) == set(OVERRIDE_PREFERENCES)
+    assert set(ProfileOverrideModel.model_fields) == {one.name for one in dataclasses.fields(ProfileOverride)}
 
 
 def test_a_follow_with_no_replacement_leaves_replacing_out(v1_client: ClientFactory) -> None:

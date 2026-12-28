@@ -578,7 +578,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a film the library holds
-         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers). What the replacement may lower is fixed when it is confirmed, by who may delete from the library: a preference of the film's profile (`confirmed`) lets a lower version pass only while it is the one the confirmation showed. A profile changed since is compared by the general ranking, until the replacement is confirmed again: an ask on a standing replacement whose copy reads `confirmable` is accepted, and changes nothing else.
+         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers). What the replacement may take is fixed when it is confirmed, by who may delete from the library: the film's whole profile, as the confirmation showed it (`confirmed`). A profile changed since narrows it, never widens it: a version is taken only when both accept it and the general ranking scores it above the copy held, and none is while the resolution or the source of that copy is unknown. An ask on a standing replacement whose copy reads `confirmable` is accepted, confirms it under the profile in force, and changes nothing else.
          */
         post: operations["askReplacement"];
         delete?: never;
@@ -2607,9 +2607,9 @@ export interface components {
             folders: string[];
             /** @description the frame size of the copy's largest video file (`2160p`, `1080p`, `720p`, `480p`); null when its streams were never read: the replacement is then compared with nothing, and the confirmation says so */
             quality: string | null;
-            /** @description what the film's profile puts first, whoever chose it, which its replacement is compared under once confirmed; empty when no follow stands or it puts nothing first; null when it could not be read: the confirmation says so and promises nothing of what will be taken */
-            prefers: components["schemas"]["ProfilePreferences"] | null;
-            /** @description a replacement stands, and the film's profile puts first since what its confirmation did not show: `askReplacement` is accepted again, to confirm it */
+            /** @description the film's profile in force, whoever chose it, which its replacement is fixed under once confirmed; the plain one when no follow stands; null when it could not be read: the confirmation says so and promises nothing of what will be taken */
+            profile: components["schemas"]["ProfileInForce"] | null;
+            /** @description a replacement is asked and the film's profile is no longer the one it was confirmed under: a second `askReplacement` is taken, which confirms it under the profile in force. Until then nothing the confirmed profile would refuse is taken, and nothing at all while the copy's resolution or source is unknown */
             confirmable: boolean;
         };
         SearchResult: {
@@ -4091,14 +4091,28 @@ export interface components {
             tracks?: ("MULTI" | "VFF" | "VFQ" | "VF")[];
             prefers?: components["schemas"]["ProfilePreferences"];
         };
+        /** @description the quality profile a film is searched under, which a replacement's confirmation shows and sends back. THE CONFIRMATION FIXES THE WHOLE OF IT for the replacement: a profile changed since narrows what it takes, never widens it */
+        ProfileInForce: {
+            /**
+             * @description the resolution floor in force, the highest of its requesters'; null when none
+             * @enum {string|null}
+             */
+            floor: "720p" | "1080p" | "2160p" | null;
+            /** @description whether a release in the original version subtitled in French is taken as well */
+            subtitlesAccepted: boolean;
+            /** @description what the film changes in the profile for itself; empty when nothing */
+            override: components["schemas"]["ProfileOverride"];
+        };
         /** @description what is known of the film copy a replacement would replace */
         ReplacedCopy: {
             /** @description its frame size (`2160p`); left out when its streams were never read */
             resolution?: string;
             /** @description the source its file's name tells (`BluRay`); left out when it tells none */
             source?: string;
-            /** @description what the film put first, resolution and source, when its replacement was confirmed; left out when nothing. Under any other preference the copy is compared by the general ranking */
-            confirmed?: components["schemas"]["ProfilePreferences"];
+            /** @description the film's profile when its replacement was confirmed; the plain one when the confirmation could not show it. Under any other, a version is taken only when both accept it and the general ranking scores it above the copy held; none is while the copy's resolution or source is unknown */
+            confirmed: components["schemas"]["ProfileInForce"];
+            /** @description the profile in force is no longer the confirmed one, and no release is taken yet: `askReplacement` confirms it again */
+            confirmable: boolean;
         };
         /** @description the values one acquisition puts first, by criterion of the ranking: the value scores twice the best points the operator's ranking gives that criterion, under the criterion's own weight. A preference, never a filter: everything else of the ranking still counts. A criterion left out is scored as the ranking scores it. */
         ProfilePreferences: {
@@ -5901,8 +5915,8 @@ export interface operations {
                     year?: number;
                     provider: string;
                     providerId: number;
-                    /** @description what the film's profile puts first (`OwnedCopy.prefers`), as the confirmation showed it: only the resolution and the source count; left out when it could not be read. WHAT THE REPLACEMENT MAY LOWER IS FIXED BY IT: under any other preference, the copy held is compared by the general ranking */
-                    confirmed?: components["schemas"]["ProfilePreferences"];
+                    /** @description the film's profile (`OwnedCopy.profile`), as the confirmation showed it; left out when it could not be read. Another one than the profile in force confirms the plain profile alone */
+                    confirmed?: components["schemas"]["ProfileInForce"];
                 };
             };
         };

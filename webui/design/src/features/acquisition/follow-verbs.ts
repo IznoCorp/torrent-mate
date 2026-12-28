@@ -21,7 +21,7 @@
 // dismissed suggestion leaves the deck only if it is told again. A `write`
 // would have given both for free; a Set mutated in place does not.
 import i18next from "i18next";
-import { overrideWords, sameOverride } from "../../lib/profile-override";
+import { profileWords, sameOverride } from "../../lib/profile-override";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
@@ -140,12 +140,10 @@ function profileKept(title: string, sent: ChosenProfile | undefined, now: Partia
   const overrides = sent.override === undefined || sameOverride(sent.override, now.profileOverride ?? {});
   const excepts = sent.subtitlesAccepted === undefined || sent.subtitlesAccepted === (now.subtitlesAccepted === true);
   if (overrides && excepts) return undefined;
-  const changes = [
-    // THE FLOOR IN FORCE IS OF THE PROFILE TOO: « celui par défaut » was said beside a 1080p another account asked.
-    now.quality == null ? "" : `${now.quality} ${i18next.t("screens.profile.orBetter")}`,
-    now.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : "",
-    overrideWords(now.profileOverride, i18next.t),
-  ].filter((one) => one !== "").join(" · ");
+  // THE FLOOR IN FORCE IS OF THE PROFILE TOO: « celui par défaut » was said beside a 1080p another account asked.
+  const changes = profileWords({
+    floor: now.quality ?? null, subtitlesAccepted: now.subtitlesAccepted === true, override: now.profileOverride ?? {},
+  }, i18next.t);
   return changes === "" ? i18next.t("verbs.follows.profileKeptPlain", { title })
     : i18next.t("verbs.follows.profileKept", { title, changes });
 }

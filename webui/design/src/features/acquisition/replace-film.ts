@@ -19,7 +19,7 @@ import { heldRights } from "../../lib/account";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { dayOf } from "../../lib/clock";
-import { mayLower, qualityPreferences } from "../../lib/profile-override";
+import { mayLower, profileWords } from "../../lib/profile-override";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { resultAt } from "./result-at";
 import { identifying } from "./add-visit";
@@ -74,7 +74,7 @@ export function replacementOffered(result: SearchResult): boolean {
  */
 export function replacementAsked(result: SearchResult): boolean {
   const id = filmId(result);
-  // PUT FIRST SINCE THE CONFIRMATION: the server takes a second one, which says what may come now.
+  // THE PROFILE CHANGED SINCE THE CONFIRMATION: the server takes a second one, which says what may come now.
   if (result.ownedCopy?.confirmable === true) return false;
   return result.ownedCopy?.replacing === true || (id !== undefined && asked.has(id));
 }
@@ -106,10 +106,11 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
   const folders = copy?.folders ?? [];
   const seeding = seedingWords(result);
   const compared = copy?.quality != null;
-  // WHAT THE FILM PUTS FIRST, as the server read it with the copy. UNREAD IS NOT « NOTHING »: it is said, and nothing is
-  // promised of what will be taken.
-  const prefers = copy?.prefers ?? null;
-  const lowers = compared && prefers !== null && mayLower({ prefers }, { resolution: copy.quality ?? undefined });
+  // THE FILM'S PROFILE, as the server read it with the copy: CONFIRMED WHOLE, so shown whole. UNREAD IS NOT « NOTHING »:
+  // it is said, and nothing is promised of what will be taken.
+  const profile = copy?.profile ?? null;
+  const changes = profile === null ? "" : profileWords(profile, i18next.t);
+  const lowers = compared && profile !== null && mayLower(profile.override, { resolution: copy.quality ?? undefined });
   return [
     {
       type: "facts",
@@ -117,6 +118,7 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
       entries: [
         { label: say("folder"), value: folders.length > 0 ? folders.join(", ") : say("folderUnread") },
         { label: say("quality"), value: copy?.quality ?? say("qualityUnread") },
+        ...(changes === "" ? [] : [{ label: say("profile"), value: changes }]),
       ],
     },
     { type: "paragraph", runs: [{ text: say("searched") }, { text: say("staysUntilFiled"), strong: true }] },
@@ -124,10 +126,10 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
     // takes none that is not scored above it. A copy whose quality it could not read is compared with nothing:
     // said here, so the person confirms knowing the new version may be lower (no silent replacement).
     // WHAT THIS FILM PUTS FIRST MAY TAKE A LOWER VERSION: said in its place, « seulement mieux » would be untrue.
-    !compared ? { type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") }
-      : prefers === null ? { type: "warning" as const, strong: say("profileUnread.heading"), text: say("profileUnread.text") }
-        : lowers ? { type: "warning" as const, strong: say("mayLower.heading"), text: say("mayLower.text", { held: copy.quality }) }
-          : { type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] },
+    ...(compared ? [] : [{ type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") }]),
+    ...(profile === null ? [{ type: "warning" as const, strong: say("profileUnread.heading"), text: say("profileUnread.text") }]
+      : lowers ? [{ type: "warning" as const, strong: say("mayLower.heading"), text: say("mayLower.text", { held: copy?.quality }) }]
+        : compared ? [{ type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] }] : []),
     ...(seeding === undefined ? [] : [{ type: "warning" as const, strong: say("seed.heading"), text: seeding }]),
     ...(copy !== undefined && !copy.diskReadable
       ? [{ type: "warning" as const, strong: say("disk.heading"), text: say("disk.unreadable") }]
@@ -153,8 +155,8 @@ async function askReplacement(result: SearchResult): Promise<void> {
       ...(result.year == null ? {} : { year: result.year }),
       provider: FILM_PROVIDER,
       providerId: id,
-      // WHAT THE CONFIRMATION SHOWED: the server lets a lower version pass under this preference, and no other.
-      ...(result.ownedCopy?.prefers == null ? {} : { confirmed: qualityPreferences(result.ownedCopy.prefers) }),
+      // WHAT THE CONFIRMATION SHOWED: the server takes nothing this profile would not, whatever it becomes.
+      ...(result.ownedCopy?.profile == null ? {} : { confirmed: result.ownedCopy.profile }),
     });
     if (answer === HELD) return;
   } catch (failure) {

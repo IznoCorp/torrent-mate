@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._pass_gates import resolve_effective_profile
-from personalscraper.acquire.desired import ProfileOverride
+from personalscraper.acquire.desired import ProfileOverride, QualityProfile, quality_profile_from_json
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     CHOSEN_RELEASE_OFF_PROFILE,
@@ -408,6 +408,44 @@ def test_a_pick_is_let_go_by_its_own_pickers_change_alone(
 
     assert _due(world, held) == [released]
     assert world.store.wanted.ids_with_grab_reason(HOLD_REASONS) == (set() if released else {held})
+
+
+def test_two_accounts_picking_in_turn_the_last_one_holds_the_row(world: FollowWorld) -> None:
+    """Both picks in the same second, the first asked again after: the release held is the last one's, whoever asks."""
+    for first, last in ((ALICE, BOB), (BOB, ALICE)):
+        row = _follow(world)
+        world.follows.create(actor(BOB), SHOW, title="Nebula", kind="show", year=2020)
+        world.settle_all()
+        held = _picked_off_profile(world, row, first)
+        again = AcquisitionJob(JobKind.GRAB, followed_id=row, release="Nebula.S01-OTHER", wanted_id=held)
+        world.runs.ask_acquisition(actor(last), again)
+        world.settle_all()
+        world.store.wanted.record_grab_failure(held, CHOSEN_RELEASE_OFF_PROFILE, NOW)
+
+        assert world.runs.picker_of(held) == last
+        for account in (first, last):
+            view = world.follows.read_follows(actor(account))[0]
+            assert view.refused_by_profile == int(account == last)
+        world.store.wanted.set_status(held, "abandoned")
+
+
+def test_a_title_removed_then_added_with_a_profile_has_that_one_alone(world: FollowWorld) -> None:
+    """The ended ask's choices do not come back beside the new ones, and the first search reads the new."""
+    row = _follow(world)
+    ended = ProfileOverride(codecs=frozenset({"x264"}), prefers={"resolution": "720p"})
+    world.follows.set_profile(
+        actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P2160, subtitles_accepted=True, override=ended)
+    )
+    world.follows.remove(actor(ALICE), SHOW)
+
+    view = world.follows.create(
+        actor(ALICE), SHOW, title="Nebula", kind="show", year=2020, profile=ChosenProfile(override=DISC)
+    )
+
+    assert (view.quality, view.subtitles_accepted, view.profile_override) == (None, False, DISC)
+    stored = world.store.follow.get(row)
+    assert stored is not None
+    assert quality_profile_from_json(stored.quality_profile_json) == QualityProfile(override=DISC)
 
 
 def test_a_film_still_to_come_out_is_not_said_searched_at_once(world: FollowWorld) -> None:

@@ -481,9 +481,14 @@ Every mark of the name is read (`language_marks`): `MULTi.VFF` states MULTI and 
 dubbing and « only VFF » refuses it. A French version goes before a subtitled one whatever the two score. A *preferred*
 value is worth twice the best points the operator's ranking gives its criterion, under the criterion's weight:
 `ranking_for` edits the ranking for the title and `rank()` stays the one formula; a replacement's copy in place is
-compared under the same edit only while the preference is the one its confirmation showed (`HeldCopy.confirmed`, fixed
-by who holds `library.delete`; `effective_quality` drops any other): a profile changed since never lets a lower copy
-replace, the general ranking compares, and a second `askReplacement` confirms again (`OwnedCopy.confirmable`).
+compared under the same edit while the profile is the one its confirmation showed. WHAT A REPLACEMENT MAY TAKE IS FIXED
+WHEN IT IS CONFIRMED, by who holds `library.delete`: the WHOLE profile in force is kept with the copy in place
+(`HeldCopy.confirmed`). Once the follow's profile is another one, whatever field changed, `effective_quality` carries both
+(`QualityProfile.confirmed`): the hard filters run under each, the general ranking alone scores (`QualityProfile.scoring`),
+and `held_copy.takes_place` asks a release to beat the copy by that ranking and by the confirmed one. A copy whose
+resolution or source is unknown is not replaced at all meanwhile. A change may make the replacement wait, never take what
+the confirmed profile would not; a second `askReplacement` confirms the profile in force (`OwnedCopy.confirmable`).
+`tests/acquire/test_replacement_bounded_by_its_confirmation.py` walks every field, a new one included.
 
 The floor, the VOSTFR exception and the override are ONE write (`setAcquisitionProfile`, `FollowService.set_profile`), in
 one transaction; a part left out is left as it is, and is not one emptied on purpose. An account that joins an
