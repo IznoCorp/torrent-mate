@@ -16,7 +16,8 @@
  * That dependency comes in two shapes, told apart by what the package offers.
  * Up to TypeScript 6 the parser is a function of the package itself. From
  * TypeScript 7 the package itself carries only its version: the parser is the
- * native compiler, reached through the API the package ships.
+ * native compiler, reached through the API the package ships (`typescript/sync`
+ * and `typescript/ast`, 7.1's names: 7.0 held them under `unstable/`).
  *
  * Usage: node scripts/source-spans.mjs <file>
  * Output: one `kind start end` triple per line — `protected` or `comment`.
@@ -89,18 +90,17 @@ function readWithCompilerApi() {
 }
 
 async function readWithNativeApi() {
-  const load = (entry) => import(pathToFileURL(require_.resolve(`typescript/unstable/${entry}`)).href);
-  const [{ API }, { createVirtualFileSystem }, ast] = await Promise.all(["sync", "fs", "ast"].map(load));
-  // The text is parsed alone, in a virtual file system: opening the real file
-  // would load whichever project's tsconfig holds it.
+  const load = (entry) => import(pathToFileURL(require_.resolve(`typescript/${entry}`)).href);
+  const [{ API }, ast] = await Promise.all(["sync", "ast"].map(load));
+  // The text is parsed alone, as a file of its own: opening the real one would
+  // load whichever project's tsconfig holds it.
   const name = `/virtual/source.${jsx ? "tsx" : "ts"}`;
   // This parser drops a byte order mark, which the caller keeps and counts: a
   // space holds its place, so no offset moves.
   const parsed = text.replace(/^\uFEFF/, " ");
-  const api = new API({ cwd: "/virtual", fs: createVirtualFileSystem({ [name]: parsed }) });
+  const api = new API({ cwd: "/virtual" });
   try {
-    const snapshot = api.updateSnapshot({ openFiles: [name] });
-    const source = snapshot.getDefaultProjectForFile(name).program.getSourceFile(name);
+    const { sourceFile: source } = api.createSourceFile(name, parsed);
     // An offset is only worth something over the very text the caller holds.
     if (source.text !== parsed) throw new Error(`${file}: the parser read a text that is not the file's`);
     const kinds = protectedKinds(ast);

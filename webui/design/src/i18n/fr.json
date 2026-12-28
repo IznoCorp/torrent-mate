@@ -2098,6 +2098,13 @@
           "none_one": "{{count}} conforme au profil, pas meilleure que la version en place",
           "none_other": "{{count}} conformes au profil, aucune meilleure que la version en place"
         },
+        "held_copy": {
+          "only_one": "{{count}} conforme au profil : c'est la version déjà en place",
+          "only_other": "{{count}} conformes au profil : toutes sont la version déjà en place",
+          "beside": "La version déjà en place, et à côté : {{cause}}",
+          "besideSeveral_one": "La version déjà en place, et à côté : {{count}} release écartée",
+          "besideSeveral_other": "La version déjà en place, et à côté : {{count}} releases écartées, pour plusieurs raisons"
+        },
         "over_size": {
           "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Gio)",
           "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Gio)"
@@ -3276,15 +3283,18 @@
         "rangé"
       ],
       "searchVerdict": "Cherché, rien trouvé — prochaine recherche le {{day}}.",
+      "searchVerdictToday": "Cherché, rien trouvé — prochaine recherche à {{time}}.",
       "searchVerdictDue": "Cherché, rien trouvé — prochaine recherche à la prochaine passe.",
       "searchVerdictBare": "Cherché, rien trouvé.",
       "awaitedRelease": "Sortie prévue le {{date}} — pas de recherche automatique avant cette date.",
       "awaitedUndated": "Annoncé, date inconnue.",
       "plexChecking": "Rangé dans la médiathèque — vérification Plex en cours.",
       "searchRefused": "Cherché : {{verdict}} — prochaine recherche le {{day}}.",
+      "searchRefusedToday": "Cherché : {{verdict}} — prochaine recherche à {{time}}.",
       "searchRefusedDue": "Cherché : {{verdict}} — prochaine recherche à la prochaine passe.",
       "searchRefusedBare": "Cherché : {{verdict}}.",
       "searchFiltered": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche le {{day}}.",
+      "searchFilteredToday": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à {{time}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
       "trackerKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
@@ -3342,6 +3352,7 @@
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
+      "nothingBetter": "rien de mieux",
       "filteredAndLimit": "hors profil et {{limit}}",
       "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {
@@ -3726,6 +3737,7 @@
           "files_missing": "Fichiers de l'index absents des disques",
           "soft_deleted": "Fichiers disparus retirés de l'index",
           "ghost_items": "Fiches dont le dossier n'existe plus",
+          "gone_folders": "Dossiers de médias supprimés, retirés de l'index",
           "ghost_items_capped": "Disques aux fiches disparues trop nombreuses, laissés tels quels",
           "ghost_items_failed": "Disques dont les fiches n'ont pas pu être vérifiées",
           "oshash_collisions": "Fichiers renommés à départager",
@@ -3977,7 +3989,7 @@
           },
           "phantom_paths": {
             "name": "Dossiers de l'index présents sur les disques",
-            "found": "dossiers absents des disques : {{count}}"
+            "found": "dossiers absents des disques : {{count}}. Une indexation complète les retire de l'index ; ceux dont des fichiers y comptent encore, après plusieurs passages sans les revoir"
           },
           "nfo_missing": {
             "name": "NFO des médias",
@@ -4392,7 +4404,9 @@
       },
       "leaving": "Mise de côté de « {{title}} » prise en compte : elle est en cours.",
       "left": "« {{title}} » mis de côté — il vous attend, replié en fin d'« À traiter ».",
-      "resolved": "Identifié comme « {{choice}} » — le pipeline reprend jusqu'à la médiathèque.",
+      "leftAlready": "« {{title}} » est déjà mis de côté : rien n'a changé.",
+      "leftNothing": "« {{title}} » n'attend aucune réponse : rien n'a changé.",
+      "chosen": "Choix pris en compte : « {{choice}} » sera envoyé dans quelques secondes.",
       "closureSeen": "« {{title}} » marqué comme vu : sa carte quitte « À traiter ».",
       "closureSeenRefused": "« {{title}} » n'a pas pu être marqué comme vu : sa carte reste dans « À traiter ».",
       "held": "Hors connexion : l'action est gardée et partira au retour du réseau.",

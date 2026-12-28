@@ -405,3 +405,78 @@ def test_a_ghost_entry_its_disk_still_lists_keeps_its_item(tmp_path: Path) -> No
 
     assert result.exit_code == 0, result.output
     assert ghost in lib.items() and gone not in lib.items()
+
+
+def _folders(lib: _Library) -> set[str]:
+    """Return the folders the index holds a row for."""
+    return {row[0] for row in lib.conn.execute("SELECT rel_path FROM path WHERE rel_path != ''")}
+
+
+def test_a_full_scan_takes_out_the_folders_of_deleted_media(tmp_path: Path) -> None:
+    """A deleted medium's folder row left the diagnosis with a point to look at for good.
+
+    The replay of 2026-12-28: 18 folders missing before a full indexing, 18 after.
+
+    Design: docs/reference/indexer.md#gone-folders
+    Contract: ``library-index --mode full`` takes out the row of a folder gone
+        whose files are all retired, keeps a deletion record of each file, and
+        counts the folders under ``gone_folders``; ``library-doctor``'s scan of
+        the missing folders then finds none.
+    """
+    from personalscraper.indexer.reconcile import scan_path_missing  # noqa: PLC0415
+
+    lib = _Library(tmp_path, ["medias1"])
+    kept = {f"movies/Present {n} (2020)" for n in range(10)}
+    for n in range(10):
+        lib.item("medias1", f"Present {n} (2020)", present=True, file_deleted_at=None)
+    lib.item("medias1", "Gone (2020)", present=False)
+    # Its medium's row deleted earlier: the retired file is all that is left of it.
+    lib.conn.execute("UPDATE media_file SET release_id = NULL WHERE deleted_at IS NOT NULL")
+
+    dry = lib.invoke(["library-index", "--mode", "full", "--dry-run"])
+    assert "movies/Gone (2020)" in _folders(lib)
+
+    result = lib.invoke(["library-index", "--mode", "full"])
+
+    assert result.exit_code == 0, result.output
+    assert _folders(lib) == kept
+    assert _summary(dry)["gone_folders"] == 1
+    assert _summary(result)["gone_folders"] == 1
+    assert lib.conn.execute("SELECT COUNT(*) FROM deleted_item WHERE reason = 'subtree_pruned'").fetchone()[0] == 1
+    with patch(
+        "personalscraper.indexer.reconcile.verify_disk_mounted", return_value=DiskMountStatus.MOUNTED_AND_VERIFIED
+    ):
+        assert scan_path_missing(lib.conn).missing == []
+
+
+def test_a_gone_folder_keeps_its_row_while_a_guard_holds(tmp_path: Path) -> None:
+    """The strikes, the mount, the ghosts' cap and an open repair each keep the folder's row.
+
+    Design: docs/reference/indexer.md#gone-folders
+    Contract: ``library-index --mode full`` keeps the row of a folder gone while
+        a file of it is live or awaits a repair, while its disk does not verify,
+        and while its disk's ghosts are over the cap.
+    """
+    lib = _Library(tmp_path, ["medias1", "medias2", "medias3"])
+    for n in range(20):
+        lib.item("medias1", f"Present {n} (2020)", present=True, file_deleted_at=None)
+    lib.item("medias1", "Striking (2020)", present=False, file_deleted_at=None)
+    repaired = lib.item("medias1", "Repairing (2020)", present=False)
+    file_id = lib.conn.execute(
+        "SELECT mf.id FROM media_file mf JOIN media_release mr ON mr.id = mf.release_id WHERE mr.item_id = ?",
+        (repaired,),
+    ).fetchone()[0]
+    lib.conn.execute(
+        "INSERT INTO repair_queue (scope, scope_id, reason, enqueued_at) VALUES ('file', ?, 'content_drift', 1)",
+        (file_id,),
+    )
+    lib.item("medias2", "Elsewhere (2020)", present=False)
+    lib.item("medias3", "Everything (2020)", present=False)
+    before = _folders(lib)
+
+    result = lib.invoke(["library-index", "--mode", "full"], unmounted=frozenset({"medias2"}))
+
+    assert result.exit_code == 0, result.output
+    assert _summary(result)["ghost_items_capped"] == ["medias3"]
+    assert _folders(lib) == before
+    assert _summary(result)["gone_folders"] == 0

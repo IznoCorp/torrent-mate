@@ -2098,6 +2098,13 @@
           "none_one": "{{count}} passes the profile, not better than the version in place",
           "none_other": "{{count}} pass the profile, none better than the version in place"
         },
+        "held_copy": {
+          "only_one": "{{count}} matching the profile: it is the version already in place",
+          "only_other": "{{count}} matching the profile: all are the version already in place",
+          "beside": "The version already in place, and beside it: {{cause}}",
+          "besideSeveral_one": "The version already in place, and beside it: {{count}} release set aside",
+          "besideSeveral_other": "The version already in place, and beside it: {{count}} releases set aside, for several reasons"
+        },
         "over_size": {
           "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",
           "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)"
@@ -3276,15 +3283,18 @@
         "shelved"
       ],
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
+      "searchVerdictToday": "Searched, nothing found — next search at {{time}}.",
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
       "awaitedRelease": "Release expected on {{date}} — no automatic search before that date.",
       "awaitedUndated": "Announced, date unknown.",
       "plexChecking": "Shelved in the library — Plex check under way.",
       "searchRefused": "Searched: {{verdict}} — next search on {{day}}.",
+      "searchRefusedToday": "Searched: {{verdict}} — next search at {{time}}.",
       "searchRefusedDue": "Searched: {{verdict}} — next search at the next pass.",
       "searchRefusedBare": "Searched: {{verdict}}.",
       "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
+      "searchFilteredToday": "Searched, releases exist but none passes the profile — next search at {{time}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
       "trackerKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
@@ -3342,6 +3352,7 @@
       "notFreeleech": "not freeleech",
       "notReleased": "not released yet",
       "allFiltered": "off profile",
+      "nothingBetter": "nothing better",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
       "rungsInProgress": {
@@ -3726,6 +3737,7 @@
           "files_missing": "Indexed files missing from the disks",
           "soft_deleted": "Vanished files removed from the index",
           "ghost_items": "Entries whose folder no longer exists",
+          "gone_folders": "Folders of deleted media, taken out of the index",
           "ghost_items_capped": "Disks with too many vanished entries, left as they are",
           "ghost_items_failed": "Disks whose entries could not be checked",
           "oshash_collisions": "Renamed files to settle",
@@ -3977,7 +3989,7 @@
           },
           "phantom_paths": {
             "name": "Folders of the index present on the disks",
-            "found": "folders missing from the disks: {{count}}"
+            "found": "folders missing from the disks: {{count}}. A full indexing takes them out of the index; those whose files still count there, after several passes without seeing them"
           },
           "nfo_missing": {
             "name": "NFO of the titles",
@@ -4392,7 +4404,9 @@
       },
       "leaving": "Setting “{{title}}” aside: taken, it is in progress.",
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",
-      "resolved": "Identified as “{{choice}}” — the pipeline resumes through to the library.",
+      "leftAlready": "“{{title}}” is already set aside: nothing changed.",
+      "leftNothing": "“{{title}}” is waiting for no answer: nothing changed.",
+      "chosen": "Choice taken: “{{choice}}” will be sent in a few seconds.",
       "closureSeen": "“{{title}}” marked as seen: its card leaves “To handle”.",
       "closureSeenRefused": "“{{title}}” could not be marked as seen: its card stays in “To handle”.",
       "held": "Offline: the action is kept and will go out when the network is back.",

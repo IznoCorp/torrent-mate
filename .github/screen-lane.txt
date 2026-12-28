@@ -34,6 +34,7 @@ webui/design/src/features/trackers/cross-seed-verbs.ts
 webui/design/src/features/trackers/publication-verbs.ts
 webui/design/src/features/trackers/remove-verb.ts
 webui/design/src/harness/publish.ts
+webui/design/src/lib/decision-resolution.ts
 webui/design/src/lib/query-client.ts
 webui/design/src/lib/queue.ts
 webui/design/src/lib/rights.ts

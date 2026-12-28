@@ -54,7 +54,14 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         ),
         "PipelinePaused": ("readPipeline",),
         "PipelineResumed": ("readPipeline",),
-        "PipelineStateChanged": ("readPipeline", "readLocks"),
+        # A pause moves no tunnel, and the cards of those it holds say it.
+        "PipelineStateChanged": (
+            "readPipeline",
+            "readLocks",
+            "readAcquisitionQueue",
+            "readStaging",
+            "readJourney",
+        ),
         "StepStarted": ("readPipeline",),
         "StepCompleted": ("readPipeline",),
         "StepErrored": ("readPipeline", "readErrors"),

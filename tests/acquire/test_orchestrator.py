@@ -1487,14 +1487,14 @@ class TestOriginalTitleRetryQuery:
         """FR query returns junk (identity-filtered), EN query has the film → available."""
         junk = _make_result(title="Avant.DAller.Dormir.Steven.Watson.FR.EPUB-NOTAG", info_hash="junk1234")
         right = _make_result(title=self.RELEASE, info_hash="f3e2e414")
-        registry = self._registry({"Avant daller dormir 2014": [junk], "Before I Go to Sleep 2014": [right]})
+        registry = self._registry({"Avant d aller dormir 2014": [junk], "Before I Go to Sleep 2014": [right]})
         item = WantedItem(
             media_ref=MediaRef(tmdb_id=204922), kind="movie", status="searching", enqueued_at=0, followed_id=34
         )
 
         verdict = self._orchestrator(registry).search(item, QualityProfile())
 
-        assert self._queries(registry) == ["Avant daller dormir 2014", "Before I Go to Sleep 2014"]
+        assert self._queries(registry) == ["Avant d aller dormir 2014", "Before I Go to Sleep 2014"]
         assert verdict.disposition == "available"
         assert verdict.found == 1
 
@@ -1514,7 +1514,7 @@ class TestOriginalTitleRetryQuery:
 
         verdict = self._orchestrator(registry, kind="episode").search(item, QualityProfile())
 
-        assert self._queries(registry) == ["La Défunte S01E03", "Dead to Me S01E03"]
+        assert self._queries(registry) == ["La Defunte S01E03", "Dead to Me S01E03"]
         assert verdict.disposition == "available"
 
     def test_both_queries_empty_keep_first_verdict(self) -> None:
@@ -1527,12 +1527,12 @@ class TestOriginalTitleRetryQuery:
         verdict = self._orchestrator(registry).search(item, QualityProfile())
 
         # The title « Avant d'aller dormir » holds an apostrophe, so the healthy-empty
-        # first attempt triggers the original-title retry AND the spaced-apostrophe retry.
+        # first attempt triggers the original-title retry AND the glued-apostrophe retry.
         assert len(self._queries(registry)) == 3, "the healthy-empty first attempt must trigger both retries"
         assert verdict.disposition == "not_found"
 
     def test_no_original_title_means_single_query(self) -> None:
-        """Without an original title there is no original-title retry — only the spaced-apostrophe one."""
+        """Without an original title there is no original-title retry — only the glued-apostrophe one."""
         registry = self._registry({})
         item = WantedItem(
             media_ref=MediaRef(tmdb_id=204922), kind="movie", status="searching", enqueued_at=0, followed_id=34
@@ -1549,7 +1549,7 @@ class TestOriginalTitleRetryQuery:
 
         orchestrator.search(item, QualityProfile())
 
-        # The title holds an apostrophe: the dropped form, then the spaced one.
+        # The title holds an apostrophe: the spaced form, then the glued one.
         assert len(self._queries(registry)) == 2
 
     def test_degraded_first_attempt_does_not_retry(self) -> None:
@@ -1586,13 +1586,12 @@ class TestOriginalTitleRetryQuery:
         assert len(self._queries(registry)) == 1
 
 
-class TestSpacedApostropheRetryQuery:
-    """An elided title is searched a second time with the apostrophe as a space.
+class TestGluedApostropheRetryQuery:
+    """A title with an apostrophe is searched with a space there, then a second time with nothing there.
 
-    The first query drops the apostrophe (« Au nom dun autre 2026 »): C411 answered
-    it with 1 hit, while « Au nom d un autre 2026 » answered 25 — the ``D.un``
-    releases the wanted row needed (measured 2026-12-16). The extra query is sent
-    only for a title that holds an apostrophe, after the original-title retry.
+    « Au nom d un autre 2026 » finds what every tracker spells ``D.un`` or ``d'un``
+    (measured 2026-12-16 and 2026-12-28); « 80s » is found by the glued form alone. The
+    extra query is sent only for a title that holds an apostrophe, after the original title's.
     """
 
     DUN = "Au.Nom.Dun.Autre.2026.AD.MULTi.VF2.1080p.WEB.EAC3.5.1.x264-MTLQC"
@@ -1631,23 +1630,39 @@ class TestSpacedApostropheRetryQuery:
         )
         return orchestrator, queries
 
-    def test_elided_release_is_found_only_by_the_spaced_query(self) -> None:
-        """The prod row: the dropped form finds nothing takeable, the spaced form finds ``D.un``."""
+    def test_elided_release_is_found_by_the_first_query(self) -> None:
+        """The prod row: the spaced form finds ``D.un`` at once."""
         orchestrator, queries = self._orchestrator(
             {"Au nom d un autre 2026": [_make_result(title=self.D_UN, info_hash="d00d0001")]}
         )
 
         verdict = orchestrator.search(self._item(), QualityProfile())
 
-        assert queries == ["Au nom dun autre 2026", "Au nom d un autre 2026"]
+        assert queries == ["Au nom d un autre 2026"]
         assert verdict.disposition == "available"
         assert verdict.found == 1
 
-    def test_first_query_that_takes_something_sends_no_extra_query(self) -> None:
-        """A takeable first attempt is final: the spaced query is a wasted C411 call."""
+    def test_a_release_spelled_glued_is_found_by_the_second_query(self) -> None:
+        """« Soixante 80's »: C411 looks for « 80 » and « s », and only ``80s`` names the release."""
         orchestrator, queries = self._orchestrator(
             {
-                "Dont Look Up 2026": [
+                "Soixante 80s 2026": [
+                    _make_result(title="Soixante.80s.2026.VFF.1080p.WEB.x265-GRP", info_hash="d00d0004")
+                ]
+            },
+            title="Soixante 80's",
+        )
+
+        verdict = orchestrator.search(self._item(), QualityProfile())
+
+        assert queries == ["Soixante 80 s 2026", "Soixante 80s 2026"]
+        assert verdict.disposition == "available"
+
+    def test_first_query_that_takes_something_sends_no_extra_query(self) -> None:
+        """A takeable first attempt is final: the glued query is a wasted C411 call."""
+        orchestrator, queries = self._orchestrator(
+            {
+                "Don t Look Up 2026": [
                     _make_result(title="Dont.Look.Up.2026.MULTi.1080p.WEB.x265-GRP", info_hash="d00d0002")
                 ]
             },
@@ -1656,28 +1671,28 @@ class TestSpacedApostropheRetryQuery:
 
         verdict = orchestrator.search(self._item(), QualityProfile())
 
-        assert queries == ["Dont Look Up 2026"]
+        assert queries == ["Don t Look Up 2026"]
         assert verdict.disposition == "available"
 
     def test_title_without_apostrophe_sends_no_extra_query(self) -> None:
-        """Without an apostrophe the spaced form would repeat the first query."""
+        """Without an apostrophe the glued form would repeat the first query."""
         orchestrator, queries = self._orchestrator({}, title="Inception")
 
         orchestrator.search(self._item(), QualityProfile())
 
         assert queries == ["Inception 2026"]
 
-    def test_spaced_query_comes_after_the_original_title_retry(self) -> None:
-        """Order: dropped title, original title, then the spaced title (and the spaced original)."""
+    def test_glued_query_comes_after_the_original_title_retry(self) -> None:
+        """Order: spaced title, original title, then the glued title (and the glued original)."""
         orchestrator, queries = self._orchestrator({}, title="Au nom d'un autre", original="Don't Look Up")
 
         verdict = orchestrator.search(self._item(), QualityProfile())
 
         assert queries == [
-            "Au nom dun autre 2026",
-            "Dont Look Up 2026",
             "Au nom d un autre 2026",
             "Don t Look Up 2026",
+            "Au nom dun autre 2026",
+            "Dont Look Up 2026",
         ]
         assert verdict.disposition == "not_found"
 
@@ -1687,7 +1702,7 @@ class TestSpacedApostropheRetryQuery:
 
         junk = _make_result(title="Au.Nom.Dun.Autre.Tome.1.FR.EPUB-NOTAG", info_hash="d00d0003")
         orchestrator, _queries = self._orchestrator(
-            {"Au nom dun autre 2026": [junk]}, title="Au nom d'un autre", original="In the Name of Another"
+            {"Au nom d un autre 2026": [junk]}, title="Au nom d'un autre", original="In the Name of Another"
         )
 
         with caplog.at_level(logging.INFO):
@@ -1698,7 +1713,7 @@ class TestSpacedApostropheRetryQuery:
             for r in caplog.records
             if isinstance(r.msg, dict) and r.msg.get("event") == "acquire.search.retry_original_title"
         ]
-        assert [(e["first_query"], e["first_raw_hits"]) for e in events] == [("Au nom dun autre 2026", 1)]
+        assert [(e["first_query"], e["first_raw_hits"]) for e in events] == [("Au nom d un autre 2026", 1)]
 
 
 # ---------------------------------------------------------------------------

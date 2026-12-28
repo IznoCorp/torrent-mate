@@ -539,6 +539,118 @@ class TestContinue:
         assert "aside" in {rung["state"] for rung in card["ladder"]}
         assert ended_holds(store.tunnels.listed(), test_config.paths.staging_dir).keys() == {media_id}
 
+    def _left(self, client: TestClient, test_config: Config) -> tuple[Path, str]:
+        """A folder no provider knows, left as it is by a person: its card is set aside, its tunnel ended."""
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        store = _services(client).app_store
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, wanted_id=7, staging_path=str(folder)
+        )
+        tunnel.advance(Rung.SCRAPE, 1100)
+        tunnel.block(BlockReason.IDENTITY_PENDING, {"trigger": "ambiguous"}, 1200)
+        store.tunnels.save(tunnel)
+        DecisionWriter(test_config.app_db_path).upsert(
+            staging_path=folder,
+            media_kind="movie",
+            extracted_title="Dune",
+            extracted_year=2021,
+            trigger="ambiguous",
+            candidates_json="[]",
+            run_uid=None,
+        )
+        assert client.post(f"/staging/media/{media_id}/continue", json={"outcome": "left"}).status_code == 200
+        return folder, media_id
+
+    @pytest.mark.parametrize("act", ["continue", "requeue"])
+    def test_a_folder_left_as_it_is_is_taken_up_again(
+        self, v1_client: Callable[..., TestClient], test_config: Config, act: str
+    ) -> None:
+        """Its card promises it: the same tunnel is asked on from its scrape, its decision waiting again.
+
+        It answered 409 ``staging.not_in_tunnel`` and ``journey.ended`` (the replay of 2026-12-28): only the
+        deletion worked.
+        """
+        rights = _CONTROL | {Right.ACQUISITION_PILOT_ANY}
+        client = v1_client(rights=rights)
+        _, media_id = self._left(client, test_config)
+
+        address = (
+            f"/staging/media/{media_id}/continue" if act == "continue" else "/acquisition/journeys/tunnel-1/requeue"
+        )
+        response = client.post(address)
+
+        assert response.status_code == (200 if act == "continue" else 202), response.json()
+        store = _services(client).app_store
+        tunnel = store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None
+        assert (tunnel.state, tunnel.wanted_id) == (TunnelState.QUEUED, 7)
+        assert [request.tunnel_job for request in store.runs.queued()] == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
+        assert [one["mediaId"] for one in client.get("/decisions/").json()["pending"]] == [media_id]
+
+    def test_every_journey_of_a_folder_left_as_it_is_goes_on(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Two journeys share the folder: « Continuer » sends both on, none is left ended nor waiting."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = self._left(client, test_config)
+        store = _services(client).app_store
+        beside = Tunnel(id=TunnelId("tunnel-2"), created_at=1001, updated_at=1001, staging_path=str(folder))
+        beside.advance(Rung.SCRAPE, 1100)
+        beside.block(BlockReason.IDENTITY_PENDING, {"trigger": "ambiguous"}, 1200)
+        beside.done(1300)
+        store.tunnels.save(beside)
+
+        assert client.post(f"/staging/media/{media_id}/continue").status_code == 200
+
+        assert {tunnel.id: tunnel.state for tunnel in store.tunnels.listed()} == dict.fromkeys(
+            ("tunnel-1", "tunnel-2"), TunnelState.QUEUED
+        )
+        assert len(store.runs.queued()) == 2
+
+    def test_a_folder_left_as_it_is_is_associated_by_hand(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """The decision left, which the interface finds by the folder's ``mediaId``, takes the identity found."""
+        client = v1_client(rights=_CONTROL)
+        _, media_id = self._left(client, test_config)
+
+        [left] = client.get("/decisions/").json()["settled"]
+        assert (left["state"], left["mediaId"]) == ("dismissed", media_id)
+        response = client.post(
+            f"/decisions/{left['id']}/resolve",
+            json={"provider": "tmdb", "providerId": 438631, "via": "search_override"},
+        )
+
+        assert response.status_code == 200, response.json()
+        store = _services(client).app_store
+        assert [request.tunnel_job for request in store.runs.queued()] == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
+        [settled] = client.get("/decisions/").json()["settled"]
+        assert (settled["state"], settled["choice"]["id"]) == ("resolved", 438631)
+
+    def test_leaving_twice_leaves_it_so(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
+        """« Laisser tel quel » on a folder already left changes nothing, and says so."""
+        client = v1_client(rights=_CONTROL)
+        _, media_id = self._left(client, test_config)
+
+        response = client.post(f"/staging/media/{media_id}/continue", json={"outcome": "left"})
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.set_aside
+
+    def test_a_folder_left_then_gone_is_not_taken_up(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Its folder removed by hand, the journey has ended: 409 ``journey.ended``, nothing asked."""
+        client = v1_client(rights=_CONTROL | {Right.ACQUISITION_PILOT_ANY})
+        folder, _ = self._left(client, test_config)
+        shutil.rmtree(folder)
+
+        response = client.post("/acquisition/journeys/tunnel-1/requeue")
+
+        assert _problem(response) == (409, "journey.ended")
+        assert client.get("/decisions/").json()["pending"] == []
+
     def test_continue_of_a_folder_no_tunnel_carries_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:
