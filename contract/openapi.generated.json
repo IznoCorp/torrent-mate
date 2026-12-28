@@ -7527,7 +7527,7 @@
       },
       "PlexMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.",
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    no_section: ``True`` beside it when no section of Plex covers that folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.",
         "properties": {
           "found": {
             "default": true,
@@ -7554,6 +7554,11 @@
               }
             ],
             "title": "Ids"
+          },
+          "noSection": {
+            "default": false,
+            "title": "Nosection",
+            "type": "boolean"
           },
           "recognised": {
             "default": true,
@@ -10129,7 +10134,7 @@
       },
       "ResolveAsk": {
         "additionalProperties": false,
-        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.\n    via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,\n        ``pick`` (the default) for one the decision offered (row 141).",
+        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.\n    via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,\n        ``pick`` (the default) for one the decision offered (row 141).\n    title: The chosen medium's title, as it was shown: kept, never matched on.",
         "properties": {
           "provider": {
             "title": "Provider",
@@ -10138,6 +10143,17 @@
           "providerId": {
             "title": "Providerid",
             "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "via": {
             "default": "pick",

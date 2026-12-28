@@ -450,14 +450,15 @@ def _start_rung(tunnel: Tunnel, action: TunnelAction) -> Rung:
         action: What its request asks.
 
     Returns:
-        The scrape for a rescrape of a tunnel past it, its medium not filed; else the rung it was left
+        The scrape for a rescrape of a tunnel past it or standing on it done (paused before the next
+        rung), its medium not filed; else the rung it was left
         on — or the next one when it left that rung done before it stopped — or the first rung for a
         tunnel on none.
     """
     if tunnel.rung is None:
         return _LADDER[0]
     at = _LADDER.index(tunnel.rung)
-    if action is TunnelAction.RESCRAPE and not tunnel.filed and at > _LADDER.index(Rung.SCRAPE):
+    if action is TunnelAction.RESCRAPE and not tunnel.filed and at >= _LADDER.index(Rung.SCRAPE):
         return Rung.SCRAPE
     last = tunnel.rungs[-1] if tunnel.rungs else None
     left_done = last is not None and last.rung is tunnel.rung and last.state is RungState.DONE

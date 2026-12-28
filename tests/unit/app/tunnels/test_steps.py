@@ -561,6 +561,23 @@ class TestAResume:
 
         assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS[_ENGINE_RUNGS.index(Rung.SCRAPE) :]
 
+    def test_a_rescrape_of_a_tunnel_paused_on_its_finished_scrape_scrapes_again(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Paused between its scrape and the next rung, then corrected: the scrape runs again, never skipped.
+
+        The correction was accepted and the run went on at the clean with the identity corrected
+        (replay of 2026-12-28, D1).
+        """
+        tunnel = _queued(store)
+        tunnel.advance(Rung.SCRAPE, 1100)
+        tunnel.pass_rung(1150)
+        store.tunnels.save(tunnel)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir), action=TunnelAction.RESCRAPE)
+
+        assert kernels.calls[0][0] is Rung.SCRAPE
+
     def test_a_rescrape_queued_behind_a_run_that_blocked_still_rescrapes(
         self, store: AppStore, kernels: _Kernels, data_dir: Path
     ) -> None:

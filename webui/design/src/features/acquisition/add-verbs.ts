@@ -14,7 +14,7 @@ import { baseTitle } from "../../lib/titles";
 import { followVerbs } from "./follow-verbs";
 import { identifying, isAsking, markAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
-import { carriedMedium, resolveMedium, sayResolved } from "./resolution-verbs";
+import { carriedMedium, resolveSubject, sayResolved } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
 import { resultAt } from "./result-at";
 import type { SearchResult } from "./types";
@@ -54,7 +54,7 @@ function identify(result: SearchResult): void {
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
   // THE IDENTITY RIDES WITH THE TITLE: a title applies nothing, the decision's resolve applies the ids.
   const identity = identityOf(result);
-  const answered = queueActions?.resolve(target, title, resolveMedium(), ...(identity ? [identity] : []));
+  const answered = queueActions?.resolve(target, title, resolveSubject(), ...(identity ? [identity] : []));
   redraw();
   // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put
   // the folder back, and a folder no decision waited on was only continued — its own sentence says so.
@@ -77,7 +77,7 @@ function identityOf(result: SearchResult): Identity | undefined {
   const order = result.kind === "movie" ? ["tmdb"] : ["tvdb", "tmdb"];
   for (const provider of order) {
     const providerId = Number(result.ids?.[provider]);
-    if (Number.isInteger(providerId) && providerId > 0) return { provider, providerId, via: "search_override" };
+    if (Number.isInteger(providerId) && providerId > 0) return { provider, providerId, via: "search_override", title: result.title };
   }
   return undefined;
 }

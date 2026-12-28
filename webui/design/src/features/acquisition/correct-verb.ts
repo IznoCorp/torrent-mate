@@ -79,7 +79,10 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
     // THE PENDING DECISION IS IN THE CACHE BEFORE THE SCREEN READS IT, so the
     // screen opens on its candidates rather than on « no medium identified ».
     await client.refetchQueries({ queryKey: ["/api/v1/decisions/"] });
-    screens.resolution(decision.folder);
+    // ON THE FOLDER THE SERVER ANSWERED: a filed medium's decision moved to its library folder, and the one it
+    // was settled on names nothing any more.
+    const { folder } = answered as { folder?: unknown };
+    screens.resolution(typeof folder === "string" ? folder : decision.folder);
   } catch (error) {
     toast?.show({ message: refusalSentence(error) });
   }

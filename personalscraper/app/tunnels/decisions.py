@@ -75,6 +75,9 @@ __all__ = [
 
 log = get_logger("app.tunnels.decisions")
 
+#: The longest title kept with a choice.
+_TITLE_CHARS: Final = 500
+
 #: The engine's route of a match it made alone (``DecisionWriter.record_engine_match``).
 _ENGINE_VIA: Final = "auto_match"
 
@@ -218,7 +221,8 @@ class DecisionRow:
         """The choice it holds, parsed.
 
         Returns:
-            ``{provider, provider_id, via}``; ``None`` when it holds none or an unreadable one.
+            ``{provider, provider_id, via}``, and its ``title`` when kept; ``None`` when it holds none or an
+            unreadable one.
         """
         if not self.resolution_json:
             return None
@@ -475,7 +479,10 @@ def _candidates(row: DecisionRow) -> list[DecisionCandidate]:
 
 
 def _choice(row: DecisionRow, candidates: list[DecisionCandidate]) -> DecisionChoice | None:
-    """The choice a decision holds, named by the candidate it picks.
+    """The choice a decision holds, named by its own title: the candidate it picks, else the title kept with it.
+
+    A medium a search found is no candidate, and the folder's title is the medium it was taken for: one settled
+    before the title was kept is named by its provider and its id.
 
     Args:
         row: The decision.
@@ -495,9 +502,22 @@ def _choice(row: DecisionRow, candidates: list[DecisionCandidate]) -> DecisionCh
         provider=provider,
         provider_id=provider_id,
         via=via if isinstance(via, str) else _ENGINE_VIA if row.settled_by == "engine" else _PICKED,
-        title=picked.title if picked is not None else row.extracted_title,
+        title=picked.title if picked is not None else _kept_title(row) or f"{provider.upper()} {provider_id}",
         poster=picked.poster_url if picked is not None else None,
     )
+
+
+def _kept_title(row: DecisionRow) -> str | None:
+    """The title kept with a decision's choice.
+
+    Args:
+        row: The decision.
+
+    Returns:
+        It; ``None`` when none was kept.
+    """
+    title = (row.resolution or {}).get("title")
+    return title if isinstance(title, str) and title else None
 
 
 def _kind(row: DecisionRow) -> Literal["movie", "show"]:
@@ -611,7 +631,14 @@ class DecisionService:
 
     @requires("resolveDecision")
     def resolve(
-        self, actor: Actor, decision_id: str, provider: str, provider_id: int, *, via: str = "pick"
+        self,
+        actor: Actor,
+        decision_id: str,
+        provider: str,
+        provider_id: int,
+        *,
+        via: str = "pick",
+        title: str | None = None,
     ) -> RunAsked | None:
         """Resolve a pending decision with the operator's choice, then send its folder's tunnel on.
 
@@ -629,6 +656,8 @@ class DecisionService:
             provider: ``tmdb`` or ``tvdb`` (a film is TMDB's).
             provider_id: The provider's id of the chosen medium.
             via: ``pick`` (a candidate offered) or ``search_override`` (found by hand).
+            title: The chosen medium's title, as it was shown: kept with the choice, which it names where no
+                candidate does. The scrape reads the id alone.
 
         Returns:
             The request the tunnel's run answers; ``None`` when the tunnels carrying the folder need no
@@ -662,7 +691,8 @@ class DecisionService:
         ]
         if not carriers and not self._staged(row):
             raise DecisionMediumGone(row.id)
-        if not self._write(lambda writer: writer.resolve(row.id, provider, provider_id, via=via)):
+        named = (title or "").strip()[:_TITLE_CHARS] or None
+        if not self._write(lambda writer: writer.resolve(row.id, provider, provider_id, via=via, title=named)):
             raise DecisionNotPending(row.id)
         log.info("app.tunnels.decisions.resolved", decision_id=row.id, provider=provider, account_id=actor.account_id)
         if carriers:
@@ -1165,7 +1195,11 @@ class DecisionService:
         if isinstance(provider, str) and isinstance(provider_id, int):
             self._write(
                 lambda writer: writer.resolve(
-                    row.id, provider, provider_id, via=via if isinstance(via, str) else "pick"
+                    row.id,
+                    provider,
+                    provider_id,
+                    via=via if isinstance(via, str) else "pick",
+                    title=_kept_title(row),
                 )
             )
         for tunnel_id in withheld:

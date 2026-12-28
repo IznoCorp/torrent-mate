@@ -215,6 +215,16 @@ describe("« Corriger » on an identification the engine made alone", () => {
     expect(held.opened).toEqual([FOLDER]);
   });
 
+  // A FILED MEDIUM'S DECISION MOVES to its library folder: opened on the staging one, the screen said « aucun
+  // média identifié » and no act reached the decision (replay of 2026-12-28, D2).
+  it("opens the operator's own choice on the folder the server answered", async () => {
+    const library = "/disk/shows/Furious (2023)";
+    held.answer = { decisionId: "decision-7", folder: library, candidatesCount: 2 };
+    await correct(settledDecision("operator", null));
+    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
+    expect(held.opened).toEqual([library]);
+  });
+
   // A DECISION'S FOLDER IS A PATH on the real server: « /medias/staging/… » was the name of what waits its turn.
   it("says what waits its turn by its title, never by its path", async () => {
     held.answer = { status: "queued", act: "act-1" };

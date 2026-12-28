@@ -320,6 +320,7 @@ class PlexMatchModel(ContractModel):
         title: Its title; the title held when nothing was found or recognised.
         ids: Its provider identity, ``None`` when the match names no key the providers know.
         found: ``False`` when Plex showed no item for the filed folder; left out otherwise.
+        no_section: ``True`` beside it when no section of Plex covers that folder; left out otherwise.
         title_suspect: ``True`` when Plex holds the identifier held under another title: the match is
             the right one, to confirm, and no correction would change it; left out otherwise.
         recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.
@@ -330,6 +331,7 @@ class PlexMatchModel(ContractModel):
     found: bool = True
     title_suspect: bool = False
     recognised: bool = True
+    no_section: bool = False
 
     @classmethod
     def from_match(cls, match: PlexMatch) -> PlexMatchModel:
@@ -341,6 +343,8 @@ class PlexMatchModel(ContractModel):
         Returns:
             The body.
         """
+        if match.no_section:
+            return cls(title=match.title, ids=None, found=False, no_section=True)
         if not match.found:
             return cls(title=match.title, ids=None, found=False)
         if not match.recognised:

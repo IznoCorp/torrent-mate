@@ -26,7 +26,14 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import RequestState, TunnelAction, TunnelJob
+from personalscraper.app.supervisor.model import (
+    RequestState,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+)
 from personalscraper.app.tunnels.blocks import RungBlocked
 from personalscraper.app.tunnels.decisions import (
     DecisionFolderTaken,
@@ -658,6 +665,33 @@ class TestRead:
         assert by_id[engine].settled_by == "engine"
         assert by_id[engine].choice is not None and by_id[engine].choice.via == "auto_match"
 
+    def test_a_medium_found_by_hand_is_named_by_its_own_title(
+        self, service: DecisionService, db_path: Path, staging: Path
+    ) -> None:
+        """No candidate offered it: « Retenu » named the former title, read from the folder (D4)."""
+        folder = staging / "Inception 2010"
+        folder.mkdir(parents=True)
+        decision_id = _pending(db_path, folder)
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 334, via="search_override", title=" Magnolia ")
+
+        [settled] = service.read(_SYSTEM).settled
+        assert settled.choice is not None and settled.choice.title == "Magnolia"
+
+        # It still names it once reopened (« retenu » among the fresh candidates) and settled by hand before titles.
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["title"] == "Magnolia"
+
+    def test_a_choice_with_no_title_kept_is_named_by_its_id_never_by_the_folder(
+        self, service: DecisionService, db_path: Path, staging: Path
+    ) -> None:
+        """A decision settled before the title was kept: its provider and its id are what is known of it."""
+        decision_id = _pending(db_path, staging / "Inception 2010")
+        DecisionWriter(db_path).resolve(decision_id, "tmdb", 334, via="search_override")
+
+        [settled] = service.read(_SYSTEM).settled
+
+        assert settled.choice is not None and settled.choice.title == "TMDB 334"
+
     def test_a_reopened_decision_marks_its_kept_choice(
         self, service: DecisionService, db_path: Path, staging: Path
     ) -> None:
@@ -1249,6 +1283,53 @@ def test_a_resolve_during_the_running_scrape_asks_a_rescrape(
     assert [(r.state, r.tunnel_job) for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))] == [
         (RequestState.RUNNING, TunnelJob(TunnelAction.START, TunnelId("tunnel-1"))),
         (RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, TunnelId("tunnel-1"))),
+    ]
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_a_resolve_on_a_scrape_already_done_asks_a_rescrape(
+    service: DecisionService, tunnels: TunnelService, store: AppStore, db_path: Path, staging: Path, running: bool
+) -> None:
+    """Paused just past its scrape: a resume would climb on with the identity corrected (replay of 2026-12-28, D1)."""
+    folder = staging / "001-MOVIES" / "Inception 2010"
+    decision_id = _pending(db_path, folder)
+    tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, staging_path=str(folder))
+    tunnels.start(_SYSTEM, tunnel)
+    stored = _tunnel(store, "tunnel-1")
+    stored.advance(Rung.SCRAPE, 1100)
+    stored.pass_rung(1150)
+    if not running:
+        stored.state = TunnelState.QUEUED
+    store.tunnels.save(stored)
+
+    service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+    assert _requests(store, "tunnel-1") == [TunnelJob(TunnelAction.RESCRAPE, TunnelId("tunnel-1"))]
+
+
+def test_a_resolve_during_a_running_rescrape_asks_another(
+    service: DecisionService, store: AppStore, db_path: Path, staging: Path
+) -> None:
+    """The rescrape running read its identity before the resolve: joined to it, the choice would be lost."""
+    folder = staging / "001-MOVIES" / "Inception 2010"
+    decision_id = _pending(db_path, folder)
+    _past_scrape(store, folder, running=True)
+    rescrape = RunRequest.ask(
+        RunKind.TUNNEL,
+        RunTrigger.WEB,
+        TunnelJob(TunnelAction.RESCRAPE, TunnelId("tunnel-1")),
+        _SYSTEM.account_id,
+        1000.0,
+    )
+    rescrape.admit(4242, 1050.0)
+    store.runs.insert(rescrape)
+
+    answer = service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+    assert answer is not None and not answer.joined
+    assert [(r.state, r.tunnel_job.action) for r in store.runs.open_for_tunnel(TunnelId("tunnel-1"))] == [
+        (RequestState.RUNNING, TunnelAction.RESCRAPE),
+        (RequestState.QUEUED, TunnelAction.RESCRAPE),
     ]
 
 

@@ -101,6 +101,12 @@ function followAct(title: string, ids: Record<string, unknown> | null | undefine
 export function primaryAction(facts: FollowFacts, rights?: Rights): Action | null {
   const { follow } = facts;
   // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
+  // NO SECTION OF PLEX COVERS IT: there is no item to correct, the check is run again.
+  if (facts.plexNoSection && idOffered(facts.journeyId))
+    return {
+      text: say("plexRecheck"), icone: icons.refresh, ton: "primary",
+      target: { "journey-requeue": follow.title, ...onJourney(facts) },
+    };
   if (facts.plexNotFound && idOffered(facts.journeyId))
     return {
       text: say("plexCorrect"), icone: icons.search, ton: "primary",
@@ -150,7 +156,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   if (facts.toResolve && !facts.toProfile)
     return {
       text: say("resolve"), icone: icons.play, ton: "primary",
-      target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium) },
+      target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium), [JOURNEY_ID]: carriedId(facts.resolveJourney) },
     };
   if (facts.toTake && idOffered(facts.followKey) && idOffered(facts.takeAcquisitionId))
     return {
@@ -249,7 +255,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // NOT TWICE: an incomplete series nobody follows already leads with it.
     facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer) : null,
     // The second answer « À traiter » offers at the card's foot.
-    facts.plexNotFound && idOffered(facts.journeyId)
+    facts.plexNoSection ? null : facts.plexNotFound && idOffered(facts.journeyId)
       ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
       // NOT OVER THE RIGHT IDENTIFIER UNDER ANOTHER TITLE: there a correction changes nothing.
       : facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)

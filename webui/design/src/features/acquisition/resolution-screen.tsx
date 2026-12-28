@@ -44,12 +44,12 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDecisions } from "./decision-queries";
-import { leftDecisionOf, openedMedium, pendingDecisionOf } from "./pending-decision";
+import { leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
 import { PlexNotFoundBlock } from "./plex-not-found-block";
-import { plexFoundNothing, plexUnrecognised } from "./card-markup";
+import { plexFoundNothing, plexNoSection, plexUnrecognised } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
@@ -99,16 +99,17 @@ export function ResolutionScreen() {
   // possible lie on the one screen whose job is to name what is on disk. The
   // decision is joined to the folder's card by the staged medium they share:
   // the server keys it by the folder's staging path, which is not the card's title.
-  const medium = openedMedium(folder, carried, [
+  const cards = [
     ...(staging?.stuck ?? []),
     ...(staging?.moving ?? []),
     ...(staging?.settled ?? []),
     ...(queue?.arrivals ?? []),
     ...(queue?.blocked ?? []),
     ...(queue?.inFlight ?? []),
-  ]);
+  ];
+  const medium = openedMedium(folder, carried, cards);
   // ONE LEFT AS IT IS OFFERS ITS CANDIDATES AGAIN: a choice among them takes the folder up from where it was left.
-  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium) ??
+  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium, openedJourney(folder, medium, cards)) ??
     leftDecisionOf(decisions?.settled ?? [], medium);
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
@@ -162,7 +163,8 @@ export function ResolutionScreen() {
             {decision
               ? reasonDetail(decision.reason)
               : nothingFound
-              ? t(plexUnrecognised(held) ? "screens.resolution.plexUnrecognised" : "screens.resolution.plexNotFound")
+              ? t(plexUnrecognised(held) ? "screens.resolution.plexUnrecognised"
+                : plexNoSection(held) ? "screens.resolution.plexNoSection" : "screens.resolution.plexNotFound")
               : held
               ? t("screens.resolution.plexHeld", { title: held.title })
               : settledHere

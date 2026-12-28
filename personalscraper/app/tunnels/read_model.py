@@ -580,6 +580,7 @@ class PlexMatch:
             match is the right one, there is nothing a correction would change, only to confirm.
         recognised: ``False`` when Plex lists the item and matched it to nothing: there is nothing to confirm,
             only the held medium to match it to.
+        no_section: ``True`` beside ``found`` ``False`` when no section of Plex covers the filed folder.
     """
 
     title: str
@@ -587,6 +588,7 @@ class PlexMatch:
     found: bool = True
     title_suspect: bool = False
     recognised: bool = True
+    no_section: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -764,6 +766,7 @@ _HELD_TITLE: Final = "held_title"
 _CAUSE: Final = "cause"
 _CAUSE_NOT_FOUND: Final = "not_found"
 _CAUSE_UNRECOGNISED: Final = "unrecognised"
+_CAUSE_NO_SECTION: Final = "no_section"
 #: The cause of a ``plex_match`` block whose item holds the right identifier under another title (``plex.py``).
 _CAUSE_TITLE_SUSPECT: Final = "title_suspect"
 
@@ -2329,11 +2332,13 @@ class CardReads:
                 return None
             details = pending.details
         cause = details.get(_CAUSE)
-        if cause in (_CAUSE_NOT_FOUND, _CAUSE_UNRECOGNISED):
+        if cause in (_CAUSE_NOT_FOUND, _CAUSE_NO_SECTION, _CAUSE_UNRECOGNISED):
             held = details.get(_HELD_TITLE)
             if not isinstance(held, str):
                 return None
-            return PlexMatch(held, found=False) if cause == _CAUSE_NOT_FOUND else PlexMatch(held, recognised=False)
+            if cause == _CAUSE_UNRECOGNISED:
+                return PlexMatch(held, recognised=False)
+            return PlexMatch(held, found=False, no_section=cause == _CAUSE_NO_SECTION)
         title = details.get(_MATCH_TITLE)
         if not isinstance(title, str):
             return None

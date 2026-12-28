@@ -17,6 +17,7 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - Plex does not know the folder yet: the tunnel waits on the rung
   (:class:`~personalscraper.app.tunnels.steps.RungWaiting`), asked again by the lift watch, for
   :data:`PLEX_WAIT_S` from its entry; then ``plex_match``;
+- no section of Plex covers the folder: ``plex_match`` at once, ``no_section`` — no scan will ever show it;
 - Plex does not answer: ``plex_unreachable``, which lifts on its own;
 - the filed folder is gone (the medium was deleted from the library before the check): the tunnel
   closes ``files_absent`` — nothing is left to verify, and a refusal there would leave a card asking
@@ -65,6 +66,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CAUSE_NOT_FOUND",
+    "CAUSE_NO_SECTION",
     "CAUSE_UNRECOGNISED",
     "DETAIL_CAUSE",
     "DETAIL_HELD_KEY",
@@ -92,6 +94,9 @@ DETAIL_CAUSE: Final = "cause"
 
 #: The cause of a folder Plex still shows no item for after the wait: nothing was matched.
 CAUSE_NOT_FOUND: Final = "not_found"
+
+#: The cause of a folder no section of Plex covers: no scan will ever show it.
+CAUSE_NO_SECTION: Final = "no_section"
 
 #: The cause of an item Plex lists and matched to nothing: what it displays is the file's own name.
 CAUSE_UNRECOGNISED: Final = "unrecognised"
@@ -327,14 +332,32 @@ class PlexMatchRung:
             log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
             return
         if finding.state == STATE_NOT_FOUND:
-            if within:
-                raise RungWaiting("Plex has not scanned the filed folder yet")
-            cause = CAUSE_NOT_FOUND
+            cause = self._absent(folder, within=within)
         else:
             cause = _disagreement(finding)
             if within and (not _provider_guids(finding) or tunnel.lifted_match is not None):
                 raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
         raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
+
+    def _absent(self, folder: Path, *, within: bool) -> str:
+        """Say why Plex, which answered, shows no item for a filed folder.
+
+        Args:
+            folder: The filed folder.
+            within: Whether the rung still waits for Plex's scan.
+
+        Returns:
+            ``no_section`` when no section covers it, which no wait changes; else ``not_found``, past the bound.
+
+        Raises:
+            RungWaiting: A section covers it, not scanned yet, within the bound.
+        """
+        if self._client.section_for(folder) is None:
+            log.warning("tunnel.plex_no_section", path=str(folder))
+            return CAUSE_NO_SECTION
+        if within:
+            raise RungWaiting("Plex has not scanned the filed folder yet")
+        return CAUSE_NOT_FOUND
 
 
 def _disagreement(finding: PlexGuardFinding) -> str:

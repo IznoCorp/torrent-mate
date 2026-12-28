@@ -325,6 +325,7 @@ class DecisionWriter:
         provider: str,
         provider_id: int,
         via: str = "pick",
+        title: str | None = None,
     ) -> bool:
         """Mark a *pending* decision as resolved with the chosen provider identity.
 
@@ -341,6 +342,7 @@ class DecisionWriter:
             provider_id: Numeric identifier assigned by the provider.
             via: Resolution method (``'pick'`` for a candidate selection,
                 ``'search_override'`` for a manual search override).
+            title: The chosen medium's title, kept with the choice when known.
 
         Returns:
             ``True`` when exactly one pending row was updated; ``False`` when the
@@ -352,7 +354,8 @@ class DecisionWriter:
                 resolve that never wrote must not report success.
         """
         now = time.time()
-        resolution = json.dumps({"provider": provider, "provider_id": provider_id, "via": via})
+        choice: dict[str, object] = {"provider": provider, "provider_id": provider_id, "via": via}
+        resolution = json.dumps(choice if title is None else choice | {"title": title})
         conn: sqlite3.Connection | None = None
         try:
             conn = connect_for_write(self._db_path)

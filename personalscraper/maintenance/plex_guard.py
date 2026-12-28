@@ -52,11 +52,12 @@ from personalscraper.logger import get_logger
 
 log = get_logger("maintenance.plex_guard")
 
-#: Canonical provider per media family, by indexer ``kind``. Movies are
+#: Canonical provider per media family, by indexer ``kind``, then the one that
+#: names a medium the first does not know (a show known by TMDB only). Movies are
 #: identified by TMDB, shows by TVDB — the same authority the scraper's
 #: provider resolution settles on. The provider name feeds the
 #: ``{provider}-{id}`` match hint.
-_PROVIDER_BY_KIND: dict[str, str] = {"movie": "tmdb", "show": "tvdb"}
+_PROVIDERS_BY_KIND: dict[str, tuple[str, str]] = {"movie": ("tmdb", "tvdb"), "show": ("tvdb", "tmdb")}
 
 #: Placeholder series ids the indexer refuses to treat as identity — the same
 #: values as ``item_repo._PLACEHOLDER_PROVIDER_IDS``, applied the same way
@@ -396,10 +397,11 @@ def _collect_targets(connection: sqlite3.Connection | None, item_ids: list[int] 
 def _canonical_ids(target: _Target) -> tuple[str, str] | None:
     """Extract the item's canonical (provider, id) pair.
 
-    The provider is fixed by media family (:data:`_PROVIDER_BY_KIND`); the id
-    is the series-level id of that family in ``external_ids_json``. A missing,
-    placeholder or non-string id means « no identity » — the guard must not
-    invent a hint out of it, so it returns ``None`` and the item is skipped.
+    The provider is the media family's, else the other one when it alone names
+    the medium (:data:`_PROVIDERS_BY_KIND`); the id is that provider's
+    series-level id in ``external_ids_json``. A missing, placeholder or
+    non-string id means « no identity » — the guard must not invent a hint out
+    of it, so with neither it returns ``None`` and the item is skipped.
 
     Args:
         target: The indexer item to read.
@@ -407,8 +409,8 @@ def _canonical_ids(target: _Target) -> tuple[str, str] | None:
     Returns:
         ``(provider, id)``, or ``None`` when the item carries no usable id.
     """
-    provider = _PROVIDER_BY_KIND.get(target.kind)
-    if provider is None:
+    providers = _PROVIDERS_BY_KIND.get(target.kind)
+    if providers is None:
         # Not a movie or a show — the guard's scope is the two matchable
         # families; anything else is deliberately not checked.
         return None
@@ -422,10 +424,11 @@ def _canonical_ids(target: _Target) -> tuple[str, str] | None:
             error=type(exc).__name__,
         )
         return None
-    raw_id = getattr(ids, provider).series_id
-    if not isinstance(raw_id, str) or raw_id.strip().lower() in _PLACEHOLDER_IDS:
-        return None
-    return provider, raw_id.strip()
+    for provider in providers:
+        raw_id = getattr(ids, provider).series_id
+        if isinstance(raw_id, str) and raw_id.strip().lower() not in _PLACEHOLDER_IDS:
+            return provider, raw_id.strip()
+    return None
 
 
 def _plex_item_for(

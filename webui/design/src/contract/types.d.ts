@@ -3785,6 +3785,8 @@ export interface components {
             titleSuspect?: boolean;
             /** @description false when Plex LISTS the item and matched it to nothing (its only id is its own `local://` one): `title` is the title HELD, there is nothing to confirm, and a correction matches the item to it. Absent otherwise */
             recognised?: boolean;
+            /** @description true beside `found` false when NO SECTION OF PLEX covers the filed folder: no scan will ever show it, and a correction has nothing to match. The way on is a section over that folder, then the check run again. Absent otherwise */
+            noSection?: boolean;
             ids?: components["schemas"]["ProviderIds"] | null;
         };
         /** @description a seeding obligation a grab owes the tracker it came from — the backend's `ObligationItem`, field for field; its three terminal instants are the MARKS a torrent's own row carries, never a second list */
@@ -8125,6 +8127,8 @@ export interface operations {
                     provider: string;
                     providerId: number;
                     via?: components["schemas"]["DecisionRoute"];
+                    /** @description the title of the medium chosen, as the search or the candidate showed it: what the settled decision names it by (`choice.title`) where it offered no candidate of that id. It is kept, never matched on */
+                    title?: string | null;
                 };
             };
         };

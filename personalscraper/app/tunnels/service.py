@@ -83,6 +83,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.plex import (
+    CAUSE_NO_SECTION,
     CAUSE_NOT_FOUND,
     CAUSE_UNRECOGNISED,
     DETAIL_CAUSE,
@@ -735,13 +736,13 @@ class TunnelService:
         """Send on a tunnel whose medium's decision was just resolved: the resolve's resume (DESIGN § 2.10).
 
         Blocked on its scrape (``identity_pending``, a step error), its block is lifted and its run
-        asked from the scrape, which reads the identity resolved; past its scrape, its medium still
-        staged, a rescrape is asked (a corrected identity scraped again); running its scrape, which read
-        the decision before the resolve, a rescrape is asked too (it never joins the running request);
-        queued, or running before its scrape, the ask joins its request. A tunnel blocked before its
-        scrape keeps its own block (its scrape will read the resolve when it comes), and one that ended,
-        or past its scrape with its medium filed (a filed medium is corrected by a tunnel of its own,
-        O-11 A), is not moved.
+        asked from the scrape, which reads the identity resolved; past its scrape (or paused on it done,
+        before the next rung), its medium still staged, a rescrape is asked (a corrected identity scraped
+        again); running its scrape, which read the decision before the resolve, a rescrape is asked too.
+        Neither rescrape joins a running request. Queued, or running before its scrape, the ask joins its
+        request. A tunnel blocked before its scrape keeps its own block (its scrape will read the resolve
+        when it comes), and one that ended, or past its scrape with its medium filed (a filed medium is
+        corrected by a tunnel of its own, O-11 A), is not moved.
 
         Args:
             actor: Who resolved.
@@ -768,10 +769,12 @@ class TunnelService:
                 tunnel.resume(int(self._clock()))
                 self._store.tunnels.save(tunnel)
             # A scrape running now read the decision before the resolve: a resume would join its request
-            # and be lost, so a rescrape is asked, which a running request never absorbs.
-            scraping = tunnel.state is TunnelState.RUNNING and at == _SCRAPE_AT and not tunnel.filed
-            action = TunnelAction.RESCRAPE if past or scraping else TunnelAction.RESUME
-            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB)
+            # and be lost, so a rescrape is asked, which a running request never absorbs. So is it for a
+            # tunnel paused on its scrape done: a resume would climb on with the identity corrected.
+            scraping = tunnel.state is TunnelState.RUNNING and at == _SCRAPE_AT
+            again = not tunnel.filed and (scraping or _past_scrape(tunnel))
+            action = TunnelAction.RESCRAPE if again else TunnelAction.RESUME
+            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB, behind_running=again)
         if lifted is not None:
             self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
@@ -1129,7 +1132,7 @@ class TunnelService:
         now = int(self._clock())
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
-            if tunnel.block_details.get(DETAIL_CAUSE) in (CAUSE_NOT_FOUND, CAUSE_UNRECOGNISED):
+            if tunnel.block_details.get(DETAIL_CAUSE) in (CAUSE_NOT_FOUND, CAUSE_NO_SECTION, CAUSE_UNRECOGNISED):
                 raise NothingToConfirm(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
             tunnel.resume(now)
             tunnel.advance(Rung.PLEX, now)
@@ -1264,7 +1267,15 @@ class TunnelService:
             self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
 
-    def _ask(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
+    def _ask(
+        self,
+        actor: Actor,
+        tunnel_id: TunnelId,
+        action: TunnelAction,
+        trigger: RunTrigger,
+        *,
+        behind_running: bool = False,
+    ) -> RunAsked:
         """Queue the tunnel's request, or answer with the one of that tunnel queued or running.
 
         A rescrape joins only a rescrape: over a start or a resume still queued it takes that
@@ -1276,13 +1287,22 @@ class TunnelService:
             tunnel_id: The tunnel.
             action: What the request asks.
             trigger: What the ask comes from.
+            behind_running: Never join a running request, not even the same ask: what it runs was read
+                before this ask (an identity resolved since).
 
         Returns:
             The answer.
         """
         asked = RunRequest.ask(RunKind.TUNNEL, trigger, TunnelJob(action, tunnel_id), actor.account_id, self._clock())
         opened = self._store.runs.open_for_tunnel(tunnel_id)
-        joinable = next((request for request in opened if asked.joins(request)), None)
+        joinable = next(
+            (
+                request
+                for request in opened
+                if asked.joins(request) and not (behind_running and request.state is RequestState.RUNNING)
+            ),
+            None,
+        )
         queued = next((request for request in opened if request.state is RequestState.QUEUED), None)
         event = "app.tunnels.asked"
         if joinable is not None:

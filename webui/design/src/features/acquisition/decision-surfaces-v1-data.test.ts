@@ -84,6 +84,8 @@ vi.mock("./decision-queries", () => ({
     ? { data: { pending: held.pending, settled: held.settled }, isError: false }
     : { data: undefined, isError: held.read === "refused", error: null, refetch: () => undefined }),
   pendingMediumOf: () => undefined,
+  filedDecisionOf: () => undefined,
+  filedFolderOf: () => undefined,
 }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }) }));
 

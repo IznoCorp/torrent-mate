@@ -137,7 +137,9 @@ def resolve_decision(
         AppBadRequest: ``request.invalid`` naming ``decisionId``.
     """
     with _named():
-        app_services.tunnels.decisions.resolve(signed_in, decision_id, ask.provider, ask.provider_id, via=ask.via)
+        app_services.tunnels.decisions.resolve(
+            signed_in, decision_id, ask.provider, ask.provider_id, via=ask.via, title=ask.title
+        )
     return DecisionStateModel(state="resolved")
 
 

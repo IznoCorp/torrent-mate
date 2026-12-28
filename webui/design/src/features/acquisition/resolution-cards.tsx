@@ -22,7 +22,7 @@ import { Chip } from "../../ui/chip";
 import { PosterArtwork } from "../../ui/poster";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { candidateCard, pickPlace } from "./variants";
-import { REASON_TONE, decisionState, decisionStateDetail, reasonLabel, viaLabel } from "./decision-vocabulary";
+import { choiceWords, REASON_TONE, decisionState, decisionStateDetail, reasonLabel, viaLabel } from "./decision-vocabulary";
 
 // A RELEASE is not a medium, and its card is deliberately a different object.
 // A release has no media sheet and no panel — it is one candidate among
@@ -197,7 +197,7 @@ export function DecisionCard({ decision }: { decision: SettledDecision }) {
       ? posterArtwork(icons, decision.choice.poster, decision.choice.title, decision.kind)
       : { source: undefined, icon: decision.kind === "movie" ? icons.film : icons.tv, label: "?" };
   const identity = decision.choice
-    ? `${decision.choice.title} · ${decision.choice.provider.toUpperCase()} ${decision.choice.id} · ${viaLabel(decision.choice.via)}`
+    ? `${choiceWords(decision.choice)} · ${viaLabel(decision.choice.via)}`
     : null;
   return (
     <Card data-nonmedia="decision">

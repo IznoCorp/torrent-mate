@@ -83,7 +83,7 @@ export type MediumCard = {
    * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
    * held and searched, Plex showing no item for the folder.
    */
-  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean; recognised?: boolean };
+  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean; recognised?: boolean; noSection?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
@@ -199,14 +199,26 @@ export function plexUnrecognised(match: { recognised?: boolean } | null | undefi
 }
 
 /**
+ * Whether no section of Plex covers the filed folder (contract `PlexMatch.noSection`): no scan will show it, so
+ * « Corriger » has nothing to match; the check runs again once a section covers it.
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @returns True when none does.
+ */
+export function plexNoSection(match: { noSection?: boolean } | null | undefined): boolean {
+  return match?.noSection === true;
+}
+
+/**
  * What a Plex check that waits for its reader says beside its rung.
  *
  * @param match The card's Plex match, if it carries one.
  * @param rung The rung's name.
  * @returns The words.
  */
-export function plexChip(match: { found?: boolean; recognised?: boolean } | null | undefined, rung: string): string {
+export function plexChip(match: { found?: boolean; recognised?: boolean; noSection?: boolean } | null | undefined, rung: string): string {
   return i18next.t(plexUnrecognised(match) ? "surfaces.ladder.unrecognised"
+    : plexNoSection(match) ? "surfaces.ladder.noSection"
     : plexFoundNothing(match) ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung });
 }
 
@@ -629,6 +641,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.plexMatch
       ? escapeMarkup(i18next.t(
         plexUnrecognised(medium.plexMatch) ? "surfaces.card.plexUnrecognised"
+          : plexNoSection(medium.plexMatch) ? "surfaces.card.plexNoSection"
           : plexFoundNothing(medium.plexMatch) ? "surfaces.card.plexNotFound"
           : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))
