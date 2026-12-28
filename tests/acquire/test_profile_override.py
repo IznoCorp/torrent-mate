@@ -251,6 +251,21 @@ class TestANameWithSeveralMarks:
 
         assert _best(profile, subtitled, french)[0] == french.tracker_id
 
+    def test_it_does_too_where_the_configuration_accepts_subtitles(self) -> None:
+        """Not only under one title's exception: the page promises it of every title."""
+        subtitled, french = _named("VOSTFR.2160p.BluRay.x265", 90), _named("MULTi.VFQ.720p.WEB-DL.x264", 1)
+
+        _, ranked = rank_candidates(
+            [subtitled, french],
+            QualityProfile(),
+            None,
+            RANKING,
+            original_language="en",
+            accepted_audio=frozenset({"VF", "VOSTFR"}),
+        )
+
+        assert [one.tracker_id for one, _score in ranked] == [french.tracker_id, subtitled.tracker_id]
+
 
 class TestTheSourcesSpellings:
     """« BluRay » is written several ways, and a BDRip is one: neither is a remux."""

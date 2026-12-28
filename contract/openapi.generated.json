@@ -563,25 +563,12 @@
             ]
           },
           "override": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProfileOverrideModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ProfileOverrideModel"
           },
           "subtitlesAccepted": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtitlesaccepted"
+            "default": false,
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
           }
         },
         "title": "ChosenProfileModel",
