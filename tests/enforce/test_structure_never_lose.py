@@ -71,6 +71,7 @@ def test_an_extra_nfo_that_cannot_be_read_is_kept_and_reported(tmp_path: Path, c
     [
         # A video whose stem merely contains a marker is not artwork, whatever it is named.
         (["Film-thumbs.mkv", "Film-thumb.jpg"], []),
+        (["Film-thumb.mkv", "Film-thumb.jpg"], []),
         # A marker in the middle of the stem is not the marker of the stem.
         (["Film-poster.jpg", "Film-poster-alt.jpg"], []),
     ],
