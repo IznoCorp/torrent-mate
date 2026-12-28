@@ -28,9 +28,9 @@ import { guidance, skeleton, skeletonLine, surfaceError } from "./variants";
  * The placeholders a surface shows while its data is in flight.
  *
  * THE MARKUP IS THE ONE THE ENGINE DREW, kept to the character. `sk` carries the shimmer,
- * `data-skeleton` is what the harness counts, and `tile` against `skcard` is
+ * `data-skeleton` names it, and `tile` against `skcard` is
  * the difference between a gallery cell and a list row. Re-deriving any of that
- * here would move a rectangle the oracle measures, for no reason at all.
+ * here would move a rectangle, for no reason at all.
  */
 export function Skeletons({
   count,
@@ -78,8 +78,8 @@ export function Reading({ count = 1 }: {
  *
  * A PART, NEVER A BLOCK: it stands inside the element that will carry the
  * answer, so the screen's blocks are the same blocks at every instant and a
- * read that lands replaces a line, not a layout. `data-skeleton` is what the
- * harness counts; `aria-hidden` because a placeholder says nothing a reader
+ * read that lands replaces a line, not a layout. `data-skeleton` names
+ * them; `aria-hidden` because a placeholder says nothing a reader
  * should hear.
  */
 export function SkeletonLine({
@@ -120,8 +120,7 @@ type Notice = {
  * different ways: five through the typed variant, and the library through the
  * raw `surferr` class inside a string the engine built. The two render
  * identically — the residue rule and the variant declared the same terms —
- * so unifying them moves nothing, and the oracle is what says so rather than
- * this sentence.
+ * so unifying them moves nothing.
  *
  * `role="alert"` is L03's and it stays: an error nobody is told about is
  * NE-DOIT-PAS-5 with extra steps.

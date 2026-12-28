@@ -18,8 +18,6 @@ export function JournalList({ journal }: { journal: ReturnType<typeof useDeletio
   const footRef = useRef<HTMLDivElement>(null);
   const pages = journal.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.rows);
-  // THE NEWEST PAGE'S TOTAL: the journal grows while it is being read.
-  const total = pages.at(-1)?.total ?? 0;
 
   useEffect(() => rereadIfShifted(journal));
 
@@ -62,9 +60,6 @@ export function JournalList({ journal }: { journal: ReturnType<typeof useDeletio
 
   return (
     <>
-      <div className="note" data-part="note">
-        {t("screens.maintenance.journalNote", { total })}
-      </div>
       <ol className={factList()} data-part="flux">
         <FactRows rows={rows.map(journalRow)} />
       </ol>

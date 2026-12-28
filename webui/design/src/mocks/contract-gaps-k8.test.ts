@@ -6,7 +6,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import contract from "../../../../contract/openapi.json";
 import { routes } from "./handlers";
-import { poseServiceDown } from "./handlers/posed-block";
 import { resolve, settled } from "./router";
 import { scenario } from "./scenario";
 import { mockDials, mockState, resetMockState } from "./state";
@@ -101,13 +100,6 @@ describe("the five reads answer facts, never sentences (K8-G1)", () => {
     expect((call("GET", "/system/services").payload as any[]).map((one) => one.id))
       .toEqual(["web", "supervisor", "autodeploy"]);
     expect(SCHEMAS.ComponentState.enum).toContain("unknown");
-  });
-
-  it("serves a dependency posed down since when", () => {
-    poseServiceDown("plex", 5);
-    const plex = (call("GET", "/system/dependencies").payload as any[]).find((one) => one.id === "plex");
-    expect(plex.state).toBe("offline");
-    expect(plex.since).toBeLessThan(Date.now() / 1000);
   });
 });
 

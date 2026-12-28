@@ -61,8 +61,6 @@ export type NavigationRow = {
   Body: FunctionComponent;
   /** The single root the page emits, where it emits one. */
   root?: string;
-  /** The recorded oracle's anchor for this page's body (`regions.json`). */
-  region?: string;
   /** Its name, in `fr.json` under `navigation.pages`. */
   labelKey: string;
   /** The icon's path data — `app/icons.ts`, one copy, engine included. */
@@ -208,7 +206,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     path: PAGE_PATHS.sys,
     Body: SystemPage,
     root: "body",
-    region: "system/body",
     labelKey: "navigation.pages.sys",
     icon: icons.wrench,
     group: "system",
@@ -224,7 +221,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     path: PAGE_PATHS.maint,
     Body: MaintenancePage,
     root: "body",
-    region: "maintenance/body",
     labelKey: "navigation.pages.maint",
     icon: icons.refresh,
     group: "system",
@@ -237,7 +233,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     path: PAGE_PATHS.cfg,
     Body: SettingsPage,
     root: "body",
-    region: "settings/body",
     labelKey: "navigation.pages.cfg",
     icon: icons.sort,
     group: "configuration",
@@ -252,7 +247,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     path: PAGE_PATHS.accounts,
     Body: AccountsPage,
     root: "body",
-    region: "accounts/body",
     labelKey: "navigation.pages.accounts",
     icon: icons.user,
     group: "configuration",
@@ -268,7 +262,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     path: PAGE_PATHS.profile,
     Body: AccountPage,
     root: "body",
-    region: "account/body",
     labelKey: "navigation.pages.profile",
     icon: icons.user,
     inBar: false,
@@ -280,7 +273,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     path: PAGE_PATHS["no-access"],
     Body: NoAccessPage,
     root: "body",
-    region: "no-access/body",
     labelKey: "navigation.pages.noAccess",
     icon: icons.lock,
     inBar: false,
@@ -292,7 +284,6 @@ export const NAVIGATION: readonly NavigationRow[] = [
     id: "404",
     Body: NotFoundPage,
     root: "body",
-    region: "not-found/body",
     labelKey: "navigation.pages.404",
     icon: icons.wrench,
     inBar: false,

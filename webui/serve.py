@@ -2,12 +2,10 @@
 """Serve the design prototype over HTTP, behind its own login screen.
 
 This server serves the Vite build (`dist/index.html`), rebuilt when its
-inputs are newer. The harness measures the source through its own copy of the
-design root, and R72 is the bridge that keeps the two interchangeable: both
-read from the same inputs, both emit the same bytes.
+inputs are newer.
 
 It serves one document and nothing else. The directory around the prototype
-holds the extraction contract, the harness and its scratch output; none of that
+holds the host's own sources; none of that
 belongs on a public host.
 
 **The credential check runs here, not in the page.** The prototype carries the
@@ -99,7 +97,7 @@ def renamed_env(current: str, former: str) -> str | None:
     return value
 
 
-# The design root is overridable so a harness rule can point the server at a
+# The design root is overridable so a test can point the server at a
 # SCRATCH copy and mutate it freely: no measurement may ever write into the
 # operator's real source.
 DESIGN_ROOT = Path(

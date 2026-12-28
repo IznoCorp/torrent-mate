@@ -55,8 +55,7 @@ const MESSAGE_ENTRY_MS = 200;
 // THE EXIT'S WHOLE LENGTH: `messageHost`'s 200 ms fade, and the visibility step
 // it delays behind the fade. Until both have run the host is still the leaving
 // message, and moving its box then would move a message the reader watches go.
-// After it, the host at rest is back in the bottom box — the box the oracle
-// measures on every state, none of which draws a message. A message changing
+// After it, the host at rest is back in the bottom box. A message changing
 // edge is away for the same length: moving its box before both have run would
 // move a message the reader still sees.
 const MESSAGE_EXIT_MS = 400;

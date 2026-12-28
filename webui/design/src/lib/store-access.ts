@@ -13,8 +13,7 @@ import type { Store, StoreContent, UiState } from "../app/store";
 
 /* THE STORE ITSELF, for code that is not a component — a verb, a host, a
    producer. The boot creates it and hands it here once; an ES export is a live
-   binding, so a caller reads the filled value at call time. The harness
-   publishes the same object as `window.__store`. */
+   binding, so a caller reads the filled value at call time.  */
 export let store: Store;
 
 /**

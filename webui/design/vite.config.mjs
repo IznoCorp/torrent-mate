@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
-import { isLeftOut, keptBlocks, leftOutModules } from "./app-bundle.mjs";
+import { isLeftOut, leftOutModules } from "./app-bundle.mjs";
 import { buildIdentity } from "./build-identity.mjs";
 import { PAGE_PATHS, SCREEN_PATHS, SIGN_IN_PATH } from "./src/lib/addresses.ts";
 import { pushCatalogues, shellBundles, substituteWorker } from "./worker-source.mjs";
@@ -63,10 +63,9 @@ function injectPrototype() {
   };
 }
 
-// The icon and page routes the DESIGN HOST serves and the harness host does
-// not. They are the optional tier of the precache for exactly that reason: the
-// harness serves the built copy alone, and requiring them would mean the worker
-// could never install on the one host every rule measures.
+// The icon and page routes a host adds to the built files. They are the optional tier of
+// the precache for that reason: a host that serves the built copy alone still installs
+// the worker.
 const OPTIONAL_ASSETS = [
   "/manifest.webmanifest",
   "/apple-touch-icon.png",
@@ -132,55 +131,21 @@ function buildWorker() {
   };
 }
 
-// The frame stylesheet's id in the app build: what the app keeps of it, under a
-// name of its own so the module guard below can refuse the file itself.
-const SHELL_ROOT_ID = "\0tm-shell-root.css";
-
-// The harness chrome the document carries between its two markers.
-const HARNESS_MARKUP = /<!-- harness:start -->[\s\S]*?<!-- harness:end -->/g;
-
-function leaveOutTheMaquette() {
+function leaveOutTheMocks() {
   return {
-    name: "leave-out-the-maquette",
+    name: "leave-out-the-mocks",
     enforce: "pre",
-    // THE FRAME STYLESHEET, REPLACED BY WHAT THE APP KEEPS OF IT. `app/shell.tsx`
-    // imports `harness.css` unconditionally, and must: an import behind a
-    // constant would be a lazy chunk and reorder the maquette's cascade. So the
-    // app build answers that one import with the shell's root and the notes'
-    // hidden default (`app-bundle.mjs`, `keptBlocks`) and drops the rest.
-    resolveId(source) {
-      if (source.endsWith("/styles/harness.css")) return SHELL_ROOT_ID;
-      return null;
-    },
-    load(id) {
-      if (id !== SHELL_ROOT_ID) return null;
-      return keptBlocks(readFileSync(resolve(ROOT, "src/styles/harness.css"), "utf8"));
-    },
-    // The frame's way out, cut from the document: exactly one marked region, or
-    // the build stops — a marker lost in an edit would otherwise ship the control.
-    transformIndexHtml: {
-      order: "pre",
-      handler(html) {
-        const regions = html.match(HARNESS_MARKUP) ?? [];
-        if (regions.length !== 1) {
-          throw new Error(`app build: index.html holds ${regions.length} harness regions, expected 1`);
-        }
-        return html.replace(HARNESS_MARKUP, "");
-      },
-    },
-    // NO EFFECT AT EVALUATION, declared for the two left-out directories.
-    // `__MOCKS_BUILT_IN__` false makes the boot's mock and harness branches
-    // dead, but a dead import is dropped only when the module has no side
-    // effect, and these have plenty — a contract walk into a map, seed
-    // spreads, a table built at load: 216 kB of them survived the constant
-    // alone. Their one way in is the dead branch, so nothing of the app loses
-    // an effect it relies on.
+    // NO EFFECT AT EVALUATION, declared for the mock layer. `__MOCKS_BUILT_IN__`
+    // false makes the boot's mock branch dead, but a dead import is dropped only
+    // when the module has no side effect, and these have plenty — a contract walk
+    // into a map, seed spreads, a table built at load. Their one way in is the
+    // dead branch, so nothing of the app loses an effect it relies on.
     transform(code, id) {
       if (!isLeftOut(id)) return null;
       return { code, moduleSideEffects: false };
     },
-    // THE MODULE GUARD, after the fact: the build stops if a module of either
-    // directory, or the frame stylesheet, still renders a byte.
+    // THE MODULE GUARD, after the fact: the build stops if a module of the layer
+    // still renders a byte.
     generateBundle(_options, bundle) {
       for (const chunk of Object.values(bundle)) {
         if (chunk.type !== "chunk") continue;
@@ -227,8 +192,7 @@ export default defineConfig(({ mode }) => ({
     // Q1 = A, Q6 = B). On tm-design the operations v1 serves go to the real
     // server (`mocks/passthrough.ts`), the page opens its event stream
     // (`mocks/stream.ts` stays out of the way) and reads the real clock. Every
-    // other build — the harness's, the unit suite's, continuous integration's —
-    // is false: full mocks, frozen clock, and the passthrough dropped from the
+    // other build — the default one, the unit suite's — is false: full mocks, frozen clock, and the passthrough dropped from the
     // bundle with its document.
     __DESIGN_HOST__: JSON.stringify(mode === "design-host"),
   },
@@ -243,10 +207,8 @@ export default defineConfig(({ mode }) => ({
   },
   // Tailwind FIRST: it must have generated its sheet before the prototype
   // fragment is injected, and the injection deliberately runs `post`.
-  // The app build's subtractions ahead of everything, so Tailwind never sees
-  // the frame stylesheet it replaces.
   plugins: [
-    ...(mode === "app" ? [leaveOutTheMaquette()] : []),
+    ...(mode === "app" ? [leaveOutTheMocks()] : []),
     tailwindcss(),
     injectPrototype(),
     buildWorker(),

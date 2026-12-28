@@ -8,9 +8,6 @@
 // `.ctitle`; and the residue stylesheet selected those names for the cards
 // the engine built as strings, each declaration below being that stylesheet's
 // own, term for term.
-//
-// EVERY BRANCH IS ONE STRING LITERAL: `harness/factories.py` reads a factory's
-// base through its literals, and its branches one per literal.
 import { cva } from "../cva";
 
 /** A card: its poster or its folder beside a column, in one frame. */

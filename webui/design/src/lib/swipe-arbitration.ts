@@ -95,7 +95,7 @@ let openCard: HTMLElement | null = null;
 let openCardOffset = 0;
 let clickAfterDrag: { x: number; y: number } | null = null;
 
-/** The row resting open right now, if any — published for the harness. */
+/** The row resting open right now, if any. */
 export function openRow(): HTMLElement | null {
   return openCard;
 }

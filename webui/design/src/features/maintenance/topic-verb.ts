@@ -40,7 +40,6 @@ function openTopic(rubric: string): void {
   } catch (error) {
     console.error("entering a maintenance rubric: navigation write failed",
                   error);
-    window.__navEchec = true;
   }
 }
 

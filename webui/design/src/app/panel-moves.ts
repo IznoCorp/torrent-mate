@@ -11,20 +11,13 @@
 // a close of the sheet (every landing verb closes it, and so do Retour and the
 // scrim), and a change of page. A deferred open whose number is no longer the
 // last one opens nothing — what the reader asked for is no longer what is shown.
-//
-// A NAMED STATE IS BUILT, NOT WALKED: the harness builds it by closing layers
-// and writing pages around the panels it produces, and none of that is the
-// reader moving. Only a newer ask counts while it runs (`walk.naming`). It is
-// not `walk.driven`, which Retour raises around the page it gives back — and
-// Retour is a move.
 import type { Store } from "./store";
-import { walk } from "./page-switch";
 
 let moves = 0;
 
 /** Counts a move of the interface — a close of the sheet, a change of page. */
 export function interfaceMoved(): void {
-  if (!walk.naming) moves += 1;
+  moves += 1;
 }
 
 /**

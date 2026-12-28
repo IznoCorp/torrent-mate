@@ -144,13 +144,6 @@ FORBIDDEN_UNIT = re.compile(
 )  # and its bare unit utilities
 DYNAMIC_UNIT = re.compile(r"\b100dvh\b")
 
-# `styles/harness.css` is the phone frame the oracle measures INSIDE. It is in
-# the maquette's own build and in no production build, so its `100svh` is the
-# apparatus and not the product — the same exemption the compositor guard makes
-# for the same file, and for the same reason: an instrument may not satisfy, or
-# violate, a property of the thing it measures.
-UNIT_EXEMPT = {"styles/harness.css"}
-
 # The frame declares it once, in `styles/base.css`. The floor is what makes the
 # arm positive rather than merely absent-of-`vh`.
 DVH_FLOOR = 1
@@ -270,7 +263,7 @@ def main() -> int:
         # declaration in another spelling, and `variants.ts` is where this
         # codebase writes them — reading `.css` alone left the whole typed-variant
         # layer outside a guard whose subject is a unit.
-        if path.suffix not in (".css", ".ts", ".tsx") or any(str(path).endswith(name) for name in UNIT_EXEMPT):
+        if path.suffix not in (".css", ".ts", ".tsx"):
             continue
         # Blanked rather than removed, so a reported line number still points
         # at the line the declaration is actually on.

@@ -1,6 +1,6 @@
 // A library whose first read is out, or failed, is never drawn as an empty library (row 651).
 //
-// WHAT MAKES THIS NON-VACUOUS. The list chose its skeleton and its error surface from the harness's
+// WHAT MAKES THIS NON-VACUOUS. The list chose its skeleton and its error surface from the store's
 // phase, which a served build always holds at « ready »: a first read still out, or refused, fell to
 // the empty state under « 0 affichés sur 0 ». The list is rendered with the phase ready, as every served
 // build holds it, over a listing in each of the three states its own query can be in.
@@ -19,9 +19,13 @@ vi.mock("../../lib/store-access", () => ({ useUiState: () => ui, useStoreContent
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({}) }));
 vi.mock("../../lib/mock-sample", () => ({ readsTheMocksSample: () => false }));
 vi.mock("./queries", () => ({
-  registerListingPaging: () => undefined,
   useLibraryCategories: () => ({ data: [] }),
   useLibraryListing: () => listing.current,
+}));
+vi.mock("./listing-reach", () => ({
+  useLibraryIndex: () => ({ index: { by: null, marks: [] }, total: 0, awaited: false }),
+  useReached: () => false,
+  useFarRows: () => ({ rowAt: () => undefined, failed: false, retry: () => undefined }),
 }));
 vi.mock("../../ui/virtual-rows", () => ({ VirtualRows: () => createElement("div", { id: "libitems" }) }));
 

@@ -3,18 +3,15 @@
 
 SPLIT OUT OF `check-no-french.py`, which this arm pushed past the 1 000-line
 block for the second time in two days. The seam is the source being read: a
-class name and a custom-property name are both names in CSS, they share the
-maquette's `$vocabulary` for their frozen exceptions, and neither is found by
+class name and a custom-property name are both names in CSS, and neither is found by
 reading Python or TypeScript.
 
 `check_class_names` stays next door — it also reads Python `class X`
-declarations, so it is not purely a stylesheet arm — and imports the allowlist
-machinery from here.
+declarations, so it is not purely a stylesheet arm.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
@@ -24,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
     walk,
     FROZEN_IDENTIFIERS,
-    REGIONS,
     ROOT,
     examined,
     ask_together,
@@ -40,55 +36,6 @@ from nofrench_lexicon import (
 CSS_SELECTOR = re.compile(  # french-ok: a Latin-1 letter RANGE, not a word
     r"\.(?P<name>-?[A-Za-z_À-ɏ][\wÀ-ɏ-]*)"
 )
-
-
-def css_allowlist() -> dict[str, str]:
-    """Returns the frozen CSS class names, each mapped to its recorded reason.
-
-    Read from `regions.json`'s `$vocabulary` — the maquette's own record — so the
-    reasons have exactly one home. An entry with no reason is itself a
-    violation: a permission nobody justified is indistinguishable from an
-    oversight.
-
-    Raises:
-        ValueError: When the record is missing or an entry carries no reason.
-    """
-    data = json.loads(REGIONS.read_text(encoding="utf-8"))
-
-    def find(node: object) -> dict | None:
-        if isinstance(node, dict):
-            if "$vocabulary" in node:
-                return node["$vocabulary"]
-            for value in node.values():
-                got = find(value)
-                if got is not None:
-                    return got
-        return None
-
-    record = find(data)
-    if not isinstance(record, dict):
-        raise ValueError(f"no $vocabulary record in {relative(REGIONS)}")
-    allowed: dict[str, str] = {}
-    frozen = record.get("frenchTokensFrozen", {})
-    reason = frozen.get("$comment", "").strip()
-    if not reason:
-        raise ValueError("frenchTokensFrozen carries no reason")
-    for token in frozen.get("tokens", []):
-        allowed[token] = reason
-    for token, why in record.get("abbreviationsKept", {}).items():
-        if token.startswith("$"):
-            continue
-        if not str(why).strip():
-            raise ValueError(f"abbreviationsKept[{token!r}] carries no reason")
-        allowed[token] = str(why)
-    return allowed
-
-
-def allowed_class(name: str, allowed: dict[str, str]) -> bool:
-    """Returns True when a class name is covered by a cited exception."""
-    if name in allowed:
-        return True
-    return any(key.endswith("*") and name.startswith(key[:-1]) for key in allowed)
 
 
 def declared_css_classes(source: str) -> dict[str, int]:

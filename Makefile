@@ -1,4 +1,4 @@
-.PHONY: check-contract-types help clean test test-unit test-integration test-cov lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi fixture harness
+.PHONY: check-contract-types help clean test test-unit test-integration test-cov lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi
 
 THRESHOLD := $(shell python3 scripts/get_coverage_threshold.py)
 # Half the processors: the machine also serves production, so a test run
@@ -13,15 +13,13 @@ help:
 	@echo "  make test-integration - Run integration tests only"
 	@echo "  make test-cov        - Run tests with branch coverage at fail_under threshold"
 	@echo "  make lint            - Run ruff check + ruff format --check + mypy"
-	@echo "  make check           - The lot-close gate: lint, guards, frontend (pytest and the maquette rules run in CI)"
-	@echo "  make harness         - Run every maquette rule by hand (CI runs them on a lot PR)"
+	@echo "  make check           - The lot-close gate: lint, guards, frontend (pytest runs in CI)"
 	@echo "  make format          - Format code with ruff"
 	@echo "  make install-dev     - Install package in development mode with dev deps"
 	@echo "  make version         - Show current version"
 	@echo "  make update-ytdlp    - Upgrade yt-dlp + run network integration smoke test"
 	@echo "  make perf-rebaseline - Run slow perf tests and write new baseline.json"
 	@echo "  make openapi         - Export v1's OpenAPI schema"
-	@echo "  make fixture         - Refresh the maquette follow fixture from acquire.db"
 
 clean:
 	@echo "Cleaning build artifacts..."
@@ -98,11 +96,6 @@ perf-rebaseline:
 	PERF_REBASELINE=1 python -m pytest -m slow tests/e2e/perf/test_indexer_perf.py -v
 	@echo "baseline.json updated with fresh measurements."
 
-fixture:
-	@echo "Refreshing the maquette fixture from acquire.db..."
-	python3 scripts/refresh-maquette-fixture.py --apply
-	@echo "Then: webui/harness/run.sh (the script rebuilds and re-copies itself)"
-
 openapi:
 	@echo "Exporting OpenAPI schema..."
 	uv run --locked --extra dev python scripts/export-openapi.py
@@ -126,7 +119,3 @@ check-maquette:
 	cd webui/design && npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
 	@echo "Running the maquette's tests..."
 	cd webui/design && npm test
-
-harness:
-	@echo "Running every maquette rule (CI runs it on a lot's pull request)..."
-	webui/harness/run.sh

@@ -45,7 +45,7 @@ Rules that make the separation real:
   (its category, download root and instance tags); production's carries a `production_scope` that excludes the sandboxes'
   categories. v1's processes refuse to start in prod on a client without it. See `config.example/torrent.json5`.
 - **Never start a server by hand on a port that is another process's.** 8710 and 8711 are the proxy's targets for prod and
-  the preprod; the development host and the harness have their own ports (`webui/README.md`).
+  the preprod; the development host has its own (`webui/README.md`).
 
 ## The processes
 
@@ -172,7 +172,7 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
    `uv.lock` matches `pyproject.toml` (checked before anything is wiped). Prod also requires its configuration directory.
    Any failure prints `DEPLOYMENT REFUSED: <why>` and nothing is touched.
 2. **Build** (`scripts/build-app.sh <venv> <stamp>`). The application is built (`npm ci`, `npm run build:app`, a bundle
-   check; no mocks, no harness), the backend is installed from the lock (`uv sync --locked`, exactly `uv.lock`), and the
+   check; no mocks), the backend is installed from the lock (`uv sync --locked`, exactly `uv.lock`), and the
    build is published whole into `personalscraper/build_stamp/interface`, then stamped: `personalscraper/build_stamp/BUILD_COMMIT`
    holds the commit (the preprod's stamp reads `<branch> @ <commit>`). The folder is untracked.
 3. **Restart the web** at once (`pm2 startOrRestart ... --only <web app> --update-env`): it reads the published files at every

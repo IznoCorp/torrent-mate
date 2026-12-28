@@ -44,24 +44,18 @@ import {
   backoffFor,
   isLost,
   openingDeadline,
-  readLimits,
-  setLimits,
   silenceDeadline,
 } from "./relay-limits";
-
-export { readLimits, setLimits };
 
 import {
   adoptCursor,
   announce,
   beginReplay,
   readCursor,
-  resetCursor,
   unblockCursor,
 } from "./relay-events";
 import {
   countAttempt,
-  forceCondition,
   reportCondition,
 } from "./relay-condition";
 
@@ -349,12 +343,6 @@ export function installRelay(): void {
  * saying the screen is cold.
  */
 export function reconnectNow(): void {
-  // A FORCED CONDITION DOES NOT SURVIVE AN EXPLICIT ASK. The harness's lever
-  // exists to DRAW a condition, and a reader who taps « réessayer » has asked
-  // for the real one — leaving the override in place made the control dead in
-  // the exact state that offers it, which is the §8 defect this whole feature
-  // exists to end, sitting inside the feature (B-156).
-  forceCondition(null);
   if (retryTimer !== null) {
     globalThis.clearTimeout(retryTimer);
     retryTimer = null;
@@ -362,23 +350,4 @@ export function reconnectNow(): void {
   letGo("replaced by a manual retry");
   reportCondition({ condition: "connecting", attempts: 0 });
   connect();
-}
-
-
-/**
- * Puts the relay back to a known good place between named states.
- *
- * IT DOES NOT TEAR THE CONNECTION DOWN, and that is the same decision
- * `resetStream()` takes for the same reason: a reset runs between states while
- * the application keeps running, so closing the socket would make every state
- * after the first measure a reconnecting shell. What it clears is what a
- * previous state could have left behind — a forced condition, above all, which
- * would otherwise draw a warning over eighty-four states that have nothing
- * wrong with them.
- */
-export function resetRelay(): void {
-  forceCondition(null);
-  resetCursor();
-  letGo("reset");
-  if (socket === null) reconnectNow();
 }

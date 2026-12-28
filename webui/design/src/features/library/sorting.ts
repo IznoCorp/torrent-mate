@@ -9,12 +9,7 @@
 // keys are code — they are what the store holds and what `data-setsort`
 // carries — and the six names are interface text, in `fr.json`.
 //
-// PUBLISHED FOR THE RULE, which is `settings-labels.ts`'s arrangement exactly:
-// the feature owns the answer, its panel and verbs import it (the engine's
-// fragment read it through `engine/seams.ts@c0a5062ac`), `harness/publish.ts`
-// publishes it, and `harness/library_sort.py` reads the NAMES
-// from the prototype rather than restating them — a rule carrying its own copy
-// of six labels goes green the day the interface renames one.
+// The feature owns the answer; its panel and verbs import it.
 import i18next from "i18next";
 import { tabMemory } from "../../lib/tab-memory";
 
@@ -27,6 +22,9 @@ import { tabMemory } from "../../lib/tab-memory";
  * happens to be written.
  */
 export const SORT_KEYS = ["recent", "az", "missing"] as const;
+
+/** The orders a landmark serves: letters for a title, months for the date added. How much is missing has none. */
+export const INDEXED_SORTS: ReadonlySet<string> = new Set([SORT_KEYS[0], SORT_KEYS[1]]);
 
 /** The two directions every sort key offers. */
 export const SORT_DIRECTIONS = ["normal", "inverse"] as const;

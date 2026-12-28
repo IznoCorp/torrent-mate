@@ -270,7 +270,7 @@ jobs:
       # `--locked` already refuses a drifted lock at install; this names the failure on its own line.
       - run: uv lock --check
         if: needs.changes.outputs.python == 'true'
-      - run: ruff check personalscraper/ tests/ scripts/ webui/harness/
+      - run: ruff check personalscraper/ tests/ scripts/
         if: needs.changes.outputs.python == 'true'
       - run: ruff format --check personalscraper/ tests/
         if: needs.changes.outputs.python == 'true'
@@ -721,14 +721,13 @@ jobs:
       - run: npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
-      # The build tm-design serves: the mock layer and the phone frame included.
+      # The build tm-design serves: the mock layer included.
       - run: npm run build
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
-      # THE BUILD THAT SHIPS (`--mode app`): no mock layer, no harness, no phone frame.
+      # THE BUILD THAT SHIPS (`--mode app`): no mock layer.
       # Built on every change to what it is built from, and read by the check that
-      # refuses any of the three in the bundle — the switchover's subtraction, proven
-      # on each pull request instead of on the day.
+      # refuses it in the bundle.
       - run: npm run build:app
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
@@ -855,7 +854,7 @@ jobs:
     #
     # `always()` IS KEPT DELIBERATELY: without it a skipped `test` would skip
     # this job too, and a skipped required check can sit in « expected » for
-    # ever — the trap this file already records above `harness-contracts`. So
+    # ever. So
     # the job runs and its steps stand down, which is a green check that
     # honestly did nothing rather than a red one blaming the wrong thing.
     #

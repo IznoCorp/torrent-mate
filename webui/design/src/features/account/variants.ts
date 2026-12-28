@@ -56,8 +56,7 @@ export const actionRow = cva(
 );
 
 /**
- * One session of « Appareils connectés », by where it stands. THE STATE IS THE NAMED STATE'S
- * OWN: the current session is the device in hand and is never revocable; another one is at
+ * One session of « Appareils connectés », by where it stands. THE STATES: the current session is the device in hand and is never revocable; another one is at
  * rest, being ended (muted while the server is asked), held (ended once the network is back),
  * or refused (said under it, the session still live).
  *
@@ -99,7 +98,7 @@ export const noticeRow = cva(
 );
 
 /**
- * The block of notices, by where it stands. THE STATE IS THE NAMED STATE'S OWN: being
+ * The block of notices, by where it stands. THE STATES: being
  * read, unread-and-failed (said with a retry), none to report, the list, the mark being written,
  * the mark refused (said, the notices still unread) or held (said; the network is down and the
  * mark leaves with the outbox, so it is not offered twice).

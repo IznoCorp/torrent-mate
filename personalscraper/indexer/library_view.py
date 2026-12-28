@@ -24,6 +24,7 @@ figures and the last scan. The history of the runs is not the index's: it is rea
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
@@ -48,12 +49,15 @@ __all__ = [
     "IndexUnavailable",
     "LibraryIndex",
     "LibraryReader",
+    "ListingIndex",
+    "ListingMark",
     "ListingOrder",
     "ListingPage",
     "ScanRecord",
     "folder_holders",
     "fold",
     "french_key",
+    "index_letter",
     "live_episode_pairs",
     "live_folders",
     "matches",
@@ -169,6 +173,32 @@ class ListingOrder(StrEnum):
 
     RECENT = "recent"
     AZ = "az"
+
+
+@dataclass(frozen=True)
+class ListingMark:
+    """Where one letter, or one month, starts in an ordered listing.
+
+    Attributes:
+        value: ``"A"`` to ``"Z"``, ``"#"`` for a title no Latin letter opens, or a month ``YYYY-MM``.
+        position: The rank of its first row in the listing, zero based.
+    """
+
+    value: str
+    position: int
+
+
+@dataclass(frozen=True)
+class ListingIndex:
+    """The marks of an ordered listing, and how many rows it holds.
+
+    Attributes:
+        matching: How many rows the question matches: what the positions are positions in.
+        marks: The marks, in the listing's own order. ``"#"`` may open and close an A to Z.
+    """
+
+    matching: int
+    marks: tuple[ListingMark, ...]
 
 
 @dataclass(frozen=True)
@@ -531,20 +561,42 @@ def fold(text: str) -> str:
     return "".join(_LIGATURES.get(char, char) for char in bare)
 
 
+# A French article opening a title, folded: « Le Kid » is filed under K, as a library's shelf is.
+# What follows must be a word: « Un + une » keeps its first one.
+_LEADING_ARTICLE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:(?:les?|la|une?|des)\s+|l\s*[\u0027\u2019]\s*)(?=\w)"  # french-ok: the articles a title opens on
+)
+
+
 def french_key(title: str) -> tuple[str, str]:
     """The French collation key of a title, without ``locale``.
 
-    The primary level ignores accents and case (« Élite » sorts between « Eagle » and
-    « Eternals »); the secondary level puts the unaccented spelling first (« cote »
-    before « côte »).
+    The primary level ignores accents, case and one leading French article (« Élite » sorts
+    between « Eagle » and « Eternals », « Le Kid » under K); the secondary level puts the
+    unaccented spelling first (« cote » before « côte »).
 
     Args:
         title: The title to order.
 
     Returns:
-        ``(folded, NFC casefolded)``.
+        ``(folded without its article, NFC casefolded)``.
     """
-    return fold(title), unicodedata.normalize("NFC", title).casefold()
+    return _LEADING_ARTICLE.sub("", fold(title), count=1), unicodedata.normalize("NFC", title).casefold()
+
+
+def index_letter(title: str) -> str:
+    """The letter a title is filed under in the A to Z order.
+
+    Read off :func:`french_key`, so the letter is never another than the one the order used.
+
+    Args:
+        title: The title.
+
+    Returns:
+        ``"A"`` to ``"Z"``, or ``"#"`` when no Latin letter opens the key.
+    """
+    first = french_key(title)[0][:1].upper()
+    return first if "A" <= first <= "Z" else "#"
 
 
 def matches(item: IndexItem, query: str) -> bool:
@@ -644,6 +696,79 @@ class LibraryReader:
         """
         self._conn.close()
 
+    @staticmethod
+    def _selection(categories: frozenset[str], query: str | None) -> tuple[str, list[str]]:
+        """The SQL condition a listing's question puts on a row.
+
+        Args:
+            categories: The leaf categories to keep; empty keeps every one.
+            query: The search text; ``None`` or blank matches every row.
+
+        Returns:
+            The condition and its parameters.
+        """
+        clauses: list[str] = []
+        params: list[str] = []
+        if categories:
+            clauses.append(f"m.category_id IN ({', '.join('?' for _ in categories)})")
+            params.extend(sorted(categories))
+        wanted = fold(query.strip()) if query is not None else ""
+        if wanted:
+            clauses.append(
+                f"(instr(tm_fold({_TITLE_SQL}), ?) > 0 OR instr(tm_fold(m.title), ?) > 0"
+                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0))"
+            )
+            params.extend((wanted, wanted, wanted))
+        return " AND ".join(clauses) or "1", params
+
+    @staticmethod
+    def _order_keys(order: ListingOrder, reversed_: bool) -> str:
+        """The ``ORDER BY`` of a listing.
+
+        Args:
+            order: The order.
+            reversed_: Whether to read it the other way round: every key's direction flips.
+
+        Returns:
+            The keys.
+        """
+        down, up = ("ASC", "DESC") if reversed_ else ("DESC", "ASC")
+        recent = f"m.date_created {down}, m.id {down}"
+        return recent if order is ListingOrder.RECENT else f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
+
+    def index(
+        self, *, categories: frozenset[str], query: str | None, order: ListingOrder, reversed_: bool
+    ) -> ListingIndex:
+        """Where each letter, or each month, starts in the listing :meth:`page` cuts into pages.
+
+        The same rows in the same order, so a position is the rank of a row in the pages. ``AZ``
+        gives the letters of its sort titles; ``RECENT`` the months rows were added in, by the
+        machine's own calendar.
+
+        Args:
+            categories: The leaf categories to keep; empty keeps every one.
+            query: The search text; ``None`` or blank matches every row.
+            order: The order.
+            reversed_: Whether to read it the other way round.
+
+        Returns:
+            The marks and the count of rows.
+        """
+        selected, params = self._selection(categories, query)
+        mark = "strftime('%Y-%m', m.date_created, 'unixepoch', 'localtime')"
+        value = mark if order is ListingOrder.RECENT else _SORT_TITLE_SQL
+        rows = self._conn.execute(
+            f"SELECT {value} FROM media_item m WHERE {_LISTED_SQL} AND {selected}"
+            f" ORDER BY {self._order_keys(order, reversed_)}",
+            params,
+        ).fetchall()
+        marks: list[ListingMark] = []
+        for position, (told,) in enumerate(rows):
+            said = str(told) if order is ListingOrder.RECENT else index_letter(str(told))
+            if not marks or marks[-1].value != said:
+                marks.append(ListingMark(said, position))
+        return ListingIndex(matching=len(rows), marks=tuple(marks))
+
     def page(
         self,
         *,
@@ -677,22 +802,8 @@ class LibraryReader:
         """
         if page < 0 or size < 1:
             raise ValueError(f"page {page} of size {size} names no page")
-        clauses: list[str] = []
-        params: list[str] = []
-        if categories:
-            clauses.append(f"m.category_id IN ({', '.join('?' for _ in categories)})")
-            params.extend(sorted(categories))
-        wanted = fold(query.strip()) if query is not None else ""
-        if wanted:
-            clauses.append(
-                f"(instr(tm_fold({_TITLE_SQL}), ?) > 0 OR instr(tm_fold(m.title), ?) > 0"
-                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0))"
-            )
-            params.extend((wanted, wanted, wanted))
-        selected = " AND ".join(clauses) or "1"
-        down, up = ("ASC", "DESC") if reversed_ else ("DESC", "ASC")
-        recent = f"m.date_created {down}, m.id {down}"
-        keys = recent if order is ListingOrder.RECENT else f"{_SORT_TITLE_SQL} COLLATE tm_french {up}, {recent}"
+        selected, params = self._selection(categories, query)
+        keys = self._order_keys(order, reversed_)
         # One read transaction: the counts and the page see the same snapshot even if a
         # writer commits between the two statements.
         self._conn.execute("BEGIN")

@@ -134,17 +134,8 @@ He ticked the four groups; none is dropped, and they are built in this order (de
 - **B** — the full quality profile per acquisition, follow rules by criterion.
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
-- **D** — finishing: the Système index page, the scroll index, the off-catalogue « à vérifier »
+- **D** — finishing: the Système index page, the off-catalogue « à vérifier »
   queue, the 22 duplicate groups, the Plex watchlist.
-
-### The harness
-
-`harness-full` is no longer a required check: it was removed from the rulesets of `develop` and of
-`prod` on 2026-12-25, on his answer. The harness itself is deleted after his test of the preprod, his
-word of 2026-12-25 (« note le pour pas l'oublier »): `webui/harness/` and `webui/design/src/harness/`
-(365 files, about 90 000 lines) and `harness-full.yml`, once the mocks the unit tests share with it
-are told apart. Until then no time goes into it: a rule that fails on an intended change is deleted
-with its references, never repaired (`docs/reference/method.md`, point 6).
 
 ## 5. Asked by the operator, not yet delivered
 
@@ -319,7 +310,6 @@ are still open.
 
 - **Système as an index page**, like a phone's settings: one line per section with its badge, each
   opening its page. Missing: the page; the split of the sections is his to give.
-- **The scroll index of long lists** (letters or months, by the sort). Missing: all of it.
 - **The off-catalogue « à vérifier » queue**: the « hors catalogue (n) » line under a season is
   built; missing: the Maintenance queue and its correction act.
 - **The 22 duplicate groups** — « B, mais le noté pour pas l'oublier et on passera en automatique
@@ -333,9 +323,6 @@ are still open.
 
 - **The Transmission client removed** — his ruling A of 2026-12-23: « Le retirer de la v1 […] une
   petite PR de suppression après la bascule ».
-- **The harness deleted** after his test (§ 4).
-- **The offer to enable notifications at the opening of the installed application** (his « LES
-  DEUX »: the offer and the line in Profil). The line in Profil is built; the offer is not drawn.
 - **A push when an item enters « À traiter »**: the type is declared and nothing sends it.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod

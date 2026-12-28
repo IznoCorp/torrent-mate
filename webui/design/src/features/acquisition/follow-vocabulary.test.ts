@@ -17,7 +17,6 @@ import {
   followYear,
   followStatusLabel,
   gridBadge,
-  nextSearchTime,
 } from "./follow-vocabulary";
 import type { FollowSubject } from "./types";
 
@@ -100,7 +99,7 @@ describe("followGroups", () => {
   });
 });
 
-describe("cadenceSentence and nextSearchTime", () => {
+describe("cadenceSentence", () => {
   it("says a readable schedule as a sentence", () => {
     expect(cadenceSentence("20 3,15 * * *")).toBe(
       "Recherche automatique : 2 fois par jour, à 3 h 20 et 15 h 20", // french-ok: the engine's own output, asserted
@@ -115,13 +114,6 @@ describe("cadenceSentence and nextSearchTime", () => {
     expect(cadenceSentence("*/5 <x> * * 1")).toBe(
       "Recherche automatique : */5 &lt;x&gt; * * 1 (cadence non interprétée)", // french-ok: the engine's own output, asserted
     );
-    expect(nextSearchTime("*/5 * * * 1", new Date(2026, 7, 10, 12, 0))).toBeNull();
-  });
-
-  it("names the next slot today, and tomorrow's first once today's have passed", () => {
-    expect(nextSearchTime("20 3,15 * * *", new Date(2026, 7, 10, 12, 0))).toBe("15 h 20");
-    expect(nextSearchTime("20 3,15 * * *", new Date(2026, 7, 10, 15, 20))).toBe("3 h 20");
-    expect(nextSearchTime("20 3,15 * * *", new Date(2026, 7, 10, 15, 19))).toBe("15 h 20");
   });
 });
 

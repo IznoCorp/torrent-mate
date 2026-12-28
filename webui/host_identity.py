@@ -43,8 +43,7 @@ IDENTITY_STAMP = ".served-identity.json"
 
 # The fields a stamp must carry, and their types: the same four `served_identity`
 # publishes, so the drawer reads one shape whichever source answered.
-_STAMP_FIELDS: dict[str, type] = {
-    "branch": str, "detached": bool, "commit": str, "dirty": bool}
+_STAMP_FIELDS: dict[str, type] = {"branch": str, "detached": bool, "commit": str, "dirty": bool}
 
 
 def _git(root: Path, *arguments: str) -> str | None:
@@ -59,9 +58,7 @@ def _git(root: Path, *arguments: str) -> str | None:
         not a repository, the command fails, or it does not answer in time.
     """
     try:
-        run = subprocess.run(
-            ["git", *arguments], cwd=root, capture_output=True,
-            text=True, timeout=IDENTITY_TIMEOUT)
+        run = subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True, timeout=IDENTITY_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
     if run.returncode != 0:
@@ -147,8 +144,7 @@ def served_identity(root: Path) -> dict[str, object] | None:
     status = _git(root, "status", "--porcelain", "--", str(root))
     if status is None:
         return _stamped_identity(root)
-    return {"branch": branch or "", "detached": branch is None,
-            "commit": commit, "dirty": bool(status)}
+    return {"branch": branch or "", "detached": branch is None, "commit": commit, "dirty": bool(status)}
 
 
 # WHERE THE IDENTITY IS PUBLISHED ON THE PAGE. A classic inline script runs
@@ -192,15 +188,16 @@ def with_served_identity(document: bytes, root: Path) -> bytes:
     # `\\u003c` and friends are valid JSON escapes, so the payload still parses
     # as the same string — which is also why `json.loads` on it proves nothing,
     # and why the rule holds the SCRIPT BODY rather than the JSON.
-    published = (json.dumps(identity, ensure_ascii=False)
-                 .replace("<", "\\u003c")
-                 .replace(">", "\\u003e")
-                 .replace("&", "\\u0026")
-                 .encode("utf-8"))
+    published = (
+        json.dumps(identity, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .encode("utf-8")
+    )
     # A JSON ELEMENT, NOT A SCRIPT ASSIGNING A GLOBAL: the module that words the
     # identity reads the element where it lies, so nothing is read off `window`.
-    script = (b'<script type="application/json" id="served-identity">'
-              + published + b"</script>")
+    script = b'<script type="application/json" id="served-identity">' + published + b"</script>"
     marker = IDENTITY_MARKER.encode("utf-8")
     head, found, rest = document.partition(marker)
     if not found:

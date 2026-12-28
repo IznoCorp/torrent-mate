@@ -12,7 +12,7 @@ installLiveUpdates({
   },
 } as unknown as QueryClient);
 
-const LIBRARY = ["items", "categories", "incomplete", "membership"].map((one) => `/api/v1/library/${one}`);
+const LIBRARY = ["items", "index", "categories", "incomplete", "membership"].map((one) => `/api/v1/library/${one}`);
 const JOURNAL = "/api/v1/maintenance/destructive-log";
 
 describe("what each of these events refreshes", () => {

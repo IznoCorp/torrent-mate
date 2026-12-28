@@ -1,7 +1,7 @@
 """The app e2e lane: the BUILT client against a seeded v1 server, driven by a real browser.
 
-The app build (``npm run build:app`` in ``webui/design``: no mock layer, no harness, no
-phone frame) is published as a deploy publishes it (``scripts/publish-interface.py``) and
+The app build (``npm run build:app`` in ``webui/design``: no mock layer) is
+published as a deploy publishes it (``scripts/publish-interface.py``) and
 served by the standalone v1 server itself, behind its session, beside ``/api/v1``, so every
 request the client makes is answered by v1 — nothing simulates the server. Each test
 gets a fresh ``tmp`` data directory, its own server on a free port above 9000, and the
@@ -188,7 +188,7 @@ def built_client() -> Path:
     document = DIST / "index.html"
     if not document.is_file():
         pytest.fail("no built client: run `npm run build:app` in webui/design")
-    if 'id="desktop-switch"' in document.read_text(encoding="utf-8"):
+    if any("no mock route" in bundle.read_text(encoding="utf-8") for bundle in (DIST / "vite").glob("*.js")):
         pytest.fail("dist/ is a maquette build: run `npm run build:app` in webui/design")
     return DIST
 
@@ -331,13 +331,3 @@ def signed_in_page(app_server: AppServer, context: BrowserContext) -> Page:
     """
     context.add_cookies([{"name": SESSION_COOKIE, "value": app_server.owner_session, "url": app_server.origin}])
     return context.new_page()
-
-
-def assert_the_app_document(page: Page) -> None:
-    """The page is the app's document: no way out of a phone frame, no design note shown.
-
-    Args:
-        page: A page of the built client, rendered.
-    """
-    assert page.locator("#desktop-switch").count() == 0
-    assert page.locator('[data-part="note"]:visible').count() == 0

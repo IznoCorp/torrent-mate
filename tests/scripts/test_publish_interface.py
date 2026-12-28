@@ -96,7 +96,7 @@ def test_the_build_command_writes_them(tmp_path: Path) -> None:
     scripts = json.loads((DESIGN / "package.json").read_text(encoding="utf-8"))["scripts"]
     assert scripts["build:app"] == "vite build --mode app && python3 ../gate_pages.py dist"
 
-    shutil.copytree(MAQUETTE, tmp_path / "webui", ignore=shutil.ignore_patterns("node_modules", "dist", "harness"))
+    shutil.copytree(MAQUETTE, tmp_path / "webui", ignore=shutil.ignore_patterns("node_modules", "dist"))
     (tmp_path / "webui" / "design" / "dist").mkdir()
     shutil.copyfile(DESIGN / "index.html", tmp_path / "webui" / "design" / "dist" / "index.html")
     subprocess.run(
@@ -158,9 +158,9 @@ def test_an_incomplete_build_is_refused(tmp_path: Path, missing: str) -> None:
 
 
 def test_a_maquette_build_is_refused(tmp_path: Path) -> None:
-    """The build with the mocks and the phone frame is never published."""
+    """The build that carries the mock layer is never published."""
     build = a_build(tmp_path)
-    (build / "index.html").write_text('<input id="desktop-switch">', encoding="utf-8")
+    (build / "vite" / "index-Mm11.js").write_text('throw new Error("no mock route")', encoding="utf-8")
 
     run = publish(build, tmp_path / "served")
 

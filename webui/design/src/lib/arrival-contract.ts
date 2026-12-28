@@ -1,9 +1,8 @@
 // THE NAMES AN ARRIVAL IS MARKED WITH, in one place.
 //
-// `app/artwork-arrival.ts` writes them, `styles/base.css` draws them and the
-// harness reads them. A contract has three ends and they move in ONE step or
+// `app/artwork-arrival.ts` writes them and `styles/base.css` draws them. The ends move in ONE step or
 // the interface half-works in a way no single file reveals — which is why the
-// values live here rather than being spelled out at each of the three.
+// values live here rather than being spelled out at each end.
 
 /** The element the fanart is painted on, as the media screen emits it. */
 export const HERO_BACKGROUND = '[data-part="hero/background"]';

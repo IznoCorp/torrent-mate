@@ -5,8 +5,8 @@
 // path, and it renders inside the React root `#shell`, which sits beside
 // `.stage`. A PAGE has no address of its own. `/` stays the pages' route with
 // its legacy query (`?page=&rub=`), the legacy parser keeps owning it, and a
-// page's markup has to land inside `#view` — where the stylesheet, the harness
-// selectors and the document-level click delegation all expect it.
+// page's markup has to land inside `#view` — where the stylesheet
+// and the document-level click delegation both expect it.
 //
 // So the shell PORTALS into the legacy `#view`, and the fragment writes there
 // for no page at all: every page in `app/navigation.ts` carries a component and
@@ -20,7 +20,7 @@ import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useUiState } from "../lib/store-access";
-import { NAVIGATION, opensFor, rowFor } from "./navigation";
+import { opensFor, rowFor } from "./navigation";
 import { NotFoundPage } from "./not-found";
 import { ReservedPlace } from "./reserved-place";
 import { CeilingNotice } from "./ceiling-notice";
@@ -33,38 +33,19 @@ import { Reading, SurfaceError } from "../ui/state-surfaces";
 const SIGNED_OUT = 401;
 
 // THE TABLE IS `app/navigation.ts`'s, and this file no longer keeps one.
-// `PAGES` lived here — id → component, root and oracle region — beside three
-// other copies of the same fact. What the host needs from a row is exactly
+// What the host needs from a row is exactly
 // what the row already carries.
-
-declare global {
-  interface Window {
-    // The pages this side claims. It USED to be published so the two page
-    // tables could be compared — this file's and the engine's — because they
-    // were independent lists kept identical by hand, and a disagreement in one
-    // direction drew a page in both worlds at once, consistently, which no
-    // drawing-shaped hold can see. There is one table now, so what a rule
-    // compares is no longer two lists: it is this seam against the addresses
-    // and against what the interface can actually render.
-    __shellPages?: string[];
-  }
-}
-
-export const shellPages = NAVIGATION.map((row) => row.id);
 
 /**
  * The page's name, as a heading no one sees and every screen reader reads.
  *
- * WHY IT EXISTS. axe reported `page-has-heading-one` on 49 of the 83 named
- * states: the prototype has 26 `<h2>` and a single `<h1>`, on the login screen.
- * A page whose sections are all level two has an outline that starts in the
+ * WHY IT EXISTS. A page whose sections are all level two has an outline that starts in the
  * middle, and a screen reader navigating by heading finds no top.
  *
  * WHY IT IS HIDDEN. The interface deliberately shows no page title — the tab
  * bar says where you are, and that is a design decision this lot does not get
  * to overturn. `.visually-hidden` keeps the element out of the layout and IN
- * the accessibility tree, and being out of flow it moves no rectangle the
- * oracle measures.
+ * the accessibility tree, and being out of flow it moves nothing.
  *
  * WHERE THE TEXT COMES FROM, and it moved in one step. It used to be read off
  * the engine's own page table, because copying it into `fr.json` while the tab
@@ -124,7 +105,7 @@ export function PageHost(): ReactElement | null {
     );
   }
   const held = opensFor(migrated, rights);
-  const { root, region } = migrated;
+  const { root } = migrated;
   const Body = held
     ? migrated.Body
     : migrated.lacking === "reserved"
@@ -141,7 +122,6 @@ export function PageHost(): ReactElement | null {
           // first pass of phase 6 missed, because the class arrives as a VALUE
           // from a table rather than as a literal in the markup.
           className={root === "body" ? body() : root}
-          data-region={region}
         >
           <CeilingNotice />
           <Body />

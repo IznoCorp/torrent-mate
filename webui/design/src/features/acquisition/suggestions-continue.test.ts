@@ -58,7 +58,7 @@ describe("the deck's pages", () => {
     await loadMoreSuggestions();
     expect(held()).toBe(DECK);
     expect(hasMoreSuggestions()).toBe(false);
-    expect(deck.suggestionTotals?.()).toEqual({ movies: DECK, shows: 0 });
+    expect(client.getQueryData<{ totals?: unknown }>(suggestionsQuery.queryKey)?.totals).toEqual({ movies: DECK, shows: 0 });
   });
 
   it("gives back as many cards as were held when the deck is read again", async () => {

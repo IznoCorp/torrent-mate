@@ -56,9 +56,8 @@ export type StatusTone = NonNullable<NonNullable<Parameters<typeof statusDot>[0]
  * base reads them with the neutral colours as the fallback — so the base alone
  * is the neutral chip, and a tone always wins.
  *
- * EVERY TONE IS ONE STRING LITERAL, however long: `harness/factories.py` reads
- * a factory's base through its literals, and its branches one per literal, so a
- * tone split in two is read as two branches.
+ * EVERY TONE IS ONE STRING LITERAL, however long: Tailwind's scanner reads
+ * whole literals.
  */
 export const chip = cva(
   "chip inline-flex items-center gap-2 whitespace-nowrap rounded-full py-1 px-3 text-2 font-semibold " +
@@ -174,7 +173,7 @@ export const skeletonLine = cva("block h-8 rounded-2", {
  * The SHIMMER is a designed motion, so it runs under `motion-safe:` (invariant
  * 14): a gradient four boxes wide, walked across the box. The SHAPE is the box
  * — a list card, a gallery cell, a row of a list, or the line `skeletonLine`
- * sizes — and each shape keeps the name the grids and the harness read.
+ * sizes — and each shape keeps the name the grids read.
  */
 export const skeleton = cva(
   "sk [background-image:linear-gradient(90deg,var(--color-card)_25%,var(--color-muted)_50%,var(--color-card)_75%)] " +
@@ -186,6 +185,9 @@ export const skeleton = cva(
         tile: "tile aspect-[2/3] rounded-2",
         row: "row h-[62px] rounded-3",
         line: "rounded-2",
+        // A row of a windowed list still being read: as high as the row that comes, so the list's length holds.
+        awaitedCard: "h-[126px] rounded-3",
+        awaitedTile: "h-[203px] rounded-2",
       },
     },
     defaultVariants: { shape: "line" },
@@ -402,6 +404,15 @@ export const loadError = cva(
   "loaderr [border:1px_solid_color-mix(in_oklab,var(--color-danger)_45%,transparent)] " +
     "[background:color-mix(in_oklab,var(--color-danger)_8%,transparent)] " +
     "rounded-3 p-5 text-3 leading-[1.45] [&_b]:text-danger-text",
+);
+
+/**
+ * The same, for rows met in the middle of a list: said over the port's foot, where the reader is,
+ * on an opaque ground, since the list passes under it.
+ */
+export const farLoadError = cva(
+  "sticky z-10 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--spacing-4))] mt-5 " +
+    "border border-danger bg-popover rounded-3 p-5 text-3 leading-[1.45] [&_b]:text-danger-text",
 );
 
 /** Its retry. */
