@@ -29,7 +29,7 @@ import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
 import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
-import { onTheirWayBlocks, readOnTheirWay, setAsideFirst, settable, type OnItsWay } from "./replacement-on-its-way";
+import { onTheirWayBlocks, readOnTheirWay, sayAsideAlone, setAsideFirst, settable, type OnItsWay, type SetAside } from "./replacement-on-its-way";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import { followedAs } from "../../lib/titles";
 import { actIsTaken, takeAct } from "../../lib/act-taken";
@@ -86,10 +86,10 @@ async function removeMedia(
   );
   if (end === null) return;
   let answer: Awaited<ReturnType<NonNullable<typeof deleteLibraryItems>>> | undefined;
-  let set: string | null = "";
+  let set: SetAside = { then: "", said: [], whole: true };
   try {
     if (aside.length > 0) set = await setAsideFirst(aside);
-    if (set === null) return;
+    if (!set.whole) return;
     answer = await deleteLibraryItems?.(doomed);
   } finally {
     end();
@@ -97,11 +97,16 @@ async function removeMedia(
   store.write({ selMode: false, selected: new Map() });
   redraw();
   if (answer === HELD) {
-    toast?.show({ message: i18next.t("verbs.library.deleteHeld") });
+    const held = i18next.t("verbs.library.deleteHeld");
+    if (set.said.length > 0) sayAsideAlone(set.said, held);
+    else toast?.show({ message: held });
     return;
   }
-  // REFUSED: the layer's refusal is already said, and nothing went.
-  if (answer === null || answer === undefined) return;
+  // REFUSED: the layer's refusal is already said, and nothing went — but the new copy was moved before it.
+  if (answer === null || answer === undefined) {
+    if (set.said.length > 0) sayAsideAlone(set.said, say("onItsWay.notDeleted"));
+    return;
+  }
   const named = (one: Doomed, ref: MediaRef) => one.ref.provider === ref.provider && one.ref.providerId === ref.providerId;
   const gone = doomed.filter((one) => answer.some((medium) => medium.outcome === "deleted" && named(one, medium.ref)));
   const kept = answer.flatMap((medium) => {
@@ -111,7 +116,7 @@ async function removeMedia(
   const rowsOnly = answer.filter((medium) => medium.outcome === "deleted" && medium.foldersDeleted === 0).length;
   // PLEX IS SAID APART: the folders are gone, and its own scan may outlast a large copy.
   const follows = answer.some((medium) => medium.plexFollows) ? i18next.t("acts.end.plexFollows") : "";
-  if (gone.length > 0) went(gone, rowsOnly, `${set}${follows}`);
+  if (gone.length > 0) went(gone, rowsOnly, `${set.then}${follows}`);
   if (gone.length > 0) leaveTheSheetOf(gone);
   // A FOLDER THAT IS ANOTHER MEDIUM STAYED while the medium went: said, with what to do, never left to a toast.
   const left = answer.flatMap((medium) => {
@@ -124,7 +129,10 @@ async function removeMedia(
   const first = waiting.length === 1 ? doomed.find((one) => named(one, waiting[0].ref)) : undefined;
   if (first !== undefined) sayQueued("delete_library", first.title, waiting[0].act);
   else if (waiting.length > 0) sayQueuedMany(waiting.map((medium) => medium.act));
-  if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length, left);
+  // WHAT WAS SET ASIDE IS SAID WITH WHAT STAYED: the sentence of a deletion that went whole carries it, and none did.
+  const aloneSaid = gone.length < doomed.length ? set.said : [];
+  if (kept.length > 0) openKeptDialog(kept, gone.length + kept.length, [...left, ...aloneSaid]);
+  else if (aloneSaid.length > 0 && waiting.length > 0) sayAsideAlone([...aloneSaid, ...left], say("onItsWay.deletionWaits", { count: waiting.length }));
   else if (left.length > 0) openLeftDialog(left);
 }
 
@@ -478,7 +486,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // cache's reset cancels a read.
   let measured: Measured;
   let verdicts: Verdicts;
-  let ways: OnItsWay[];
+  let ways: OnItsWay[] | null;
   try {
     [, measured, verdicts, ways] = await Promise.all([
       Promise.all([
@@ -629,7 +637,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
 
   // WHAT WOULD COME BACK IS SAID BEFORE IT IS CONFIRMED, and can be set aside with it: a new copy on its way files
   // itself in the library whatever was deleted there. Only for what goes.
-  const coming = ways.filter((way) => going.some((one) => one.title === way.title));
+  const coming = ways === null ? null : ways.filter((way) => going.some((one) => one.title === way.title));
   let asideToo = false;
   body.push(...onTheirWayBlocks(coming, (checked) => { asideToo = checked; }));
 
@@ -656,7 +664,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
           ? say(none ? "doneRowsOnlyMany" : "doneMany", { count: titles.length })
           : say(none ? "doneRowsOnly" : "done", { title: titles[0] });
       toast?.show({ message: `${follow ? `${removed} ${follow}` : removed}${then}` });
-    }, control, asideToo ? settable(coming) : []);
+    }, control, asideToo && coming !== null ? settable(coming) : []);
   const actions: DialogDescriptor["actions"] = [];
   if (followed.length > 0) {
     actions.push({

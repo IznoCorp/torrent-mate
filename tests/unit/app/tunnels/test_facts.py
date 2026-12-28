@@ -981,6 +981,37 @@ class TestSharedTorrentClient:
         assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
         assert client.whole_calls == 2
 
+    def test_every_torrent_is_listed_whoever_s_and_a_client_that_cannot_list_raises(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """What the quarantine's deletion rests on: the whole client, or an error, never a short list."""
+
+        class Whole(_ScopedClient):
+            """A scoped client whose own listing is empty."""
+
+            fails = False
+
+            def get_all_hashes(self) -> set[str]:
+                """List its own torrents: none."""
+                return set()
+
+            def get_all_hashes_whole(self) -> set[str]:
+                """List every torrent, or fail."""
+                if self.fails:
+                    raise ConnectionError("no answer")
+                return {_HASH}
+
+        client = Whole()
+        _borrowing(monkeypatch, client)
+        assert [one.hash for one in SharedTorrentClient(test_config.torrent).every()] == [_HASH]
+
+        client.fails = True
+        with pytest.raises(ConnectionError):
+            SharedTorrentClient(test_config.torrent).every()
+        _borrowing(monkeypatch, None)
+        with pytest.raises(ApiError):
+            SharedTorrentClient(test_config.torrent).every()
+
     def test_a_sandbox_reads_another_instance_s_torrent_as_not_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Under a sandbox's scope, the whole read says ``not_own`` of a torrent another category files.
 

@@ -21,6 +21,7 @@ act queued while the last other one is taken back never loses its stop, nor leav
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -114,16 +115,27 @@ class QueuedDeletion:
 
 
 @dataclass(frozen=True)
+class NotTried:
+    """An entry the request stopped before: nothing of it was touched.
+
+    Attributes:
+        code: What stopped the request.
+    """
+
+    code: RefusalCode
+
+
+@dataclass(frozen=True)
 class QuarantinedAnswer:
     """One entry of the quarantine whose deletion was asked.
 
     Attributes:
         entry: Its name there.
-        end: What became of it, or the act that waits.
+        end: What became of it, the act that waits, or what stopped the request before it.
     """
 
     entry: str
-    end: QuarantinedEnd | QueuedAct
+    end: QuarantinedEnd | QueuedAct | NotTried
 
 
 @dataclass(frozen=True)
@@ -316,34 +328,62 @@ class HandActs:
     def delete_quarantined(self, actor: Actor, chosen: Sequence[tuple[str, str]]) -> tuple[QuarantinedAnswer, ...]:
         """Delete entries of the staging's quarantine, each now or once nothing holds the staging.
 
+        A refusal met once an entry was answered stops there: the answers given stand, and this entry and the ones
+        after it are said not tried.
+
         Args:
             actor: Who asks.
             chosen: Each entry's name, and the ``state`` it was shown in.
 
         Returns:
-            Per entry, in request order: what became of it, or the act that waits.
+            Per entry, in request order: what became of it, the act that waits, or what stopped before it.
 
         Raises:
-            AppRefusal: Any refusal of the verb but ``library.locked``, at the first entry it meets.
+            AppRefusal: Any refusal of the verb but ``library.locked``, at the first entry: nothing was deleted.
+            sqlite3.Error: ``app.db`` failed at the first entry: nothing was deleted.
         """
         answers: list[QuarantinedAnswer] = []
-        for entry_id, seen in dict(chosen).items():
+        asked = dict(chosen)
+        for entry_id, seen in asked.items():
             try:
-                with staged_answers():
-                    answers.append(QuarantinedAnswer(entry_id, self._quarantine.delete(actor, entry_id, seen=seen)))
-                continue
-            except AppConflict as exc:
-                if exc.code not in _HELD:
+                answers.append(QuarantinedAnswer(entry_id, self._delete_one_quarantined(actor, entry_id, seen)))
+            except (AppRefusal, sqlite3.Error) as exc:
+                if not answers:
                     raise
-            act = HandAct(
-                verb=ActVerb.DELETE_QUARANTINED,
-                target=entry_id,
-                title=self._quarantine.title_of(entry_id),
-                confirmed={"entry": entry_id, "state": seen},
-                paths=(str(self._quarantine.root / entry_id),),
-            )
-            answers.append(QuarantinedAnswer(entry_id, self._queue(actor, act)))
+                refused = exc.code if isinstance(exc, AppRefusal) else None
+                stopped = NotTried(refused or RefusalCode.LIBRARY_UNAVAILABLE)
+                log.warning("app.acts.quarantine_stopped", answered=len(answers), code=stopped.code, error=str(exc))
+                return (*answers, *(QuarantinedAnswer(name, stopped) for name in list(asked)[len(answers) :]))
         return tuple(answers)
+
+    def _delete_one_quarantined(self, actor: Actor, entry_id: str, seen: str) -> QuarantinedEnd | QueuedAct:
+        """Delete one entry of the quarantine, now or at its turn.
+
+        Args:
+            actor: Who asks.
+            entry_id: Its name.
+            seen: The ``state`` it was shown in.
+
+        Returns:
+            What became of it, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``: nothing of it was touched.
+        """
+        try:
+            with staged_answers():
+                return self._quarantine.delete(actor, entry_id, seen=seen)
+        except AppConflict as exc:
+            if exc.code not in _HELD:
+                raise
+        act = HandAct(
+            verb=ActVerb.DELETE_QUARANTINED,
+            target=entry_id,
+            title=self._quarantine.title_of(entry_id),
+            confirmed={"entry": entry_id, "state": seen},
+            paths=(str(self._quarantine.root / entry_id),),
+        )
+        return self._queue(actor, act)
 
     @requires("enqueueForResolution")
     def enqueue_staged(self, actor: Actor, media_id: str, media_kind: str | None) -> Enqueued | QueuedAct:

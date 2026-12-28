@@ -50,9 +50,20 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
 
-__all__ = ["Quarantine", "QuarantineJournal", "QuarantineKept", "Quarantined", "QuarantinedEnd"]
+__all__ = [
+    "Quarantine",
+    "QuarantineJournal",
+    "QuarantineKept",
+    "QuarantineUnreadable",
+    "Quarantined",
+    "QuarantinedEnd",
+]
 
 log = get_logger("app.tunnels.quarantine")
+
+
+class QuarantineUnreadable(RuntimeError):
+    """What the quarantine holds is not known: it is a link, or cannot be listed. Never said empty."""
 
 
 class QuarantineKept(StrEnum):
@@ -80,6 +91,19 @@ class QuarantineJournal(DestructionJournal, Protocol):
 
         Returns:
             By the path it was put at.
+        """
+        ...
+
+    def record(self, path: Path, detail: str, *, actor: str = "web") -> bool:
+        """Trace one destruction, with who asked it, and read it back.
+
+        Args:
+            path: What was destroyed.
+            detail: What became of it.
+            actor: Who destroyed it (``web:<account id>``).
+
+        Returns:
+            Whether the trace was read back.
         """
         ...
 
@@ -189,6 +213,9 @@ class Quarantine:
 
         Returns:
             Its entries; none when it does not exist.
+
+        Raises:
+            QuarantineUnreadable: What it holds is not known.
         """
         del actor  # authorised by ``@requires``
         entries = self._entries()
@@ -229,6 +256,7 @@ class Quarantine:
             What became of it; an entry gone already is neither deleted nor kept.
 
         Raises:
+            QuarantineUnreadable: What the quarantine holds is not known: the entry is not said gone.
             OutsideSandbox: In a sandbox, it is outside its roots: nothing is removed.
             JournalUnavailable: The journal does not answer: nothing is removed.
             WriterRunning: A run or another writer is at work, or the entry is held: nothing is removed.
@@ -242,6 +270,8 @@ class Quarantine:
             raise OutsideSandbox(str(exc)) from exc
         if not self._journal.reachable():
             raise JournalUnavailable("the deletion journal is unavailable")
+        # WHO DELETED IT is in the journal, as for the library's deletions (product-intent § 7).
+        by = f"web:{actor.account_id}"
         with self._claimed(entry):
             # READ UNDER THE LOCK: what was judged is what goes.
             content = _content_of(entry)
@@ -257,11 +287,13 @@ class Quarantine:
                 else:
                     entry.unlink()
             except OSError as exc:
-                self._journal.record(entry, f"Delete quarantined medium, failed part way: {entry.name}")
+                self._journal.record(entry, f"Delete quarantined medium, failed part way: {entry.name}", actor=by)
                 log.error("app.tunnels.quarantine.delete_failed", path=str(entry), error=str(exc))
                 self._bus.emit(StagingChanged(media_id=entry_id))
                 return QuarantinedEnd(deleted=False, kept=QuarantineKept.FAILED)
-        journaled = self._journal.record(entry, f"Delete quarantined medium: {entry.name} at {int(time.time())}")
+        journaled = self._journal.record(
+            entry, f"Delete quarantined medium: {entry.name} at {int(time.time())}", actor=by
+        )
         self._bus.emit(StagingChanged(media_id=entry_id))
         log.info("app.tunnels.quarantine.deleted", path=str(entry), journaled=journaled, account_id=actor.account_id)
         return QuarantinedEnd(deleted=True)
@@ -286,28 +318,38 @@ class Quarantine:
 
         Returns:
             Its path; ``None`` when nothing of that name is there.
+
+        Raises:
+            QuarantineUnreadable: What the quarantine holds is not known.
         """
         return next((entry for entry in self._entries() if entry.name == entry_id), None)
 
     def _entries(self) -> tuple[Path, ...]:
         """The quarantine's own children, hidden files left out.
 
-        A quarantine that is itself a link is listed empty: what it points at is not the staging's.
+        A quarantine that is itself a link is not followed: what it points at is not the staging's. NOT READ IS NOT
+        EMPTY: an entry would be said gone, and its act done, with its files still there.
 
         Returns:
-            Them; none when it cannot be listed.
+            Them; none when nothing was ever set aside.
+
+        Raises:
+            QuarantineUnreadable: It is a link, it cannot be listed, or the staging itself is not there.
         """
         root = self.root
         if root.is_symlink():
             log.warning("app.tunnels.quarantine.is_a_link", path=str(root))
-            return ()
+            raise QuarantineUnreadable("the quarantine is a link")
         try:
             return tuple(sorted(entry for entry in root.iterdir() if not entry.name.startswith(".")))
-        except FileNotFoundError:
-            return ()
+        except FileNotFoundError as exc:
+            if root.parent.is_dir():
+                return ()
+            log.warning("app.tunnels.quarantine.no_staging", path=str(root.parent))
+            raise QuarantineUnreadable("the staging is not there") from exc
         except OSError as exc:
             log.warning("app.tunnels.quarantine.unlisted", path=str(root), error=str(exc))
-            return ()
+            raise QuarantineUnreadable("the quarantine cannot be listed") from exc
 
     def _torrent_paths(self) -> tuple[str, ...] | None:
         """Where every torrent the client holds has its files, the other instances' torrents included.

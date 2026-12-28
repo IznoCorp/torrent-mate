@@ -722,7 +722,11 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 abandoned += 1
                 # Read by ``_each`` as the list grows: what the split queued is searched in this very pass. Left
                 # to the next one, a person's « Chercher » split the season and asked no tracker anything.
-                queue.extend(self._split_rows(item, queue, limit=limit))
+                try:
+                    queue.extend(self._split_rows(item, queue, limit=limit))
+                except sqlite3.OperationalError as exc:
+                    # The split is written: its episodes wait for the next pass, and this one goes on.
+                    log.warning("acquire.service.item_db_locked", wanted_id=wanted_id, error=str(exc))
             elif outcome_tag == "absorbed":
                 absorbed += 1
             else:  # "skipped"

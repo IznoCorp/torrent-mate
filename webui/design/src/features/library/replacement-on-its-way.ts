@@ -10,7 +10,7 @@ import type { MediaRef } from "../../lib/membership";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { sayQueued } from "../../lib/queued-acts";
 import { currentQueueQuery, stagedMediaAddress, type AcquisitionQueue } from "../../lib/queue";
-import { toast } from "../../lib/shell-doors";
+import { dialog, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
 
@@ -48,20 +48,20 @@ function brings(card: QueueCard, { ref, kind }: Doomed): boolean {
 /**
  * The new copies of doomed media on their way, read fresh.
  *
- * A READ THAT FAILS NAMES NONE: an account that may not read the queue is refused each time, and the deletion it
- * confirms is the same.
+ * A READ THAT FAILS IS NOT « NONE »: the film may come back all the same, so the confirmation says it is not known.
  *
  * @param doomed The media a deletion names.
- * @returns Them.
+ * @returns Them; null when the queue could not be read.
  */
-export async function readOnTheirWay(doomed: readonly Doomed[]): Promise<OnItsWay[]> {
+export async function readOnTheirWay(doomed: readonly Doomed[]): Promise<OnItsWay[] | null> {
   let queue: AcquisitionQueue | undefined;
   try {
     queue = await sharedQueryClient?.fetchQuery({ ...currentQueueQuery(), staleTime: 0 });
   } catch {
-    return [];
+    return null;
   }
-  const cards = [...(queue?.arrivals ?? []), ...(queue?.inFlight ?? []), ...(queue?.blocked ?? [])];
+  if (queue === undefined) return null;
+  const cards = [...(queue.arrivals ?? []), ...(queue.inFlight ?? []), ...(queue.blocked ?? [])];
   const found = doomed.flatMap((one) => cards.filter((card) => brings(card, one)).map((card): OnItsWay => {
     const filing = (card.ladder ?? []).find((rung) => rung.filing != null)?.filing;
     return { title: one.title, mediaId: card.mediaId, copying: filing != null && filing.state !== "waiting" };
@@ -78,12 +78,13 @@ export function settable(ways: readonly OnItsWay[]): OnItsWay[] {
 /**
  * What the confirmation says of them, and the choice it carries.
  *
- * @param ways The new copies.
+ * @param ways The new copies; null when they could not be read.
  * @param toggle Told whether they are to be set aside.
  * @returns The blocks; none when nothing is on its way.
  */
-export function onTheirWayBlocks(ways: readonly OnItsWay[], toggle: (checked: boolean) => void): DialogBlock[] {
+export function onTheirWayBlocks(ways: readonly OnItsWay[] | null, toggle: (checked: boolean) => void): DialogBlock[] {
   const say = (key: string, options?: Record<string, string | number>) => i18next.t(`verbs.library.delete.onItsWay.${key}`, options);
+  if (ways === null) return [{ type: "warning", strong: say("unreadLead"), text: say("unread") }];
   const titles = [...new Set(ways.map((one) => one.title))];
   if (titles.length === 0) return [];
   const offered = settable(ways);
@@ -98,16 +99,28 @@ export function onTheirWayBlocks(ways: readonly OnItsWay[], toggle: (checked: bo
   ];
 }
 
+/** What was set aside before a deletion. */
+export type SetAside = {
+  /** What to say after the deletion's own words, when all of it went. */
+  then: string;
+  /** Each new copy set aside, by its title, and where it is: said whole when the deletion did not follow. */
+  said: string[];
+  /** Whether every one was: false, already said, and nothing is to be deleted. */
+  whole: boolean;
+};
+
 /**
  * Sets the new copies aside, before anything of the library goes.
  *
- * ONE THAT IS REFUSED STOPS THE ACT: the reader asked for both, and a deletion alone would give the film back.
+ * ONE THAT IS REFUSED STOPS THE ACT: the reader asked for both, and a deletion alone would give the film back. The
+ * ones set aside before it stay there, and are named with where they are.
  *
  * @param ways Them.
- * @returns What to say after the deletion's own words, or null when one could not be set aside: said, and nothing
- *   is to be deleted.
+ * @returns What was set aside, and whether the deletion may follow.
  */
-export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<string | null> {
+export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<SetAside> {
+  const words = (key: string, options?: Record<string, string>) => i18next.t(`verbs.library.delete.onItsWay.${key}`, options);
+  const said: string[] = [];
   let waits = false;
   for (const one of ways) {
     if (one.mediaId === null) continue;
@@ -118,14 +131,31 @@ export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<string |
         waits = true;
         sayQueued("discard_staged", one.title, act);
       }
+      said.push(words(act === null ? "asideNamed" : "asideNamedQueued", { title: one.title }));
     } catch (failure) {
       const why = neverHeldWords(failure, "verbs.library.delete.onItsWay.refused");
-      toast?.show({ message: i18next.t("verbs.library.delete.onItsWay.nothingDeleted", { why }) });
-      return null;
+      if (said.length === 0) toast?.show({ message: words("nothingDeleted", { why }) });
+      else sayAsideAlone(said, words("nothingDeletedNamed", { title: one.title, why }));
+      return { then: "", said, whole: false };
     } finally {
       for (const queryKey of [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]])
         void sharedQueryClient?.invalidateQueries({ queryKey });
     }
   }
-  return i18next.t(`verbs.library.delete.onItsWay.${waits ? "asideQueued" : "aside"}`);
+  return { then: words(waits ? "asideQueued" : "aside"), said, whole: true };
+}
+
+/**
+ * Says what was set aside when the deletion it came before did not follow: nobody looks for a film in the quarantine
+ * that no screen said was there.
+ *
+ * @param said What was set aside, and where it is.
+ * @param then What did not happen.
+ */
+export function sayAsideAlone(said: readonly string[], then: string): void {
+  dialog?.open({
+    heading: i18next.t("verbs.library.delete.onItsWay.aloneHeading"),
+    body: [...said, then].map((text): DialogBlock => ({ type: "paragraph", runs: [{ text }] })),
+    actions: [{ text: i18next.t("verbs.library.delete.close"), tone: "ghost", dismiss: true }],
+  });
 }

@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
-from personalscraper.app.acts.service import QuarantinedAnswer, QueuedAct
+from personalscraper.app.acts.service import NotTried, QuarantinedAnswer, QueuedAct
 from personalscraper.app.tunnels.quarantine import Quarantined, QuarantineKept
 from personalscraper.app.tunnels.read_model import StagingBuckets
 from personalscraper.app.tunnels.staging import Copies, Destination, Discarded, Enqueued
@@ -203,15 +203,18 @@ class QuarantinedDeletion(ContractModel):
 
     Attributes:
         id: Its name.
-        outcome: ``deleted``; ``gone``, it was there no more; ``kept``; ``queued``, it waits its turn.
+        outcome: ``deleted``; ``gone``, it was there no more; ``kept``; ``queued``, it waits its turn;
+            ``not_tried``, the request stopped before it and nothing of it was touched.
         reason: Why it was kept; ``None`` otherwise.
         act: On ``queued``, the act that waits; ``None`` otherwise.
+        refusal: On ``not_tried``, the refusal that stopped the request; ``None`` otherwise.
     """
 
     id: str
-    outcome: Literal["deleted", "gone", "kept", "queued"]
+    outcome: Literal["deleted", "gone", "kept", "queued", "not_tried"]
     reason: _KeptOrNone
     act: str | None
+    refusal: str | None
 
     @classmethod
     def from_answer(cls, answer: QuarantinedAnswer) -> QuarantinedDeletion:
@@ -225,10 +228,13 @@ class QuarantinedDeletion(ContractModel):
         """
         end = answer.end
         if isinstance(end, QueuedAct):
-            return cls(id=answer.entry, outcome="queued", reason=None, act=end.uid)
+            return cls(id=answer.entry, outcome="queued", reason=None, act=end.uid, refusal=None)
+        if isinstance(end, NotTried):
+            return cls(id=answer.entry, outcome="not_tried", reason=None, act=None, refusal=end.code.value)
         if end.kept is not None:
-            return cls(id=answer.entry, outcome="kept", reason=end.kept, act=None)
-        return cls(id=answer.entry, outcome="deleted" if end.deleted else "gone", reason=None, act=None)
+            return cls(id=answer.entry, outcome="kept", reason=end.kept, act=None, refusal=None)
+        outcome: Literal["deleted", "gone"] = "deleted" if end.deleted else "gone"
+        return cls(id=answer.entry, outcome=outcome, reason=None, act=None, refusal=None)
 
 
 class DeleteQuarantinedResult(ContractModel):

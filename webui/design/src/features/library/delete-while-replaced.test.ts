@@ -15,6 +15,10 @@ let refusal: unknown = null;
 let discarded: unknown = {};
 let plexFollows = false;
 let mayAct = true;
+/** What the deletion answers, when it is not a medium gone. */
+let ending: null | "held" | Record<string, unknown> | undefined;
+/** The setting aside that is refused, counted from one. */
+let refusalAt = 0;
 
 const YANNICK = { title: "Yannick", ref: { provider: "tmdb", providerId: "1070514" } as MediaRef, kind: "movie" as const };
 
@@ -26,6 +30,7 @@ vi.mock("../../lib/query-client", () => ({
   send: async (method: string, address: string) => {
     sent.push(`${method} ${address}`);
     if (refusal !== null) throw refusal;
+    if (sent.length === refusalAt) throw { status: 409, code: "nothing.known" };
     return discarded;
   },
   sharedQueryClient: {
@@ -48,7 +53,9 @@ vi.mock("./queries", () => ({
   libraryIncompleteQuery: { queryKey: ["incomplete"] },
   deleteLibraryItems: async (doomed: { ref: MediaRef }[]) => {
     sent.push("delete");
-    return doomed.map((one) => ({ ref: one.ref, outcome: "deleted", reason: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [], plexFollows, act: null }));
+    if (ending === null) return null;
+    if (ending === "held") return (await import("../../lib/query-client")).HELD;
+    return doomed.map((one) => ({ ref: one.ref, outcome: "deleted", reason: null, foldersDeleted: 1, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [], plexFollows, act: null, ...(ending as Record<string, unknown> | undefined) }));
   },
 }));
 vi.mock("../../lib/shell-doors", () => ({
@@ -82,7 +89,7 @@ async function confirm(aside: boolean): Promise<void> {
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
   for (const held of [opened, toasts, sent]) held.length = 0;
-  [queue, refusal, discarded, plexFollows, mayAct] = [holding(), null, {}, false, true];
+  [queue, refusal, discarded, plexFollows, mayAct, ending, refusalAt] = [holding(), null, {}, false, true, undefined, 0];
 });
 
 describe("deleting a medium whose new copy is on its way", () => {
@@ -100,7 +107,7 @@ describe("deleting a medium whose new copy is on its way", () => {
     await confirm(true);
 
     expect(sent).toEqual(["POST /api/v1/staging/media/medium-7/discard", "delete"]);
-    expect(toasts.at(-1)).toContain("La nouvelle version est en quarantaine.");
+    expect(toasts.at(-1)).toContain("La nouvelle version est en quarantaine, dans Maintenance.");
   });
 
   it("says it waits its turn when the filing holds it", async () => {
@@ -148,7 +155,43 @@ describe("deleting a medium whose new copy is on its way", () => {
     queue = undefined;
     await openDeleteDialog([YANNICK]);
     expect(opened).toHaveLength(1);
-    expect(warning()).toBeUndefined();
+    expect(warning()?.strong).toContain("On ne sait pas"); // french-ok: the words of the catalogue
+    expect(warning()?.text).toContain("remettra le média"); // french-ok: the words of the catalogue
+    expect(choice()).toBeUndefined();
+  });
+});
+
+describe("a new copy set aside before a deletion that did not follow", () => {
+  /** What the last dialog says, whole. */
+  const last = () => JSON.stringify(opened.at(-1)).replace(/\u00a0/g, " ");
+  const ASIDE = "La nouvelle version de « Yannick » est en quarantaine, dans Maintenance."; // french-ok: the words of the catalogue
+
+  it.each([
+    ["refused", null, /pas confirmée/],
+    ["held by the outbox", "held", /partira dès que le serveur/], // french-ok: the words of the catalogue
+    ["kept", { outcome: "kept", reason: "seed_obligation" }, /Yannick/],
+    ["queued", { outcome: "queued", act: "act-3" }, /elle est en file/],
+  ] as const)("names it and where it is when the deletion is %s", async (_what, end, then) => {
+    ending = end;
+    await openDeleteDialog([YANNICK]);
+    await confirm(true);
+
+    expect(opened).toHaveLength(2);
+    expect(last()).toContain(ASIDE);
+    expect(last()).toMatch(then);
+  });
+
+  it("names the first when the second is refused, and that nothing was deleted", async () => {
+    const both = holding();
+    both.inFlight.push({ ...both.inFlight[0], mediaId: "medium-8", journeyId: "journey-8" });
+    queue = both;
+    refusalAt = 2;
+    await openDeleteDialog([YANNICK]);
+    await confirm(true);
+
+    expect(sent).not.toContain("delete");
+    expect(last()).toContain(ASIDE);
+    expect(last()).toMatch(/rien n.a été supprimé de la médiathèque/); // french-ok: the words of the catalogue
   });
 });
 

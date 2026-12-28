@@ -2435,6 +2435,9 @@
         "alreadyGone_one": "« {{title}} » n'était plus dans la quarantaine : il n'y avait rien à supprimer.",
         "alreadyGone_other": "Ces {{count}} dossiers n'étaient plus dans la quarantaine : il n'y avait rien à supprimer.",
         "refused": "La suppression a été refusée : rien n'a été supprimé.",
+        "stoppedHeading": "La suppression s'est arrêtée en route",
+        "notTried_one": "« {{title}} » n'a pas été touché.",
+        "notTried_other": "{{count}} dossiers n'ont pas été touchés : {{titles}}.",
         "keptHeading_one": "« {{title}} » reste dans la quarantaine",
         "keptHeading_other": "{{count}} dossiers restent dans la quarantaine",
         "keptSeparator": " : ",
@@ -4141,7 +4144,16 @@
           "copying": " Sa copie vers le disque a commencé et ira à son terme : le média reviendra dans la médiathèque. Pour qu'il disparaisse, supprimez-le une fois cette copie rangée.",
           "choice_one": "Mettre aussi la nouvelle version en quarantaine",
           "choice_other": "Mettre aussi les {{count}} nouvelles versions en quarantaine",
-          "aside": " La nouvelle version est en quarantaine.",
+          "aside": " La nouvelle version est en quarantaine, dans Maintenance.",
+          "asideNamed": "La nouvelle version de « {{title}} » est en quarantaine, dans Maintenance.",
+          "asideNamedQueued": "La nouvelle version de « {{title}} » sera mise en quarantaine, dans Maintenance, à son tour : la demande est en file.",
+          "aloneHeading": "La nouvelle version est mise de côté",
+          "notDeleted": "La suppression dans la médiathèque n'est pas confirmée : relisez la médiathèque.",
+          "deletionWaits_one": "La suppression dans la médiathèque n'a pas encore eu lieu : elle est en file.",
+          "deletionWaits_other": "{{count}} suppressions dans la médiathèque n'ont pas encore eu lieu : elles sont en file.",
+          "unreadLead": "On ne sait pas si une nouvelle version est en route.",
+          "unread": " Les acquisitions en cours n'ont pas pu être lues : si une nouvelle version arrive, elle remettra le média dans la médiathèque.",
+          "nothingDeletedNamed": "Celle de « {{title}} » n'a pas pu l'être : rien n'a été supprimé de la médiathèque. {{why}}",
           "asideQueued": " La nouvelle version sera mise en quarantaine à son tour : la demande est en file.",
           "refused": "La mise en quarantaine a été refusée.",
           "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
@@ -4905,7 +4917,8 @@
       "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
       "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
       "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
-      "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser."
+      "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser.",
+      "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché."
     },
     "device": {
       "unknown": "Cet appareil n'est plus inscrit à votre compte.",

@@ -71,7 +71,7 @@ Producers, by module:
   scrape also from a tunnel's staging).
 - `personalscraper.dispatch.events`: the dispatcher, once per folder moved (`ItemDispatched`, with the action `moved`,
   `merged` or `replaced`), and while it copies (`FilingProgressed`, at
-  most one every ten seconds for a copy that only moves on: [the progress of a copy](pipeline-internals.md#the-progress-of-a-copy)).
+  most one every two seconds while a copy has just begun, then one every ten seconds while it only moves on: [the progress of a copy](pipeline-internals.md#the-progress-of-a-copy)).
 - `personalscraper.verify.events`: `verify.run.run_verify`, once per media item (`VerifyItemDone`, with the error codes).
 - `personalscraper.trailers.events`: the trailers orchestrator, on a download (`TrailerDownloaded`).
 - `personalscraper.indexer.events`: the scanner (`LibraryScanCompleted`, `LibraryScanSkipped`), the free-space guard

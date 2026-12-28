@@ -74,6 +74,16 @@ describe("what the quarantine holds", () => {
     expect(html).not.toContain("quarantine/delete");
   });
 
+  it("says it could not be read, never that it is empty", () => {
+    const client = new QueryClient();
+    client.getQueryCache().build(client, { queryKey: ["/api/v1/staging/quarantine"] })
+      .setState({ status: "error", error: { status: 503, code: "staging.quarantine_unreadable" } as unknown as Error });
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(QuarantineSection))).replace(/\u00a0/g, " ");
+
+    expect(html).toMatch(/La quarantaine n(.|&#x27;)a pas pu être lue/); // french-ok: the words of the catalogue
+    expect(html).not.toContain("est vide");
+  });
+
   it("says it is empty, and offers no deletion to an account that may not", () => {
     expect(drawn([])).toContain("La quarantaine est vide");
     seen.may = false;
@@ -116,6 +126,20 @@ describe("deleting what was chosen", () => {
     expect(said).toContain("« Held » reste dans la quarantaine"); // french-ok: the words of the catalogue
     expect(said).toContain("« Gone » supprimé de la quarantaine"); // french-ok: the words of the catalogue
     expect(said).toContain("retirez d'abord ce torrent");
+  });
+
+  it("says what went and what was not touched when the request stopped on the way", async () => {
+    seen.answer = { entries: [
+      { id: "One", outcome: "deleted", reason: null, act: null, refusal: null }, { id: "Two", outcome: "deleted", reason: null, act: null, refusal: null },
+      { id: "Three", outcome: "not_tried", reason: null, act: null, refusal: "library.unavailable" },
+    ] };
+    await empty([entry("One"), entry("Two"), entry("Three")]);
+
+    const said = JSON.stringify(seen.opened[1]).replace(/\u00a0/g, " ");
+    expect(said).toContain("2 dossiers supprimés de la quarantaine"); // french-ok: the words of the catalogue
+    expect(said).toMatch(/« Three » n.a pas été touché/); // french-ok: the words of the catalogue
+    expect(said).toContain(i18next.t("refusals.library.unavailable").replace(/\u00a0/g, " "));
+    expect(JSON.stringify([seen.toasts, said])).not.toMatch(/ien n.a été supprimé/); // french-ok: the words of the catalogue
   });
 
   it("says that one waits its turn, and that a refusal deleted nothing", async () => {

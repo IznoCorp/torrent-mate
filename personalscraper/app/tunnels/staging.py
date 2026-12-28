@@ -389,21 +389,22 @@ class LibraryJournal:
         """
         return journal_reachable(self._db_path)
 
-    def record(self, path: Path, detail: str) -> bool:
+    def record(self, path: Path, detail: str, *, actor: str = _JOURNAL_ACTOR) -> bool:
         """Trace one deletion and look for it among the latest rows (the write is fail-soft).
 
         Args:
             path: What was destroyed.
             detail: What became of it; unique to the act, so an older row is never taken for it.
+            actor: Who destroyed it, as stored.
 
         Returns:
             Whether the row was read back.
         """
-        record_destruction(self._db_path, op=OP_DELETE, path=str(path), actor=_JOURNAL_ACTOR, detail=detail)
+        record_destruction(self._db_path, op=OP_DELETE, path=str(path), actor=actor, detail=detail)
         return any(
             row.get("op") == OP_DELETE
             and row.get("path") == str(path)
-            and row.get("actor") == _JOURNAL_ACTOR
+            and row.get("actor") == actor
             and row.get("detail") == detail
             for row in list_recent(self._db_path, limit=_JOURNAL_READ_BACK)
         )

@@ -280,10 +280,13 @@ def read_quarantine(
 
     Returns:
         Each entry, its size, where it came from, and why it would be kept if anything needs it.
+
+    Raises:
+        AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.
     """
-    return QuarantineModel(
-        entries=[QuarantinedModel.from_entry(one) for one in app_services.tunnels.quarantine.read(signed_in)]
-    )
+    with staged_answers():
+        entries = app_services.tunnels.quarantine.read(signed_in)
+    return QuarantineModel(entries=[QuarantinedModel.from_entry(one) for one in entries])
 
 
 @router.delete(
@@ -306,10 +309,12 @@ def delete_quarantined(
         app_services: The application services.
 
     Returns:
-        What became of each: deleted, gone already, kept and why, or waiting its turn while a writer holds the staging.
+        What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,
+        or not tried once something stopped the request after its first entry.
 
     Raises:
-        AppUnavailable: ``library.unavailable`` when the journal does not answer.
+        AppUnavailable: ``library.unavailable`` when the journal does not answer, or
+            ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.
         AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.
     """
     answers = app_services.acts.delete_quarantined(signed_in, [(one.id, one.state) for one in ask.entries])

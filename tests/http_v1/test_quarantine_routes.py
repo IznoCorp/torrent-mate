@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts import service as acts_module
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
+from personalscraper.app.tunnels.facts import SharedTorrentClient
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
@@ -112,6 +115,49 @@ def _delete(client: TestClient, *entries: dict[str, Any]) -> list[dict[str, Any]
     return ends
 
 
+class _Scoped:
+    """A scoped download client: its own listing leaves out another instance's torrent, the whole one does not."""
+
+    def __init__(self, held: TorrentItem) -> None:
+        """Hold one torrent of another instance.
+
+        Args:
+            held: It.
+        """
+        self._held = held
+
+    def get_all_hashes(self) -> set[str]:
+        """List its own torrents: none."""
+        return set()
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Answer its own torrents: none."""
+        return []
+
+    def get_all_hashes_whole(self) -> set[str]:
+        """List every torrent."""
+        return {self._held.hash}
+
+    def get_by_hashes_whole(self, hashes: set[str]) -> list[TorrentItem]:
+        """Answer every torrent asked."""
+        return [self._held] if self._held.hash in hashes else []
+
+
+def _refused(client: TestClient, *entries: dict[str, Any]) -> tuple[int, str]:
+    """Delete entries the server is to refuse whole.
+
+    Args:
+        client: The client.
+        entries: Them.
+
+    Returns:
+        The answer's status and code.
+    """
+    asked = [{"id": one["id"], "state": one["state"]} for one in entries]
+    answer = client.request("DELETE", "/staging/quarantine", json={"entries": asked})
+    return answer.status_code, answer.json()["code"]
+
+
 def test_each_entry_says_what_it_was_and_only_the_chosen_ones_go(
     v1_client: Callable[..., TestClient], staging: Config
 ) -> None:
@@ -131,14 +177,19 @@ def test_each_entry_says_what_it_was_and_only_the_chosen_ones_go(
     assert first["setAsideAt"] == pytest.approx(time.time(), abs=60)
     assert second["title"] == "Dune -> Part Two (2024)"
 
-    assert _delete(client, first) == [{"id": first["id"], "outcome": "deleted", "reason": None, "act": None}]
+    assert _delete(client, first) == [
+        {"id": first["id"], "outcome": "deleted", "reason": None, "act": None, "refusal": None}
+    ]
 
     assert not heavy.exists()
     assert (light / "video.mkv").is_file()
     assert [one["id"] for one in _entries(client)] == [second["id"]]
     [row] = [one for one in list_recent(staging.app_db_path) if one["path"] == str(heavy)]
     assert str(row["detail"]).startswith("Delete quarantined medium: ")
-    assert _delete(client, first) == [{"id": first["id"], "outcome": "gone", "reason": None, "act": None}]
+    assert str(row["actor"]).startswith("web:") and row["actor"] != "web:", "the journal names no account"
+    assert _delete(client, first) == [
+        {"id": first["id"], "outcome": "gone", "reason": None, "act": None, "refusal": None}
+    ]
 
 
 @pytest.mark.parametrize("name", ["..", "../001-FILMS", "/etc", "", ".", "sub/inside"])
@@ -234,7 +285,7 @@ def test_what_changed_since_it_was_shown_is_kept(v1_client: Callable[..., TestCl
 
 
 def test_a_link_is_never_followed(v1_client: Callable[..., TestClient], staging: Config, tmp_path: Path) -> None:
-    """A link in the quarantine is kept; a quarantine that is itself a link holds nothing of the staging's."""
+    """A link in the quarantine is kept; a quarantine that is itself a link is not read, and nothing is said gone."""
     client = v1_client(rights=_RIGHTS)
     elsewhere = tmp_path / "library"
     elsewhere.mkdir()
@@ -250,8 +301,7 @@ def test_a_link_is_never_followed(v1_client: Callable[..., TestClient], staging:
     (quarantine / "link").unlink()
     quarantine.rmdir()
     quarantine.symlink_to(elsewhere)
-    assert _entries(client) == []
-    assert _delete(client, {"id": "film.mkv", "state": ""})[0]["outcome"] == "gone"
+    assert _refused(client, {"id": "film.mkv", "state": ""}) == (503, "staging.quarantine_unreadable")
     assert (elsewhere / "film.mkv").is_file()
 
 
@@ -330,3 +380,124 @@ def test_reading_it_opens_no_right_to_empty_it(v1_client: Callable[..., TestClie
     answer = client.request("DELETE", "/staging/quarantine", json={"entries": [{"id": "x", "state": ""}]})
 
     assert answer.status_code == 403
+
+
+@pytest.mark.parametrize("why", ["it cannot be listed", "it is a link", "the staging is not there"])
+def test_a_quarantine_not_read_is_never_said_empty_nor_its_entries_gone(
+    v1_client: Callable[..., TestClient],
+    staging: Config,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    why: str,
+) -> None:
+    """Read as empty, a deletion answered « gone », and an act ended well, with the files still there."""
+    client = v1_client(rights=_RIGHTS)
+    aside, _ = _set_aside(client, staging, "Heat (1995)")
+    [shown] = _entries(client)
+    quarantine, elsewhere = aside.parent, tmp_path / "elsewhere"
+    batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), 1000.0)
+    batch.admit(os.getpid(), time.time())
+    _services(client).app_store.runs.insert(batch)
+    [queued] = _delete(client, shown)
+    batch.settle(acts_module.Settlement.SUCCESS, time.time())
+    _services(client).app_store.runs.save(batch)
+    if why == "it cannot be listed":
+        quarantine.chmod(0)
+        request.addfinalizer(lambda: quarantine.chmod(0o755))
+    elif why == "it is a link":
+        quarantine.rename(elsewhere)
+        quarantine.symlink_to(elsewhere)
+    else:
+        staging.paths.staging_dir.rename(elsewhere)
+
+    unread = client.get("/staging/quarantine")
+
+    assert (unread.status_code, unread.json()["code"]) == (503, "staging.quarantine_unreadable")
+    assert _refused(client, shown) == (503, "staging.quarantine_unreadable")
+    _run(client, staging, queued["act"])
+    [act] = _acts(client)
+    assert (act["outcome"], act["reason"]) == ("refused", "staging.quarantine_unreadable")
+
+
+@pytest.mark.parametrize("fails", ["the journal", "app.db"])
+def test_a_batch_stopped_midway_answers_what_was_done_and_what_was_not(
+    v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    """Two were deleted when the journal failed on the third: refused whole, the screen said nothing was deleted."""
+    client = v1_client(rights=_RIGHTS)
+    folders = [_set_aside(client, staging, name, 100 - at)[0] for at, name in enumerate(["A", "B", "C", "D"])]
+    shown = _entries(client)
+    quarantine = _services(client).tunnels.quarantine
+    if fails == "the journal":
+        answers = iter([True, True, False])
+        monkeypatch.setattr(quarantine._journal, "reachable", lambda: next(answers))
+    else:
+        real, calls = quarantine.delete, iter([True, True, False])
+
+        def delete(*args: Any, **kwargs: Any) -> Any:
+            """Delete twice, then find the store locked."""
+            if next(calls):
+                return real(*args, **kwargs)
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(quarantine, "delete", delete)
+
+    ends = _delete(client, *shown)
+
+    assert [(end["outcome"], end["refusal"]) for end in ends] == [
+        ("deleted", None),
+        ("deleted", None),
+        ("not_tried", "library.unavailable"),
+        ("not_tried", "library.unavailable"),
+    ]
+    assert [folder.exists() for folder in folders] == [False, False, True, True]
+
+
+def test_a_deletion_cut_midway_says_so_and_is_journaled(
+    v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Part of it went, then the disk refused: kept, said failed, and traced with who asked it."""
+    client = v1_client(rights=_RIGHTS)
+    aside, _ = _set_aside(client, staging, "Heat (1995)")
+    (aside / "subtitles.srt").write_text("x")
+    [shown] = _entries(client)
+
+    def cut(path: Path) -> None:
+        """Remove one file, then fail."""
+        (Path(path) / "subtitles.srt").unlink()
+        raise OSError("Input/output error")
+
+    monkeypatch.setattr("personalscraper.app.tunnels.quarantine.shutil.rmtree", cut)
+
+    [end] = _delete(client, shown)
+
+    assert (end["outcome"], end["reason"]) == ("kept", "failed")
+    assert [one.name for one in aside.iterdir()] == ["video.mkv"]
+    [row] = [one for one in list_recent(staging.app_db_path) if one["path"] == str(aside)]
+    assert str(row["detail"]).startswith("Delete quarantined medium, failed part way: ")
+    assert str(row["actor"]).startswith("web:")
+    assert _entries(client)[0]["state"] != shown["state"]
+
+
+def test_the_client_wired_in_is_read_whole(
+    v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The application's own wiring, no stand-in for the listing: a torrent of another instance keeps the entry."""
+    client = v1_client(rights=_RIGHTS)
+    aside, _ = _set_aside(client, staging, "Heat (1995)")
+    [shown] = _entries(client)
+    held = TorrentItem(hash="a" * 40, name="x", size_bytes=1, progress=1.0, state="uploading", content_path=aside)
+    whole = SharedTorrentClient(staging.torrent)
+    _services(client).tunnels.quarantine._torrents = whole.every
+
+    @contextmanager
+    def shared(torrent: object) -> Iterator[object]:
+        """Lend a scoped client whose own listing leaves the torrent out."""
+        yield _Scoped(held)
+
+    monkeypatch.setattr("personalscraper.app.tunnels.facts.shared_torrent_client", shared)
+
+    [end] = _delete(client, shown)
+
+    assert (end["outcome"], end["reason"]) == ("kept", "torrent_held")
+    assert (aside / "video.mkv").is_file()

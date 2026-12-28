@@ -39,11 +39,11 @@ export function poseQuarantine(laid: Entry[]): void {
  */
 function deleteOne(asked: { id: string; state: string }): Deletion {
   const found = entries().find((one) => one.id === asked.id);
-  if (found === undefined) return { id: asked.id, outcome: "gone", reason: null, act: null };
+  if (found === undefined) return { id: asked.id, outcome: "gone", reason: null, act: null, refusal: null };
   const reason = found.state === asked.state ? found.kept : "changed";
-  if (reason !== null) return { id: asked.id, outcome: "kept", reason, act: null };
+  if (reason !== null) return { id: asked.id, outcome: "kept", reason, act: null, refusal: null };
   held.set(mockState(), entries().filter((one) => one !== found));
-  return { id: asked.id, outcome: "deleted", reason: null, act: null };
+  return { id: asked.id, outcome: "deleted", reason: null, act: null, refusal: null };
 }
 
 /** Every route this subject answers. */
@@ -67,7 +67,7 @@ export function quarantineRoutes(): MockRoute[] {
               return outcome === "kept" ? { outcome, reason } : outcome === "gone" ? { reason: "media.not_found" } : {};
             },
           });
-          return { id: one.id, outcome: "queued", reason: null, act };
+          return { id: one.id, outcome: "queued", reason: null, act, refusal: null };
         }),
       };
     }),

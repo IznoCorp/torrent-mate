@@ -8,6 +8,7 @@ import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { quarantineKeptWords, sayQueued, sayQueuedMany } from "../../lib/queued-acts";
+import { refusalWords } from "../../lib/refusal";
 import { dialog, toast } from "../../lib/shell-doors";
 import { deletionFailureWords } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
@@ -95,20 +96,28 @@ function sayWhatWent(entries: readonly QuarantinedEntry[], ends: readonly Schema
       const entry = entries.find(({ id }) => id === one.id);
       return entry === undefined ? [] : [{ entry, one }];
     });
-  const [gone, already, waiting, kept] = [of("deleted"), of("gone"), of("queued"), of("kept")];
+  const [gone, already, waiting, kept, untried] = [of("deleted"), of("gone"), of("queued"), of("kept"), of("not_tried")];
   const freed = gone.length === 0 ? null
     : say("done", { count: gone.length, title: gone[0].entry.title, size: weightOf(gone.map(({ entry }) => entry)) });
   if (waiting.length === 1) sayQueued("delete_quarantined", waiting[0].entry.title, waiting[0].one.act);
   else if (waiting.length > 1) sayQueuedMany(waiting.map(({ one }) => one.act));
-  if (kept.length > 0) {
+  // STOPPED ON THE WAY: what went is said gone, and the others by name, with what stopped it. « Rien n'a été
+  // supprimé » stood over two folders gone for good.
+  const stopped = untried.length === 0 ? [] : [
+    say("notTried", { count: untried.length, title: untried[0].entry.title, titles: untried.map(({ entry }) => entry.title).join(", ") }),
+    refusalWords({ code: untried[0].one.refusal }, "screens.maintenance.quarantine.stoppedHeading"),
+  ];
+  const absent = already.length === 0 ? [] : [say("alreadyGone", { count: already.length, title: already[0].entry.title })];
+  if (kept.length > 0 || stopped.length > 0) {
     dialog?.open({
-      heading: say("keptHeading", { count: kept.length, title: kept[0].entry.title }),
+      heading: stopped.length > 0 ? say("stoppedHeading") : say("keptHeading", { count: kept.length, title: kept[0].entry.title }),
       body: [
         ...(freed === null ? [] : [{ type: "paragraph" as const, runs: [{ text: freed }] }]),
         ...kept.map(({ entry, one }): DialogBlock => ({
           type: "paragraph",
           runs: [{ text: entry.title, strong: true }, { text: say("keptSeparator") }, { text: quarantineKeptWords(one.reason) }],
         })),
+        ...[...absent, ...stopped].map((text): DialogBlock => ({ type: "paragraph", runs: [{ text }] })),
       ],
       actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
     });

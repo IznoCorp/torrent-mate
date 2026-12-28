@@ -13,6 +13,7 @@ re-enqueued episodes go on their own again.
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
@@ -838,3 +839,44 @@ def test_a_season_split_by_the_search_is_searched_in_the_same_pass(
     assert searched == [("episode", number) for number in expected]
     assert (summary.abandoned, summary.waiting) == (1, len(expected))
     assert store.wanted.get(season).status == "fallback_episodes"  # type: ignore[union-attr]
+
+
+def test_a_store_locked_while_the_split_is_read_does_not_stop_the_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The split's episodes are read again in the same pass: locked there, every later row was left unsearched.
+
+    Args:
+        store: The acquire store.
+        monkeypatch: The test's patcher.
+    """
+    fid = _follow(store)
+    for number in (2, 3):
+        store.wanted.add(
+            WantedItem(
+                media_ref=_REF,
+                kind="season",
+                status="pending",
+                enqueued_at=1,
+                followed_id=fid,
+                season=number,
+                episode=None,
+            )
+        )
+    store.aired.replace_for_followed(fid, [(2, 1, "E1", "2020-01-01"), (3, 1, "E1", "2020-02-01")], now=1)
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    service = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=orchestrator,
+        event_bus=MagicMock(),
+        config=_service(store, orchestrator)._config,
+        ownership=_Holds(9),
+    )
+
+    def locked(*args: object, **kwargs: object) -> list[WantedItem]:
+        """Find the store locked."""
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(service, "_split_rows", locked)
+
+    assert service.run_search(followed_id=fid).abandoned == 2

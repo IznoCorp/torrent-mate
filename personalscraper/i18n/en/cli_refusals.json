@@ -79,7 +79,8 @@
     "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
     "place_taken": "A folder of the same name already holds that place: nothing was moved.",
     "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
-    "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it."
+    "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it.",
+    "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in."
   },
   "provider": {
     "key_refused": "A metadata provider refuses the key it is given; correct it in the settings.",

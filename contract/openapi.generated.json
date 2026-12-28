@@ -6809,7 +6809,7 @@
       },
       "QuarantinedDeletion": {
         "additionalProperties": false,
-        "description": "What became of one entry.\n\nAttributes:\n    id: Its name.\n    outcome: ``deleted``; ``gone``, it was there no more; ``kept``; ``queued``, it waits its turn.\n    reason: Why it was kept; ``None`` otherwise.\n    act: On ``queued``, the act that waits; ``None`` otherwise.",
+        "description": "What became of one entry.\n\nAttributes:\n    id: Its name.\n    outcome: ``deleted``; ``gone``, it was there no more; ``kept``; ``queued``, it waits its turn;\n        ``not_tried``, the request stopped before it and nothing of it was touched.\n    reason: Why it was kept; ``None`` otherwise.\n    act: On ``queued``, the act that waits; ``None`` otherwise.\n    refusal: On ``not_tried``, the refusal that stopped the request; ``None`` otherwise.",
         "properties": {
           "act": {
             "anyOf": [
@@ -6831,7 +6831,8 @@
               "deleted",
               "gone",
               "kept",
-              "queued"
+              "queued",
+              "not_tried"
             ],
             "title": "Outcome",
             "type": "string"
@@ -6850,13 +6851,25 @@
               "string",
               "null"
             ]
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
           }
         },
         "required": [
           "id",
           "outcome",
           "reason",
-          "act"
+          "act",
+          "refusal"
         ],
         "title": "QuarantinedDeletion",
         "type": "object"
@@ -8193,6 +8206,7 @@
           "staging.place_taken",
           "staging.not_enqueueable",
           "staging.in_tunnel",
+          "staging.quarantine_unreadable",
           "plex_correction.no_match",
           "plex_correction.plex_unreachable",
           "plex_correction.identity_not_held",
@@ -25863,7 +25877,7 @@
     },
     "/staging/quarantine": {
       "delete": {
-        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, or waiting its turn while a writer holds the staging.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.",
+        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,\n    or not tried once something stopped the request after its first entry.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.",
         "operationId": "deleteQuarantined",
         "parameters": [
           {
@@ -25973,7 +25987,7 @@
         "summary": "Delete Quarantined"
       },
       "get": {
-        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, and why it would be kept if anything needs it.",
+        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, and why it would be kept if anything needs it.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
         "operationId": "readQuarantine",
         "responses": {
           "200": {

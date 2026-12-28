@@ -16849,6 +16849,7 @@
           "staging.place_taken",
           "staging.not_enqueueable",
           "staging.in_tunnel",
+          "staging.quarantine_unreadable",
           "plex_correction.no_match",
           "plex_correction.plex_unreachable",
           "plex_correction.identity_not_held",
@@ -18221,9 +18222,10 @@
               "deleted",
               "gone",
               "kept",
-              "queued"
+              "queued",
+              "not_tried"
             ],
-            "description": "`deleted`; `gone`: it was no longer there; `kept`: it is still there, and why; `queued`: a run or another writer holds the staging, so its deletion waits its turn (`act`) and is judged again then"
+            "description": "`deleted`; `gone`: it was no longer there; `kept`: it is still there, and why; `queued`: a run or another writer holds the staging, so its deletion waits its turn (`act`) and is judged again then; `not_tried`: something stopped the request before it (`refusal`), and nothing of it was touched"
           },
           "reason": {
             "type": [
@@ -18247,12 +18249,20 @@
               "null"
             ],
             "description": "on `queued`, the act that waits, as `readQueuedActs` lists it; null otherwise"
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `not_tried`, the refusal code that stopped the request; null otherwise"
           }
         },
         "required": [
           "id",
           "outcome",
           "reason",
+          "refusal",
           "act"
         ]
       }

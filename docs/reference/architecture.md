@@ -201,6 +201,8 @@ the rows of vanished files and never creates or mutates a file from a row.
   the entries chosen in Maintenance are deleted there, as acts of the same lane. An entry goes only when it is a direct
   child of that folder and not a link, holds what was shown, no torrent of the whole client has its files in it, and none
   of its files has a hard link outside it. A client that does not answer, or a journal that does not, deletes nothing.
+  A quarantine that is a link or cannot be listed is refused (`staging.quarantine_unreadable`), never read as empty. A
+  request stopped after its first entry answers the entries done, and says the others not tried.
 - **The global PID file `pipeline.lock` is gone.** The exclusion of the staging and the library is the store's, read by
   `app/supervisor/hold.py`; the narrow locks of `lock.py` stay beside it (the item locks of `scrape-resolve` and the
   tunnels, the per-disk lock, one folder per library deletion).

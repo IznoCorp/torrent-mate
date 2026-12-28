@@ -2435,6 +2435,9 @@
         "alreadyGone_one": "“{{title}}” was no longer in the quarantine: there was nothing to delete.",
         "alreadyGone_other": "These {{count}} folders were no longer in the quarantine: there was nothing to delete.",
         "refused": "The deletion was refused: nothing was deleted.",
+        "stoppedHeading": "The deletion stopped on the way",
+        "notTried_one": "“{{title}}” was not touched.",
+        "notTried_other": "{{count}} folders were not touched: {{titles}}.",
         "keptHeading_one": "“{{title}}” stays in the quarantine",
         "keptHeading_other": "{{count}} folders stay in the quarantine",
         "keptSeparator": ": ",
@@ -4141,7 +4144,16 @@
           "copying": " Its copy to the disk has begun and goes to its end: the medium will be back in the library. To make it go, delete it once that copy is filed.",
           "choice_one": "Set the new version aside in the quarantine too",
           "choice_other": "Set the {{count}} new versions aside in the quarantine too",
-          "aside": " The new version is in the quarantine.",
+          "aside": " The new version is in the quarantine, in Maintenance.",
+          "asideNamed": "The new version of “{{title}}” is in the quarantine, in Maintenance.",
+          "asideNamedQueued": "The new version of “{{title}}” will go to the quarantine, in Maintenance, at its turn: the request is queued.",
+          "aloneHeading": "The new version is set aside",
+          "notDeleted": "The deletion from the library is not confirmed: check the library.",
+          "deletionWaits_one": "The deletion from the library has not happened yet: it is queued.",
+          "deletionWaits_other": "{{count}} deletions from the library have not happened yet: they are queued.",
+          "unreadLead": "Whether a new version is on its way is not known.",
+          "unread": " The acquisitions under way could not be read: if a new version arrives, it will put the title back in the library.",
+          "nothingDeletedNamed": "The one of “{{title}}” could not be: nothing was deleted from the library. {{why}}",
           "asideQueued": " The new version will be set aside in its turn: the request is queued.",
           "refused": "Setting it aside was refused.",
           "nothingDeleted": "The new version could not be set aside: nothing was deleted from the library. {{why}}"
@@ -4905,7 +4917,8 @@
       "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
       "place_taken": "A folder of the same name already holds that place: nothing was moved.",
       "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
-      "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it."
+      "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it.",
+      "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in."
     },
     "device": {
       "unknown": "This device is no longer registered to your account.",
