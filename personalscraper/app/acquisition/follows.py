@@ -32,7 +32,7 @@ its ``prime`` as the system actor, the act being nobody's.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -67,7 +67,8 @@ from personalscraper.acquire.film_release import (
     followed_film_can_exist,
 )
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
-from personalscraper.acquire.reconcile import owned_for, release_landed
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
+from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.events import AccountRightsChanged
@@ -88,12 +89,14 @@ from personalscraper.app.acquisition.model import (
     QualityFloor,
     RightCheck,
     Scope,
+    TorrentsReading,
     Unset,
     Via,
 )
 from personalscraper.app.acquisition.refusals import (
     refuse_already_asked,
     refuse_ambiguous,
+    refuse_client_silent,
     refuse_not_found,
     refuse_not_held,
     refuse_not_requester,
@@ -101,6 +104,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_ownership_unknown,
     refuse_shared,
     refuse_show_only,
+    refuse_still_arriving,
 )
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
@@ -478,6 +482,22 @@ def account_rights(app_store: AppStore) -> RightCheck:
     return holds
 
 
+class NeverTakenReader(Protocol):
+    """Which torrents will never be filed (``app.tunnels.facts.NeverTaken``)."""
+
+    def __call__(self, hashes: Collection[str], grabbed_at: Mapping[str, int] | None = None) -> TorrentsReading:
+        """Read them.
+
+        Args:
+            hashes: The torrents' hashes.
+            grabbed_at: When the ask took each, by lowercase hash; one filed since is not refused.
+
+        Returns:
+            The client's one reading.
+        """
+        ...
+
+
 class FollowService:
     """The follows' use cases, for a signed-in actor."""
 
@@ -497,7 +517,7 @@ class FollowService:
         cadence: Cadence | None = None,
         search_fire: Callable[[float], int | None] | None = None,
         held_films: HeldFilms | None = None,
-        never_taken: Callable[[Collection[str]], set[str]] | None = None,
+        never_taken: NeverTakenReader | None = None,
         titles: OneTitle | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
@@ -521,8 +541,8 @@ class FollowService:
             held_films: What the library holds of a film, which a replacement replaces; without it
                 ``askReplacement`` answers ``library.unavailable``.
             never_taken: Of the torrents' hashes asked, those whose download is complete and that the arrival
-                watch will never take (lowercase); one read of the client. Without it a removal closes no
-                grabbed ask.
+                watch will never take, and those the client no longer holds; one read of the client.
+                Without it a removal closes no grabbed ask.
             titles: The titles the library says (row 811): a follow whose medium the library holds reads the
                 library's title. Without it every follow reads its own.
         """
@@ -873,7 +893,7 @@ class FollowService:
         """
         now = int(self._clock())
         # Read before the write transaction: ONE request to the client, never under the writer lock.
-        stranded = self._stranded_hashes(key)
+        stranded = self._torrents_of(key).never_taken
         with self._guarded(key) as store:
             follow, row = self._own_show(store, actor, key)
             written = store.set_aside.mark(int(follow.id), season, episode, at=now, account_id=str(actor.account_id))
@@ -972,19 +992,29 @@ class FollowService:
         Removing a film follow under a replacement ends the replacement when its want holds no torrent (the
         flag lowered in the same transaction); a torrent in flight leaves both.
 
+        A follow ALREADY removed whose grabbed ask is still open, its download never to be filed or its torrent gone
+        from the client, is ended the same way by whoever held it: its card stood in « À traiter » with an act that
+        found no follow.
+
         Args:
             actor: Who leaves; needs ``acquisition.follow``.
             key: The medium's key.
 
         Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppNotFound: ``acquisition.not_found`` when no follow holds the key, or a removed one holds
+                nothing left to end.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
-            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.still_arriving`` when a
+                removed follow's download is still awaited.
+            AppUnavailable: ``acquisition.client_silent`` when the client says nothing of that download.
         """
         now = int(self._clock())
         # Read before the write transaction: ONE request to the client for all the follow's torrents, and never
         # under the writer lock.
-        stranded = self._stranded_hashes(key)
+        read = self._torrents_of(key)
+        if self._ended_after_removal(actor, key, read):
+            return
+        stranded = read.never_taken
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
@@ -1008,8 +1038,7 @@ class FollowService:
                 self._announce_changed(row.media_ref)
         # After the commit, like the events above: each closed row leaves the queue aloud, so a screen
         # holding the queue open hears it as it does of a row any other path gives up.
-        for item in closed:
-            self._bus.emit(WantedAbandoned(media_ref=item.media_ref, reason="follow_removed"))
+        self._say_abandoned(closed)
         log.info(
             "app.follows.requester_removed",
             followed_id=follow.id,
@@ -1018,34 +1047,228 @@ class FollowService:
             asks_closed=len(closed),
         )
 
-    def _stranded_hashes(self, key: AcquisitionKey) -> set[str]:
-        """The torrents of a follow's grabbed asks whose complete download the arrival watch will never take.
+    def _ended_after_removal(self, actor: Actor, key: AcquisitionKey, read: TorrentsReading) -> bool:
+        """End what a follow ALREADY removed still asks, for whoever held it.
 
-        Fail-soft: a follow that cannot be read, or a client that does not answer, strands nothing, and the
-        removal goes on as it did (the ask is left to the reconciliation).
+        Args:
+            actor: Who asks: the account that left last, or the owner, whose ask a follow with no requester is.
+            key: The follow's key.
+            read: What the client says of the torrents its grabbed asks hold.
+
+        Returns:
+            True when a removed follow held an ask, closed here; False when no removed follow holds the key.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when the actor held nothing of it, or nothing is left to end.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.still_arriving`` when
+                its download is still awaited.
+            AppUnavailable: ``acquisition.client_silent`` when the client did not answer.
+        """
+        with self._guarded(key) as store:
+            repository = FollowRepository(store)
+            follow = repository.get(key)
+            if follow is None or follow.removed_at is None:
+                return False
+            left = repository.left_ask(follow.id)
+            holders = [one.account_id for one in follow.requesters_or_owner(self._owner())]
+            if not actor.is_requester([*holders, *([] if left is None else [left.account_id])]):
+                raise refuse_not_found(key)
+            held = self._held_torrents(store, follow.id)
+            if not held:
+                raise refuse_not_found(key)
+            if not read.answered:
+                raise refuse_client_silent(key)
+            closed = self._close_left(store, follow.id, read.never_taken | self._long_gone(store, read.gone))
+            if not closed:
+                raise refuse_still_arriving(key)
+        self._say_abandoned(closed)
+        log.info(
+            "app.follows.left_asks_ended", followed_id=follow.id, account_id=actor.account_id, asks_closed=len(closed)
+        )
+        return True
+
+    def _long_gone(self, store: AcquireStore, gone: Collection[str]) -> set[str]:
+        """Of the torrents the client does not hold, those grabbed longer ago than a new one takes to be listed.
+
+        Args:
+            store: The open store.
+            gone: The torrents the client does not hold and no journey files.
+
+        Returns:
+            Them, less those grabbed within the delay that confirms an absence.
+        """
+        since = int(self._clock()) - DEFAULT_CONFIRM_ABSENT_AFTER_S
+        journeys = {one: store.provenance.by_hash(one) for one in gone}
+        return {
+            one for one, row in journeys.items() if row is None or row.grabbed_at is None or row.grabbed_at <= since
+        }
+
+    def end_left_asks(self) -> int:
+        """Close the grabbed asks of removed follows whose complete download will never be filed.
+
+        A follow removed while its download ran keeps its ask, so that a right download is still filed. One
+        that ends kept for seeding only (another medium's release) had no journey to end it, and no follow to
+        be ended from: its card stood for ever. The supervisor looks at each watch cycle. A download still on
+        its way, one the client does not say, and one its own journey just filed are left. One whose torrent
+        left the client ends once a second reading, the reconciliation's delay later, lacks it too (row 705).
+
+        It never raises: the next cycle looks again. Nothing is asked of the client while no removed follow
+        holds a torrent, and the torrents and their obligations are left as they are.
+
+        Returns:
+            How many asks were closed.
+        """
+        if self._never_taken is None:
+            return 0
+        try:
+            closed = self._closed_left_asks(self._never_taken)
+        except Exception:  # a housekeeping look never stops the supervisor's loop; the next one repairs it
+            log.exception("app.follows.left_asks_failed")
+            return 0
+        self._say_abandoned(closed)
+        if closed:
+            log.info("app.follows.left_asks_ended", account_id=None, asks_closed=len(closed))
+        return len(closed)
+
+    def _closed_left_asks(self, never_taken: NeverTakenReader) -> list[WantedItem]:
+        """Read the removed follows' torrents, ask the client of them, and close the asks it strands.
+
+        Args:
+            never_taken: Which complete downloads the arrival watch will never take.
+
+        Returns:
+            The asks closed.
+        """
+        held: dict[int, set[str]] = {}
+        grabbed_at: dict[str, int] = {}
+        with closing(self._open_store()) as store:
+            for item in [*store.wanted.list_grabbed(), *store.wanted.list_fallback_episodes()]:
+                if item.followed_id is None or not item.grabbed_hash:
+                    continue
+                row = store.follow.get(item.followed_id)
+                if row is None or row.removed_at is None:
+                    continue
+                held.setdefault(item.followed_id, set()).add(item.grabbed_hash)
+                journey = store.provenance.by_hash(item.grabbed_hash)
+                if journey is not None and journey.grabbed_at is not None:
+                    grabbed_at[item.grabbed_hash.lower()] = journey.grabbed_at
+        if not held:
+            return []
+        # Outside any transaction: the client can wait out a timeout.
+        read = never_taken(set().union(*held.values()), grabbed_at)
+        if not read.answered:
+            return []
+        now = self._clock()
+        closed: list[WantedItem] = []
+        with closing(self._open_store()) as store:
+            # The reconciliation's own marks: one absence is counted once, whoever read it first.
+            marks = store.watch.get_marks(ABSENT_SINCE)
+            confirmed = {one for one in read.gone if now - marks.get(one, now) >= DEFAULT_CONFIRM_ABSENT_AFTER_S}
+            first_read = {one: now for one in read.gone if one not in marks}
+            present = {one.lower() for hashes in held.values() for one in hashes} - read.absent
+            settled = (present | confirmed) & marks.keys()
+            stranded = read.never_taken | confirmed
+            if not (stranded or first_read or settled):
+                return []
+            closed = self._closed_and_marked(store, held, stranded, first_read, settled)
+        return closed
+
+    def _closed_and_marked(
+        self,
+        store: AcquireStore,
+        held: Collection[int],
+        stranded: Collection[str],
+        first_read: dict[str, float],
+        settled: set[str],
+    ) -> list[WantedItem]:
+        """Close the stranded asks of removed follows and write the absences read, in one transaction.
+
+        Args:
+            store: The open store.
+            held: The removed follows' rows.
+            stranded: The torrents that will never be filed.
+            first_read: The absences to count from now.
+            settled: The absences no longer counted: the torrent is back, or its ask ends here.
+
+        Returns:
+            The asks closed.
+        """
+        closed: list[WantedItem] = []
+        with store.transaction():
+            store.watch.set_marks(ABSENT_SINCE, first_read, delete=settled)
+            for followed_id in held:
+                row = store.follow.get(followed_id)
+                if row is not None and row.removed_at is not None:  # not restored since
+                    closed += self._close_left(store, followed_id, stranded)
+        return closed
+
+    def _close_left(self, store: AcquireStore, followed_id: int, stranded: Collection[str]) -> list[WantedItem]:
+        """Close the asks of a removed follow that hold a stranded torrent, and the replacement they carried.
+
+        Args:
+            store: The open store, its transaction open.
+            followed_id: The follow's row.
+            stranded: The torrents that will never be filed.
+
+        Returns:
+            The asks closed.
+        """
+        closed = store.wanted.abandon_grabbed(followed_id, stranded)
+        row = store.follow.get(followed_id)
+        if closed and row is not None and row.kind == "movie" and row.replace_owned:
+            self._end_abandoned_replacement(store, row)
+        return closed
+
+    def _say_abandoned(self, closed: Iterable[WantedItem]) -> None:
+        """Publish each ask closed with its follow, after the commit.
+
+        Args:
+            closed: The asks closed.
+        """
+        for item in closed:
+            self._bus.emit(WantedAbandoned(media_ref=item.media_ref, reason="follow_removed"))
+
+    @staticmethod
+    def _held_torrents(store: AcquireStore, followed_id: int) -> set[str]:
+        """The torrents a follow's asks hold.
+
+        Args:
+            store: The open store.
+            followed_id: The follow's row.
+
+        Returns:
+            Their hashes, as recorded.
+        """
+        return {
+            item.grabbed_hash
+            for kind in _ROW_KINDS
+            for item in store.wanted.list_for_followed(followed_id, kind=kind)
+            if item.grabbed_hash and item.status in _HOLDS_A_TORRENT
+        }
+
+    def _torrents_of(self, key: AcquisitionKey) -> TorrentsReading:
+        """What the client says of the torrents a follow's grabbed asks hold.
+
+        Fail-soft: a follow that cannot be read holds none, and a client that does not answer, or is not wired,
+        strands nothing: the removal goes on as it did, and the ask is left to the watch cycles.
 
         Args:
             key: The follow's key.
 
         Returns:
-            Their hashes, lowercase; empty when no reader is wired or none is stranded.
+            The reading; an empty one when the follow holds no torrent.
         """
         if self._never_taken is None:
-            return set()
+            return TorrentsReading(answered=False)
         with closing(self._open_store()) as store:
             try:
                 follow = FollowRepository(store).get(key)
             except FollowAmbiguous:
-                return set()
+                return TorrentsReading()
             if follow is None:
-                return set()
-            held = {
-                item.grabbed_hash
-                for kind in _ROW_KINDS
-                for item in store.wanted.list_for_followed(follow.id, kind=kind)
-                if item.grabbed_hash and item.status in _HOLDS_A_TORRENT
-            }
-        return {one.lower() for one in self._never_taken(held)} if held else set()
+                return TorrentsReading()
+            held = self._held_torrents(store, follow.id)
+        return self._never_taken(held) if held else TorrentsReading()
 
     @staticmethod
     def _end_abandoned_replacement(store: AcquireStore, row: FollowedSeries) -> None:

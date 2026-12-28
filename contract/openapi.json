@@ -2584,6 +2584,7 @@
         "operationId": "deleteFollow",
         "x-rights": "acquisition.follow",
         "summary": "Stop following",
+        "description": "The caller leaves the follow; the last one leaving removes it, softly. Its requests holding no torrent are closed, and so are those whose complete download will never be filed; a download on its way is still filed. Sent again on a follow ALREADY removed, it ends such a request left open (« Abandonner la demande »), for whoever held it: the torrent stays in the client and goes on seeding. Refused `acquisition.not_found` when nothing is left to end, `acquisition.still_arriving` when the removed follow's download is still awaited, `acquisition.client_silent` (503) when the torrent client does not answer. A download the client no longer holds, and that no journey files, is awaited by nobody: its request ends.",
         "tags": [
           "acquisition"
         ],
@@ -18389,6 +18390,8 @@
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
+          "acquisition.client_silent",
+          "acquisition.still_arriving",
           "acquisition.store_quarantined",
           "acquisition.store_unreadable",
           "follow.not_restorable",

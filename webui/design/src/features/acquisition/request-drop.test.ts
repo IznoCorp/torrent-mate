@@ -267,7 +267,22 @@ describe("dropping the request", () => {
     ]);
   });
 
-  it("says the server's refusal in its own words, reads nothing again, and lets nothing escape", async () => {
+  it("says a request already ended is ended, closes its sheet and reads the queue again", async () => {
+    refusal = { status: 404, title: "gone", code: "acquisition.not_found" };
+    (await import("../../lib/panel-opening")).panelOpened();
+    await confirm();
+    expect(escaped).toEqual([]);
+    expect(closed).toBe(1);
+    expect(said).toEqual([
+      i18next.t("verbs.acquisition.requestDrop.gone", { title: "Show" }),
+    ]);
+    expect(invalidated).toEqual([
+      { queryKey: ["/api/v1/acquisition/to-handle"] },
+      { queryKey: ["/api/v1/acquisition/followed"] },
+    ]);
+  });
+
+  it("says the server's refusal in its own words, reads the card's truth again, and lets nothing escape", async () => {
     refusal = {
       status: 403,
       title: "not a requester",
@@ -276,7 +291,11 @@ describe("dropping the request", () => {
     await confirm();
     expect(escaped).toEqual([]);
     expect(said).toEqual([i18next.t("refusals.acquisition.not_requester")]);
-    expect(invalidated).toEqual([]);
+    expect(closed).toBe(0);
+    expect(invalidated).toEqual([
+      { queryKey: ["/api/v1/acquisition/to-handle"] },
+      { queryKey: ["/api/v1/acquisition/followed"] },
+    ]);
   });
 
   it("says the leave is held, never done, when the outbox keeps it", async () => {

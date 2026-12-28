@@ -453,6 +453,7 @@ class Supervisor:
         self._lift_probes = lift_probes
         self._connection_watch: Callable[[float], None] | None = None
         self._to_handle_watch: Callable[[float], None] | None = None
+        self._end_left_asks: Callable[[], object] | None = None
         self._scheduler = scheduler
         self._cross_seed_quota_spent: Callable[[], bool] | None = None
         self._components: Looks | None = None
@@ -577,6 +578,25 @@ class Supervisor:
         with keeper.running():
             tick(self._clock())
 
+    def attach_left_asks(self, end: Callable[[], object]) -> None:
+        """Hand over the look that ends what removed follows still ask, made on the watch cadence.
+
+        Args:
+            end: Closes the asks whose complete download will never be filed; it never raises.
+        """
+        self._end_left_asks = end
+
+    def tick_left_asks(self) -> None:
+        """End what removed follows still ask, under the lease alone; the torrent client can wait out a timeout."""
+        end = self._end_left_asks
+        if not self._holding or end is None:
+            return
+        keeper = _LeaseKeeper(
+            lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
+        )
+        with keeper.running():
+            end()
+
     def attach_cross_seed_quota(self, spent: Callable[[], bool]) -> None:
         """Give the supervisor the read of the day's cross-seed searches; without it the lane is never held.
 
@@ -610,6 +630,8 @@ class Supervisor:
                     self._guarded(self.tick_watcher, failures)
                     self._guarded(self.tick_lifts, failures)
                     self._guarded(self.tick_connection, failures)
+                    # Before « À traiter » is read, so that what ends here is never pushed.
+                    self._guarded(self.tick_left_asks, failures)
                     self._guarded(self.tick_to_handle, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)

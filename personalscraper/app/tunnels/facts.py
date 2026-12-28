@@ -37,12 +37,12 @@ from personalscraper.acquire.film_release import awaited_of, other_film_taken
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.acquisition.model import AcquisitionKey, TorrentsReading
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.supervisor.model import JobKind, Lane, RunKind
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.arrivals import GrabbedFor
-from personalscraper.app.tunnels.model import Tunnel, TunnelKind
+from personalscraper.app.tunnels.model import Tunnel, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import (
     Acquisition,
     CardRequester,
@@ -650,42 +650,75 @@ class NeverTaken:
 
     def __init__(
         self,
-        downloads_of: Callable[[Collection[str]], Mapping[str, Download]],
+        read: Callable[[Collection[str]], Mapping[str, Download]],
         tunnel_of: Callable[[str], Tunnel | None],
         ingested: Callable[[str], bool],
     ) -> None:
         """Bind the reader to the client, the tunnels and the ingest record.
 
         Args:
-            downloads_of: Of some hashes, the torrents the download client holds, by lowercase hash, read
-                in ONE request (``SharedTorrentClient.downloads_of``): the act that asks waits one call of
-                the client, never one per torrent, and one failed call when the client is down.
+            read: Of some hashes, the torrents the download client holds, by lowercase hash, read in ONE
+                request, raising ``ApiError`` when it does not answer (``SharedTorrentClient.read_downloads``):
+                the act that asks waits one call of the client, never one per torrent.
             tunnel_of: A torrent's tunnel, by its hash.
             ingested: Whether the ingest record lists a hash.
         """
-        self._downloads_of = downloads_of
+        self._read = read
         self._tunnel_of = tunnel_of
         self._ingested = ingested
 
-    def __call__(self, hashes: Collection[str]) -> set[str]:
-        """Read which of *hashes* will never arrive.
+    def __call__(self, hashes: Collection[str], grabbed_at: Mapping[str, int] | None = None) -> TorrentsReading:
+        """Read which of *hashes* will never arrive, and which the client no longer holds.
 
         Args:
             hashes: The torrents' hashes.
+            grabbed_at: When the ask took each, by lowercase hash: one its own journey filed since is not refused
+                (``watch_refusal``). Without it every journey ended filed is a refusal.
 
         Returns:
-            Those, lowercase; a torrent the client does not hold or still downloads is never one.
+            The reading; one still downloading is named nowhere, and a client that does not answer says so.
         """
-        held = self._downloads_of(hashes) if hashes else {}
-        stranded: set[str] = set()
+        if not hashes:
+            return TorrentsReading()
+        try:
+            held = self._read(hashes)
+        except ApiError:
+            return TorrentsReading(answered=False)
+        never_taken: set[str] = set()
+        absent: set[str] = set()
+        gone: set[str] = set()
         for info_hash in hashes:
-            download = held.get(info_hash.lower())
-            if download is None or download.progress < 1.0:
-                continue
-            refused = download.kept or watch_refusal(self._tunnel_of(info_hash), partial(self._ingested, info_hash))
-            if refused is not None:
-                stranded.add(info_hash.lower())
-        return stranded
+            key = info_hash.lower()
+            download = held.get(key)
+            since = (grabbed_at or {}).get(key)
+            if download is None:
+                absent.add(key)
+                if not _files(self._tunnel_of(info_hash), since):
+                    gone.add(key)
+            elif download.progress >= 1.0 and (
+                download.kept
+                or watch_refusal(self._tunnel_of(info_hash), partial(self._ingested, info_hash), since) is not None
+            ):
+                never_taken.add(key)
+        return TorrentsReading(never_taken=frozenset(never_taken), absent=frozenset(absent), gone=frozenset(gone))
+
+
+def _files(tunnel: Tunnel | None, grabbed_at: int | None) -> bool:
+    """Whether a journey files a torrent the client no longer holds, or filed it for the ask that took it.
+
+    Args:
+        tunnel: The torrent's tunnel, if any.
+        grabbed_at: When the ask took the torrent, if known.
+
+    Returns:
+        True for a journey under way (a staged medium needs its torrent no more), and for one ended filed
+        since the grab, whose ask the reconciliation closes as owned.
+    """
+    if tunnel is None or tunnel.state is TunnelState.CLOSED:
+        return False
+    if tunnel.state is TunnelState.DONE:
+        return grabbed_at is not None and tunnel.created_at >= grabbed_at
+    return True
 
 
 class SharedTorrentClient:
@@ -761,9 +794,23 @@ class SharedTorrentClient:
             The torrents the client holds among them, by lowercase hash; none when it does not answer.
         """
         try:
-            held = self._read_whole(set(hashes))
+            return self.read_downloads(hashes)
         except ApiError:
             return {}
+
+    def read_downloads(self, hashes: Collection[str]) -> dict[str, Download]:
+        """Read several torrents' progress and triage, a silent client told apart from an absent torrent.
+
+        Args:
+            hashes: Their hashes.
+
+        Returns:
+            The torrents the client holds among them, by lowercase hash.
+
+        Raises:
+            ApiError: The client is not configured, or does not answer.
+        """
+        held = self._read_whole(set(hashes))
         scope = self._torrent.active_scope()
         asked = {one.lower() for one in hashes}
         read: dict[str, Download] = {}
