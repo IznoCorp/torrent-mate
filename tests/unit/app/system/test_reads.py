@@ -41,6 +41,7 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.http_v1.models.maintenance import DeletionJournal
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.destructive_journal import (
+    DISCARD_DETAIL,
     DOWNLOAD_DETAIL,
     INTENT_PREFIX,
     PARTIAL_PREFIX,
@@ -1247,6 +1248,18 @@ def test_a_junk_file_the_disk_cleaning_removed_is_never_told_as_a_folder(
     said = {Path(row.path).name: row.removed for row in _reads(config, store, clock).deletion_journal().rows}
 
     assert said == {**dict.fromkeys((*names, "desktop.ini"), "library-file"), "Extras": "library-folder"}
+
+
+def test_a_staged_folder_put_in_quarantine_is_not_said_deleted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """« Abandonner » moves the folder aside, where it still is: its line says so."""
+    folder = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)"
+    record_destruction(
+        config.app_db_path, op="delete", path=folder, actor="web", detail=f"{DISCARD_DETAIL}Drift (2020) -> /q/m1"
+    )
+
+    (row,) = _reads(config, store, clock).deletion_journal().rows
+
+    assert row.removed == "quarantined"
 
 
 def test_what_an_interrupted_filing_left_is_working_matter_even_on_a_disk(

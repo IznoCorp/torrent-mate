@@ -474,19 +474,26 @@ class _ProvenanceSubStore:
         self._write_by_hashes("current_path = NULL", (), self.hashes_under(path))
 
     def record_dispatch_by_path(
-        self, staging_path: str, *, dispatch_path: str, dispatched_at: int, run_uid: str | None = None
+        self,
+        staging_path: str,
+        *,
+        dispatch_path: str,
+        dispatched_at: int,
+        run_uid: str | None = None,
+        hashes: list[str] | None = None,
     ) -> None:
         """Record the dispatch of everything the folder at *staging_path* holds.
 
         Dispatching ``002-TVSHOWS/American Dad! (2005)`` dispatches every season pack merged
         into it, so every open row that folder contains is closed — each by its own
         ``info_hash``, the key that does not move. ``run_uid`` (F3) is the dispatching run's
-        ``pipeline_run.run_uid`` (hex), or None. No-op when the folder holds nothing tracked.
+        ``pipeline_run.run_uid`` (hex), or None. ``hashes`` names the rows the filing took, when it left
+        others in the staging; None for all. No-op when the folder holds nothing tracked.
         """
         self._write_by_hashes(
             "dispatch_path = ?, dispatched_at = ?, status = 'dispatched', dispatch_run_uid = ?",
             (dispatch_path, dispatched_at, run_uid),
-            self.hashes_under(staging_path),
+            self.hashes_under(staging_path) if hashes is None else hashes,
         )
 
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:

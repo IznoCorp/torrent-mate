@@ -12,6 +12,7 @@
 // « unknown », and unknown is treated as the only copy — never as a copy the
 // torrent still keeps.
 import i18next from "i18next";
+import { actIsTaken, whileTaken } from "../../lib/act-taken";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
 import { sharedQueryClient } from "../../lib/query-client";
@@ -69,11 +70,18 @@ async function deleteStaged(mediaId: string, { label: title, videos }: StagedFol
  * WHAT CANNOT BE LISTED IS NOT DELETED: a folder no card named, that could not be read, or that holds files
  * another account asked for, opens a confirmation that says so and offers nothing.
  *
+ * SENT ONCE: while the server has not answered, the act tapped again asks nothing and says it is under way.
+ *
  * @param title The card's title.
  * @param mediaId The staged medium the tapped card named; null where it named none.
+ * @param control The act tapped, busy until the answer.
  */
-async function openDeleteConfirm(title: string, mediaId: string | null): Promise<void> {
+async function openDeleteConfirm(title: string, mediaId: string | null, control?: HTMLElement): Promise<void> {
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title: name });
+  const act = `delete-staged:${mediaId ?? title}`;
+  if (actIsTaken(act)) {
+    return void toast?.show({ message: i18next.t("message.underWay", { act: say("confirm") }), standing: true });
+  }
   const nothing = (body: DialogBlock[]) => void dialog?.open({
     heading: say("heading"), body, actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }],
   });
@@ -92,11 +100,11 @@ async function openDeleteConfirm(title: string, mediaId: string | null): Promise
       { type: "paragraph", runs: [{ text: say(CASE_WORDS[folder.case] ?? UNKNOWN_WORDS) }] },
     ],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => deleteStaged(mediaId, folder) },
+      { text: say("confirm"), tone: "danger", run: () => whileTaken(act, null, control, () => deleteStaged(mediaId, folder)) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
 // THE CARD'S OWN MEDIUM rides on the tapped act (`data-staged-medium`).
-registerVerb("staging-delete", (title, element) => void openDeleteConfirm(title, stagedMediumOf(element) ?? null));
+registerVerb("staging-delete", (title, element) => void openDeleteConfirm(title, stagedMediumOf(element) ?? null, element));

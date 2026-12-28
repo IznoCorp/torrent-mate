@@ -23,6 +23,7 @@ from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.verify.unplaced import is_unplaced
 
 if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
@@ -167,6 +168,7 @@ def merge(
     source: Path,
     dest: Path,
     capability: FilesystemCapability = NTFS_MACFUSE,
+    leave: frozenset[Path] = frozenset(),
 ) -> bool:
     """Merge TV show with backup-based rollback for existing files.
 
@@ -198,6 +200,8 @@ def merge(
         capability: Filesystem capability for the destination volume.
             Defaults to ``NTFS_MACFUSE`` (NTFS-safe) so existing callers are
             byte-identical to the legacy behaviour.
+        leave: What stays in the staging, by path below *source*: the merge neither copies nor removes it, and
+            moves no library file away for it.
 
     Returns:
         True if successful.
@@ -211,13 +215,15 @@ def merge(
 
     try:
         with holding_copy(dest, resumes=False):
-            return _merge_held(source, dest, backup_dir, capability)
+            return _merge_held(source, dest, backup_dir, capability, leave)
     except OSError as e:
         log.error("merge_not_started", show=dest.name, error=str(e), exc_info=True)
         return False
 
 
-def _merge_held(source: Path, dest: Path, backup_dir: Path, capability: FilesystemCapability) -> bool:
+def _merge_held(
+    source: Path, dest: Path, backup_dir: Path, capability: FilesystemCapability, leave: frozenset[Path]
+) -> bool:
     """Merge once no rsync of an earlier merge writes the show (:func:`merge`).
 
     Args:
@@ -225,6 +231,7 @@ def _merge_held(source: Path, dest: Path, backup_dir: Path, capability: Filesyst
         dest: Existing destination directory.
         backup_dir: The merge's ``.merge_backup``.
         capability: Filesystem capability for the destination volume.
+        leave: What stays in the staging, by path below *source*.
 
     Returns:
         True if successful.
@@ -238,15 +245,15 @@ def _merge_held(source: Path, dest: Path, backup_dir: Path, capability: Filesyst
         # Resolve filename conflicts on (season, episode) key BEFORE
         # the rsync. Files moved to backup_dir here are restored on
         # rsync failure by _restore_merge_backup, same as overwrites.
-        purge_episode_conflicts(source, dest, backup_dir)
+        purge_episode_conflicts(source, dest, backup_dir, leave)
 
         # rsync with backup for overwritten files
-        if not _transfer.rsync_merge(source, dest, backup_dir, capability=capability):
+        if not _transfer.rsync_merge(source, dest, backup_dir, capability=capability, leave=leave):
             _transfer.restore_merge_backup(dest, backup_dir)
             return False
 
         # Verify transfer
-        if not _transfer.verify_transfer(source, dest):
+        if not _transfer.verify_transfer(source, dest, leave):
             log.error("merge_verify_failed", source=source.name)
             _transfer.restore_merge_backup(dest, backup_dir)
             return False
@@ -257,11 +264,11 @@ def _merge_held(source: Path, dest: Path, backup_dir: Path, capability: Filesyst
         return False
 
     # Outside the handler that restores: the merge is done and verified (wave 3, finding 3).
-    _clean_after_merge(source, backup_dir)
+    _clean_after_merge(source, backup_dir, dest, leave)
     return True
 
 
-def _clean_after_merge(source: Path, backup_dir: Path) -> None:
+def _clean_after_merge(source: Path, backup_dir: Path, dest: Path, leave: frozenset[Path] = frozenset()) -> None:
     """Remove a verified merge's backup and staged source; nothing here restores the backup, nor raises.
 
     The merge is done, verified and announced: restoring the backup now would put the old files back over the
@@ -272,6 +279,8 @@ def _clean_after_merge(source: Path, backup_dir: Path) -> None:
     Args:
         source: The staged show folder, merged and verified.
         backup_dir: The merge's ``.merge_backup``.
+        dest: The library folder merged into.
+        leave: What stays in the staging, by path below *source*.
     """
     try:
         landings = merge_landings_in(backup_dir) if backup_dir.exists() else []
@@ -290,7 +299,9 @@ def _clean_after_merge(source: Path, backup_dir: Path) -> None:
         leftovers.insert(0, backup_dir)
     for leftover in leftovers:
         try:
-            if leftover.exists():
+            if leftover == source and leave:
+                _transfer.remove_filed(source, dest, leave)
+            elif leftover.exists():
                 _transfer.force_rmtree(leftover)
         except OSError as e:
             log.error("merge_cleanup_failed", path=str(leftover), error=str(e))
@@ -300,6 +311,7 @@ def purge_episode_conflicts(
     source: Path,
     dest: Path,
     backup_dir: Path,
+    leave: frozenset[Path] = frozenset(),
 ) -> None:
     """Move dest files that conflict with source on (season, episode) key.
 
@@ -329,6 +341,7 @@ def purge_episode_conflicts(
         dest: On-disk show directory (the existing version).
         backup_dir: Directory where conflicting dest files are
             relocated to. Created on demand.
+        leave: What stays in the staging, by path below *source*: no library file goes for it.
     """
     # Lazy-import to avoid circular module load between dispatcher
     # and scraper at package init.
@@ -346,7 +359,7 @@ def purge_episode_conflicts(
         if not season_dir.is_dir():
             continue
         for f in season_dir.iterdir():
-            if not f.is_file():
+            if not f.is_file() or is_unplaced(f.relative_to(source), leave):
                 continue
             season, episode = _extract_season_episode(f.name)
             if season is None or episode is None:
@@ -374,7 +387,7 @@ def purge_episode_conflicts(
         src_season = source / season_dir_name
         src_covered: set[tuple[int, int]] = set()
         for f in src_season.iterdir():
-            if not f.is_file():
+            if not f.is_file() or is_unplaced(f.relative_to(source), leave):
                 continue
             src_covered.update(_covered_episodes(f.name) or ())
             s, e = _extract_season_episode(f.name)

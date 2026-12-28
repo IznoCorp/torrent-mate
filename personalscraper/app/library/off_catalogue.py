@@ -7,6 +7,9 @@ holds near it; the person says it is right (:meth:`OffCatalogue.accept`), and it
 Read from the index and the catalogue the daily refresh stored; no disk and no provider is asked. A show with no
 provider id, or whose catalogue was never fetched or is empty, has nothing to be compared with: it is counted, and none
 of its files is listed.
+
+The videos of a show that no episode holds at all (filed under their release's name) are listed beside them: no count
+and no sheet names them otherwise. They are only said; nothing here moves or removes a file.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from personalscraper.app.library.listing import open_reader
 from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
 from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text
-from personalscraper.indexer.episode_files import EpisodeFile
+from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile
 from personalscraper.indexer.events import OffCatalogueAnswered
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
 from personalscraper.logger import get_logger
@@ -49,6 +52,7 @@ __all__ = [
     "OffCatalogueShow",
     "ShowOfFile",
     "ShownFile",
+    "UnplacedShow",
 ]
 
 #: How many catalogued episodes are shown near a file.
@@ -122,6 +126,23 @@ class OffCatalogueShow:
 
 
 @dataclass(frozen=True, slots=True)
+class UnplacedShow:
+    """A show and its videos that no episode holds.
+
+    Attributes:
+        key: The provider its sheet is addressed by and its id there; ``None`` when it carries none.
+        title: Its title.
+        year: Its year.
+        files: The videos, by directory then name.
+    """
+
+    key: tuple[str, str] | None
+    title: str
+    year: int | None
+    files: tuple[UnplacedFile, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class OffCatalogueQueue:
     """The files the catalogue does not know, and what the comparison leaves out.
 
@@ -129,11 +150,13 @@ class OffCatalogueQueue:
         shows: The shows with a file nobody answered, by sort title.
         accepted: The shows with a file somebody said is right, and those files alone.
         uncompared: How many shows with files have no catalogue to be compared with.
+        unplaced: The shows with a video no episode holds, by sort title.
     """
 
     shows: tuple[OffCatalogueShow, ...]
     accepted: tuple[OffCatalogueShow, ...]
     uncompared: int
+    unplaced: tuple[UnplacedShow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +254,27 @@ def _nearby(catalogue: Collection[CatalogueEpisode], file: EpisodeFile) -> tuple
     return tuple(sorted(near[:NEARBY], key=lambda one: one.episode))
 
 
+def _unplaced(reader: LibraryReader) -> tuple[UnplacedShow, ...]:
+    """The videos of the shows that no episode holds.
+
+    Args:
+        reader: The open index.
+
+    Returns:
+        Them, by show, in the order of their sort titles.
+    """
+    by_show: dict[ItemId, list[UnplacedFile]] = {}
+    for file in reader.unplaced_files():
+        by_show.setdefault(file.item_id, []).append(file)
+    if not by_show:
+        return ()
+    rows = [row for row in reader.live_items() if row.item_id in by_show]
+    return tuple(
+        UnplacedShow(catalogue_key(row.ids, row.canonical_provider), row.title, row.year, tuple(by_show[row.item_id]))
+        for row in sorted(rows, key=lambda one: (fold_text(one.title_sort), one.item_id))
+    )
+
+
 class OffCatalogue:
     """Lists the files the catalogue does not know, and keeps what a person says is right."""
 
@@ -274,11 +318,13 @@ class OffCatalogue:
         del actor  # authorised by ``@requires``
         with open_reader(self._index) as reader:
             unknown, uncompared = self._unknown(reader)
+            unplaced = _unplaced(reader)
         accepted = self._store.off_catalogue.accepted()
         return OffCatalogueQueue(
             shows=self._shown(_kept(unknown, accepted, said=False)),
             accepted=self._shown(_kept(unknown, accepted, said=True)),
             uncompared=uncompared,
+            unplaced=unplaced,
         )
 
     def _shown(self, unknown: _Unknown) -> tuple[OffCatalogueShow, ...]:

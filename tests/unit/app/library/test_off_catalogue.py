@@ -267,3 +267,26 @@ def test_a_show_of_two_index_rows_is_one_show_answered_and_taken_back(desk: Desk
     assert (answered.shows, [len(one.files) for one in answered.accepted]) == ((), [2])
     assert desk.queue.accept(desk.shelf.actor, shown, accepted=False) == 2
     assert len(desk.queue.read(desk.shelf.actor).shows) == 1
+
+
+def test_a_video_no_episode_holds_is_said_with_its_show(desk: Desk, orbit: int) -> None:
+    """Filed under its release's name, it is attached to the show alone: listed; a trailer and a bonus are not."""
+    index = desk.shelf.index
+    [item] = index.conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
+    release = index.conn.execute("INSERT INTO media_release(item_id) VALUES (?)", (item,)).lastrowid
+    assert release is not None
+    raw = "series/Orbit (2020)/Orbit.S01E11.WEB-GRP"
+    for folder, name in (
+        (raw, "Orbit.S01E11.WEB-GRP.mkv"),
+        (raw, "Orbit.S01E11.WEB-GRP.srt"),
+        ("series/Orbit (2020)", "Orbit-trailer.mp4"),
+        ("series/Orbit (2020)/Extras", "Making of.mkv"),
+    ):
+        index._file(release, index._path(folder, 1), name, False)
+
+    read = desk.queue.read(desk.shelf.actor)
+
+    [show] = read.unplaced
+    assert (show.title, show.key) == ("Orbit", ("tvdb", "501"))
+    assert [(file.name, file.directory) for file in show.files] == [("Orbit.S01E11.WEB-GRP.mkv", raw)]
+    assert desk.waiting() == [("Orbit", 1, 12, 12)]

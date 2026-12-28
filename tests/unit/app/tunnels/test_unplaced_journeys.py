@@ -1,0 +1,440 @@
+"""The journey of an episode the scrape did not place, beside those of episodes it placed, on one staged show.
+
+The show verifies as soon as one episode is placed. The journey of one that is not placed is refused at its own
+verification; the filing another journey makes leaves its files, its records and its card alone.
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable, Iterator
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+from unittest.mock import MagicMock
+
+import pytest
+
+from personalscraper.acquire.delete_authority import DeleteAuthority
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels.arrivals import StagingTree
+from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.model import BlockReason, FilingUnit, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.read_model import (
+    CardReads,
+    CardRequester,
+    RequesterVia,
+    staged_owners,
+    staging_media_id,
+)
+from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.staged_contents import left_by_filing
+from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.dispatch import covered_episodes
+from personalscraper.naming_patterns import release_key
+from tests._destruction_journal import RecordingJournal
+from tests.dispatch.test_filing_precedence import config, disk
+from tests.fixtures.torrent_scope import SCOPE
+from tests.unit.app.tunnels.test_service import _SYSTEM
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
+
+__all__ = ["config", "disk"]
+
+_KEY = "show:tvdb:403245"
+_RAW_11 = "Drift.S01E11.1080p.WEB-GRP"
+_RAW_58 = "Drift.S01E05E08.1080p.WEB-GRP"
+_SEASON = "Saison 01"
+
+
+def _journey(name: str, release: str, show: Path, *, chosen_at: int = 100, **fields: object) -> Tunnel:
+    """A journey sorted into the show, waiting for its verification.
+
+    Args:
+        name: Its id.
+        release: Its release's name.
+        show: The staged show.
+        chosen_at: When it was chosen.
+        **fields: What differs.
+
+    Returns:
+        The journey.
+    """
+    tunnel = Tunnel(id=TunnelId(name), created_at=900, updated_at=900)
+    tunnel.info_hash = name[0] * 40
+    tunnel.media_key, tunnel.release_name, tunnel.chosen_at = _KEY, release, chosen_at
+    tunnel.advance(Rung.ENFORCE, 950)
+    tunnel.staging_path = str(show)
+    tunnel.pass_rung(951)
+    for key, value in fields.items():
+        setattr(tunnel, key, value)
+    return tunnel
+
+
+def _staged(config: Config, *files: str) -> Path:
+    """Stage a scraped show that verifies, with its first episode placed.
+
+    Args:
+        config: The config.
+        *files: What else it holds, by path below it.
+
+    Returns:
+        Its folder.
+    """
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)"
+    season = show / "Saison 01"
+    season.mkdir(parents=True)
+    (show / "tvshow.nfo").write_text(
+        "<tvshow><title>Drift</title><year>2020</year><genre>Drame</genre>"
+        '<uniqueid type="tvdb" default="true">403245</uniqueid><uniqueid type="imdb">tt123</uniqueid></tvshow>'
+    )
+    for image in ("poster.jpg", "fanart.jpg"):
+        (show / image).write_bytes(b"image")
+    for file in ("Saison 01/S01E01 - Pilot.mkv", *files):
+        path = show / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(file.encode())
+        if path.parent == season:
+            path.with_suffix(".nfo").write_text(
+                '<episodedetails><uniqueid type="tvdb" default="true">9001</uniqueid></episodedetails>'
+            )
+    return show
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """An empty store.
+
+    Args:
+        tmp_path: The test's directory.
+
+    Yields:
+        It.
+    """
+    opened = AppStore(tmp_path / "app.db")
+    try:
+        yield opened
+    finally:
+        opened.close()
+
+
+@pytest.fixture
+def run(config: Config, store: AppStore, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], TunnelRunOutcome]:
+    """Run a journey through the real verification and the real filing.
+
+    Args:
+        config: The config.
+        store: The store.
+        monkeypatch: The test's monkeypatch.
+
+    Returns:
+        What runs one by its id.
+    """
+    monkeypatch.setattr(
+        "personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr("personalscraper.app.jobs.catalogue.fill_after_dispatch", lambda *_a, **_k: None)
+    clock = itertools.count(1000).__next__
+
+    def one(name: str, acquire: object = None) -> TunnelRunOutcome:
+        """Run one journey.
+
+        Args:
+            name: Its id.
+            acquire: The acquire lobe its filing records with, if any.
+
+        Returns:
+            How its run ended.
+        """
+        kernels = EngineKernels(
+            config=config,
+            settings=Settings(),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            torrent_client=None,
+            acquire=cast("AcquireContext | None", acquire),
+            destruction=RecordingJournal(),
+            filings=store.tunnels,
+        )
+        context = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={Rung.VERIFY: kernels.verify, Rung.DISPATCH: kernels.dispatch},
+            data_dir=config.paths.data_dir,
+            event_bus=EventBus(),
+            clock=clock,
+            writer_running=lambda: False,
+        )
+        return run_tunnel(TunnelId(name), context)
+
+    return one
+
+
+def _read(store: AppStore, name: str) -> Tunnel:
+    """Read a journey.
+
+    Args:
+        store: The store.
+        name: Its id.
+
+    Returns:
+        It.
+    """
+    tunnel = store.tunnels.get(TunnelId(name))
+    assert tunnel is not None
+    return tunnel
+
+
+@pytest.mark.parametrize("first", ["placed", "unplaced"])
+def test_each_episode_is_judged_on_its_own_file(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome], first: str
+) -> None:
+    """Whichever climbs first: the placed episode is filed alone, the other stays blocked with its file and card."""
+    raw = f"{_RAW_11}/{_RAW_11}.mkv"
+    show = _staged(config, raw)
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("b", _RAW_11, show, chosen_at=200))
+
+    outcomes = {name: run(name) for name in (("a", "b") if first == "placed" else ("b", "a"))}
+
+    assert outcomes == {"a": TunnelRunOutcome.DONE, "b": TunnelRunOutcome.BLOCKED}
+    blocked = _read(store, "b")
+    assert (blocked.rung, blocked.state) == (Rung.VERIFY, TunnelState.BLOCKED)
+    assert "season_structure" in str(blocked.block_details)
+    assert (show / raw).read_bytes() == raw.encode()
+    filed = _read(store, "a").filed_path
+    assert filed is not None
+    assert sorted(one.name for one in Path(filed).rglob("*.mkv")) == ["S01E01 - Pilot.mkv"]
+    assert store.tunnels.filed(FilingUnit(_KEY, 1, 11)) is None
+
+    # « Relancer » asks the verification again: it answers as before, the journey never ends on a vanished folder.
+    blocked.resume(2000)
+    store.tunnels.save(blocked)
+    assert run("b") is TunnelRunOutcome.BLOCKED
+    assert (show / raw).exists()
+
+
+def test_a_double_episode_left_owns_none_of_those_filed(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """``S01E05E08``, chosen later, covers E06 and E07 too: they are recorded with the release that brought them."""
+    raw = f"{_RAW_58}/{_RAW_58}.mkv"
+    show = _staged(config, raw, "Saison 01/S01E06-E07 - Both.mkv")
+    store.tunnels.save(_journey("a", "Drift.S01E06E07.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("b", _RAW_58, show, chosen_at=200))
+
+    assert run("b") is TunnelRunOutcome.BLOCKED
+    assert run("a") is TunnelRunOutcome.DONE
+
+    in_place = store.tunnels.filed(FilingUnit(_KEY, 1, 6))
+    assert in_place is not None and in_place.tunnel_id == "a"
+    assert (show / raw).exists()
+
+
+def test_the_journeys_left_on_the_show_by_a_person_end_with_their_own_files_only(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """Of two left as they were: the one whose episode is filed ends done, the other keeps its file and its hold."""
+    show = _staged(config, f"{_RAW_11}/{_RAW_11}.mkv", "Saison 01/S01E02 - Two.mkv")
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    for name, release in (("b", _RAW_11), ("c", "Drift.S01E02.1080p.WEB-GRP")):
+        left = _journey(name, release, show)
+        left.advance(Rung.SCRAPE, 952)
+        left.block(BlockReason.IDENTITY_PENDING, {}, 953)
+        left.done(960)
+        assert left.holds_set_aside
+        store.tunnels.save(left)
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    assert _read(store, "b").holds_set_aside
+    assert _read(store, "c").state is TunnelState.DONE
+
+
+def test_an_episode_a_later_choice_holds_is_answered_while_its_file_is_staged(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """The library holds a later E11: the raw one left in the staging is not closed as outranked by a filing."""
+    from personalscraper.app.tunnels.model import FiledRelease
+
+    show = _staged(config, f"{_RAW_11}/{_RAW_11}.mkv")
+    store.tunnels.save(_journey("z", "Drift.S01E11.2160p", show / "elsewhere", chosen_at=500))
+    store.tunnels.record_filed(FiledRelease(FilingUnit(_KEY, 1, 11), TunnelId("z"), None, "Later", 500, 510))
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("b", _RAW_11, show))
+
+    assert run("a") is TunnelRunOutcome.DONE
+    assert run("b") is TunnelRunOutcome.BLOCKED
+
+
+def test_a_pack_files_what_is_placed_and_the_rest_is_a_staged_folder_of_its_own(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """A season pack of which one episode is unknown: the others are filed, that one is still said by the staging."""
+    show = _staged(config, "Saison 01/S01E02 - Two.mkv", "Drift.S01.1080p/Drift.S01E11.mkv")
+    store.tunnels.save(_journey("a", "Drift.S01.1080p", show, carried=((1, 1), (1, 2), (1, 11))))
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    assert [folder.path for folder in StagingTree(config).staged_folders()] == [str(show)]
+    assert not _read(store, "a").carries_staged_folder
+
+
+def test_the_journeys_stopped_alike_share_one_staged_medium_and_one_answer(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """Two episodes left, the journey that filed opened last: both cards name the folder, « Relancer » sends both on."""
+    raw_12 = "Drift.S01E12.1080p.WEB-GRP"
+    show = _staged(config, f"{_RAW_11}/{_RAW_11}.mkv", f"{raw_12}/{raw_12}.mkv")
+    store.tunnels.save(_journey("b", _RAW_11, show))
+    store.tunnels.save(_journey("c", raw_12, show))
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show, created_at=940))
+    assert [run("a"), run("b"), run("c")] == [
+        TunnelRunOutcome.DONE,
+        TunnelRunOutcome.BLOCKED,
+        TunnelRunOutcome.BLOCKED,
+    ]
+    acquisitions = MagicMock()
+    acquisitions.acquisition.return_value = acquisitions.grabbed_by.return_value = None
+    acquisitions.acquisitions_in.return_value = ()
+    root = config.paths.staging_dir
+    reads = CardReads(
+        tunnels=store.tunnels,
+        acquisitions=acquisitions,
+        downloads=MagicMock(),
+        folders=StagingTree(config),
+        owner=CardRequester(AccountId("owner"), "Owner", RequesterVia.QBITTORRENT),
+        staging_root=root,
+    )
+    tunnels = store.tunnels.listed()
+    folder = staging_media_id(str(show), PurePosixPath(root))
+    owners = staged_owners(tunnels, {folder}, PurePosixPath(root))
+
+    named = {str(one.id): reads._tunnel_card(one, owners=owners).media_id for one in tunnels}
+
+    assert named == {"a": None, "b": folder, "c": folder}
+
+    TunnelService(store=store, event_bus=EventBus()).requeue(_SYSTEM, TunnelId("b"))
+    assert [_read(store, name).state for name in "bc"] == [TunnelState.QUEUED, TunnelState.QUEUED]
+
+
+@pytest.mark.parametrize(
+    ("release", "carried", "beside", "left"),
+    [
+        pytest.param("Drift.S01E11.WEB", (), (), True, id="its-lone-episode-is-left"),
+        pytest.param("Drift.S01E01.WEB", (), (), False, id="its-lone-episode-is-placed"),
+        pytest.param("Drift.S01.WEB", ((1, 1), (1, 11)), (), False, id="a-pack-partly-placed"),
+        pytest.param("Drift.S02.WEB", ((1, 11), (1, 12)), (), True, id="a-pack-wholly-left"),
+        pytest.param("Drift", (), (), True, id="unknown-episodes-and-an-unclaimed-file"),
+        pytest.param("Drift", (), ("Drift.S01E11.WEB",), False, id="unknown-episodes-every-file-left-claimed"),
+    ],
+)
+def test_what_a_journey_brought_says_whether_it_is_left(
+    config: Config, release: str, carried: tuple[tuple[int, int], ...], beside: tuple[str, ...], left: bool
+) -> None:
+    """The reading of one journey, by its release's name, else by what its sort read."""
+    show = _staged(config, f"{_RAW_11}/{_RAW_11}.mkv")
+    tunnel = _journey("a", release, show, carried=carried)
+    others = [_journey(name, one, show) for name, one in zip("bc", beside, strict=False)]
+
+    assert left_by_filing(tunnel, show, [tunnel, *others]) is left
+
+
+_TAKEN = "Drift.S01E01.2160p.WEB-GRP"
+_PACK = "Drift.S01.1080p.WEB-GRP"
+
+
+@pytest.mark.parametrize(
+    ("release", "files", "stays"),
+    [
+        pytest.param(_RAW_11, (f"{_RAW_11}/{_RAW_11}.mkv", f"{_RAW_11}/{_RAW_11}.srt"), True, id="folder"),
+        pytest.param(_RAW_11, (f"{_RAW_11}/drift.mkv",), True, id="folder-whose-video-says-nothing"),
+        pytest.param(f"{_RAW_11}.mkv", (f"{_RAW_11}.mkv", f"{_RAW_11}.srt"), True, id="loose-video"),
+        pytest.param(_RAW_11, (f"{_RAW_11}/CD1/{_RAW_11}.mkv",), True, id="folder-in-a-folder"),
+        pytest.param(_PACK, (f"{_PACK}/Drift.S01E11.mkv", f"{_PACK}/Drift.S01E12.mkv"), True, id="pack-wholly-left"),
+        pytest.param(
+            _PACK, (f"{_PACK}/Drift.S01E01.mkv", f"{_PACK}/Drift.S01E11.mkv"), True, id="pack-left-its-pilot-name-taken"
+        ),
+        pytest.param(
+            _PACK, (f"{_SEASON}/S01E02 - Two.mkv", f"{_PACK}/Drift.S01E11.mkv"), False, id="pack-partly-placed"
+        ),
+        pytest.param(_RAW_11, (f"{_SEASON}/S01E11 - Late.mkv", f"{_RAW_11}/{_RAW_11}.srt"), False, id="subtitles-only"),
+        pytest.param(_TAKEN, (f"{_TAKEN}/{_TAKEN}.mkv",), True, id="episode-another-release-holds"),
+    ],
+)
+def test_a_release_s_journey_its_provenance_and_its_obligation_follow_its_files(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    run: Callable[..., TunnelRunOutcome],
+    tmp_path: Path,
+    release: str,
+    files: tuple[str, ...],
+    stays: bool,
+) -> None:
+    """Another journey files the show: what stayed in the staging stays recorded there, what left is recorded filed."""
+    show = _staged(config, *files)
+    carried = tuple(sorted({key for file in files for key in covered_episodes(Path(file).name, marked_only=True)}))
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("b", release, show, chosen_at=200, carried=carried))
+    acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        for name, brought in (("a", "Drift.S01E01.1080p.WEB-GRP"), ("b", release)):
+            info_hash, arrived = name * 40, str(tmp_path / "in" / brought)
+            acquire.provenance.upsert_grab(
+                info_hash, followed_id=None, media_ref=MediaRef(tvdb_id=403245), kind="episode", grabbed_at=7
+            )
+            acquire.provenance.set_ingest(info_hash, ingest_path=arrived, ingested_at=8)
+            acquire.provenance.move_path(arrived, str(show))
+            acquire.seed.add(
+                SeedObligation(
+                    info_hash=info_hash, source_tracker="c411", min_seed_time_s=60, min_ratio=0.0, added_at=7
+                )
+            )
+        authority = DeleteAuthority(
+            store=acquire, torrent_client=None, economy={}, scope=SCOPE, event_bus=EventBus(), entry_tracker=None
+        )
+
+        outcomes = [run(name, SimpleNamespace(store=acquire, delete_authority=authority)) for name in "ab"]
+
+        filed = _read(store, "a").filed_path
+        row, owed = acquire.provenance.by_hash("b" * 40), acquire.seed.find_active_by_hash("b" * 40)
+        assert row is not None and owed is not None
+        assert (row.dispatch_path, owed.dispatched_path) == ((None, None) if stays else (filed, filed))
+        assert outcomes == [TunnelRunOutcome.DONE, TunnelRunOutcome.BLOCKED if stays else TunnelRunOutcome.DONE]
+        assert not stays or (show / files[0]).exists()
+        pilot = store.tunnels.filed(FilingUnit(_KEY, 1, 1))
+        assert pilot is not None and pilot.tunnel_id == "a"
+    finally:
+        acquire.close()
+
+
+def test_the_filing_closes_the_records_of_the_releases_it_takes_alone(tmp_path: Path) -> None:
+    """The torrent of a release left in the staging keeps its open row, and its obligation takes no library path."""
+    acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    show, dest = tmp_path / "Drift (2020)", tmp_path / "library" / "Drift (2020)"
+    try:
+        for info_hash, name in (("aa", "Drift.S01E01.WEB"), ("bb", _RAW_11)):
+            ref = MediaRef(tvdb_id=403245)
+            acquire.provenance.upsert_grab(info_hash, followed_id=None, media_ref=ref, kind="episode", grabbed_at=7)
+            acquire.provenance.set_ingest(info_hash, ingest_path=str(tmp_path / "in" / name), ingested_at=8)
+            acquire.provenance.move_path(str(tmp_path / "in" / name), str(show))
+        authority = DeleteAuthority(
+            store=acquire, torrent_client=None, economy={}, scope=SCOPE, event_bus=EventBus(), entry_tracker=None
+        )
+
+        authority.record_dispatch(staging_source=show, dispatched_dest=dest, left=frozenset({release_key(_RAW_11)}))
+
+        assert acquire.provenance.hashes_under(str(show)) == ["bb"]
+        filed = acquire.provenance.by_hash("aa")
+        assert filed is not None and filed.dispatch_path == str(dest)
+    finally:
+        acquire.close()

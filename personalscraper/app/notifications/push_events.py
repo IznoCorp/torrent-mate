@@ -462,8 +462,11 @@ class PushRelay:
         """Push ``obligation.released``, worded by why it ended.
 
         Args:
-            event: The released obligation; one that does not say why is not pushed.
+            event: The released obligation; one that does not say why is not pushed, nor one still owed, whose
+                breach is pushed.
         """
+        if event.breached:
+            return
         variant = _RELEASED_VARIANTS.get(event.released_by or "")
         if variant is None:
             log.warning("push_relay.reason_unsaid", type=_RELEASED, tracker=event.source_tracker)

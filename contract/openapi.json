@@ -10116,12 +10116,20 @@
                       "type": "integer",
                       "minimum": 0,
                       "description": "how many shows with files have no catalogue to be compared with: none of their files is listed"
+                    },
+                    "unplaced": {
+                      "items": {
+                        "$ref": "#/components/schemas/UnplacedShow"
+                      },
+                      "type": "array",
+                      "description": "the shows with a video that no episode holds: filed under its release's name, it is in no count and on no sheet. Said here, never moved nor removed"
                     }
                   },
                   "required": [
                     "shows",
                     "accepted",
-                    "uncompared"
+                    "uncompared",
+                    "unplaced"
                   ]
                 }
               }
@@ -12561,9 +12569,10 @@
               "index",
               "index-duplicate",
               "work",
+              "quarantined",
               null
             ],
-            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), or something the pipeline works on outside the library; null for another operation"
+            "description": "what a `delete` removed: a download with its torrent (the library loses nothing), a folder or a file of the library, the index's record of a medium whose folder was already gone, a medium's second record in the index (its other record and its files stay), something the pipeline works on outside the library, or a staged folder put in quarantine, where it still is; null for another operation"
           },
           "partial": {
             "type": "boolean",
@@ -19401,6 +19410,80 @@
           "episode",
           "season",
           "title"
+        ]
+      },
+      "UnplacedFile": {
+        "type": "object",
+        "description": "one video of a show that no episode holds",
+        "properties": {
+          "disk": {
+            "type": "string",
+            "description": "its disk"
+          },
+          "folder": {
+            "type": "string",
+            "description": "its folder below the disk's root"
+          },
+          "id": {
+            "type": "integer",
+            "description": "what tells it from the others of the answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "its size"
+          }
+        },
+        "required": [
+          "disk",
+          "folder",
+          "id",
+          "name",
+          "sizeBytes"
+        ]
+      },
+      "UnplacedShow": {
+        "type": "object",
+        "description": "a show and its videos that no episode holds",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/UnplacedFile"
+            },
+            "type": "array",
+            "description": "the videos, by folder then name"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what its sheet is addressed by; null when it carries no provider id"
+          },
+          "title": {
+            "type": "string",
+            "description": "its title"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its year"
+          }
+        },
+        "required": [
+          "files",
+          "ref",
+          "title",
+          "year"
         ]
       },
       "OffCatalogueFile": {

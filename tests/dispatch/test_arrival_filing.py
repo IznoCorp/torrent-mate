@@ -201,7 +201,7 @@ def test_a_new_film_filed_pushes_its_arrival(
     _patch_disk_usage(monkeypatch, {str(disk): (500 - i) * _GB for i, disk in enumerate(char_disks)})
     source = _make_media_dir(tmp_path / "staging_src", _FILM, {"film.mkv": b"\x00" * 4096})
     filing = _Filing(char_config, char_db_path, app_store)
-    monkeypatch.setattr(filing.dispatcher, "_move_new", lambda src, dst, capability=None: True)
+    monkeypatch.setattr(filing.dispatcher, "_move_new", lambda src, dst, capability=None, leave=frozenset(): True)
     try:
         result = _dispatch_item(
             filing.dispatcher,

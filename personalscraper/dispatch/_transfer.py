@@ -6,6 +6,7 @@ All functions are standalone (no Dispatcher dependency). Extracted from
 
 Functions:
     force_rmtree: Remove a directory tree, handling macOS permission errors.
+    remove_filed: Remove from the staging what a filing that leaves files there placed in the library.
     rsync: Execute rsync for cross-filesystem transfer.
     rsync_merge: Execute rsync with backup for merge operations.
     restore_merge_backup: Restore overwritten files from merge backup.
@@ -24,14 +25,17 @@ import stat
 import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.dispatch.copy_hold import run_rsync
 from personalscraper.dispatch.filing_progress import announce_copied, reading_copy
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.logger import get_logger
 from personalscraper.text_utils import _NTFS_ILLEGAL
+from personalscraper.verify.unplaced import is_unplaced
 
 log = get_logger("dispatcher.transfer")
 
@@ -44,6 +48,7 @@ def _build_rsync_cmd(
     delete: bool = False,
     resume: bool = False,
     backup_dir: Path | None = None,
+    leave: frozenset[Path] = frozenset(),
 ) -> list[str]:
     """Build the rsync argv from a :class:`FilesystemCapability`.
 
@@ -66,6 +71,7 @@ def _build_rsync_cmd(
             already holds an interrupted copy of the source.
         backup_dir: When set, append ``--backup --backup-dir=<path>`` (used by
             :func:`rsync_merge`).
+        leave: What is not copied, by path below the source: one anchored ``--exclude`` each.
 
     Returns:
         Complete rsync argv list (including the leading ``"rsync"`` binary name).
@@ -78,8 +84,26 @@ def _build_rsync_cmd(
     if backup_dir is not None:
         cmd.append("--backup")
         cmd.append(f"--backup-dir={backup_dir}")
+    cmd.extend(f"--exclude={_literal_pattern(path)}" for path in sorted(leave))
     cmd.extend([f"{source}/", str(dest)])
     return cmd
+
+
+def _literal_pattern(path: Path) -> str:
+    """Spell a path so that rsync excludes it alone.
+
+    rsync reads a backslash as an escape only in a pattern that holds a wildcard.
+
+    Args:
+        path: The path below the source.
+
+    Returns:
+        The pattern, anchored at the source.
+    """
+    spelled = path.as_posix()
+    if any(sign in spelled for sign in "*?["):
+        spelled = re.sub(r"([\\*?\[])", r"\\\1", spelled)
+    return f"/{spelled}"
 
 
 #: The removers ``shutil.rmtree`` hands its error handler, each retried with the path alone. It also hands
@@ -200,6 +224,7 @@ def rsync(
     delete: bool = False,
     capability: FilesystemCapability = NTFS_MACFUSE,
     resume: bool = False,
+    leave: frozenset[Path] = frozenset(),
 ) -> bool:
     """Execute rsync for cross-filesystem transfer.
 
@@ -227,16 +252,17 @@ def rsync(
             (a mismatch sends the file whole). It says nothing of a file of the right size that comes
             from elsewhere, nor of a longer one: *dest* holds only what
             :meth:`~personalscraper.dispatch.copy_hold.CopyHold.keep_what_is_of` left there.
+        leave: What is not copied, by path below *source*.
 
     Returns:
         True if rsync succeeded (returncode 0).
     """
-    cmd = _build_rsync_cmd(source, dest, capability, delete=delete, resume=resume)
+    cmd = _build_rsync_cmd(source, dest, capability, delete=delete, resume=resume, leave=leave)
 
     log.info("rsync_start", source=source.name, dest=str(dest))
     try:
         # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
-        with reading_copy(cmd, source, dest, resume=resume) as (followed, stdout):
+        with reading_copy(cmd, source, dest, resume=resume, leave=leave) as (followed, stdout):
             proc = run_rsync(followed, stdout=stdout, timeout=3600)
         if proc.returncode != 0:
             log.error("rsync_failed", returncode=proc.returncode, stderr=proc.stderr)
@@ -253,6 +279,7 @@ def rsync_merge(
     dest: Path,
     backup_dir: Path,
     capability: FilesystemCapability = NTFS_MACFUSE,
+    leave: frozenset[Path] = frozenset(),
 ) -> bool:
     """Execute rsync with backup for merge operations.
 
@@ -269,16 +296,17 @@ def rsync_merge(
         backup_dir: Directory to store backups of overwritten files.
         capability: Filesystem capability for the destination volume.
             Defaults to ``NTFS_MACFUSE`` (byte-identical to the legacy flags).
+        leave: What is not copied, by path below *source*.
 
     Returns:
         True if rsync succeeded.
     """
-    cmd = _build_rsync_cmd(source, dest, capability, backup_dir=backup_dir)
+    cmd = _build_rsync_cmd(source, dest, capability, backup_dir=backup_dir, leave=leave)
 
     log.info("rsync_merge_start", source=source.name, dest=str(dest), backup=str(backup_dir))
     try:
         # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
-        with reading_copy(cmd, source, dest) as (followed, stdout):
+        with reading_copy(cmd, source, dest, leave=leave) as (followed, stdout):
             proc = run_rsync(followed, stdout=stdout, timeout=3600)
         if proc.returncode != 0:
             log.error("rsync_merge_failed", returncode=proc.returncode, stderr=proc.stderr)
@@ -338,17 +366,20 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
 _BROKEN_LINK_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
 
 
-def verify_transfer(source: Path, dest: Path) -> bool:
+def verify_transfer(source: Path, dest: Path, leave: frozenset[Path] = frozenset()) -> bool:
     """Verify file sizes match after transfer.
 
     Args:
         source: Source directory.
         dest: Destination directory.
+        leave: What was not copied, by path below *source*, and is not looked for.
 
     Returns:
         True if all file sizes match.
     """
     for src_file in source.rglob("*"):
+        if leave and is_unplaced(src_file.relative_to(source), leave):
+            continue
         try:
             # stat, not is_file(): Python 3.14+ is_file() answers False on every OSError.
             if not stat.S_ISREG(src_file.stat().st_mode):
@@ -373,6 +404,41 @@ def verify_transfer(source: Path, dest: Path) -> bool:
             log.warning("verify_stat_failed", rel=str(rel), error=str(exc))
             return False
     return True
+
+
+def remove_filed(source: Path, dest: Path, leave: frozenset[Path]) -> None:
+    """Remove from a staged show what its filing put in the library, and nothing else.
+
+    Called once the copy is verified, for a filing that leaves files in the staging: the show's folder stays, so it
+    is emptied file by file. A file goes only when *dest* holds one of its size at its place, asked again here: one
+    that came since is in no other place, and stays, said. The files at the show's root that are no video (its NFO,
+    its images) stay too: they say whose the folder left is. No error is raised, the medium being filed.
+
+    Args:
+        source: The staged show.
+        dest: Its folder in the library.
+        leave: What the filing left, by path below *source*.
+    """
+    entries, unread = list_tree_entries(source)
+    if unread:
+        log.warning("staged_folders_unread_kept", path=str(source), folders=unread)
+    for entry in sorted(entries):
+        below = entry.relative_to(source)
+        names_the_show = len(below.parts) == 1 and entry.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS
+        if names_the_show or is_unplaced(below, leave):
+            continue
+        try:
+            copy = dest / below
+            if not copy.is_file() or copy.stat().st_size != entry.stat().st_size:
+                log.warning("staged_file_not_filed_kept", path=str(entry))
+                continue
+            entry.unlink()
+        except OSError as e:
+            log.warning("staged_file_kept", path=str(entry), error=str(e))
+    for folder, _dirs, _files in os.walk(source, topdown=False):
+        if Path(folder) != source and not is_unplaced(Path(folder).relative_to(source), leave):
+            with suppress(OSError):  # it still holds something
+                os.rmdir(folder)
 
 
 def has_ntfs_illegal_names(
@@ -403,11 +469,12 @@ def has_ntfs_illegal_names(
     return len(illegal) > 0
 
 
-def dir_size_gb(directory: Path) -> float:
+def dir_size_gb(directory: Path, leave: frozenset[Path] = frozenset()) -> float:
     """Calculate total size of a directory in GB.
 
     Args:
         directory: Directory to measure.
+        leave: What is not counted, by path below it.
 
     Returns:
         Size in GB.
@@ -415,7 +482,7 @@ def dir_size_gb(directory: Path) -> float:
     total = 0
     for f in directory.rglob("*"):
         try:
-            if f.is_file():
+            if f.is_file() and not is_unplaced(f.relative_to(directory), leave):
                 total += f.stat().st_size
         except OSError:
             pass  # Broken symlinks, NTFS metadata permission errors

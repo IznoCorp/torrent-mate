@@ -143,9 +143,10 @@ def rewritten_of(op: str, path: str, detail: str | None) -> tuple[RewrittenKind,
 
 
 #: What a deletion's line removed, when the row says it by itself: a download with its torrent, the index's record
-#: of a medium or its second record, a file whose name does not say it is one, or what an interrupted act left. What
+#: of a medium or its second record, a file whose name does not say it is one, what an interrupted act left, or a
+#: staged folder put in the quarantine, where it still is. What
 #: else it removed is told by where its path lies, which the reader knows.
-RemovedKind = Literal["download", "index", "index-duplicate", "file", "work"]
+RemovedKind = Literal["download", "index", "index-duplicate", "file", "work", "quarantined"]
 
 #: What opens the path of a line about the index's record of a medium.
 INDEX_PATH_PREFIX: Final = "index:"
@@ -155,6 +156,9 @@ INDEX_ONLY_DETAIL: Final = "index record removed, no folder deleted"
 
 #: What opens the detail of a download the torrent client removed with its torrent.
 DOWNLOAD_DETAIL: Final = "Removed from the download client with its files: "
+
+#: What opens the detail of a staged folder moved into the quarantine.
+DISCARD_DETAIL: Final = "Discard staged medium: "
 
 #: The actors that delete nothing but downloads.
 _DOWNLOAD_ACTORS: Final = frozenset({"preprod-purge", "reswitch"})
@@ -191,6 +195,8 @@ def removed_of(op: str, path: str, actor: str, detail: str | None) -> RemovedKin
     if actor == _DISK_CLEAN_ACTOR and (detail or "").endswith(JUNK_FILE_LABEL):
         return "file"
     said = (detail or "").removeprefix(INTENT_PREFIX).removeprefix(UNKNOWN_PREFIX).removeprefix(PARTIAL_PREFIX)
+    if said.startswith(DISCARD_DETAIL):
+        return "quarantined"
     return "download" if actor in _DOWNLOAD_ACTORS or said.startswith(DOWNLOAD_DETAIL) else None
 
 

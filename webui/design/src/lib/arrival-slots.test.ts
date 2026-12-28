@@ -6,7 +6,7 @@
 // drawn as moving, and into no « Mis de côté ».
 import { describe, expect, it } from "vitest";
 import type { QueueCard } from "./engine-queue";
-import { inFlightCards, liveCards, plexCheckOwed, setAsideCards, todoCards, triageWait } from "./arrival-slots";
+import { answeringStops, drawnFor, inFlightCards, liveCards, plexCheckOwed, setAsideCards, tabHolding, todoCards, triageWait } from "./arrival-slots";
 
 /**
  * A card on one rung.
@@ -51,6 +51,34 @@ describe("a folder several episodes share, beside other episodes of its show", (
 
     expect(cards).toHaveLength(3);
     expect(new Set(cards)).toEqual(new Set([shared, ...others]));
+  });
+});
+
+describe("journeys stopped alike on the folder they share", () => {
+  it("are one card of « À traiter », counted once; two folders stay two", () => {
+    const on = (mediaId: string | null, journeyId: string) => ({ ...card("Drift", "blocked"), mediaId, journeyId }) as QueueCard;
+    const arrivals = [on("m1", "a"), on("m1", "b"), on("m1", "c"), on("m2", "d"), on(null, "e"), on(null, "f")];
+    expect(todoCards({ blocked: [], inFlight: [], arrivals }).map((one) => one.journeyId)).toEqual(["a", "d", "e", "f"]);
+  });
+
+  /** Three episodes stopped alike on one folder, each its own acquisition; the reader asked for the last. */
+  const shared = (["a", "b", "c"] as const).map((journeyId, at) => ({
+    ...card("Drift", "blocked"), mediaId: "m1", journeyId, acquisitionId: String(at + 1), season: 1, episode: at + 11,
+  }) as unknown as QueueCard);
+  const queue = { blocked: [], inFlight: [], arrivals: shared };
+  const isReaders = (one: QueueCard) => one.journeyId === "c";
+
+  it("the reader's own stands for them, where the first is", () => {
+    expect(todoCards(queue, isReaders).map((one) => one.journeyId)).toEqual(["c"]);
+    expect(drawnFor(queue, "1", isReaders)).toBe("3");
+    expect(drawnFor(queue, "1", () => true)).toBe("1");
+  });
+
+  it("each is still stopped, with its own stop for its panel, and one for the title they share", () => {
+    expect(liveCards(queue)).toHaveLength(3);
+    expect(tabHolding(queue, "2")).toBe("todo");
+    expect(answeringStops(queue, (one) => one.journeyId === "b").map((one) => one.journeyId)).toEqual(["b"]);
+    expect(answeringStops(queue, (one) => one.title === "Drift").map((one) => one.journeyId)).toEqual(["a"]);
   });
 });
 

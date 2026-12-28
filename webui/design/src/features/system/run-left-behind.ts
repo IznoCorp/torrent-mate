@@ -7,7 +7,7 @@
 // that journey. A card handled since, one now « En cours », or a queue not
 // answered yet or refused: no pointer at a card, and the passage that left
 // something keeps the pointer at the tab it had.
-import { todoCards } from "../../lib/arrival-slots";
+import { stoppedCards } from "../../lib/arrival-slots";
 import type { AcquisitionQueue } from "../../lib/queue";
 
 // The tab « À traiter » is, as a landing's dial names it.
@@ -33,7 +33,7 @@ export function leftBehindPointer(
   left: boolean,
   queue: AcquisitionQueue | undefined,
 ): LeftBehindPointer | null {
-  const card = journeyId && queue ? todoCards(queue).find((one) => one.journeyId === journeyId) : undefined;
+  const card = journeyId && queue ? stoppedCards(queue).find((one) => one.journeyId === journeyId) : undefined;
   if (card !== undefined) {
     // The landing finds a card by its acquisition; a card that names none is landed on by its tab.
     const dial = card.acquisitionId ? `${TODO_TAB}${DIAL_SEPARATOR}${card.acquisitionId}` : TODO_TAB;
