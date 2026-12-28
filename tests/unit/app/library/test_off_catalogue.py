@@ -550,7 +550,7 @@ def test_a_folder_somebody_holds_refuses_the_act(desk: Desk, orbit: int) -> None
     target = EpisodeTarget(1, 5, 5)
     seen = desk.preview(orbit, target).seen
 
-    with library_folder_lock(desk.shelf.root / _SHOW, desk.shelf.data_dir):
+    with library_folder_lock(desk.shelf.root / _SHOW, desk.shelf.data_dir, timeout=0):
         refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen, wait_s=0))
 
     assert refused[0] is RefusalCode.LIBRARY_LOCKED
@@ -621,7 +621,7 @@ def test_a_link_is_never_followed(desk: Desk, orbit: int) -> None:
 
 def test_a_disk_that_is_not_mounted_is_said(desk: Desk, orbit: int) -> None:
     """The file is still listed, and its correction waits for the disk."""
-    desk.shelf.index.conn.execute("UPDATE disk SET is_mounted = 0")
+    desk.shelf.index.mount(1, None)
 
     assert desk.waiting() == [("Orbit", 1, 12, 12)]
     assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).block is CorrectionBlock.DISK_UNREACHABLE

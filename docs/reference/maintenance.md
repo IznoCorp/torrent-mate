@@ -240,3 +240,34 @@ Both acts carry the fingerprint of the folders as they were shown (each video's 
 index) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
 is not mounted, that cannot be read, whose videos are not the index's, or that another entry shares, refuses « keep this
 one » (`library.folder_unreadable`).
+
+## The episodes the catalogue does not know
+
+`GET /api/v1/library/off-catalogue` (`app/library/off_catalogue.py`, right `library.rescrape` for the six operations) lists
+the episode files whose number the provider's catalogue lacks, by show, with the catalogue's nearest episodes. A show whose
+catalogue was never read is not listed: nothing is known of it. Maintenance draws the list under « Épisodes hors
+catalogue », as a fact and never as an error (B-475). A person answers each file:
+
+- **it is right**: the numbers, by the show's provider id, enter `off_catalogue_accepted` (`app.db`) and the queue never
+  asks them again, whatever file bears them later. No file is touched. It can be taken back;
+- **it is another episode** (another number, season, special or show): `app/library/episode_correction.py` shows every
+  new name, then renames the video and its companions (subtitles, NFO, thumbnail: `app/library/episode_moves.py`), rewrites
+  the episode NFO, and makes the index (`indexer/episode_files.py`), the seeding records, the journal and Plex follow.
+
+What protects a correction: it goes only to an episode the catalogue knows; it carries the fingerprint of its preview and is
+refused when the folder changed; it holds the folder lock of both shows, or waits its turn in the queue of acts; it never
+overwrites a name nor replaces an episode the library holds; it never leaves the file's disk; it is refused while a
+torrent's content is the very file, and while the client cannot say so; a step that fails puts back everything done before
+it. It deletes no video. A season folder it empties is removed, and only when it is empty.
+
+A correction is undone from the same page for thirty days (`episode_correction`, `app.db`): the names and the former NFO come
+back. One that cannot be undone says why. The corrected NFO keeps only the file's own technical facts until the show
+is next rescraped.
+
+## The push of « À traiter »
+
+`app/notifications/to_handle.py` (`ToHandleWatch`, run by the supervisor) pushes `acquisition.to_handle` when an item waits for a
+person's hand. An item is announced once it has waited five minutes, which leaves out what resolves by itself; those that
+arrive together make one notice, at most fifteen minutes after the first. An item is announced once, ever; the first reading
+of an instance announces nothing of what already waited; an account whose preference is off is not caught up when it turns
+it on. The tap opens the item, or the list when there are several.
