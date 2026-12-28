@@ -2646,7 +2646,7 @@
         "count_other": "{{count}} à vérifier",
         "guidance": "Le catalogue du fournisseur ne connaît pas ces numéros. Un fichier peut être juste (le catalogue est en retard, ou compte autrement) ou mal numéroté : vous seul pouvez le dire. Rien n'est renommé avant que les nouveaux noms vous soient montrés, et rien n'est jamais supprimé.",
         "errorSubject": "les épisodes hors catalogue",
-        "empty": "Aucun épisode à vérifier : tous les numéros sont connus du catalogue, ou confirmés.",
+        "empty": "Aucun épisode à vérifier : tous les numéros comparés sont connus du catalogue, ou confirmés.",
         "showLine_one": "{{title}} · {{count}} fichier",
         "showLine_other": "{{title}} · {{count}} fichiers",
         "catalogueHolds": "Le catalogue {{provider}} connaît : {{seasons}}.",
@@ -2729,7 +2729,17 @@
         "catalogueReadAt": "Catalogue relu le {{date}} : un épisode ajouté depuis n'y est pas encore.",
         "left_one": "Reste sous son nom, car on ne sait pas à quelle vidéo il est : {{names}}.",
         "left_other": "Restent sous leur nom, car on ne sait pas à quelle vidéo ils sont : {{names}}.",
-        "watched": "Dans Plex, l'état « vu » peut rester à l'ancien numéro."
+        "watched": "Dans Plex, l'état « vu » peut rester à l'ancien numéro.",
+        "uncompared_one": "{{count}} série n'est pas comparée : son catalogue n'a pas encore été lu.",
+        "uncompared_other": "{{count}} séries ne sont pas comparées : leur catalogue n'a pas encore été lu.",
+        "sheet": "Voir la fiche",
+        "unknown": "Le serveur n'a pas confirmé : on ne sait pas si c'est fait. Regardez cette liste, relue, avant de recommencer.",
+        "acceptedTitle": "Confirmés justes",
+        "acceptedHint": "Ces numéros ne sont plus demandés. Vous pouvez revenir sur votre réponse.",
+        "takeBack": "Remettre à vérifier",
+        "takeBackShow": "Remettre toute la série à vérifier ({{count}})",
+        "moreCorrections_one": "Voir {{count}} correction de plus",
+        "moreCorrections_other": "Voir les {{count}} corrections restantes"
       }
     },
     "settings": {

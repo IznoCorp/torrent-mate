@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFlights } from "../../lib/acts-in-flight";
 import { sizeOf } from "../../lib/byte-size";
 import { dayOf } from "../../lib/clock";
+import { identityAttributes } from "../../lib/held-identity";
 import { Disclosure } from "../../ui/disclosure";
 import { TopicRow } from "../../ui/topic-row";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
@@ -16,7 +17,7 @@ import {
   actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading,
 } from "../../ui/variants";
 import {
-  accept, ANSWERING, episodesNamed, say, seasonNamed, undo, useOffCatalogue, type EpisodeCorrection, type OffCatalogueFile,
+  accept, ANSWERING, episodesNamed, say, seasonNamed, takeBack, undo, useOffCatalogue, type EpisodeCorrection, type OffCatalogueFile,
   type OffCatalogueShow,
 } from "./off-catalogue-acts";
 import { CorrectionForm } from "./off-catalogue-form";
@@ -24,11 +25,26 @@ import { CorrectionForm } from "./off-catalogue-form";
 /** The rubric that is no group of commands: the episodes the provider's catalogue does not know. */
 export const OFF_CATALOGUE = "off-catalogue";
 
-/** How many files of a season are drawn before the rest is asked for. */
+/** How many files of a season, or corrections, are drawn before the rest is asked for. */
 const DRAWN = 20;
 
 /** The look of an answer under a row. */
 const ANSWER = actionButton({ kind: "panelAction", tone: "plain" });
+
+/**
+ * The way to a show's sheet, which every medium named here has (NE-DOIT-PAS-9): the shell's own door answers the tap.
+ *
+ * @param props.title The show.
+ * @param props.of Its address.
+ * @returns The control.
+ */
+function SheetLink({ title, of }: { title: string; of: OffCatalogueShow["ref"] }): ReactElement {
+  return (
+    <button type="button" className={ANSWER} data-mediasheet={title} {...identityAttributes({ [of.provider]: of.providerId }, "show")}>
+      {say("sheet")}
+    </button>
+  );
+}
 
 /**
  * What the catalogue holds near a file's number.
@@ -130,6 +146,7 @@ function ShowFiles({ show, open }: { show: OffCatalogueShow; open: boolean }): R
       <p className={factDetail()}>{say("catalogueHolds", { provider: show.ref.provider.toUpperCase(), seasons: holds.join(", ") })}</p>
       {show.catalogueReadAt === null
         ? null : <p className={factDetail()}>{say("catalogueReadAt", { date: dayOf(show.catalogueReadAt) })}</p>}
+      <SheetLink title={show.title} of={show.ref} />
       {seasons.length > 1 ? (
         <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, show.files, show.title)}>
           {say("rightShow", { count: show.files.length })}
@@ -163,10 +180,77 @@ function CorrectionRow({ one }: { one: EpisodeCorrection }): ReactElement {
             <button type="button" className={ANSWER} disabled={held || one.block !== null} onClick={() => void undo(client, one)}>
               {say("undo")}
             </button>
+            {one.ref === null ? null : <SheetLink title={one.newTitle} of={one.ref} />}
           </div>
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * The corrections made lately, the latest first.
+ *
+ * @param props.corrections The corrections: every one of the thirty days, each with its undo.
+ * @returns The list, {@link DRAWN} at a time.
+ */
+function Corrections({ corrections }: { corrections: EpisodeCorrection[] }): ReactElement {
+  const [drawn, setDrawn] = useState(DRAWN);
+  return (
+    <>
+      <h2 className={sectionHeading()} data-part="heading">{say("lately")}</h2>
+      <ol className={factList()}>{corrections.slice(0, drawn).map((one) => <CorrectionRow key={one.id} one={one} />)}</ol>
+      {corrections.length > drawn ? (
+        <button type="button" className={ANSWER} onClick={() => setDrawn(drawn + DRAWN)}>
+          {say("moreCorrections", { count: corrections.length - drawn })}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * One show with files somebody said are right, folded: each can be asked about again.
+ *
+ * @param props.show The show, with those files.
+ * @returns The fold.
+ */
+function AcceptedShow({ show }: { show: OffCatalogueShow }): ReactElement {
+  const client = useQueryClient();
+  const held = useFlights().has(ANSWERING);
+  const [drawn, setDrawn] = useState(DRAWN);
+  const { files } = show;
+  return (
+    <Disclosure data-part="off-catalogue/accepted" summary={say("showLine", { title: show.title, count: files.length })}>
+      <SheetLink title={show.title} of={show.ref} />
+      {files.length > 1 ? (
+        <button type="button" className={ANSWER} disabled={held} onClick={() => takeBack(client, show, files)}>
+          {say("takeBackShow", { count: files.length })}
+        </button>
+      ) : null}
+      <ol className={factList()}>
+        {files.slice(0, drawn).map((file) => (
+          <li key={file.id} className={factRow()}>
+            <div className={factRowBody()}>
+              <span className={factName({ wraps: true })}>{file.name}</span>
+              <span className={factDetail()}>{episodesNamed(file)}</span>
+              <div className={factDetail()}>
+                <div className={factActions()}>
+                  <button type="button" className={ANSWER} disabled={held} onClick={() => takeBack(client, show, [file])}>
+                    {say("takeBack")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {files.length > drawn ? (
+        <button type="button" className={ANSWER} onClick={() => setDrawn(drawn + DRAWN)}>
+          {say("more", { count: files.length - drawn })}
+        </button>
+      ) : null}
+    </Disclosure>
   );
 }
 
@@ -188,7 +272,7 @@ export function OffCatalogueRow(): ReactElement {
 /**
  * The whole queue, under its rubric.
  *
- * @returns The shows, then the corrections made lately.
+ * @returns The shows, the corrections made lately, then what was said right.
  */
 export function OffCatalogue(): ReactElement {
   const queue = useOffCatalogue();
@@ -197,15 +281,18 @@ export function OffCatalogue(): ReactElement {
       ? <SurfaceError subject={say("errorSubject")} failure={queue.error ?? undefined} />
       : <Skeletons count={3} shape="card" />;
   }
-  const { shows, corrections } = queue.data;
+  const { shows, accepted, uncompared, corrections } = queue.data;
   return (
     <>
       {shows.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say("empty")}</p> : null}
+      {uncompared === 0 ? null : <p className={factDetail()} data-part="off-catalogue/uncompared">{say("uncompared", { count: uncompared })}</p>}
       {shows.map((show) => <ShowFiles key={`${show.ref.provider}:${show.ref.providerId}`} show={show} open={shows.length === 1} />)}
-      {corrections.length === 0 ? null : (
+      {corrections.length === 0 ? null : <Corrections corrections={corrections} />}
+      {accepted.length === 0 ? null : (
         <>
-          <h2 className={sectionHeading()} data-part="heading">{say("lately")}</h2>
-          <ol className={factList()}>{corrections.map((one) => <CorrectionRow key={one.id} one={one} />)}</ol>
+          <h2 className={sectionHeading()} data-part="heading">{say("acceptedTitle")}</h2>
+          <p className={factDetail()}>{say("acceptedHint")}</p>
+          {accepted.map((show) => <AcceptedShow key={`${show.ref.provider}:${show.ref.providerId}`} show={show} />)}
         </>
       )}
     </>

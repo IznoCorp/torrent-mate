@@ -19,7 +19,7 @@ let answer: unknown;
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   sharedQueryClient: undefined,
-  read: async () => ({ shows: [], corrections: [] }),
+  read: async () => ({ shows: [], accepted: [], uncompared: 0, corrections: [] }),
   send: async (_method: string, address: string, body: unknown) => {
     sent.push({ address, body });
     if (answer instanceof Error) throw answer;
@@ -34,7 +34,7 @@ vi.mock("../../lib/shell-doors", () => ({
 /** A text as the markup writes it. */
 const written = (text: string) => text.replaceAll("'", "&#x27;");
 
-const { accept, correct, offCatalogueQuery, undo } = await import("./off-catalogue-acts");
+const { accept, correct, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
 const { OffCatalogue } = await import("./off-catalogue");
 const { PreviewLines, targetOf } = await import("./off-catalogue-form");
 const { refusalWords } = await import("../../lib/refusal");
@@ -60,12 +60,15 @@ function show(...files: OffCatalogueFile[]): OffCatalogueShow {
 
 const CORRECTION: EpisodeCorrection = {
   id: 4, title: "Demo", newTitle: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, whole: true, block: null,
+  ref: { provider: "tvdb", providerId: "502" },
 };
 let client: QueryClient;
 
 /** The queue's markup over what the server answered. */
-function drawn(shows: OffCatalogueShow[], corrections: EpisodeCorrection[] = []): string {
-  client.setQueryData(offCatalogueQuery.queryKey, { shows, corrections });
+function drawn(
+  shows: OffCatalogueShow[], corrections: EpisodeCorrection[] = [], left: { accepted?: OffCatalogueShow[]; uncompared?: number } = {},
+): string {
+  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], uncompared: 0, corrections, ...left });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(OffCatalogue)));
 }
 
@@ -159,6 +162,70 @@ describe("the episodes the catalogue does not know", () => {
     for (const block of ["replaced", "stopped", "other_medium", "name_too_long"])
       expect(i18next.exists(`screens.maintenance.offCatalogue.block.${block}`)).toBe(true);
     expect(say("block.stopped")).not.toBe(say("block.file_changed"));
+  });
+
+  it("says that the outcome is not known when nothing answers, or the server breaks down, and reads the list again", async () => {
+    const target = targetOf("1", "5", file(12), null);
+    if (target === null) return;
+    const acts = [
+      () => correct(client, show(file(12)), file(12), target, "state-1"),
+      () => undo(client, CORRECTION),
+      async () => accept(client, show(file(12)), [file(12)], "one"),
+    ];
+    for (const failure of [new TypeError("Failed to fetch"), Object.assign(new Error("breakdown"), { status: 500, code: "internal" })]) {
+      for (const act of acts) {
+        toasts.length = 0;
+        answer = failure;
+        const read = vi.spyOn(client, "invalidateQueries");
+        await act();
+        await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(say("unknown")));
+        await vi.waitFor(() => expect(read).toHaveBeenCalled());
+        read.mockRestore();
+        // The act lets go once the list is read again: the next one leaves only then.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    }
+  });
+
+  it("still says why the server refused", async () => {
+    answer = Object.assign(new Error("refused"), { status: 409, code: "library.correction_refused", params: { reason: "seeding" } });
+    await undo(client, CORRECTION);
+    expect(toasts.at(-1)?.message).toBe(say("block.seeding"));
+  });
+
+  it("reads the follows again: their count of episodes moved", async () => {
+    answer = { status: "done", act: null, correction: 4, title: "Demo", name: "a", files: 1 };
+    client.setQueryData(["/api/v1/acquisition/followed"], []);
+    await undo(client, CORRECTION);
+    expect(client.getQueryState(["/api/v1/acquisition/followed"])?.isInvalidated).toBe(true);
+  });
+
+  it("leads to the sheet of every show it names, by its own id", () => {
+    const html = drawn([show(file(12))], [CORRECTION], { accepted: [{ ...show(file(13)), ref: { provider: "tmdb", providerId: "77" } }] });
+    const links = [...html.matchAll(/data-mediasheet="Demo" data-provider="(\w+)" data-provider-id="(\d+)" data-kind="show"/g)];
+    expect(links.map((one) => one.slice(1, 3))).toEqual([["tvdb", "501"], ["tvdb", "502"], ["tmdb", "77"]]);
+    expect(drawn([], [{ ...CORRECTION, ref: null }])).not.toContain("data-mediasheet");
+  });
+
+  it("draws the corrections twenty at a time, none left out", () => {
+    const many = Array.from({ length: 45 }, (_, id) => ({ ...CORRECTION, id }));
+    const html = drawn([], many);
+    expect(html.match(/data-part="off-catalogue\/correction"/g)).toHaveLength(20);
+    expect(html).toContain(say("moreCorrections", { count: 25 }));
+  });
+
+  it("says how many shows are not compared, and lists what was said right", () => {
+    expect(drawn([])).not.toContain("off-catalogue/uncompared");
+    const html = drawn([], [], { accepted: [show(file(12), file(13))], uncompared: 3 });
+    expect(html).toContain(written(say("uncompared", { count: 3 })));
+    expect(html).toContain(written(say("acceptedTitle")));
+    expect(html.match(new RegExp(written(say("takeBack")) + "<", "g"))).toHaveLength(2);
+    expect(html).toContain(written(say("takeBackShow", { count: 2 })));
+  });
+
+  it("takes back what was said right", async () => {
+    takeBack(client, show(file(12)), [file(12)]);
+    await vi.waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ accepted: false, episodes: [{ season: 1, episode: 12 }] }));
   });
 
   it("offers the undo of a correction, and says why there is none", () => {

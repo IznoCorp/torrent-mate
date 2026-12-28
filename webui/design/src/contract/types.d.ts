@@ -2352,7 +2352,7 @@ export interface paths {
         };
         /**
          * The episode files the catalogue does not know
-         * @description An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misfiled. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show whose catalogue was never fetched, or is empty, has nothing to be compared with and is left out; so is an episode a person said is right.
+         * @description An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misfiled. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show whose catalogue was never fetched, or is empty, has nothing to be compared with and is left out, and counted (`uncompared`); an episode a person said is right is listed apart (`accepted`).
          */
         get: operations["readOffCatalogue"];
         put?: never;
@@ -4662,6 +4662,11 @@ export interface components {
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
             /** @description on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
+            /**
+             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise
+             * @enum {string|null}
+             */
+            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "other_disk" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written */
@@ -5004,6 +5009,8 @@ export interface components {
             title: string;
             /** @description false when the correction, or its undo, stopped in the middle: the undo takes it to its end */
             whole: boolean;
+            /** @description the show the file is filed under now; null when it is not known */
+            ref: components["schemas"]["MediaRef"] | null;
         };
         /** @description an episode of the queue, named by its show and its numbers */
         OffCatalogueEpisode: {
@@ -10155,6 +10162,10 @@ export interface operations {
                         corrections: components["schemas"]["EpisodeCorrection"][];
                         /** @description the shows with a file nobody answered */
                         shows: components["schemas"]["OffCatalogueShow"][];
+                        /** @description the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back */
+                        accepted: components["schemas"]["OffCatalogueShow"][];
+                        /** @description how many shows with files have no catalogue to be compared with: none of their files is listed */
+                        uncompared: number;
                     };
                 };
             };

@@ -15,7 +15,7 @@ import { sayQueued } from "../../lib/queued-acts";
 import { HELD, read, send } from "../../lib/query-client";
 import type { Rights } from "../../lib/rights";
 import { dialog, toast } from "../../lib/shell-doors";
-import { neverHeldWords } from "../../lib/unsent-words";
+import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 
 export type OffCatalogueShow = Schemas["OffCatalogueShow"];
 export type OffCatalogueFile = Schemas["OffCatalogueFile"];
@@ -24,7 +24,7 @@ export type CorrectionShow = Schemas["CorrectionShow"];
 export type CorrectionPreview = Schemas["EpisodeCorrectionPreview"];
 
 /** The queue as the server answers it. */
-type Queue = { shows: OffCatalogueShow[]; corrections: EpisodeCorrection[] };
+type Queue = { shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number; corrections: EpisodeCorrection[] };
 
 /** What a person says a file is. */
 export type Target = { season: number; episode: number; lastEpisode: number; ref: CorrectionShow["ref"] | null };
@@ -121,9 +121,24 @@ export function episodesNamed(file: Pick<OffCatalogueFile, "season" | "episode" 
     : say("episodeOf", { season: seasonNamed(season), number: episode });
 }
 
+/**
+ * Says why an answer was not taken, or that its outcome is not known.
+ *
+ * NO ANSWER IS NOT « NOT DONE »: the files may be renamed already when the network gives up, and a breakdown may come
+ * after the first of them. Only a refusal says that nothing changed.
+ *
+ * @param failure What `send()` threw.
+ */
+function sayFailed(failure: unknown): void {
+  const refused = isDeletionRefused(failure);
+  toast?.show({ message: refused ? neverHeldWords(failure, "screens.maintenance.offCatalogue.refused") : say("unknown") });
+}
+
 /** Reads again what an answer moves. */
 async function readAgain(client: QueryClient): Promise<void> {
-  const moved = [ADDRESS, "/api/v1/library/incomplete", "/api/v1/media", "/api/v1/maintenance/destructive-log"];
+  const moved = [
+    ADDRESS, "/api/v1/library/incomplete", "/api/v1/acquisition/followed", "/api/v1/media", "/api/v1/maintenance/destructive-log",
+  ];
   await client.invalidateQueries({ predicate: ({ queryKey }) => moved.includes(String(queryKey[0])) });
 }
 
@@ -148,14 +163,25 @@ async function answerRight(
     else
       toast?.show({
         message: say("accepted", { count: answer.episodes, title: show.title }),
-        undo: () => void fly(ANSWERING, "undo", () => answerRight(client, show, files, false)),
+        undo: () => takeBack(client, show, files),
       });
   } catch (failure) {
-    toast?.show({ message: neverHeldWords(failure, "screens.maintenance.offCatalogue.refused") });
+    sayFailed(failure);
   } finally {
     await readAgain(client);
     end();
   }
+}
+
+/**
+ * Takes back that files are right: the queue asks about them again.
+ *
+ * @param client The cache.
+ * @param show Their show.
+ * @param files The files.
+ */
+export function takeBack(client: QueryClient, show: OffCatalogueShow, files: readonly OffCatalogueFile[]): void {
+  void fly(ANSWERING, "undo", () => answerRight(client, show, files, false));
 }
 
 /**
@@ -207,7 +233,7 @@ export async function correct(
       if (answer.status === "queued") sayQueued("correct_episode", show.title, answer.act);
       else toast?.show({ message: say("corrected", { name: String(answer.name) }) });
     } catch (failure) {
-      toast?.show({ message: neverHeldWords(failure, "screens.maintenance.offCatalogue.refused") });
+      sayFailed(failure);
     } finally {
       await readAgain(client);
       end();
@@ -232,7 +258,7 @@ export async function undo(client: QueryClient, one: EpisodeCorrection): Promise
       if (answer.status === "queued") sayQueued("undo_correction", one.title, answer.act);
       else toast?.show({ message: say("undone", { name: one.before }) });
     } catch (failure) {
-      toast?.show({ message: neverHeldWords(failure, "screens.maintenance.offCatalogue.refused") });
+      sayFailed(failure);
     } finally {
       await readAgain(client);
       end();

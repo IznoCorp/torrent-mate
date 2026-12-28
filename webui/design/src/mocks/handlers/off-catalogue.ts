@@ -31,6 +31,13 @@ function waiting(): Show[] {
     .filter((show) => show.files.length > 0);
 }
 
+/** The files said right that are still what the catalogue does not know, by show. */
+function saidRight(): Show[] {
+  const { shows, accepted } = mockState().offCatalogue;
+  return shows.map((show) => ({ ...show, files: show.files.filter((file) => accepted.includes(keyOf({ ref: show.ref, ...file }))) }))
+    .filter((show) => show.files.length > 0);
+}
+
 /** The file a request names, with its show. */
 function named(request: MockRequest): { show: Show; file: File } | null {
   const id = Number(request.parameters.fileId);
@@ -81,6 +88,7 @@ function keep(show: Show, file: File, preview: Preview): number {
     view: {
       id, title: show.title, newTitle: preview.title, before: file.name, after: preview.renames[0].after,
       at: pageNow().getTime() / 1000, whole: true, block: null,
+      ref: state.shows.find((one) => one.title === preview.title)?.ref ?? show.ref,
     },
   });
   return id;
@@ -126,7 +134,7 @@ function correct(request: MockRequest): unknown {
 export function offCatalogueRoutes(): MockRoute[] {
   return [
     route("readOffCatalogue", GET, "/library/off-catalogue", () => ({
-      shows: waiting(), corrections: mockState().offCatalogue.corrected.map((one) => one.view).reverse(),
+      shows: waiting(), accepted: saidRight(), uncompared: 0, corrections: mockState().offCatalogue.corrected.map((one) => one.view).reverse(),
     })),
     route("acceptOffCatalogue", POST, "/library/off-catalogue/accept", (request) => {
       const state = mockState().offCatalogue;

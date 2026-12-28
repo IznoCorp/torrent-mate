@@ -2646,7 +2646,7 @@
         "count_other": "{{count}} to check",
         "guidance": "The provider's catalogue does not know these numbers. A file may be right (the catalogue is late, or counts otherwise) or misnumbered: only you can tell. Nothing is renamed before the new names are shown to you, and nothing is ever deleted.",
         "errorSubject": "the episodes outside the catalogue",
-        "empty": "No episode to check: every number is known to the catalogue, or confirmed.",
+        "empty": "No episode to check: every number compared is known to the catalogue, or confirmed.",
         "showLine_one": "{{title}} · {{count}} file",
         "showLine_other": "{{title}} · {{count}} files",
         "catalogueHolds": "The {{provider}} catalogue knows: {{seasons}}.",
@@ -2729,7 +2729,17 @@
         "catalogueReadAt": "Catalogue read on {{date}}: an episode added since is not in it yet.",
         "left_one": "Keeps its name, since which video it belongs to cannot be told: {{names}}.",
         "left_other": "Keep their name, since which video they belong to cannot be told: {{names}}.",
-        "watched": "In Plex, the “watched” state may stay with the old number."
+        "watched": "In Plex, the “watched” state may stay with the old number.",
+        "uncompared_one": "{{count}} show is not compared: its catalogue has not been read yet.",
+        "uncompared_other": "{{count}} shows are not compared: their catalogue has not been read yet.",
+        "sheet": "See the sheet",
+        "unknown": "The server did not confirm: whether it was done is not known. Look at this list, read again, before trying again.",
+        "acceptedTitle": "Confirmed right",
+        "acceptedHint": "These numbers are no longer asked about. You can go back on your answer.",
+        "takeBack": "Check it again",
+        "takeBackShow": "Check the whole show again ({{count}})",
+        "moreCorrections_one": "See {{count}} more correction",
+        "moreCorrections_other": "See the {{count}} remaining corrections"
       }
     },
     "settings": {
