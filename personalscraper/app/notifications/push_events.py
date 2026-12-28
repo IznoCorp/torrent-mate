@@ -5,8 +5,7 @@
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
 - ``SeedObligationReleased`` → ``obligation.released``;
-- ``SeedObligationBreached`` → ``obligation.breached``, or ``obligation.breached.files_gone`` when its files left
-  the disk;
+- ``SeedObligationBreached`` → ``obligation.breached``, its code naming why the seeding stopped;
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
 - ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``, its code naming the failure;
@@ -82,6 +81,7 @@ from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import StepErrored
 
 if TYPE_CHECKING:
+    from personalscraper.acquire.domain import BreachCause
     from personalscraper.app.accounts.model import Account
     from personalscraper.app.notifications.push_memory import PushMemory
     from personalscraper.app.notifications.to_handle import WaitingItem
@@ -108,7 +108,6 @@ log = get_logger("app.notifications.push_events")
 _MET: Final = "obligation.met"
 _RELEASED: Final = "obligation.released"
 _BREACHED: Final = "obligation.breached"
-_BREACHED_FILES: Final = "obligation.breached.files_gone"
 _RATIO_LOW: Final = "tracker.ratio_low"
 _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
@@ -138,6 +137,13 @@ _MET_VARIANTS: Final = {"seedTime": "seed_time", "ratio": "ratio"}
 
 #: The variant of a released obligation's code, by why it ended.
 _RELEASED_VARIANTS: Final = {"removedHere": "removed_here", "goneFromClient": "gone_from_client"}
+
+#: The variant of a broken obligation's code, by why its seeding stopped.
+_BREACHED_VARIANTS: Final[Mapping[BreachCause, str]] = {
+    "removedHere": "removed_here",
+    "goneFromClient": "gone_from_client",
+    "filesGone": "files_gone",
+}
 
 #: The prefix of a storage disk's breaker, before the uuid the index knows it by.
 _DISK_BREAKER: Final = "disk:"
@@ -465,12 +471,12 @@ class PushRelay:
         self._relay_obligation(_RELEASED, f"{_RELEASED}.{variant}", event.info_hash, event.source_tracker, None)
 
     def on_obligation_breached(self, event: SeedObligationBreached) -> None:
-        """Push ``obligation.breached``, worded by its cause when the torrent's files left the disk.
+        """Push ``obligation.breached``, worded by why the seeding stopped.
 
         Args:
             event: The breached obligation.
         """
-        code = _BREACHED_FILES if event.files_gone else _BREACHED
+        code = f"{_BREACHED}.{_BREACHED_VARIANTS[event.cause]}"
         self._relay_obligation(_BREACHED, code, event.info_hash, event.source_tracker, event.dispatched_path)
 
     def on_ratio_alert_raised(self, event: RatioAlertRaised) -> None:

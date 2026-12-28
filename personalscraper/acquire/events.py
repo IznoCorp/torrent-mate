@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from personalscraper.acquire.domain import CrossSeedPairState, CrossSeedReason, TrackerDisabledReason
+from personalscraper.acquire.domain import BreachCause, CrossSeedPairState, CrossSeedReason, TrackerDisabledReason
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
 
@@ -326,13 +326,15 @@ class SeedObligationBreached(Event):
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
         dispatched_path: Absolute path of the dispatched media; ``None`` if unset.
-        files_gone: Whether it was broken because the torrent's files left the disk, the client still holding it.
+        cause: Why the seeding stopped: ``"removedHere"``, the torrent was removed through the application;
+            ``"goneFromClient"``, it left the client outside it; ``"filesGone"``, its files left the disk, the
+            client still holding it. A deadline that passes breaks nothing.
     """
 
     info_hash: str
     source_tracker: str
     dispatched_path: str | None
-    files_gone: bool = False
+    cause: BreachCause
 
 
 @dataclass(frozen=True, kw_only=True)

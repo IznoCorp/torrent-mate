@@ -62,6 +62,9 @@ SatisfiedBy = Literal["seedTime", "ratio"]
 #: torrent gone from the client.
 ReleasedBy = Literal["removedHere", "goneFromClient"]
 
+#: Why an owed seeding stopped: its torrent left the client (as :data:`ReleasedBy` says it), or its files left the disk.
+BreachCause = Literal[ReleasedBy, "filesGone"]
+
 #: Why a tracker is switched off by failure: its identifier was refused, or it stayed unreachable.
 TrackerDisabledReason = Literal["identifierRefused", "unreachable"]
 
