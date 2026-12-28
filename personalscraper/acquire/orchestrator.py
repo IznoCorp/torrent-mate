@@ -64,7 +64,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, TypedDict
 
 from personalscraper.acquire._dedup import CopyChoice, SearchOutcome, dedup
 from personalscraper.acquire._filters import (
