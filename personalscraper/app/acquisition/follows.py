@@ -36,7 +36,7 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
@@ -129,12 +129,14 @@ __all__ = [
     "AccountRef",
     "AskCounts",
     "ChosenProfile",
+    "FollowGuard",
     "FollowService",
     "FollowView",
     "ProfileOverride",
     "Reassigned",
     "RefusalCause",
     "RefusedSearch",
+    "RuleAsk",
     "SearchRefusals",
     "account_rights",
     "binary_gigabytes",
@@ -270,6 +272,31 @@ class AskCounts:
     not_searched: int
 
 
+class FollowGuard(Protocol):
+    """What joins the transaction a follow is made in: an exception raised by either leaves nothing written."""
+
+    def before(self, store: AcquireStore) -> None:
+        """Check, under the writer lock, that the follow may still be made."""
+        ...
+
+    def after(self, store: AcquireStore, follow_id: FollowId) -> None:
+        """Write what goes with the follow."""
+        ...
+
+
+@dataclass(frozen=True)
+class RuleAsk:
+    """The follow rule that asked for a follow, a rule deleted since included.
+
+    Attributes:
+        label: The rule's name.
+        automatic: The rule asked by itself; ``False`` when a person accepted its proposal.
+    """
+
+    label: str
+    automatic: bool
+
+
 @dataclass(frozen=True)
 class FollowView:
     """A follow as an actor reads it: the contract's ``Follow`` facts, unformatted.
@@ -322,6 +349,8 @@ class FollowView:
             release then suits; 0 while the follow is paused.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
+        rule: The follow rule that asked for it; ``None`` when a person did, or when it is another account's rule
+            the reader may not read.
     """
 
     key: str
@@ -355,6 +384,7 @@ class FollowView:
     release_undated: bool = False
     subtitles_accepted: bool = False
     grab_failed: str | None = None
+    rule: RuleAsk | None = None
     profile_override: ProfileOverride = field(default_factory=ProfileOverride)
     refused_by_profile: int = 0
 
@@ -554,6 +584,8 @@ class FollowService:
         title: str,
         kind: FollowKind,
         year: int | None,
+        prime: bool = True,
+        guard: FollowGuard | None = None,
         profile: ChosenProfile | None = None,
     ) -> FollowView:
         """Follow a medium: a new follow, or the actor joining the one that exists (DOIT-4, never a 409).
@@ -567,6 +599,9 @@ class FollowService:
             title: Its title, for a new row.
             kind: ``"show"`` or ``"movie"``.
             year: Its year, for a new row; a film's is read from the provider when the client sends none.
+            prime: Whether a follow that starts is searched at once; ``False`` leaves it to the scheduled passes
+                (several titles a follow rule proposed, asked for together).
+            guard: What a follow rule checks and writes in the follow's own transaction, ``None`` for a person's ask.
             profile: What the actor chose of its quality profile, written with the follow so that its first
                 search reads it; ``None`` leaves the profile as it stands. AN ACTOR WHO JOINS a follow others
                 asked for sets its own floor alone: the exception and the override in force are the
@@ -589,6 +624,8 @@ class FollowService:
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
         release = self._film_release(key) if kind == "movie" else None
         with self._guarded(key) as store:
+            if guard is not None:
+                guard.before(store)
             repository = FollowRepository(store)
             found = repository.get(key, kind)
             held = found is not None and self._asks(found, actor.account_id, owner)
@@ -606,19 +643,19 @@ class FollowService:
                     int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
                 )
             before = repository.row(follow.id)
-            again: list[int] = []
             if profile is not None:
                 follow = follow.with_setting(actor.account_id, owner=owner, floor=profile.floor)
             started = self._save(repository, follow)
-            if profile is not None:
-                if not joins:
-                    self._write_shared(store, follow.id, profile)
-                again = self._due_again(store, before, follow, actor, owner)
+            if guard is not None:
+                guard.after(store, follow.id)
+            if profile is not None and not joins:
+                self._write_shared(store, follow.id, profile)
+            again = [] if profile is None else self._due_again(store, before, follow, actor, owner)
             row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
-        return self._after_write(actor, key, follow.id, started, again)
+        return self._after_write(actor, key, follow.id, started and prime, again)
 
     @requires("askReplacement")
     def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
@@ -1749,6 +1786,7 @@ class FollowService:
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
+            rule=self._rule_of(store, follow, actor, owner),
             profile_override=override_of(row.quality_profile_json),
             refused_by_profile=len(
                 store.follow.refused_by_profile(follow.id, picks=self._own_picks(store, actor, follow, owner))
@@ -1814,6 +1852,30 @@ class FollowService:
                 if failure is not None:
                     return failure
         return None
+
+    @staticmethod
+    def _rule_of(store: AcquireStore, follow: Follow, actor: Actor, owner: AccountId) -> RuleAsk | None:
+        """The follow rule that asked for a follow, as the reader may be told of it.
+
+        Args:
+            store: The open store.
+            follow: The follow.
+            actor: The reader: a rule is its account's own, told to it and to a holder of ``acquisition.see.others``.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            The rule; ``None`` when none asked, or when its account left the follow and it was asked again since.
+        """
+        asked = store.rules.asker_of(int(follow.id))
+        if asked is None:
+            return None
+        rule, request = asked
+        ask = follow.ask_of(AccountId(rule.account_id), owner=owner)
+        if ask is None or ask.since > request.requested_at:
+            return None
+        if rule.account_id != actor.account_id and not actor.holds(Right.ACQUISITION_SEE_OTHERS):
+            return None
+        return RuleAsk(rule.label, request.automatic)
 
     def _film_year(self, key: AcquisitionKey, title: str) -> int | None:
         """A film's year, read from the provider by the film's own ids, for a follow created without one.

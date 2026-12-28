@@ -480,6 +480,37 @@ class TrackerOutage:
 
 
 @dataclass(frozen=True, slots=True)
+class LostSeed:
+    """A torrent the client still holds whose files left the disk while its seeding was owed: ONE card.
+
+    Attributes:
+        info_hash: The torrent, lower-case.
+        tracker: The tracker the seeding is owed to.
+        title: What the engine names it.
+        since: When its obligation was marked broken.
+        files_back: Whether the files are on the disk again while the client seeds nothing yet.
+    """
+
+    info_hash: str
+    tracker: str
+    title: str
+    since: int
+    files_back: bool
+
+
+class LostSeedFacts(Protocol):
+    """Where the queue reads the lost seeds (over ``acquire.db``)."""
+
+    def lost_seeds(self) -> Sequence[LostSeed]:
+        """Read the torrents whose files are gone and whose obligation is broken for it.
+
+        Returns:
+            Them; none while every file is there.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class Stage:
     """One rung of a ladder, or one step a rung carries (the contract's ``JourneyStage``).
 
@@ -663,6 +694,8 @@ class Queue:
             found nothing.
         arrivals: Every tunnel's card, on its ladder.
         outages: One card per tracker that does not answer, while it does not (ruling A, 2026-12-10).
+        lost_seeds: One card per torrent whose files left the disk while it was owed; none for a reader who
+            may not see the trackers.
     """
 
     takeable: tuple[Card, ...]
@@ -670,6 +703,7 @@ class Queue:
     in_flight: tuple[Card, ...]
     arrivals: tuple[Card, ...]
     outages: tuple[TrackerOutage, ...] = ()
+    lost_seeds: tuple[LostSeed, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1495,6 +1529,7 @@ class CardReads:
         ingested: Callable[[str], bool] | None = None,
         parked: Callable[[], Sequence[ParkedFolder]] | None = None,
         filings: Callable[[], Mapping[str, FilingProgress]] | None = None,
+        lost: LostSeedFacts | None = None,
         videos: Callable[[Path], Sequence[str] | None] | None = None,
     ) -> None:
         """Bind the reads to where they read.
@@ -1521,9 +1556,11 @@ class CardReads:
                 (``StagingTree.parked_folders``); ``None`` when none is wired, and none is said.
             filings: Reads where the copy of each tunnel on its dispatch stands, by tunnel id; ``None`` when
                 none is wired, and none is said.
+            lost: The torrents whose files left the disk while they were owed; ``None`` when none is wired.
             videos: Reads the videos of a staged folder, by their path below it, ``None`` when it cannot be read;
                 ``None`` when none is wired, and no card says what its folder holds.
         """
+        self._lost = lost
         self._videos = videos
         self._ingested = ingested
         self._parked = parked
@@ -1596,6 +1633,9 @@ class CardReads:
                 TrackerOutage(one.tracker, one.since, held[one.tracker] + stopped[one.tracker])
                 for one in down
                 if held[one.tracker] or stopped[one.tracker] or seen_all
+            ),
+            lost_seeds=(
+                tuple(self._lost.lost_seeds()) if self._lost is not None and actor.holds(Right.TRACKERS_VIEW) else ()
             ),
         )
 

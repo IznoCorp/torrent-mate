@@ -2410,6 +2410,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The account's own follow rules */
+        get: operations["readFollowRules"];
+        put?: never;
+        /**
+         * State a follow rule
+         * @description The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.too_many` (409) when the account has as many rules as one may, 30. `rule.already_exists` (409) when the account has a rule on the same criterion and value.
+         */
+        post: operations["createFollowRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/rules/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find a studio, a director or a collection by name */
+        get: operations["searchRuleSubjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a rule would propose
+         * @description Nothing is stored and nothing is asked for: the titles, how many the provider counts, and about what the proposals would weigh.
+         */
+        get: operations["previewFollowRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a follow rule
+         * @description Its proposals go with it. What it asked for stays, and still says which rule asked (`Follow.rule`).
+         */
+        delete: operations["deleteFollowRule"];
+        options?: never;
+        head?: never;
+        /**
+         * Pause, resume or change a follow rule
+         * @description A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, resuming it, or having it cover a kind or years more, starts from now: a title released until today is never asked for automatically.
+         */
+        patch: operations["updateFollowRule"];
+        trace?: never;
+    };
+    "/acquisition/rules/{ruleId}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A rule and the titles it matched */
+        get: operations["readFollowRuleMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/rules/{ruleId}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for proposals of a rule
+         * @description Each becomes a follow of the signed-in account, which names the rule. One alone is searched at once, as `createFollow` does; several wait for the scheduled passes. Every ceiling of an ordinary follow holds. Ten at most a call.
+         */
+        post: operations["requestRuleMatches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/acquisition/rules/{ruleId}/matches/{matchId}/refusal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse a proposal
+         * @description No rule of the account proposes the title again, nor do its suggestions: one refusal holds for both.
+         */
+        post: operations["refuseRuleMatch"];
+        /** Undo a refusal */
+        delete: operations["undoRuleMatchRefusal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2662,10 +2802,6 @@ export interface components {
             grabFailed?: components["schemas"]["GrabFailure"];
             /** @description a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule. */
             subtitlesAccepted?: boolean;
-            /** @description what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is. */
-            profileOverride?: components["schemas"]["ProfileOverride"];
-            /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
-            refusedByProfile?: number;
             /**
              * Format: date
              * @description a film's release date, while it is still ahead and nothing was found nor taken for the film, the follow paused or not: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
@@ -2673,6 +2809,12 @@ export interface components {
             releaseDate?: string;
             /** @description the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813) */
             releaseUndated?: boolean;
+            /** @description the follow rule that asked for it, told to the rule's account and to a holder of `acquisition.see.others`. Left out when a person asked for it directly. */
+            rule?: components["schemas"]["FollowRuleRef"];
+            /** @description what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is. */
+            profileOverride?: components["schemas"]["ProfileOverride"];
+            /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
+            refusedByProfile?: number;
         };
         /** @description the copy the library holds of a film: its folders and quality, what filing a replacement over it meets of its torrent's seeding, whether its disk answers, whether a replacement is already asked */
         OwnedCopy: {
@@ -3547,6 +3689,8 @@ export interface components {
             inFlight: components["schemas"]["QueueCard"][];
             /** @description WHAT ARRIVED THROUGH THE PIPELINE, each an acquisition card: a finished torrent the sort took in, requested by a follow or added directly in the download client. An arrival is a card (ruling 2), at its rung, with its requester. */
             arrivals: components["schemas"]["QueueCard"][];
+            /** @description ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed, in « À traiter »; empty for an account without `trackers.view` */
+            lostSeeds: components["schemas"]["LostSeed"][];
             /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer. */
             outages: components["schemas"]["TrackerOutage"][];
         };
@@ -4547,15 +4691,15 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.files_gone` says the torrent's files left the disk while its seeding was owed, whatever its deadline. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "acquisition.to_handle.several" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "acquisition.to_handle.several" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "staging.quarantine_unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "staging.quarantine_unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "rule.not_found" | "rule.already_exists" | "rule.too_many";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -5032,6 +5176,168 @@ export interface components {
         RemovalAsk: {
             /** @description every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted */
             videos: components["schemas"]["StagedVideo"][] | null;
+        };
+        /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own */
+        LostSeed: {
+            /** @description the torrent, lower-case: with `tracker`, what its panel is opened by */
+            infoHash: string;
+            /** @description the tracker the seeding is owed to */
+            tracker: string;
+            /** @description the title the engine composes for it; the hash when it composes none */
+            title: string;
+            /** @description when the obligation was marked broken, epoch seconds */
+            since: number;
+            /** @description whether the files are on the disk again while the download client seeds nothing yet: the torrent must be checked again there, and the card stays until it seeds */
+            filesBack: boolean;
+        };
+        /** @description how many of a rule's titles stand at each state, for the signed-in account */
+        RuleCounts: {
+            /** @description waiting for an answer */
+            proposed: number;
+            /** @description already asked for, by a rule or by a follow the account reads */
+            requested: number;
+            /** @description held by the library, now or before */
+            held: number;
+            /** @description refused by the account, here or in the suggestions */
+            refused: number;
+        };
+        /** @description a follow rule of the signed-in account: what it matches is PROPOSED, never asked for by itself unless `autoPerWeek` says so */
+        FollowRule: {
+            /** @description the rule's handle */
+            id: number;
+            /**
+             * @description what it matches on; never changed after its creation
+             * @enum {string}
+             */
+            criterion: "studio" | "director" | "collection" | "title" | "imdb";
+            /** @description what it matches: the TMDB id of a studio, a director or a collection, the words of a title, or an IMDb id */
+            value: string;
+            /** @description its name, as every screen says it */
+            label: string;
+            /**
+             * @description films, shows or both; a director and a collection are films only
+             * @enum {string}
+             */
+            kinds: "movie" | "show" | "both";
+            /** @description the first year it covers, null for all; a title with no date yet is always covered */
+            sinceYear: number | null;
+            /** @description it is no longer matched and asks for nothing; its proposals stay */
+            paused: boolean;
+            /** @description how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never asks by itself */
+            autoPerWeek: number | null;
+            /** @description how many places the account's rules, this one and the others, took by themselves in the last seven days */
+            automaticThisWeek: number;
+            /** @description when it was made, epoch seconds */
+            createdAt: number;
+            /** @description when its titles were last read whole from the provider, epoch seconds; null until then */
+            matchedAt: number | null;
+            /**
+             * @description why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; `gone`, it knows no such studio, director or collection any more; null when it answered
+             * @enum {string|null}
+             */
+            failure: "refused" | "unreachable" | "gone" | null;
+            /** @description how many titles the provider counts for it, read or not */
+            total: number;
+            /** @description how many of them were read: fewer than `total` when only the first were */
+            read: number;
+            /** @description how many shows are missing from its titles, their own record not read: they are read again the next day */
+            unread: number;
+            /** @description the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself */
+            possessionUnknown: boolean;
+            counts: components["schemas"]["RuleCounts"];
+        };
+        /** @description one title a rule matched, where it stands for the signed-in account */
+        RuleMatch: {
+            /** @description its handle, sent back as it came */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @description its year, null when it has no date */
+            year: number | null;
+            /** @description its release or first-air date, ISO, null when unknown */
+            releaseDate: string | null;
+            /** @description the poster's address, or null when none is known */
+            poster: string | null;
+            /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
+            ids: components["schemas"]["ProviderIds"] | null;
+            /** @description a show's number of episodes; null for a film, or when unknown */
+            episodes: number | null;
+            /**
+             * @description read at each answer from the follows, the library and the account's refusals: only `proposed` waits for an answer
+             * @enum {string}
+             */
+            state: "proposed" | "requested" | "held" | "refused";
+            /** @description a rule asked for it by itself */
+            automatic: boolean;
+            /** @description released, and the rule may ask for it by itself: it waits for a place in the week, or behind a show that does */
+            waiting: boolean;
+            /** @description the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise */
+            seasonsBeyond: number | null;
+            /**
+             * @description why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_out`, no episode of the show is out yet; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed
+             * @enum {string|null}
+             */
+            autoFailure: "no_tvdb_id" | "ids_unread" | "seasons_unread" | "request_failed" | "not_out" | "not_allowed" | null;
+            /** @description about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed */
+            estimatedBytes: number | null;
+        };
+        /** @description about what the proposals would weigh together */
+        SizeEstimate: {
+            /** @description the sum of the sizes known */
+            bytes: number;
+            /** @description how many proposals it leaves out, nothing telling their size */
+            unknown: number;
+        };
+        /** @description a rule and every title it matched, the proposals first */
+        RuleMatches: {
+            rule: components["schemas"]["FollowRule"];
+            matches: components["schemas"]["RuleMatch"][];
+            estimate: components["schemas"]["SizeEstimate"];
+        };
+        /** @description what a rule would propose; nothing is stored */
+        RulePreview: {
+            /** @description its titles, the proposals first */
+            matches: components["schemas"]["RuleMatch"][];
+            /** @description how many the provider counts, read or not */
+            total: number;
+            /** @description how many of them were read: fewer than `total` when only the first were */
+            read: number;
+            /** @description how many shows are missing from its titles, their own record not read: asked again, the preview may have them */
+            unread: number;
+            /** @description the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself */
+            possessionUnknown: boolean;
+            estimate: components["schemas"]["SizeEstimate"];
+            /** @description the account's rule on the same thing, null when it has none: a second one is refused */
+            existingRuleId: number | null;
+        };
+        /** @description a studio, a director or a collection a name found */
+        RuleSubject: {
+            /** @description its provider id, the rule's `value` */
+            value: string;
+            /** @description its name, the rule's `label` */
+            name: string;
+            /** @description what tells it from its namesakes: a country, the titles a person is known for; empty when nothing does */
+            detail: string;
+            /** @description its logo, portrait or poster */
+            image: string | null;
+        };
+        /** @description what asking for one proposal came to */
+        RuleRequestOutcome: {
+            /** @description the title's handle */
+            id: string;
+            /**
+             * @description `failed`: the ask was refused or its facts could not be read, and the title stays proposed
+             * @enum {string}
+             */
+            result: "requested" | "already_requested" | "held" | "failed";
+        };
+        /** @description the follow rule that asked for a follow */
+        FollowRuleRef: {
+            /** @description the rule's name; a rule deleted since keeps it */
+            label: string;
+            /** @description the rule asked by itself; false when a person accepted its proposal */
+            automatic: boolean;
         };
     };
     responses: {
@@ -10257,6 +10563,413 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readFollowRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the rules, the newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowRule"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    createFollowRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    criterion: "studio" | "director" | "collection" | "title" | "imdb";
+                    /** @description what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`) */
+                    value: string;
+                    /** @description its name; the words themselves, or the title found, when left out */
+                    label?: string;
+                    /** @enum {string} */
+                    kinds?: "movie" | "show" | "both";
+                    sinceYear?: number | null;
+                    /** @description how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null or left out: it never asks by itself */
+                    autoPerWeek?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description the rule, its proposals counted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowRule"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    searchRuleSubjects: {
+        parameters: {
+            query: {
+                /** @description what is looked for */
+                criterion: "studio" | "director" | "collection";
+                /** @description what was typed */
+                query: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description what the provider found, empty under two characters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleSubject"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    previewFollowRule: {
+        parameters: {
+            query: {
+                /** @description what the rule matches on */
+                criterion: "studio" | "director" | "collection" | "title" | "imdb";
+                /** @description what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`) */
+                value: string;
+                /** @description films, shows or both */
+                kinds?: "movie" | "show" | "both";
+                /** @description the first year it covers */
+                sinceYear?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the titles, their count and about what they would weigh */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePreview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    deleteFollowRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the rule's handle, its `FollowRule.id` */
+                ruleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description it is gone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `rule.not_found`: the account has no such rule, or it matched no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    updateFollowRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the rule's handle, its `FollowRule.id` */
+                ruleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kinds?: "movie" | "show" | "both";
+                    sinceYear?: number | null;
+                    paused?: boolean;
+                    /** @description how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null: it no longer asks by itself; left out, it keeps the number it has */
+                    autoPerWeek?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description the rule as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowRule"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `rule.not_found`: the account has no such rule, or it matched no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readFollowRuleMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the rule's handle, its `FollowRule.id` */
+                ruleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the rule and its titles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleMatches"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `rule.not_found`: the account has no such rule, or it matched no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    requestRuleMatches: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the rule's handle, its `FollowRule.id` */
+                ruleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    matchIds: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description what each came to */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRequestOutcome"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `rule.not_found`: the account has no such rule, or it matched no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    refuseRuleMatch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the rule's handle, its `FollowRule.id` */
+                ruleId: number;
+                /** @description the title's handle, its `RuleMatch.id` as it came */
+                matchId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description no rule of the account proposes it again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `rule.not_found`: the account has no such rule, or it matched no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    undoRuleMatchRefusal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the rule's handle, its `FollowRule.id` */
+                ruleId: number;
+                /** @description the title's handle, its `RuleMatch.id` as it came */
+                matchId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the title is proposed again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description `rule.not_found`: the account has no such rule, or it matched no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

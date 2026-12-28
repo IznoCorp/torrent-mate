@@ -47,7 +47,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -409,7 +409,7 @@ def _streaming(bus: EventBus, config: Config) -> Iterator[None]:
     """Stream *bus*'s events to Redis while the block runs, as the web's live feed reads them (fail-soft).
 
     Args:
-        bus: The bus of an acquisition pass or of a cross-seed check.
+        bus: The bus of an acquisition pass, of a cross-seed check or of a scheduled job.
         config: Loaded configuration (its ``web`` section names the stream).
 
     Yields:
@@ -907,6 +907,8 @@ def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
         0 when it succeeded, else :data:`FAILED_EXIT` (a body's own code is never handed on: its 3
         would read as the lock lost).
     """
+    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415 — only a worker that runs a body builds one
+
     job = request.asked_job
     if isinstance(job, MaintenanceJob):
         return _run_maintenance_action(config, request, job)
@@ -915,7 +917,10 @@ def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
     run_row = request_run_row(request.uid, trigger=request.trigger)
     # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
     with suppress(_JobFailed, _JobIncomplete), run_row(config, body.command) as recorder:
-        result = body.run(config, settings)
+        bus = EventBus()
+        # AN OPEN APPLICATION HEARS THE JOB: what it says would otherwise stay in this process, and its screens stale.
+        with nullcontext() if body.streams_itself else _streaming(bus, config):
+            result = body.run(config, settings, bus)
         # A job that deferred did not fail: the request settles as done, its row says ``incomplete``.
         failed = bool(result.code) and not result.incomplete
         code = FAILED_EXIT if failed else 0

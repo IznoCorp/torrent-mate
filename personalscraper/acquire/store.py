@@ -73,6 +73,7 @@ from personalscraper.acquire._provenance_store import ProvenanceRow, _Provenance
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._ratio_store import _GrabCostSubStore, _TorrentUploadSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
+from personalscraper.acquire._rule_store import _RuleSubStore
 from personalscraper.acquire._set_aside_store import _SetAsideSubStore
 from personalscraper.acquire._stall_watch import _StallWatchSubStore
 from personalscraper.acquire._store_rows import (
@@ -1692,7 +1693,8 @@ class _SeedSubStore:
     def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
         """Set ``satisfied_at`` (and why) on an open ``seed_obligation`` row.
 
-        Guarded so a satisfied or released row is never re-stamped: the first judgement stands.
+        Guarded so a satisfied, released or broken row is never stamped: the first judgement stands, and a row is
+        never both broken and met.
 
         Args:
             obligation_id: Rowid of the obligation.
@@ -1709,7 +1711,7 @@ class _SeedSubStore:
         with _write_tx(self._conn):
             cur = self._conn.execute(
                 "UPDATE seed_obligation SET satisfied_at = ?, satisfied_by = ? "
-                "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL",
+                "WHERE id = ? AND satisfied_at IS NULL AND released_at IS NULL AND breached_at IS NULL",
                 (satisfied_at, by, obligation_id),
             )
             return cur.rowcount
@@ -1854,6 +1856,19 @@ class _SeedSubStore:
             )
             return cur.rowcount
 
+    def clear_breach(self, obligation_id: int) -> None:
+        """Withdraw a breach: the torrent's files are back, its obligation runs again.
+
+        Args:
+            obligation_id: Rowid of the obligation.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE seed_obligation SET breached_at = NULL, breach_seen_at = NULL "
+                "WHERE id = ? AND released_at IS NULL",
+                (obligation_id,),
+            )
+
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on a ``seed_obligation`` row.
 
@@ -1971,6 +1986,7 @@ class ConcreteAcquireStore:
         grab_costs: ``grab_cost`` sub-store (what each grab cost in ratio, lazy).
         torrent_uploads: ``torrent_upload`` sub-store (what each torrent sent, day by day, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
+        rules: ``follow_rule`` sub-store (the follow rules, their matches and requests, lazy).
         synopses: ``library_synopsis`` sub-store (the library's synopses in the metadata language, lazy).
         tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
         tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
@@ -2006,6 +2022,7 @@ class ConcreteAcquireStore:
         self._grab_costs: _GrabCostSubStore | None = None
         self._torrent_uploads: _TorrentUploadSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
+        self._rules: _RuleSubStore | None = None
         self._synopses: _SynopsisSubStore | None = None
         self._tracker_observations: _TrackerObservationSubStore | None = None
         self._tracker_health: _TrackerHealthSubStore | None = None
@@ -2186,6 +2203,13 @@ class ConcreteAcquireStore:
         if self._suggestions is None:
             self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
         return self._suggestions
+
+    @property
+    def rules(self) -> _RuleSubStore:
+        """``follow_rule`` sub-store: the follow rules, their matches and what they asked for (ensures open)."""
+        if self._rules is None:
+            self._rules = _RuleSubStore(self._ensure_open(), _write_tx)
+        return self._rules
 
     @property
     def synopses(self) -> _SynopsisSubStore:

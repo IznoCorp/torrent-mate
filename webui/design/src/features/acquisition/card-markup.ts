@@ -9,7 +9,7 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
+import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import { filteredWord, grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -709,6 +709,41 @@ export function outageCardMarkup(outage: TrackerOutage, rights: Rights): string 
     reason: escapeMarkup(`${cause} ${i18next.t("screens.acquisition.outage.lift", values)}`),
     chip: { tone: OUTAGE_TONE, label: i18next.t("surfaces.ladder.causeShort.tracker_unreachable") },
     foot: door === undefined ? undefined : [{ label: i18next.t(TRACKER_DOOR.label), attributes: door }],
+  });
+}
+
+// What a lost seed's card is marked by, among the cards that are no medium (R46).
+const NON_MEDIUM_TORRENT = "torrent";
+
+/**
+ * ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: the client still holds it, sends
+ * nothing, and its tracker counts the obligation broken. Its reason says the two ways out, his alone — put the
+ * files back, or remove the torrent; its foot opens the torrent's panel, where both are read. FILES PUT BACK SEED
+ * NOTHING until the client checks them: the card stays, and asks for that check. The server serves it only to an
+ * account that sees the trackers.
+ *
+ * @param lost The torrent, as the queue serves it.
+ * @returns The card's markup.
+ */
+export function lostSeedCardMarkup(lost: LostSeed): string {
+  const name = trackerName(lost.tracker);
+  const values = { tracker: name, time: momentOf(lost.since) };
+  return cardMarkup({
+    title: lost.title,
+    attributes: { "data-lost-seed": lost.infoHash, "data-nonmedia": NON_MEDIUM_TORRENT },
+    side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: name }) },
+    body: {},
+    subtitle: i18next.t("screens.acquisition.lostSeed.subtitle", values),
+    reason: escapeMarkup(lost.filesBack
+      ? `${i18next.t("screens.acquisition.lostSeed.backCause", values)} ${i18next.t("screens.acquisition.lostSeed.backLift")}`
+      : `${i18next.t("screens.acquisition.lostSeed.cause", values)} ${i18next.t("screens.acquisition.lostSeed.lift")}`),
+    chip: lost.filesBack
+      ? { tone: "warning", label: i18next.t("screens.acquisition.lostSeed.backChip") }
+      : { tone: "danger", label: i18next.t("screens.acquisition.lostSeed.chip") },
+    foot: [{
+      label: i18next.t("screens.acquisition.lostSeed.door"),
+      attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
+    }],
   });
 }
 

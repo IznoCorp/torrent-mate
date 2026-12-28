@@ -74,6 +74,7 @@ __all__ = [
     "Suggestions",
     "cursor_key_path",
     "media_ref_of",
+    "rejection_keys",
 ]
 
 #: Cards a page carries when the caller names no limit.
@@ -142,12 +143,24 @@ class RejectionFilter(Protocol):
 class RejectionStore(RejectionFilter, Protocol):
     """The rejections, read and written for the actor's own account."""
 
-    def reject(self, actor: Actor, key: SuggestionKey) -> bool:
+    def refusals(self, actor: Actor) -> Sequence[tuple[SuggestionKey, ...]]:
+        """Read every title the actor's own account rejected, each under every id it is known by.
+
+        Args:
+            actor: The reader.
+
+        Returns:
+            The keys of each title, the one it was rejected under first.
+        """
+        ...
+
+    def reject(self, actor: Actor, key: SuggestionKey, also: Collection[SuggestionKey] = ()) -> bool:
         """Record that the actor's account rejected a title; one already rejected stays so.
 
         Args:
             actor: Whose rejection it is.
             key: The title.
+            also: The same title at the other providers.
 
         Returns:
             Whether the account had not rejected it before.
@@ -321,6 +334,34 @@ def _key_of(row: SuggestionRow) -> SuggestionKey:
     return (row.provider, row.provider_id, row.kind)
 
 
+def rejection_keys(ref: MediaRef | None, kind: str) -> tuple[SuggestionKey, ...]:
+    """Name a title as a rejection does, once for each id it is known by.
+
+    Args:
+        ref: Its ids, ``None`` when none is known.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        ``(provider, id, kind)`` for TMDB, TVDB and IMDb, those known.
+    """
+    if ref is None:
+        return ()
+    known = (("tmdb", ref.tmdb_id), ("tvdb", ref.tvdb_id), ("imdb", ref.imdb_id))
+    return tuple((provider, str(one), kind) for provider, one in known if one is not None)
+
+
+def _every_key(row: SuggestionRow) -> tuple[SuggestionKey, ...]:
+    """Name a card under its own id and every other one it carries.
+
+    Args:
+        row: A deck row.
+
+    Returns:
+        Its identity first.
+    """
+    return (_key_of(row), *rejection_keys(media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind))
+
+
 def _suggestion_id(key: SuggestionKey) -> str:
     """Return the handle a card is addressed by.
 
@@ -466,11 +507,14 @@ class Suggestions:
         Returns:
             The rows left.
         """
-        rejected = set(self._rejections.rejected(actor, [_key_of(r) for r in rows]))
+        # UNDER EVERY ID: a title refused from a follow rule is known by its TMDB id, its card by a slug.
+        rejected = set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)]))
         return [
             row
             for row in rows
-            if _key_of(row) not in rejected and not self._follows(actor, store, row) and not _is_owned(ownership, row)
+            if rejected.isdisjoint(_every_key(row))
+            and not self._follows(actor, store, row)
+            and not _is_owned(ownership, row)
         ]
 
     @requires("rejectSuggestion")
@@ -489,9 +533,10 @@ class Suggestions:
         """
         title = _keyed_by(suggestion_id)
         with closing(self._open_store()) as store:
-            if not store.suggestions.holds(*title):
-                raise AppNotFound("No card of the deck bears this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
-        if self._rejections.reject(actor, title):
+            card = store.suggestions.card(*title)
+        if card is None:
+            raise AppNotFound("No card of the deck bears this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
+        if self._rejections.reject(actor, title, _every_key(card)[1:]):
             self._bus.emit(SuggestionsChanged(account_ids=(actor.account_id,)))
 
     @requires("undoSuggestionRejection")

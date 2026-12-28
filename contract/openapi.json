@@ -10332,6 +10332,820 @@
         },
         "x-unseeded": "invented: the layer takes the episodes out of its queue"
       }
+    },
+    "/acquisition/rules": {
+      "get": {
+        "operationId": "readFollowRules",
+        "x-rights": "acquisition.request",
+        "summary": "The account's own follow rules",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rules, the newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FollowRule"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-seeded-from": [
+          "SUGGESTIONS"
+        ]
+      },
+      "post": {
+        "operationId": "createFollowRule",
+        "x-rights": "acquisition.follow",
+        "summary": "State a follow rule",
+        "description": "The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.too_many` (409) when the account has as many rules as one may, 30. `rule.already_exists` (409) when the account has a rule on the same criterion and value.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rule, its proposals counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "criterion": {
+                    "type": "string",
+                    "enum": [
+                      "studio",
+                      "director",
+                      "collection",
+                      "title",
+                      "imdb"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`)"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "its name; the words themselves, or the title found, when left out"
+                  },
+                  "kinds": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show",
+                      "both"
+                    ]
+                  },
+                  "sinceYear": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "autoPerWeek": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 10,
+                    "description": "how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null or left out: it never asks by itself"
+                  }
+                },
+                "required": [
+                  "criterion",
+                  "value"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "the rule as it now stands."
+      }
+    },
+    "/acquisition/rules/subjects": {
+      "get": {
+        "operationId": "searchRuleSubjects",
+        "x-rights": "acquisition.request",
+        "summary": "Find a studio, a director or a collection by name",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "what the provider found, empty under two characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RuleSubject"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "criterion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "director",
+                "collection"
+              ]
+            },
+            "description": "what is looked for"
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "what was typed"
+          }
+        ],
+        "x-unseeded": "invented studios, people and collections: the layer asks no provider."
+      }
+    },
+    "/acquisition/rules/preview": {
+      "get": {
+        "operationId": "previewFollowRule",
+        "x-rights": "acquisition.request",
+        "summary": "What a rule would propose",
+        "description": "Nothing is stored and nothing is asked for: the titles, how many the provider counts, and about what the proposals would weigh.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the titles, their count and about what they would weigh",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "criterion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "director",
+                "collection",
+                "title",
+                "imdb"
+              ]
+            },
+            "description": "what the rule matches on"
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`)"
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show",
+                "both"
+              ]
+            },
+            "description": "films, shows or both"
+          },
+          {
+            "name": "sinceYear",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "the first year it covers"
+          }
+        ],
+        "x-seeded-from": [
+          "SUGGESTIONS"
+        ]
+      }
+    },
+    "/acquisition/rules/{ruleId}": {
+      "patch": {
+        "operationId": "updateFollowRule",
+        "x-rights": "acquisition.follow",
+        "summary": "Pause, resume or change a follow rule",
+        "description": "A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, resuming it, or having it cover a kind or years more, starts from now: a title released until today is never asked for automatically.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rule as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kinds": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show",
+                      "both"
+                    ]
+                  },
+                  "sinceYear": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  },
+                  "autoPerWeek": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 10,
+                    "description": "how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null: it no longer asks by itself; left out, it keeps the number it has"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-unseeded": "the rule as it now stands."
+      },
+      "delete": {
+        "operationId": "deleteFollowRule",
+        "x-rights": "acquisition.follow",
+        "summary": "Delete a follow rule",
+        "description": "Its proposals go with it. What it asked for stays, and still says which rule asked (`Follow.rule`).",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "it is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/acquisition/rules/{ruleId}/matches": {
+      "get": {
+        "operationId": "readFollowRuleMatches",
+        "x-rights": "acquisition.request",
+        "summary": "A rule and the titles it matched",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rule and its titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleMatches"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          }
+        ],
+        "x-seeded-from": [
+          "SUGGESTIONS"
+        ]
+      }
+    },
+    "/acquisition/rules/{ruleId}/requests": {
+      "post": {
+        "operationId": "requestRuleMatches",
+        "x-rights": "acquisition.request",
+        "summary": "Ask for proposals of a rule",
+        "description": "Each becomes a follow of the signed-in account, which names the rule. One alone is searched at once, as `createFollow` does; several wait for the scheduled passes. Every ceiling of an ordinary follow holds. Ten at most a call.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "what each came to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RuleRequestOutcome"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "matchIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 10
+                  }
+                },
+                "required": [
+                  "matchIds"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "what each came to."
+      }
+    },
+    "/acquisition/rules/{ruleId}/matches/{matchId}/refusal": {
+      "post": {
+        "operationId": "refuseRuleMatch",
+        "x-rights": "acquisition.request",
+        "summary": "Refuse a proposal",
+        "description": "No rule of the account proposes the title again, nor do its suggestions: one refusal holds for both.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "no rule of the account proposes it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "name": "matchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(movie|show):tmdb:[0-9]+$"
+            },
+            "description": "the title's handle, its `RuleMatch.id` as it came"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      },
+      "delete": {
+        "operationId": "undoRuleMatchRefusal",
+        "x-rights": "acquisition.request",
+        "summary": "Undo a refusal",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the title is proposed again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "name": "matchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(movie|show):tmdb:[0-9]+$"
+            },
+            "description": "the title's handle, its `RuleMatch.id` as it came"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      }
     }
   },
   "components": {
@@ -11031,15 +11845,6 @@
             "type": "boolean",
             "description": "a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule."
           },
-          "profileOverride": {
-            "$ref": "#/components/schemas/ProfileOverride",
-            "description": "what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is."
-          },
-          "refusedByProfile": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused"
-          },
           "releaseDate": {
             "type": "string",
             "format": "date",
@@ -11048,6 +11853,19 @@
           "releaseUndated": {
             "type": "boolean",
             "description": "the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813)"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/FollowRuleRef",
+            "description": "the follow rule that asked for it, told to the rule's account and to a holder of `acquisition.see.others`. Left out when a person asked for it directly."
+          },
+          "profileOverride": {
+            "$ref": "#/components/schemas/ProfileOverride",
+            "description": "what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is."
+          },
+          "refusedByProfile": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused"
           }
         },
         "required": [
@@ -13910,6 +14728,13 @@
               "$ref": "#/components/schemas/QueueCard"
             }
           },
+          "lostSeeds": {
+            "type": "array",
+            "description": "ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed, in « À traiter »; empty for an account without `trackers.view`",
+            "items": {
+              "$ref": "#/components/schemas/LostSeed"
+            }
+          },
           "outages": {
             "type": "array",
             "description": "ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer.",
@@ -13922,6 +14747,7 @@
           "arrivals",
           "blocked",
           "inFlight",
+          "lostSeeds",
           "outages",
           "takeable"
         ],
@@ -17064,6 +17890,7 @@
           "obligation.released.removed_here",
           "obligation.released.gone_from_client",
           "obligation.breached",
+          "obligation.breached.files_gone",
           "tracker.ratio_low",
           "tracker.disabled",
           "crossseed.failed",
@@ -17094,7 +17921,7 @@
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.files_gone` says the torrent's files left the disk while its seeding was owed, whatever its deadline. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -17238,7 +18065,10 @@
           "tracker.still_failing",
           "secret.unknown",
           "secret.invalid",
-          "restart.not_configured"
+          "restart.not_configured",
+          "rule.not_found",
+          "rule.already_exists",
+          "rule.too_many"
         ],
         "description": "WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`."
       },
@@ -18856,6 +19686,474 @@
         },
         "required": [
           "videos"
+        ]
+      },
+      "LostSeed": {
+        "type": "object",
+        "description": "a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own",
+        "properties": {
+          "infoHash": {
+            "type": "string",
+            "description": "the torrent, lower-case: with `tracker`, what its panel is opened by"
+          },
+          "tracker": {
+            "type": "string",
+            "description": "the tracker the seeding is owed to"
+          },
+          "title": {
+            "type": "string",
+            "description": "the title the engine composes for it; the hash when it composes none"
+          },
+          "since": {
+            "type": "number",
+            "description": "when the obligation was marked broken, epoch seconds"
+          },
+          "filesBack": {
+            "type": "boolean",
+            "description": "whether the files are on the disk again while the download client seeds nothing yet: the torrent must be checked again there, and the card stays until it seeds"
+          }
+        },
+        "required": [
+          "filesBack",
+          "infoHash",
+          "since",
+          "title",
+          "tracker"
+        ]
+      },
+      "RuleCounts": {
+        "type": "object",
+        "description": "how many of a rule's titles stand at each state, for the signed-in account",
+        "properties": {
+          "proposed": {
+            "type": "integer",
+            "description": "waiting for an answer"
+          },
+          "requested": {
+            "type": "integer",
+            "description": "already asked for, by a rule or by a follow the account reads"
+          },
+          "held": {
+            "type": "integer",
+            "description": "held by the library, now or before"
+          },
+          "refused": {
+            "type": "integer",
+            "description": "refused by the account, here or in the suggestions"
+          }
+        },
+        "required": [
+          "held",
+          "proposed",
+          "refused",
+          "requested"
+        ]
+      },
+      "FollowRule": {
+        "type": "object",
+        "description": "a follow rule of the signed-in account: what it matches is PROPOSED, never asked for by itself unless `autoPerWeek` says so",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the rule's handle"
+          },
+          "criterion": {
+            "type": "string",
+            "enum": [
+              "studio",
+              "director",
+              "collection",
+              "title",
+              "imdb"
+            ],
+            "description": "what it matches on; never changed after its creation"
+          },
+          "value": {
+            "type": "string",
+            "description": "what it matches: the TMDB id of a studio, a director or a collection, the words of a title, or an IMDb id"
+          },
+          "label": {
+            "type": "string",
+            "description": "its name, as every screen says it"
+          },
+          "kinds": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "description": "films, shows or both; a director and a collection are films only"
+          },
+          "sinceYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the first year it covers, null for all; a title with no date yet is always covered"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "it is no longer matched and asks for nothing; its proposals stay"
+          },
+          "autoPerWeek": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never asks by itself"
+          },
+          "automaticThisWeek": {
+            "type": "integer",
+            "description": "how many places the account's rules, this one and the others, took by themselves in the last seven days"
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "when it was made, epoch seconds"
+          },
+          "matchedAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when its titles were last read whole from the provider, epoch seconds; null until then"
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "refused",
+              "unreachable",
+              "gone",
+              null
+            ],
+            "description": "why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; `gone`, it knows no such studio, director or collection any more; null when it answered"
+          },
+          "total": {
+            "type": "integer",
+            "description": "how many titles the provider counts for it, read or not"
+          },
+          "read": {
+            "type": "integer",
+            "description": "how many of them were read: fewer than `total` when only the first were"
+          },
+          "unread": {
+            "type": "integer",
+            "description": "how many shows are missing from its titles, their own record not read: they are read again the next day"
+          },
+          "possessionUnknown": {
+            "type": "boolean",
+            "description": "the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RuleCounts"
+          }
+        },
+        "required": [
+          "autoPerWeek",
+          "automaticThisWeek",
+          "counts",
+          "createdAt",
+          "criterion",
+          "failure",
+          "id",
+          "kinds",
+          "label",
+          "matchedAt",
+          "paused",
+          "possessionUnknown",
+          "read",
+          "sinceYear",
+          "total",
+          "unread",
+          "value"
+        ]
+      },
+      "RuleMatch": {
+        "type": "object",
+        "description": "one title a rule matched, where it stands for the signed-in account",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "its handle, sent back as it came"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its year, null when it has no date"
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its release or first-air date, ISO, null when unknown"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the poster's address, or null when none is known"
+          },
+          "ids": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderIds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it"
+          },
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "a show's number of episodes; null for a film, or when unknown"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "requested",
+              "held",
+              "refused"
+            ],
+            "description": "read at each answer from the follows, the library and the account's refusals: only `proposed` waits for an answer"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "a rule asked for it by itself"
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "released, and the rule may ask for it by itself: it waits for a place in the week, or behind a show that does"
+          },
+          "seasonsBeyond": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise"
+          },
+          "autoFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "no_tvdb_id",
+              "ids_unread",
+              "seasons_unread",
+              "request_failed",
+              "not_out",
+              "not_allowed",
+              null
+            ],
+            "description": "why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_out`, no episode of the show is out yet; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed"
+          },
+          "estimatedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed"
+          }
+        },
+        "required": [
+          "autoFailure",
+          "automatic",
+          "episodes",
+          "estimatedBytes",
+          "id",
+          "ids",
+          "kind",
+          "poster",
+          "releaseDate",
+          "seasonsBeyond",
+          "state",
+          "title",
+          "waiting",
+          "year"
+        ]
+      },
+      "SizeEstimate": {
+        "type": "object",
+        "description": "about what the proposals would weigh together",
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "description": "the sum of the sizes known"
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "how many proposals it leaves out, nothing telling their size"
+          }
+        },
+        "required": [
+          "bytes",
+          "unknown"
+        ]
+      },
+      "RuleMatches": {
+        "type": "object",
+        "description": "a rule and every title it matched, the proposals first",
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/FollowRule"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleMatch"
+            }
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimate"
+          }
+        },
+        "required": [
+          "estimate",
+          "matches",
+          "rule"
+        ]
+      },
+      "RulePreview": {
+        "type": "object",
+        "description": "what a rule would propose; nothing is stored",
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleMatch"
+            },
+            "description": "its titles, the proposals first"
+          },
+          "total": {
+            "type": "integer",
+            "description": "how many the provider counts, read or not"
+          },
+          "read": {
+            "type": "integer",
+            "description": "how many of them were read: fewer than `total` when only the first were"
+          },
+          "unread": {
+            "type": "integer",
+            "description": "how many shows are missing from its titles, their own record not read: asked again, the preview may have them"
+          },
+          "possessionUnknown": {
+            "type": "boolean",
+            "description": "the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimate"
+          },
+          "existingRuleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the account's rule on the same thing, null when it has none: a second one is refused"
+          }
+        },
+        "required": [
+          "estimate",
+          "existingRuleId",
+          "matches",
+          "possessionUnknown",
+          "read",
+          "total",
+          "unread"
+        ]
+      },
+      "RuleSubject": {
+        "type": "object",
+        "description": "a studio, a director or a collection a name found",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "its provider id, the rule's `value`"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name, the rule's `label`"
+          },
+          "detail": {
+            "type": "string",
+            "description": "what tells it from its namesakes: a country, the titles a person is known for; empty when nothing does"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its logo, portrait or poster"
+          }
+        },
+        "required": [
+          "detail",
+          "image",
+          "name",
+          "value"
+        ]
+      },
+      "RuleRequestOutcome": {
+        "type": "object",
+        "description": "what asking for one proposal came to",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the title's handle"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "already_requested",
+              "held",
+              "failed"
+            ],
+            "description": "`failed`: the ask was refused or its facts could not be read, and the title stays proposed"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ]
+      },
+      "FollowRuleRef": {
+        "type": "object",
+        "description": "the follow rule that asked for a follow",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "the rule's name; a rule deleted since keeps it"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "the rule asked by itself; false when a person accepted its proposal"
+          }
+        },
+        "required": [
+          "automatic",
+          "label"
         ]
       }
     },

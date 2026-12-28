@@ -41,6 +41,44 @@ const NO_FIGURES: NonNullable<Schemas["Tracker"]["figures"]> = {
   ratio: null, ratioInfinite: false, downloadedBytes: 0, uploadedBytes: 0, observedAt: 0,
 };
 
+// TWO TORRENTS WHOSE FILES LEFT THE DISK while their seeding was owed, invented over the real entries so that « À
+// traiter » holds one of each: the files still absent, and the files back while the client seeds nothing yet.
+const BREACHED_AGO = { gone: 5400, back: 93600 };
+const LOST: { infoHash: string; ago: number; entry: Partial<HeldDownload> }[] = [
+  { infoHash: "e1af6819", ago: BREACHED_AGO.gone, entry: { state: "errored", errorCode: "missing_files" } },
+  { infoHash: "8d51568b", ago: BREACHED_AGO.back, entry: { state: "paused" } },
+];
+
+/**
+ * Lay the lost seeds over the seeded subject.
+ *
+ * @param subject The trackers' subject, freshly seeded.
+ */
+function loseFiles(subject: TrackersHeld): void {
+  for (const { infoHash, ago, entry } of LOST) {
+    const own = (one: { infoHash: string }): boolean => one.infoHash.startsWith(infoHash);
+    for (const download of subject.downloads.filter(own)) Object.assign(download, entry);
+    for (const obligation of subject.obligations.filter(own)) obligation.breachedAt = nowSeconds() - ago;
+  }
+}
+
+/**
+ * The lost seeds « À traiter » draws: the entries the client holds whose obligation the loss broke.
+ *
+ * @returns The queue's `lostSeeds`, files back once the client no longer says them missing.
+ */
+export function servedLostSeeds(): Schemas["LostSeed"][] {
+  const { downloads, obligations } = trackersState();
+  return obligations.flatMap((obligation) => {
+    const entry = downloads.find((one) => one.infoHash === obligation.infoHash && one.state !== "seeding");
+    if (entry === undefined || obligation.breachedAt === null || obligation.releasedAt !== null) return [];
+    return [{
+      infoHash: obligation.infoHash, tracker: obligation.sourceTracker, title: obligation.title ?? obligation.infoHash,
+      since: obligation.breachedAt, filesBack: entry.errorCode !== "missing_files",
+    }];
+  });
+}
+
 const held = new WeakMap<object, TrackersHeld>();
 
 /**
@@ -62,6 +100,7 @@ export function trackersState(): TrackersHeld {
       clientOff: false,
       ratioReasons: {},
     };
+    loseFiles(subject);
     held.set(owner, subject);
   }
   return subject;

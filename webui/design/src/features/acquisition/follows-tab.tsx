@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
@@ -47,7 +47,9 @@ const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contrac
 // filter pill and sort pill. The page says out loud, in its own note, that the
 // cadence is printed as the scheduler returns it — a raw cron expression on a
 // phone card, which it names as the defect it is rather than hiding.
-export function FollowsTab(): ReactElement {
+//
+// `lead` is drawn over the list: the door to the follow rules, which the page hands in.
+export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   const state = useUiState();
   const { t } = useTranslation();
   const reference = useEngineDrawing();
@@ -338,6 +340,7 @@ export function FollowsTab(): ReactElement {
       <FollowsFilters shown={followsRead === undefined || state.phase === "loading" ? undefined : visible.length} />
       <p className={cadence()} data-part="cadence">{cadenceLine}</p>
       <div className={body()} data-part="surface/body">
+        {lead}
         {content}
         {paused.length === 0 || state.phase !== "ready" ? null : (
           <section className={sectionClass()} data-part="section/paused">

@@ -15,6 +15,7 @@ exposed as attribute namespaces:
   * ``store.grab_costs`` — ``grab_cost`` writer + reader (what each grab cost in ratio)
   * ``store.torrent_uploads`` — ``torrent_upload`` writer + reader (what each torrent sent)
   * ``store.suggestions`` — ``suggestion`` deck writer + paged reader (titles worth following)
+  * ``store.rules`` — ``follow_rule`` writer + reader (the follow rules, their matches and requests)
   * ``store.synopses`` — ``library_synopsis`` writer (the library's synopses in the metadata language)
 
 All five sub-stores share a single ``acquire.db`` connection.  Cross-process
@@ -37,6 +38,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
     from personalscraper.acquire._provenance_store import ProvenanceRow
+    from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire.desired import ProfileOverride
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
@@ -590,6 +592,10 @@ class SeedSubStore(Protocol):
         """Write the instant an open row's seeding is counted from; return the row count."""
         ...
 
+    def clear_breach(self, obligation_id: int) -> None:
+        """Withdraw a breach of an unreleased row: its torrent's files are back."""
+        ...
+
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on an obligation row."""
         ...
@@ -1081,8 +1087,8 @@ class SuggestionSubStore(Protocol):
         """Return how the last refresh that asked each source ended; a source never asked is absent."""
         ...
 
-    def holds(self, provider: str, provider_id: str, kind: str) -> bool:
-        """Whether a row of the deck bears this title's identity."""
+    def card(self, provider: str, provider_id: str, kind: str) -> SuggestionRow | None:
+        """The deck's row bearing this title's identity, ``None`` when it has none."""
         ...
 
     def undetailed(self) -> list[SuggestionRow]:
@@ -1294,6 +1300,11 @@ class AcquireStore(Protocol):
     @property
     def synopses(self) -> SynopsisSubStore:
         """The library's synopses in the metadata language."""
+        ...
+
+    @property
+    def rules(self) -> _RuleSubStore:
+        """``follow_rule`` sub-store: the follow rules (opens on access)."""
         ...
 
     @property

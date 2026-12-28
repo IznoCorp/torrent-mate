@@ -19,9 +19,9 @@ import { offeredFeet } from "./act-rights";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
-import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
+import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
-import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
+import { lostSeedCards, outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodoItems, todoMarks } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
@@ -92,9 +92,11 @@ export function TodoTab(): ReactElement {
   const setAside = queue ? setAsideCards(queue) : [];
   // THE TRIGGER OFF HOLDING DOWNLOADS IS ONE CARD (row 403), as an outage is; its downloads stay in « En cours ».
   const holds = triggerHolds(queue, off);
+  // A TORRENT WHOSE FILES LEFT THE DISK while it was owed: its card says it, and nothing is removed for him.
+  const lost = queue ? lostSeedCards(queue) : [];
   const filter = todoFilterInForce(state);
   const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), String(state[TODO_SEARCH_KEY] ?? ""),
-    holds);
+    holds, lost);
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
@@ -114,7 +116,8 @@ export function TodoTab(): ReactElement {
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.
-        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
+        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse.
+        ...(card.mediaId == null ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
@@ -182,7 +185,7 @@ export function TodoTab(): ReactElement {
         className={body()}
         data-part="surface/body"
       >
-        {blocked.length + outages.length + holds.length === 0 ? (
+        {blocked.length + outages.length + holds.length + lost.length === 0 ? (
           <Markup
             className={emptyNote()}
             data-part="empty-state"
@@ -205,7 +208,8 @@ export function TodoTab(): ReactElement {
               data-part="section"
               html={drawn
                 .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), feet(item.card))
-                  : item.outage ? outageCardMarkup(item.outage, rights) : triggerHoldCardMarkup(item.hold, rights)))
+                  : item.outage ? outageCardMarkup(item.outage, rights)
+                  : item.lost ? lostSeedCardMarkup(item.lost) : triggerHoldCardMarkup(item.hold, rights)))
                 .join("")}
             />
           </IndexedRows>

@@ -106,8 +106,8 @@ describe("the feet « À traiter » draws on a card's folder", () => {
     markup = await drawnTab();
   });
 
-  it("abandon each card in error's own staged medium, none where it serves none", () => {
-    expect(carriedBy(markup, "journey-abandon")).toEqual(["aaaaaaaaaaaaaaaa", ""]);
+  it("abandon each card in error's own staged medium, and offer nothing where there is no folder to set aside", () => {
+    expect(carriedBy(markup, "journey-abandon")).toEqual(["aaaaaaaaaaaaaaaa"]);
   });
 
   it("resolve each card's own staged medium, the cards set aside's included", () => {
