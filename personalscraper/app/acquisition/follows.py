@@ -165,6 +165,8 @@ _ROW_KINDS: tuple[WantedKind, ...] = ("episode", "season", "movie")
 
 #: The wanted status of a row the search pass visits again by its cadence.
 _WAITING_ON_SEARCH = "pending"
+#: The status of a row while a pass searches it.
+_BEING_SEARCHED = "searching"
 
 #: The verdict of a search that found releases and whose quality profile rejected every one of them.
 _ALL_FILTERED = "all_filtered"
@@ -652,6 +654,9 @@ class FollowService:
             repository = FollowRepository(store)
             found = repository.get(key, kind)
             held = found is not None and self._asks(found, actor.account_id, owner)
+            # A request's row already takes work, but only its own season was ever looked at: becoming a
+            # follow starts the show's first look, as a new follow does.
+            only_asked = found is not None and found.removed_at is None and found.scope is Scope.REQUEST
             joins = found is not None and found.removed_at is None and not self._requests(found, actor, owner)
             if found is None:
                 row_id = store.follow.add(
@@ -675,6 +680,7 @@ class FollowService:
                 self._write_shared(store, follow.id, profile)
             again = [] if profile is None else self._due_again(store, before, follow, actor, owner)
             row = repository.row(follow.id)
+            started = started or (only_asked and row is not None and row.active)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
@@ -2362,9 +2368,9 @@ class FollowService:
         """A follow's waiting rows counted per outcome of their last search.
 
         Read from the rows themselves, never from the catalogue: a follow whose catalogue is unknown still says
-        what its asks found. A row waiting on a search is counted once, under the outcome of its last search; a
-        row the pass never took is « not searched », and a verdict outside :data:`_CONCLUDED_OUTCOMES` is
-        « inconclusive » (the same reading as :meth:`_search_inconclusive`).
+        what its asks found. A row waiting on a search, or being searched, is counted once, under the outcome of
+        its last search; a row no search ended is « not searched », and a verdict outside
+        :data:`_CONCLUDED_OUTCOMES` is « inconclusive » (the same reading as :meth:`_search_inconclusive`).
 
         Args:
             store: The open acquire store.
@@ -2379,12 +2385,17 @@ class FollowService:
         waiting = [
             item
             for item in without_covered(asked, store.wanted.ids_with_grab_reason(HOLD_REASONS))
-            if item.status == _WAITING_ON_SEARCH
+            if item.status in (_WAITING_ON_SEARCH, _BEING_SEARCHED)
         ]
         if not waiting:
             return None
-        never = [item for item in waiting if item.last_search_at is None]
-        searched = [item for item in waiting if item.last_search_at is not None]
+        # The pass stamps a row before its first verdict: until then nothing was searched to the end.
+        never = [
+            item
+            for item in waiting
+            if item.last_search_at is None or (item.status == _BEING_SEARCHED and item.last_search_outcome is None)
+        ]
+        searched = [item for item in waiting if item not in never]
         filtered = [item for item in searched if item.last_search_outcome == _ALL_FILTERED]
         nothing = [item for item in searched if item.last_search_outcome in _CONCLUDED_OUTCOMES - {_ALL_FILTERED}]
         return AskCounts(

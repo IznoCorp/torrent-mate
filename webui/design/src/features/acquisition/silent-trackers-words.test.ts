@@ -45,6 +45,7 @@ describe("a card that waits on trackers", () => {
     expect(wordsOf("alpha")).toContain("alpha ne répond pas : la recherche attend."); // french-ok: the rendered line
     expect(wordsOf("alpha")).toContain("dès que alpha répond."); // french-ok: the rendered line
     expect(wordsOf("alpha, beta")).toContain("alpha et beta ne répondent pas : la recherche attend."); // french-ok: the rendered line
+    expect(wordsOf("c411, v3x, digitalcore")).toContain("C411, V3X et DigitalCore ne répondent pas"); // french-ok: the rendered line
     expect(wordsOf("alpha, beta")).toContain("dès que alpha et beta répondent."); // french-ok: the rendered line
   });
 

@@ -330,7 +330,7 @@ function causeSentence(rung: Rung): string {
   const unset = reason === RATIO_DEFERRAL && (rung.minimumRatio == null || rung.tracker == null);
   const trackers = trackersOf(rung);
   const values = {
-    tracker: new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(trackers),
+    tracker: new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(trackers.map(trackerName)),
     // THE VERB AGREES WITH THE TRACKERS NAMED: « c411 ne répond pas », « c411 et v3x ne répondent pas ».
     count: Math.max(1, trackers.length),
     provider: rung.provider ?? "",
