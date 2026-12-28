@@ -4217,6 +4217,26 @@
         "title": "Health",
         "type": "object"
       },
+      "HeldIdentityModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``HeldIdentity``: a medium by its provider's number.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    id: The number there.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "id"
+        ],
+        "title": "HeldIdentityModel",
+        "type": "object"
+      },
       "IncompleteShow": {
         "additionalProperties": false,
         "description": "The contract's ``IncompleteShow``: a show missing aired episodes.\n\nAttributes:\n    title: The title the library files it under.\n    owned: Its aired episodes held.\n    aired: Its aired episodes.\n    year: Its year, or ``None`` when nothing states one.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    category: The engine leaf category it is stored under.\n    kind: Always ``show``.",
@@ -12401,7 +12421,7 @@
       },
       "SettledDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.",
+        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.\n    held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing\n        says which; left out where ``choice`` is what the folder is.",
         "properties": {
           "at": {
             "title": "At",
@@ -12427,6 +12447,16 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "heldAs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldIdentityModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "title": "Id",
@@ -12921,6 +12951,7 @@
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",
           "step.scrape.join_name_taken",
+          "step.scrape.library_folder_taken",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.episode_nfo_failed",

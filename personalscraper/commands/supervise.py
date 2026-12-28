@@ -586,7 +586,7 @@ def supervise(ctx: typer.Context) -> None:
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
 
         supervisor.attach_left_asks(end_what_was_left)
-        supervisor.attach_owed_index(OwedIndex(config).tell)
+        supervisor.attach_owed_index(OwedIndex(config, app_context.event_bus).tell)
         to_handle = to_handle_watch(services, config)
         if to_handle is not None:
             supervisor.attach_to_handle_watch(to_handle.tick)

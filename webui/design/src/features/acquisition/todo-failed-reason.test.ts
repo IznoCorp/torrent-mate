@@ -14,6 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
+import { failureInWords } from "../../lib/reasons";
 
 const held = vi.hoisted(() => ({ blocked: [] as unknown[] }));
 
@@ -138,6 +139,18 @@ describe("a card stopped on a dispatch that said why", () => {
   it("keeps the step's own sentence for a card whose step said nothing", async () => {
     const text = textOf(await drawn(card(undefined, "tunnel-1")));
     expect(text).toContain(i18next.t("surfaces.card.failedStep", { step: i18next.t("screens.run.step.dispatch") }));
+  });
+});
+
+// A CORRECTION REFUSED FOR A NAME TAKEN names the folder in the way: « L'étape … a échoué » alone left nothing to do.
+describe("a card whose correction another library folder's name refused", () => {
+  const reason = { code: "step.scrape.library_folder_taken" as const, params: { folder: "Heat (1995)" } };
+
+  it("says the run page's whole sentence, the folder named, on the card and on the panels", async () => {
+    const sentence = i18next.t("screens.run.errors.library_folder_taken", { lng: "fr", folder: "Heat (1995)" });
+    const text = textOf(await drawn({ ...card(reason, "tunnel-1"), failedStep: "scrape" } as QueueCard));
+    expect(text).toContain(textOf(sentence));
+    expect(failureInWords("scrape", reason)).toBe(sentence);
   });
 });
 

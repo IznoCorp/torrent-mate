@@ -28,6 +28,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.disks import DiskConfig
+    from personalscraper.core.event_bus import EventBus
 
 __all__ = ["OwedIndex", "refresh_corrected", "tell_owed"]
 
@@ -62,7 +63,7 @@ class _Owed:
     failed: int = 0
 
 
-def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: str) -> None:
+def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: str, *, event_bus: EventBus) -> None:
     """Tell the index what a filed medium's in-place scrape changed: its identity, its folder, its files.
 
     The folder is given the row its new NFO names, the new path is scanned again and the old one retired, and a row
@@ -73,12 +74,13 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
         folder: The library folder before the scrape.
         scraped: The folder after it.
         media_type: ``movie`` or ``tvshow``, as the scrape says it.
+        event_bus: Where the pages that show the library are told to read it again.
     """
     disk = _disk_of(config, folder, scraped)
     if disk is None:
         log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
         return
-    owed = _tell(config, disk, _Owed(str(folder), str(scraped), media_type))
+    owed = _tell(config, disk, _Owed(str(folder), str(scraped), media_type), event_bus)
     if owed is None:
         return
     try:
@@ -91,13 +93,14 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
     log.info("tunnel.correction_index_refresh_owed", folder=str(scraped))
 
 
-def tell_owed(config: Config) -> int:
+def tell_owed(config: Config, *, event_bus: EventBus) -> int:
     """Tell the index the corrections it could not be told of: the supervisor asks it at each watch cycle.
 
     Each is tried once. One it cannot be told yet stays written down; it never raises.
 
     Args:
         config: The configuration.
+        event_bus: Where the pages that show the library are told to read it again.
 
     Returns:
         How many it was told of.
@@ -112,7 +115,7 @@ def tell_owed(config: Config) -> int:
             continue
         if disk is not None and not is_mounted(str(disk.path)):
             continue  # a folder of an absent disk would read as gone
-        still = None if disk is None else _tell(config, disk, owed)
+        still = None if disk is None else _tell(config, disk, owed, event_bus)
         try:
             if still is None or still.failed >= _ATTEMPTS:
                 record.unlink(missing_ok=True)
@@ -146,18 +149,22 @@ def _disk_of(config: Config, folder: Path, scraped: Path) -> DiskConfig | None:
     )
 
 
-def _tell(config: Config, disk: DiskConfig, owed: _Owed) -> _Owed | None:
-    """Tell the index of one correction, from what the disk holds now.
+def _tell(config: Config, disk: DiskConfig, owed: _Owed, event_bus: EventBus) -> _Owed | None:
+    """Tell the index of one correction, from what the disk holds now, then read the quality of its files.
 
     Args:
         config: The configuration.
         disk: The disk of the folder.
         owed: The correction.
+        event_bus: Where the pages that show the library are told to read it again.
 
     Returns:
         ``None`` once it is told; else what is still owed, the rows the folder left kept with it.
     """
-    from personalscraper.dispatch.post_maintenance import run_scoped_refresh  # noqa: PLC0415 — the engine loads here
+    from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415 — the engine loads here
+        read_filed_files,
+        run_scoped_refresh,
+    )
     from personalscraper.indexer.reidentify import retire_emptied, stage_corrected_folder  # noqa: PLC0415 — idem
 
     db_path = config.indexer.db_path
@@ -189,25 +196,30 @@ def _tell(config: Config, disk: DiskConfig, owed: _Owed) -> _Owed | None:
     except Exception:
         log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
         return replace(owed, failed=owed.failed + 1)
-    return None if staged else replace(owed, failed=owed.failed + 1)
+    if not staged:
+        return replace(owed, failed=owed.failed + 1)
+    read_filed_files(config, {disk.id: {scraped}}, event_bus=event_bus)
+    return None
 
 
 class OwedIndex:
     """What the supervisor tells the index at each watch cycle."""
 
-    def __init__(self, config: Config) -> None:
-        """Keep the configuration.
+    def __init__(self, config: Config, event_bus: EventBus) -> None:
+        """Keep what telling it takes.
 
         Args:
-            config: It.
+            config: The configuration.
+            event_bus: Where the pages that show the library are told to read it again.
         """
         self._config = config
+        self._event_bus = event_bus
         #: The disks looked at since the start, by label: each item's folder is asked of its disk only once.
         self._looked: set[str] = set()
 
     def tell(self) -> None:
         """Tell the index the corrections it is owed, then retire what older ones left; it never raises."""
-        tell_owed(self._config)
+        tell_owed(self._config, event_bus=self._event_bus)
         waiting = [disk.id for disk in self._config.disks if disk.id not in self._looked]
         if not waiting:
             return

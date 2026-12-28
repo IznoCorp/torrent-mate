@@ -47,7 +47,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
-from personalscraper.app.tunnels.service import MediumFiling, TunnelService, is_filing, runs, scrape_begun
+from personalscraper.app.tunnels.service import MediumFiling, TunnelService, climbs, is_filing, runs, scrape_begun
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
@@ -987,7 +987,7 @@ class DecisionService:
         return Reopened(decision_id=row.id, folder=_nfc(folder), candidates_count=len(candidates))
 
     def _refuse_running(self, row: DecisionRow, held: list[Tunnel], filing: list[Tunnel]) -> None:
-        """Refuse a reopen while a tunnel it would move runs.
+        """Refuse a reopen while a worker is on a tunnel it would move; one the pause stopped is moved.
 
         Args:
             row: The decision.
@@ -996,12 +996,12 @@ class DecisionService:
 
         Raises:
             MediumFiling: One is filing the medium.
-            DecisionStarted: One runs otherwise.
+            DecisionStarted: One climbs otherwise.
         """
         for tunnel in held:
             if is_filing(tunnel):
                 raise MediumFiling(tunnel.id)
-        if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in [*held, *filing]):
+        if any(climbs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in [*held, *filing]):
             raise DecisionStarted(row.id)
 
     @requires("dismissDecision")

@@ -139,7 +139,7 @@ def test_one_folder_of_two_leaves_its_medium_and_the_other_stays(
     scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
     _nfo(scraped, "70000")
 
-    refresh_corrected(config, folder, scraped, "tvshow")
+    refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
 
     numbers = {"Friends (1994)": (1, 2), "Friends [UNCUT] (1994)": (1, 3)}
     assert _held(config) == {
@@ -161,7 +161,7 @@ def test_a_medium_in_one_folder_leaves_no_empty_row_behind(config: Config) -> No
     scraped = folder.rename(folder.with_name("Joey (2004)"))
     _nfo(scraped, "70000")
 
-    refresh_corrected(config, folder, scraped, "tvshow")
+    refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
 
     assert _held(config) == {"70000": {"Joey (2004)/S01E01", "Joey (2004)/S01E02"}}
 
@@ -211,13 +211,13 @@ def test_a_correction_made_during_a_scan_is_told_once_the_index_is_free(
     _nfo(scraped, "70000")
 
     with indexer_lock(db_path):
-        refresh_corrected(config, folder, scraped, "tvshow")
-        assert tell_owed(config) == 0
+        refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
+        assert tell_owed(config, event_bus=EventBus()) == 0
         assert len(_records(config)) == 1
 
-    assert tell_owed(config) == 1
+    assert tell_owed(config, event_bus=EventBus()) == 1
     assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
-    assert (_records(config), tell_owed(config)) == ([], 0)
+    assert (_records(config), tell_owed(config, event_bus=EventBus())) == ([], 0)
 
 
 def test_a_folder_corrected_twice_during_a_scan_ends_under_its_last_name(config: Config, mounted: list[bool]) -> None:
@@ -230,10 +230,10 @@ def test_a_folder_corrected_twice_during_a_scan_ends_under_its_last_name(config:
         for name, tvdb in (("Joey (2004)", "70000"), ("Episodes (2011)", "70001")):
             scraped = folder.rename(folder.with_name(name))
             _nfo(scraped, tvdb)
-            refresh_corrected(config, folder, scraped, "tvshow")
+            refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
             folder = scraped
 
-    assert tell_owed(config) == 2
+    assert tell_owed(config, event_bus=EventBus()) == 2
 
     assert _held(config) == {"70001": {"Episodes (2011)/S01E01", "Episodes (2011)/S01E02"}}
     assert _records(config) == []
@@ -247,12 +247,12 @@ def test_an_absent_disk_is_waited_for(config: Config, mounted: list[bool]) -> No
     db_path = config.indexer.db_path
     assert db_path is not None
     with indexer_lock(db_path):
-        refresh_corrected(config, folder, folder, "tvshow")
+        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus())
 
     mounted.append(False)
-    assert (tell_owed(config), len(_records(config))) == (0, 1)
+    assert (tell_owed(config, event_bus=EventBus()), len(_records(config))) == (0, 1)
     mounted.append(True)
-    assert (tell_owed(config), len(_records(config))) == (1, 0)
+    assert (tell_owed(config, event_bus=EventBus()), len(_records(config))) == (1, 0)
 
 
 def test_a_refresh_that_keeps_failing_is_given_up_after_ten(config: Config, mounted: list[bool]) -> None:
@@ -260,11 +260,11 @@ def test_a_refresh_that_keeps_failing_is_given_up_after_ten(config: Config, moun
     folder = _show(config, "Friends (1994)", "79168", (1,))
     _index(config, folder)
     with patch("personalscraper.dispatch.post_maintenance.run_scoped_refresh", side_effect=OSError("unreadable")):
-        refresh_corrected(config, folder, folder, "tvshow")
+        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus())
         for _ in range(8):
-            tell_owed(config)
+            tell_owed(config, event_bus=EventBus())
         assert len(_records(config)) == 1
-        tell_owed(config)
+        tell_owed(config, event_bus=EventBus())
 
     assert _records(config) == []
 
@@ -302,11 +302,17 @@ def test_the_former_medium_leaves_the_library_though_the_scan_saw_the_new_folder
     db_path = config.indexer.db_path
     assert db_path is not None
     with indexer_lock(db_path):
-        refresh_corrected(config, folder, scraped, "tvshow")
+        refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
         _scan(config, mode)
 
-    OwedIndex(config).tell()
+    read: list[dict[str, set[Path]]] = []
+    with patch(
+        "personalscraper.dispatch.post_maintenance.read_filed_files",
+        lambda _c, folders, event_bus: read.append(folders),
+    ):
+        OwedIndex(config, EventBus()).tell()
 
+    assert read == [{config.disks[0].id: {scraped}}], "the quality waits for the weekly enrichment"
     assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
 
 
@@ -336,7 +342,7 @@ def test_a_medium_an_earlier_version_left_leaves_the_library(
     _scan(config, ScanMode.full)
     db_path = config.indexer.db_path
     assert db_path is not None
-    index = OwedIndex(config)
+    index = OwedIndex(config, EventBus())
 
     with indexer_lock(db_path):
         index.tell()

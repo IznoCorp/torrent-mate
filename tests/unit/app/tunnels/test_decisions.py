@@ -70,6 +70,7 @@ from personalscraper.core.folder_renames import rename_folder
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
@@ -534,6 +535,27 @@ class TestCorrectAFiledMedium:
         assert _tunnel(store, "opened-1").state is TunnelState.QUEUED
         assert _requests(store, "opened-1") == [TunnelJob(TunnelAction.RESUME, TunnelId("opened-1"))]
         assert _tunnel(store, "filed-1").state is TunnelState.DONE
+
+    def test_a_correction_its_scrape_refused_is_corrected_again(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """Another folder had the name: a second choice opens a correction of its own, and the first one ends."""
+        decision_id, library = film
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+        refused = _tunnel(store, "opened-1")
+        for request in store.runs.open_for_tunnel(refused.id):
+            request.abandon(2000.0)
+            store.runs.save(request)
+        refused.advance(Rung.SCRAPE, 2001)
+        refused.block(BlockReason.STEP_ERROR, {"error": "taken"}, 2002)
+        store.tunnels.save(refused)
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+        again = _tunnel(store, "opened-2")
+        assert (again.media_key, again.filed_path) == ("movie:tmdb:27205", str(library))
+        assert _tunnel(store, "opened-1").state is TunnelState.DONE
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
 
     def test_a_choice_refused_gives_everything_back(
         self,
@@ -1230,6 +1252,9 @@ class TestTheScrapeKernel:
             RunErrorCode.LIBRARY_FOLDER_TAKEN,
             {"folder": "Heat (1995)"},
         )
+        assert refused.value.step_reason == StepReason(
+            StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": "Heat (1995)"}
+        )
         assert tunnel.filed_path == str(library)
 
 
@@ -1318,6 +1343,86 @@ class TestAReopenHoldsAStagedTunnel:
 
         assert _row(db_path, decision_id)["status"] == "resolved"
         assert _tunnel(store, "tunnel-1").state is TunnelState.RUNNING
+
+    @staticmethod
+    def _asked(store: AppStore, tunnel_id: str, *, admitted: bool) -> None:
+        """Store the request a tunnel climbs under: waiting again, as the pause leaves it, or admitted.
+
+        Args:
+            store: The store.
+            tunnel_id: The tunnel.
+            admitted: Whether a worker is on it.
+        """
+        request = RunRequest.ask(
+            RunKind.TUNNEL,
+            RunTrigger.WEB,
+            TunnelJob(TunnelAction.START, TunnelId(tunnel_id)),
+            AccountId("account-admin"),
+            1000.0,
+        )
+        if admitted:
+            request.admit(None, 1200.0)
+        store.runs.insert(request)
+
+    @pytest.mark.parametrize("admitted", [False, True], ids=["paused", "running"])
+    def test_a_journey_the_pause_stopped_is_corrected_and_one_that_climbs_is_not(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, admitted: bool
+    ) -> None:
+        """Stopped before its next rung, it keeps the state of a run: its request waiting says no worker is on it."""
+        folder = staging / "001-MOVIES" / "Inception (2010)"
+        decision_id = _pending(db_path, folder)
+        DecisionWriter(db_path).resolve(decision_id, "tmdb", 27205)
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash="a" * 40, staging_path=str(folder)
+        )
+        tunnel.advance(Rung.SCRAPE, 1100)
+        tunnel.pass_rung(1150)
+        tunnel.advance(Rung.VERIFY, 1200)
+        tunnel.pass_rung(1250)
+        store.tunnels.save(tunnel)
+        self._asked(store, "tunnel-1", admitted=admitted)
+
+        if admitted:
+            with pytest.raises(DecisionStarted):
+                service.reopen(_SYSTEM, str(decision_id))
+            assert _row(db_path, decision_id)["status"] == "resolved"
+            return
+        service.reopen(_SYSTEM, str(decision_id))
+
+        held = _tunnel(store, "tunnel-1")
+        assert (held.state, held.rung, held.block_reason) == (
+            TunnelState.BLOCKED,
+            Rung.SCRAPE,
+            BlockReason.IDENTITY_PENDING,
+        )
+        assert _requests(store, "tunnel-1") == []
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+        assert _requests(store, "tunnel-1") == [TunnelJob(TunnelAction.RESUME, TunnelId("tunnel-1"))]
+
+    def test_a_filed_medium_whose_journey_the_pause_stopped_is_corrected(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, tmp_path: Path
+    ) -> None:
+        """Paused between its filing and its Plex check: the choice alone corrects it, and the journey ends."""
+        staged = staging / "001-MOVIES" / "Inception (2010)"
+        library = tmp_path / "disk_a" / "Films" / "Inception (2010)"
+        decision_id = _pending(db_path, staged)
+        DecisionWriter(db_path).resolve(decision_id, "tmdb", 27205)
+        filed = Tunnel(
+            id=TunnelId("filed-1"), created_at=1000, updated_at=1000, info_hash="b" * 40, staging_path=str(staged)
+        )
+        filed.advance(Rung.DISPATCH, 1100)
+        filed.filing_complete(str(library), 1150)
+        filed.pass_rung(1160)
+        store.tunnels.save(filed)
+        self._asked(store, "filed-1", admitted=False)
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+
+        correction = _tunnel(store, "opened-1")
+        assert (correction.state, correction.filed_path) == (TunnelState.QUEUED, str(library))
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 64956
+        assert _tunnel(store, "filed-1").state is TunnelState.DONE
+        assert _requests(store, "filed-1") == []
 
 
 class TestAReopenWritesTheDecisionFirst:

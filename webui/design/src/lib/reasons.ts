@@ -155,6 +155,19 @@ export function folderLost(reason: StepReason | null | undefined): boolean {
   return reason?.code === FOLDER_LOST;
 }
 
+/** What a correction says when another library folder bears the name it gives: that folder, in its `folder`. */
+const FOLDER_TAKEN = "step.scrape.library_folder_taken";
+
+/**
+ * Whether a step was refused for the name another library folder bears.
+ *
+ * @param reason The step's own reason.
+ * @returns True where the reason names that folder.
+ */
+export function namesFolderTaken(reason: StepReason): boolean {
+  return reason.code === FOLDER_TAKEN;
+}
+
 /** The checks the year typed answers: the film's sheet, and the folder its year names. */
 const YEAR_CHECKS = ["nfo_valid", "dir_naming"];
 

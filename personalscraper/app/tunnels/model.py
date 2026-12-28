@@ -582,9 +582,10 @@ class Tunnel:
             now: When.
 
         Raises:
-            IllegalMove: The tunnel is neither queued nor blocked, or its medium is filed.
+            IllegalMove: The tunnel ended, or its medium is filed.
         """
-        self._require("rewind", TunnelState.QUEUED, TunnelState.BLOCKED)
+        # RUNNING is a journey the pause stopped: its caller knows that no worker is on it.
+        self._require("rewind", TunnelState.QUEUED, TunnelState.BLOCKED, TunnelState.RUNNING)
         if self.filed:
             raise IllegalMove(f"rewind of tunnel {self.id} refused: its medium is filed")
         if self.state is TunnelState.BLOCKED:

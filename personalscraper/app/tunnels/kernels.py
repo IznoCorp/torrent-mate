@@ -748,6 +748,7 @@ class EngineKernels:
                 f"scrape failed: {result.error}",
                 code=RunErrorCode.LIBRARY_FOLDER_TAKEN,
                 params={"folder": result.folder_taken},
+                step_reason=StepReason(StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": result.folder_taken}),
             )
         if result.action == "error":
             self._follow(folder, result.media_path)
@@ -755,7 +756,7 @@ class EngineKernels:
                 # RENAMED BEFORE IT FAILED: on the former path, a relaunch would find no folder and close the journey
                 # over a correction half made.
                 tunnel.filed_path = str(result.media_path)
-                refresh_corrected(self.config, folder, result.media_path, result.media_type)
+                refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
             unanswered = next(
                 (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
                 None,
@@ -795,7 +796,7 @@ class EngineKernels:
         self._follow(folder, result.media_path)
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
-            refresh_corrected(self.config, folder, result.media_path, result.media_type)
+            refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         self._record_chosen(tunnel, chosen, result)
         return result.media_path
@@ -1281,7 +1282,11 @@ class EngineKernels:
         from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
+        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
+            collect_touched_destinations,
+            maybe_run_post_dispatch_maintenance,
+            read_filed_files,
+        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
@@ -1363,6 +1368,8 @@ class EngineKernels:
                 fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
                 if reconcile is not None:
                     reconcile.settle()
+                # Last: nothing waits on the quality of what was filed.
+                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
             except Exception:  # the batch's next maintenance and reconcile catch up
                 log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:

@@ -49,6 +49,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
+from personalscraper.dispatch.post_maintenance import collect_touched_destinations
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -1089,6 +1090,23 @@ def test_a_filed_medium_has_its_catalogue_filled_after_its_maintenance(
     assert args[:2] == (config, kernels.registry)
     assert args[2] == seen.maintained[0]
     assert kwargs == {"dry_run": False}
+
+
+def test_a_filed_medium_has_its_quality_read_after_its_maintenance(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What was filed is read at once, the maintenance having put it in the index: not at the week's end."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium)
+    read: list[tuple[object, int]] = []
+
+    def _read(cfg: Config, destinations: object, **_: object) -> None:
+        read.append((destinations, len(seen.maintained)))
+
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.read_filed_files", _read)
+
+    assert _kernels(config).dispatch(_tunnel(), medium) is None
+    assert read == [(collect_touched_destinations(seen.maintained[0]), 1)]
 
 
 class _Filings:
