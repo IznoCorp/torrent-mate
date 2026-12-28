@@ -82,6 +82,7 @@ export function AddProfile({ medium, listed }: { medium: AddedMedium; listed: bo
             <OverrideChoices override={override} floor={floor} onChange={(next) => setDraft({ ...draft, override: next })} />
             <ExceptionChoice accepted={draft.exception === true} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
           </div>
+          {asked ? null : <p className={ruleNote()} data-part="profile/searches">{t("screens.profile.addStartsSearch")}</p>}
           <div className={sheetActions()} data-part="sheet/actions">
             <button
               className={actionButton({ kind: "panelAction", tone: "primary" })}

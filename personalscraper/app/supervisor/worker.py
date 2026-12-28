@@ -538,9 +538,9 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 # The sweep closed no owned row and the pass is refused (``_reconciled_or_blind``): a reswitch
                 # would requeue rows, burn a release and delete a torrent on a pass that touches nothing.
                 return reconciled
-            if job.kind is JobKind.CHECK:
+            if job.kind is JobKind.CHECK or job.wanted_ids:
                 # The reswitch replaces OLDER downloads that stalled: the scheduled grab's work. A check takes what
-                # it has just detected, and spends nothing on anything else.
+                # it has just detected, a pass held to rows takes those, and neither spends anything on the rest.
                 return reconciled
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
             surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)

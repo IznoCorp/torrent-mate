@@ -1161,13 +1161,12 @@
       "audioHint": "A release must carry at least one of the checked tracks. At least one track stays checked.",
       "followNote": "This follow starts from the default profile and changes only what you choose here, for itself alone: the profile itself does not move, and what you leave follows it.",
       "defaultNote": "The default profile sets the audio tracks a release must carry, for every follow. The minimum resolution is set follow by follow.",
-      "savedFollow": "Saved. In force: {{floor}}.",
       "exceptionHeading": "VOSTFR exception",
       "exceptionHint": "French audio stays the rule of every follow. Tick this for this title to also accept the original version with French subtitles; a French version always comes first.",
       "acceptSubtitles": "Accept VOSTFR",
       "acceptSubtitlesHint": "For this title only",
-      "savedException": "Saved. VOSTFR accepted for this follow: its waiting requests will be searched again.",
-      "savedNoException": "Saved. This follow only accepts French audio again.",
+      "savedException": "This title also accepts VOSTFR.",
+      "savedNoException": "This title only accepts French audio again.",
       "savedDefault": "Saved: the next automatic search will apply it.",
       "restartOwed": "The rest of the service will apply it after a restart, offered in Settings.",
       "held": "Not saved yet: the write will go out when the network is back.",
@@ -1182,7 +1181,6 @@
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",
       "audioSubject": "the audio tracks setting",
-      "savedExceptionIdle": "Saved. VOSTFR accepted for this follow: none of its requests is waiting, the next ones will accept it.",
       "name": "Quality profile",
       "applied": "Profile applied",
       "titleChanges": "This title changes",
@@ -1209,15 +1207,22 @@
       "overrideHeading": "For this title only",
       "overrideHint": "“Keep only” discards everything else. “Comes first” refuses nothing: the general ranking separates the rest. French audio, the maximum size, freeleech and the ratios stay those of the settings.",
       "backToProfile": "Back to the default profile",
-      "savedOverride": "Saved for this title: {{changes}}.",
-      "savedNoOverride": "Saved. This title follows the profile and the ranking again.",
-      "searchedAgain": "What the profile had refused it will be searched again.",
-      "countedAtSearch": "counted at the next search",
+      "savedOverride": "This title changes: {{changes}}.",
+      "savedNoOverride": "This title follows the profile and the ranking again.",
+      "searchedAgain": "What the profile had refused it is searched again, and downloaded if a version suits.",
+      "countedAtSearch": "counted by the search, not here",
       "addFilmNote": "This film will be requested with the default profile, and what you change in it here for this film alone. Its first search will read it.",
       "addShowNote": "This series will be followed with the default profile, and what you change in it here for this series alone. Its first search will read it.",
       "addFilm": "Add with this profile",
       "followShow": "Follow with this profile",
-      "addNotOwn": "Your role does not choose the quality of a request."
+      "addNotOwn": "Your role does not choose the quality of a request.",
+      "saved": "Saved.",
+      "savedFloor": "Minimum resolution in force: {{floor}}.",
+      "startsSearch_one": "On saving, the request the profile had refused is searched again at once, and downloaded if a version suits. The others keep their hour.",
+      "startsSearch_other": "On saving, the {{count}} requests the profile had refused are searched again at once, and downloaded if a version suits. The others keep their hour.",
+      "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
+      "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
+      "mayLower": "What comes first here may take a version lower than the one in place ({{held}}): it will replace it."
     },
     "add": {
       "back": "Back",
@@ -4405,7 +4410,9 @@
       "already": "“{{title}}” is already in your follows: nothing was added.",
       "underWay": "“{{title}}”: the request has already left, its answer is on its way.",
       "restored": "“{{title}}” is back in your follows.",
-      "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone."
+      "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone.",
+      "profileKept": "“{{title}}” was already requested: its profile in place applies ({{changes}}), your choices do not replace it.",
+      "profileKeptPlain": "“{{title}}” was already requested: its profile in place, the default one, applies, your choices do not replace it."
     },
     "deck": {
       "loaded": "{{count}} more suggestions — the reserve holds {{total}}.",
@@ -4626,7 +4633,11 @@
       "cancel": "Cancel",
       "asked": "Replacement of “{{title}}” asked — the version in place stays until the new one is filed.",
       "refused": "The server refused the replacement: nothing was asked.",
-      "unread": "The version in place could not be read: nothing was asked."
+      "unread": "The version in place could not be read: nothing was asked.",
+      "mayLower": {
+        "heading": "A lower version may be taken.",
+        "text": "This film's profile puts first something else than the version in place has ({{held}}): a lower version may replace it. Open its quality profile to change that."
+      }
     }
   },
   "acts": {

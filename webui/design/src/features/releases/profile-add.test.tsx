@@ -46,6 +46,13 @@ describe("a title added with a profile of its own", () => {
     });
   });
 
+  it("says before the add that it searches, and downloads what suits", () => {
+    const html = page();
+    expect(html).toContain(i18next.t("screens.profile.addStartsSearch"));
+    expect(html.indexOf('data-part="profile/searches"')).toBeLessThan(html.indexOf("data-follow="));
+    expect(page({}, true)).not.toContain('data-part="profile/searches"');
+  });
+
   it("carries the title's identity and its choices on one act", () => {
     const plain = act(page());
     expect(plain).toContain('data-fkind="movie"');

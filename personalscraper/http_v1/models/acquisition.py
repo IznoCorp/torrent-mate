@@ -30,7 +30,7 @@ from personalscraper.app.acquisition.follows import (
     RefusedSearch,
     binary_gigabytes,
 )
-from personalscraper.app.acquisition.model import QualityFloor
+from personalscraper.app.acquisition.model import UNSET, QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
@@ -44,7 +44,7 @@ FRESH_WINDOW_SECONDS: Final = 24 * 60 * 60
 #: The wire's names of the quality floors the contract's profile enum lists.
 QualityProfile = Literal["720p", "1080p", "2160p"]
 
-#: The contract's ``setAcquisitionQuality`` profile: a floor, or ``null`` for the default — ``null`` is a MEMBER
+#: The contract's ``ChosenProfile`` floor: a floor, or ``null`` for the default — ``null`` is a MEMBER
 #: of its enum, which pydantic writes as a second branch.
 ProfileOrDefault = Annotated[
     QualityProfile | None,
@@ -174,6 +174,18 @@ class ProfileOverrideModel(ContractModel):
             tracks=frozenset(self.tracks or ()),
             prefers=prefers,
         )
+
+
+class ReplacedCopyModel(ContractModel):
+    """The contract's ``ReplacedCopy``: what is known of the film copy a replacement would replace.
+
+    Attributes:
+        resolution: Its frame size; left out when its streams were never read.
+        source: The source its file's name tells; left out when it tells none.
+    """
+
+    resolution: str | None = None
+    source: str | None = None
 
 
 class RefusalCountModel(ContractModel):
@@ -358,6 +370,8 @@ class FollowModel(ContractModel):
         release_undated: The provider announces the film and names no date; left out otherwise.
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
         profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
+        refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
+        replaced_copy: The copy in place a film's replacement is compared with; left out for any other follow.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.
     """
 
@@ -392,6 +406,8 @@ class FollowModel(ContractModel):
     release_undated: bool | None = None
     subtitles_accepted: bool | None = None
     profile_override: ProfileOverrideModel | None = None
+    refused_by_profile: int | None = None
+    replaced_copy: ReplacedCopyModel | None = None
     grab_failed: GrabFailure | None = None
 
     @classmethod
@@ -447,6 +463,11 @@ class FollowModel(ContractModel):
         exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
         if not view.profile_override.empty:
             exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
+        if view.refused_by_profile > 0:
+            exception["refused_by_profile"] = view.refused_by_profile
+        if view.replaced_copy is not None:
+            copy = {"resolution": view.replaced_copy.resolution, "source": view.replaced_copy.source}
+            exception["replaced_copy"] = ReplacedCopyModel(**{k: v for k, v in copy.items() if v is not None})
         return cls(
             **held,
             **awaited,
@@ -479,17 +500,19 @@ class FollowModel(ContractModel):
 
 
 class ChosenProfileModel(ContractModel):
-    """The contract's ``ChosenProfile``: what a person chose of the quality profile while adding a medium.
+    """The contract's ``ChosenProfile``: what a person chose of one acquisition's quality profile, in one write.
+
+    A part left out changes nothing; ``null`` clears the floor, an empty override goes back to the profile.
 
     Attributes:
-        floor: Their own resolution floor; left out, none.
-        subtitles_accepted: Whether the acquisition also takes a release subtitled in French; left out, no.
-        override: What the acquisition changes in the profile for itself; left out, nothing.
+        floor: Their own resolution floor, ``null`` for none.
+        subtitles_accepted: Whether the acquisition also takes a release subtitled in French.
+        override: Everything the acquisition changes in the profile for itself.
     """
 
-    floor: QualityProfile | None = None
+    floor: ProfileOrDefault = None
     subtitles_accepted: bool = False
-    override: ProfileOverrideModel | None = None
+    override: ProfileOverrideModel = Field(default_factory=lambda: ProfileOverrideModel())
 
     def chosen(self) -> ChosenProfile:
         """The choice as the service takes it.
@@ -498,9 +521,9 @@ class ChosenProfileModel(ContractModel):
             The choice.
         """
         return ChosenProfile(
-            floor=floor_of(self.floor),
-            subtitles_accepted=self.subtitles_accepted,
-            override=ProfileOverride() if self.override is None else self.override.to_engine(),
+            floor=floor_of(self.floor) if "floor" in self.model_fields_set else UNSET,
+            subtitles_accepted=self.subtitles_accepted if "subtitles_accepted" in self.model_fields_set else None,
+            override=self.override.to_engine() if "override" in self.model_fields_set else None,
         )
 
 
@@ -555,36 +578,6 @@ class UpdateFollowBody(ContractModel):
     """
 
     status: Literal["disabled", "pending", "up_to_date"]
-
-
-class SetQualityBody(ContractModel):
-    """The contract's ``setAcquisitionQuality`` body.
-
-    Attributes:
-        profile: The resolution floor the caller sets, ``None`` to follow the default.
-    """
-
-    profile: ProfileOrDefault
-
-
-class SetAudioBody(ContractModel):
-    """The contract's ``setAcquisitionAudio`` body.
-
-    Attributes:
-        subtitles_accepted: Whether this acquisition also takes a release subtitled in French.
-    """
-
-    subtitles_accepted: bool
-
-
-class SetProfileBody(ContractModel):
-    """The contract's ``setAcquisitionProfile`` body.
-
-    Attributes:
-        override: The whole override; empty, the acquisition goes back to the profile.
-    """
-
-    override: ProfileOverrideModel
 
 
 class SetEpisodeAsideBody(ContractModel):

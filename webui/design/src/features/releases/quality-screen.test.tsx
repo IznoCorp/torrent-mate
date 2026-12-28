@@ -58,9 +58,7 @@ vi.mock("../../lib/own-quality", () => ({
     ...(held.failure === undefined ? {} : { failure: held.failure }),
   }),
   useAcceptedAudio: () => held.audio,
-  saveOwnQuality: vi.fn(),
-  saveProfileOverride: vi.fn(),
-  setOwnQuality: vi.fn(),
+  saveProfile: vi.fn(),
   saveAcceptedAudio: vi.fn(),
 }));
 vi.mock("../../lib/pending-edits-door", () => ({
@@ -149,15 +147,56 @@ describe("a follow's choice not saved yet", () => {
     expect(html).not.toMatch(/data-save-profile=""[^>]*disabled/);
   });
 
-  it("promises a new search only when a request of the follow waits", async () => {
-    await i18next.changeLanguage("fr");
-    const { exceptionSaved } = await import("./quality-screen");
-    const waits = { foundNothing: 1, allFiltered: 0, inconclusive: 0, notSearched: 0 };
+  it("says before the save that it searches again what the profile refused, and downloads it", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    const said = (count: number) => i18next.t("screens.profile.startsSearch", { count });
+    route.name = "tmdb:438631";
+    held.follow = { ...DUNE, ownQuality: "1080p", quality: "1080p", refusedByProfile: 2 };
+    expect((await readQualityScreen()).html).not.toContain('data-part="profile/searches"');
 
-    expect(i18next.t(exceptionSaved({ subtitlesAccepted: true, askCounts: waits }))).toContain("de nouveau"); // french-ok: the promise of a new search
-    const idle = i18next.t(exceptionSaved({ subtitlesAccepted: true }));
-    expect(idle).not.toContain("de nouveau"); // french-ok: the promise it must not make
-    expect(idle).toContain("VOSTFR acceptée"); // french-ok: what was saved
+    for (const draft of [{ floor: null }, { exception: true }, { override: { sources: ["BluRay" as const] } }]) {
+      keepDraft("/quality/tmdb:438631", draft);
+      const { text, html } = await readQualityScreen();
+      expect(text).toContain(said(2));
+      expect(html.indexOf('data-part="profile/searches"')).toBeLessThan(html.indexOf("data-save-profile"));
+    }
+    expect(said(2)).toContain("téléchargées si une version convient"); // french-ok: the download is said
+
+    // NONE REFUSED, OR A FLOOR ANOTHER REQUESTER'S HIGHER ONE COVERS: nothing is searched, nothing is promised.
+    held.follow = { ...DUNE, ownQuality: "1080p", quality: "1080p" };
+    expect((await readQualityScreen()).html).not.toContain('data-part="profile/searches"');
+    held.follow = { ...DUNE, refusedByProfile: 2 };
+    keepDraft("/quality/tmdb:438631", { floor: "720p" });
+    expect((await readQualityScreen()).html).not.toContain('data-part="profile/searches"');
+    keepDraft("/quality/tmdb:438631", {});
+  });
+
+  it("says once saved what was written, and the search only where one started", async () => {
+    await i18next.changeLanguage("fr");
+    const { profileSaved } = await import("./quality-screen");
+    const everything = { floor: "1080p", subtitlesAccepted: true, override: { codecs: ["x264" as const] } };
+    const now = { quality: "2160p" as const, subtitlesAccepted: true, profileOverride: { codecs: ["x264" as const] } };
+
+    const said = profileSaved(everything, { refusedByProfile: 1 }, now, i18next.t);
+    for (const one of ["2160p", "VOSTFR", "x264 seulement", i18next.t("screens.profile.searchedAgain")]) // french-ok: screens.profile.only
+      expect(said).toContain(one);
+    expect(profileSaved({ override: {} }, {}, {}, i18next.t))
+      .toBe(`${i18next.t("screens.profile.saved")} ${i18next.t("screens.profile.savedNoOverride")}`);
+  });
+});
+
+describe("a replacement a preference may take lower", () => {
+  it("is warned of above the save, with the version held", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    route.name = "tmdb:438631";
+    held.follow = { ...DUNE, replacedCopy: { resolution: "2160p", source: "BluRay" } };
+    expect((await readQualityScreen()).html).not.toContain('data-part="profile/may-lower"');
+
+    keepDraft("/quality/tmdb:438631", { override: { prefers: { resolution: "720p" } } });
+    const { text, html } = await readQualityScreen();
+    keepDraft("/quality/tmdb:438631", {});
+    expect(text).toContain(i18next.t("screens.profile.mayLower", { held: "2160p BluRay" }));
+    expect(html.indexOf('data-part="profile/may-lower"')).toBeLessThan(html.indexOf("data-save-profile"));
   });
 });
 
@@ -184,10 +223,12 @@ describe("what one follow alone changes in the profile", () => {
       keepDraft("/quality/tmdb:438631", { override });
       expect((await readQualityScreen()).html).not.toMatch(/data-save-profile=""[^>]*disabled/);
     }
-    // THE LIST CANNOT TELL WHAT A NEW RESTRICTION KEEPS: no figure is made up for it.
+    // THE LIST CANNOT TELL WHAT A RESTRICTION KEEPS, SAVED OR NOT: no figure is made up for it.
     releases.data = [{ resolution: "1080p" }];
     expect((await readQualityScreen()).text).toContain(i18next.t("screens.profile.countedAtSearch"));
     keepDraft("/quality/tmdb:438631", {});
+    expect((await readQualityScreen()).text).toContain(i18next.t("screens.profile.countedAtSearch"));
+    held.follow = { ...KEPT, profileOverride: { prefers: { resolution: "1080p" } } };
     expect((await readQualityScreen()).text).not.toContain(i18next.t("screens.profile.countedAtSearch"));
   });
 
@@ -197,15 +238,12 @@ describe("what one follow alone changes in the profile", () => {
     expect((await readQualityScreen()).html).not.toContain("data-profile-reset");
   });
 
-  it("says what was saved, and a new search only where a request waits", async () => {
-    await i18next.changeLanguage("fr");
-    const { overrideSaved } = await import("./quality-screen");
-    const waits = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
-
-    const changed = overrideSaved({ profileOverride: { codecs: ["x264"] }, askCounts: waits }, i18next.t);
-    expect(changed).toContain("x264 seulement"); // french-ok: screens.profile.only
-    expect(changed).toContain(i18next.t("screens.profile.searchedAgain"));
-    expect(overrideSaved({}, i18next.t)).toBe(i18next.t("screens.profile.savedNoOverride"));
+  it("says that a MULTi naming no dubbing is refused where the title keeps to one", async () => {
+    route.name = "tmdb:438631";
+    held.follow = { ...DUNE, profileOverride: { tracks: ["VFF"] } };
+    expect((await readQualityScreen()).text).toContain(i18next.t("screens.profile.bareMulti"));
+    held.follow = { ...DUNE, profileOverride: { tracks: ["VFF", "MULTI"] } };
+    expect((await readQualityScreen()).text).not.toContain(i18next.t("screens.profile.bareMulti"));
   });
 });
 

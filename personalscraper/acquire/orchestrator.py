@@ -96,7 +96,7 @@ from personalscraper.acquire.domain import (
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
-from personalscraper.acquire.profile_override import ranking_for
+from personalscraper.acquire.profile_override import language_scored, ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
@@ -547,9 +547,9 @@ def rank_candidates(
             if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
         ]
 
-    # AN EXCEPTION IS A SECOND CHOICE: this acquisition takes a subtitled release because no French one is
-    # offered, so a French one is tried first whatever the two score.
-    french_first = "VOSTFR" in profile.required_audio
+    # A FRENCH VERSION ALWAYS GOES BEFORE A SUBTITLED ONE, taken because no French one is offered: whatever the two
+    # score, and whoever accepts it, this acquisition or the configuration.
+    french_first = (profile.required_audio or accepted_audio) != {AudioTier.FRENCH.value}
 
     def is_french(result: TrackerResult) -> bool:
         return audio_tier_of(result, original_language) is AudioTier.FRENCH
@@ -560,7 +560,9 @@ def rank_candidates(
             ranking,
             exclude_hashes=exclude_hashes,
             media_kind=media_kind,
-            language_of=lambda result: unmarked_language(result, original_language),
+            language_of=lambda result: language_scored(
+                result, profile.override, result.language or unmarked_language(result, original_language)
+            ),
         )
         # A stable sort keeps the ranking within each group.
         return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
@@ -1446,7 +1448,7 @@ class GrabOrchestrator:
             return serving_trackers(
                 screened.survivors,
                 held_copy_of(item.criteria_json),
-                self._ranking,
+                ranking_for(self._ranking, profile.override),
                 exclude_hashes=exclude_hashes,
                 media_kind=item.kind,
             )

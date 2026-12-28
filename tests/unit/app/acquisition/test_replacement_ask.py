@@ -207,6 +207,17 @@ class TestTheHeldCopysFacts:
             resolution="1080p", source="WEB-DL", size_bytes=8_000_000_000
         )
 
+    def test_the_follow_says_which_copy_a_replacement_is_compared_with(self, world: FollowWorld) -> None:
+        """A preference may take a lower version: the profile's page names the one held."""
+        world.held_films.films["tmdb:603"] = HeldFilm(
+            folders=(FOLDER,), disk_readable=True, quality="2160p", source="BluRay", size_bytes=8_000_000_000
+        )
+
+        _ask(world)
+
+        (view,) = world.follows.read_follows(actor(GRACE))
+        assert view.replaced_copy == HeldCopy(resolution="2160p", source="BluRay", size_bytes=8_000_000_000)
+
     def test_a_copy_of_unknown_quality_is_carried_as_unknown(self, world: FollowWorld) -> None:
         """No stream read: the want says so, and the engine sets no floor (the person confirmed knowing it)."""
         _ask(world)

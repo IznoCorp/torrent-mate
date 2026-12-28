@@ -21,6 +21,7 @@
 // dismissed suggestion leaves the deck only if it is told again. A `write`
 // would have given both for free; a Set mutated in place does not.
 import i18next from "i18next";
+import { overrideWords, sameOverride } from "../../lib/profile-override";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
@@ -114,6 +115,30 @@ function takeSuggestionOutOfTheDeck(id: string, position: number): void {
 }
 
 /**
+ * What is said when the medium was already asked for and keeps the profile it had.
+ *
+ * WHOSE IT IS IS NEVER SAID: the account may not see who asks for what. Which profile applies is, since the choices
+ * just made do not.
+ *
+ * @param title The medium.
+ * @param sent What the add chose, if anything.
+ * @param now The follow the server answered.
+ * @returns The sentence, or undefined when the choices were taken, or none was made.
+ */
+function profileKept(title: string, sent: ChosenProfile | undefined, now: Partial<Follow> | undefined): string | undefined {
+  if (sent === undefined || now === undefined) return undefined;
+  const overrides = sent.override === undefined || sameOverride(sent.override, now.profileOverride ?? {});
+  const excepts = sent.subtitlesAccepted === undefined || sent.subtitlesAccepted === (now.subtitlesAccepted === true);
+  if (overrides && excepts) return undefined;
+  const changes = [
+    now.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : "",
+    overrideWords(now.profileOverride, i18next.t),
+  ].filter((one) => one !== "").join(" · ");
+  return changes === "" ? i18next.t("verbs.follows.profileKeptPlain", { title })
+    : i18next.t("verbs.follows.profileKept", { title, changes });
+}
+
+/**
  * Follows a medium, and says which of the two things it did.
  *
  * IT RETURNS EARLY ON A MEDIUM ALREADY FOLLOWED, and says that: nothing was
@@ -167,6 +192,7 @@ async function follow(title: string, kind: string,
   const asked = { ...medium, kind: film ? "movie" : "show" };
   const answered = addLeft(asked);
   let outcome: FollowOutcome | undefined;
+  let answeredFollow: Partial<Follow> | undefined;
   try {
     const answer = followActions?.add({
       title,
@@ -178,7 +204,9 @@ async function follow(title: string, kind: string,
       ...(ids ? { ids } : {}),
     }, profile);
     store.touch();
-    outcome = await answer;
+    const came = await answer;
+    outcome = came?.came;
+    answeredFollow = came?.follow;
   } finally {
     answered();
   }
@@ -202,8 +230,8 @@ async function follow(title: string, kind: string,
   }
   store.touch();
   toast?.show({
-    message: i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed",
-                       { title }),
+    message: profileKept(title, profile, answeredFollow)
+      ?? i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed", { title }),
   });
   return "added";
 }

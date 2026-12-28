@@ -98,6 +98,16 @@ function viaOf(card: RequestCard): string | null | undefined {
 }
 
 /**
+ * Whether the card is a request made once (a season asked from a sheet), which no standing follow holds.
+ *
+ * @param card The card.
+ * @returns True when its one asker asked it once: it has no profile page of its own.
+ */
+export function askedOnce(card: RequestCard): boolean {
+  return viaOf(card) === ASKED_ONCE;
+}
+
+/**
  * The words the act wears, on a foot and in a panel.
  *
  * @returns « Abandonner la demande ».

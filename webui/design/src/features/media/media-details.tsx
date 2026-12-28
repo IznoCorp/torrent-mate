@@ -242,10 +242,9 @@ export function MediaDetails({
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}
           </button>
         ) : !request ? null : (<>
-          // No sheet-refresh attribute: the legacy button asked the sheet to
-          // REOPEN itself so the label would flip under the finger. This
-          // screen re-renders from the store instead — the follow act
-          // bumps it, and the button becomes `mediaadd done` in place.
+          {/* No sheet-refresh attribute: this screen re-renders from the store, which the follow act bumps, and the
+              button becomes `mediaadd done` in place.
+          */}
           <button
             className={actionButton({ kind: "add" })}
             data-part="media/add"

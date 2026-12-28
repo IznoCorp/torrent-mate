@@ -9,7 +9,7 @@ import { isOwn } from "../../lib/rights";
 import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
-import type { ActOutcome, Follow, FollowOutcome } from "./types";
+import type { ActOutcome, AddOutcome, Follow } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
 import { outageCards, todoCards } from "../../lib/arrival-slots";
@@ -509,13 +509,13 @@ export function installFollowActions(queryClient: QueryClient): void {
       })
         .then((outcome) => {
           if (outcome !== HELD) refresh();
-          return outcome === HELD ? "held" as const : "added" as const;
+          return outcome === HELD ? { came: "held" as const } : { came: "added" as const, follow: outcome as Partial<Follow> };
         },
               // AND ON A REFUSAL. The `.finally` this replaced ran on both paths;
               // only the HELD skip was intended, and the refused one was dropped by
               // accident — leaving a row restored from a local snapshot and never
               // re-synced against the server that refused it.
-              () => { write(before); refresh(); return "refused" as const; });
+              () => { write(before); refresh(); return { came: "refused" as const }; });
     },
     all: () => held(),
   };
@@ -540,7 +540,7 @@ declare global {
        * What was chosen of its quality profile goes with the create, so that its first search reads it.
        */
       add: (follow: Partial<Follow> & Pick<Follow, "title" | "kind" | "status">, profile?: Schemas["ChosenProfile"])
-        => Promise<FollowOutcome>;
+        => Promise<AddOutcome>;
       /** Puts a removed follow back as it was — never a create (B-353). */
       restore: (follow: Follow) => Promise<ActOutcome>;
       all: () => Follow[];

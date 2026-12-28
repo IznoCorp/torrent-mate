@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -31,6 +32,7 @@ from personalscraper.acquire.desired import (
     quality_profile_to_json,
 )
 from personalscraper.acquire.domain import held_pick_of
+from personalscraper.acquire.held_copy import serving_trackers
 from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.acquire.profile_override import ranking_for
 from personalscraper.acquire.refusals import RefusalCause
@@ -38,6 +40,7 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion, rank
 from personalscraper.core.units import ByteSize
+from tests.acquire.test_held_copy_floor import RANKING as HELD_RANKING
 from tests.acquire.test_held_copy_floor import _orchestrator, _want
 
 #: The operator's ranking: 4K, then a BluRay, then x265, then several tracks.
@@ -214,6 +217,56 @@ class TestWhatItRefuses:
         assert refusal_of(_named("VOSTFR.1080p.WEB-DL.x264"), profile) is None
 
 
+class TestANameWithSeveralMarks:
+    """`MULTi.VFF` is several tracks AND the dubbing of France: every mark of the name is read."""
+
+    @pytest.mark.parametrize(
+        ("mark", "tracks"),
+        [
+            ("MULTi.VFF", ["VFF", "MULTI"]),
+            ("MULTi.TRUEFRENCH", ["VFF", "MULTI"]),
+            ("MULTi.VFQ", ["VFQ", "MULTI"]),
+            ("MULTi.VF2", ["VFF", "VFQ", "MULTI"]),
+            ("MULTi", ["MULTI"]),
+        ],
+    )
+    def test_each_track_the_name_states_is_kept(self, mark: str, tracks: list[str]) -> None:
+        """A bare MULTi proves none of the named dubbings."""
+        release = _named(f"{mark}.1080p.WEB-DL.x264")
+        kept = [one for one in OVERRIDE_TRACKS if refusal_of(release, _overridden(tracks=frozenset({one}))) is None]
+
+        assert sorted(kept) == sorted(tracks)
+
+    def test_the_dubbing_preferred_goes_first_under_multi_too(self) -> None:
+        """« VFF d'abord »: MULTi.VFQ came before MULTi.VFF."""
+        quebec, france = _named("MULTi.VFQ.1080p.WEB-DL.x264", 90), _named("MULTi.VFF.1080p.WEB-DL.x264", 1)
+
+        assert _best(_overridden(prefers={"language": "VFF"}), quebec, france)[0] == france.tracker_id
+
+    @pytest.mark.parametrize("prefers", [{}, {"language": "VFF"}, {"resolution": "2160p"}])
+    def test_a_french_version_goes_before_a_subtitled_one(self, prefers: dict[str, str]) -> None:
+        """Whatever the two score: the exception takes a VOSTFR when no French one is offered."""
+        profile = QualityProfile(required_audio=SUBTITLES_ACCEPTED, override=ProfileOverride(prefers=prefers))
+        subtitled, french = _named("VOSTFR.2160p.BluRay.x265", 90), _named("MULTi.VFQ.720p.WEB-DL.x264", 1)
+
+        assert _best(profile, subtitled, french)[0] == french.tracker_id
+
+
+class TestTheSourcesSpellings:
+    """« BluRay » is written several ways, and a BDRip is one: neither is a remux."""
+
+    @pytest.mark.parametrize("spelled", ["BluRay", "Blu-Ray", "Blu.Ray", "BDRip"])
+    def test_every_spelling_of_a_disc_is_kept(self, spelled: str) -> None:
+        """Read from the name as a tracker client reads it."""
+        release = _named(f"MULTi.1080p.{spelled}.x264")
+
+        assert refusal_of(release, _overridden(sources=frozenset({"BluRay"}))) is None
+        assert refusal_of(release, _overridden(sources=frozenset({"WEB-DL"}))) is RefusalCause.SOURCE
+        assert _best(_overridden(prefers={"source": "BluRay"}), _named("MULTi.1080p.WEB-DL.x264", 90), release)[0] == (
+            release.tracker_id
+        )
+
+
 class TestWhatItPutsFirst:
     """A preference edits the operator's ranking for this title: ``rank()`` is the only formula."""
 
@@ -294,6 +347,19 @@ class TestTheEnginesOtherReaders:
 
         assert dict(plain.refusals) == {RefusalCause.NOT_BETTER: 2}
         assert [one.tracker_id for one, _score in overridden.ranked] == [disc.tracker_id]
+
+    def test_a_tracker_serves_a_replacement_under_what_this_title_prefers(self) -> None:
+        """Compared under the general ranking, a tracker holding what he prefers was asked again for nothing."""
+        want = _want(HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8_000_000_000))
+        profile = _overridden(prefers={"resolution": "720p"})
+
+        with patch("personalscraper.acquire.orchestrator.serving_trackers", wraps=serving_trackers) as asked:
+            _orchestrator([_named("MULTi.720p.BluRay.x264")]).search(want, profile)
+
+        assert asked.call_args.args[2] != HELD_RANKING
+        assert asked.call_args.args[2] == ranking_for(
+            HELD_RANKING.model_copy(update={"min_seeders": 0}), profile.override
+        )
 
     def test_the_search_says_what_the_override_refused(self) -> None:
         """Its verdict names the demand, so the card says why nothing was taken."""

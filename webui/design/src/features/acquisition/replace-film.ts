@@ -19,6 +19,9 @@ import { heldRights } from "../../lib/account";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { dayOf } from "../../lib/clock";
+import { followKeyOf } from "../../lib/follow-key";
+import { mayLower, type ProfileOverride } from "../../lib/profile-override";
+import type { Schemas } from "../../lib/contract-schemas";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { resultAt } from "./result-at";
 import { identifying } from "./add-visit";
@@ -93,6 +96,19 @@ function seedingWords(result: SearchResult): string | undefined {
 }
 
 /**
+ * What the film's follow changes in the profile, which its replacement is searched under.
+ *
+ * @param result The held film.
+ * @returns The changes; undefined where no follow stands, or none was read.
+ */
+function overrideOf(result: SearchResult): ProfileOverride | undefined {
+  const key = `${FILM_PROVIDER}:${filmId(result)}`;
+  const reads = sharedQueryClient?.getQueriesData<Schemas["Follow"][]>({ queryKey: [`${ACQUISITION}/followed`] }) ?? [];
+  return reads.flatMap(([, follows]) => (Array.isArray(follows) ? follows : []))
+    .find((follow) => follow.kind === "movie" && followKeyOf(follow) === key)?.profileOverride;
+}
+
+/**
  * What the confirmation says: the copy in place, when it goes, and what the filing waits for.
  *
  * @param result The held film.
@@ -103,6 +119,7 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
   const folders = copy?.folders ?? [];
   const seeding = seedingWords(result);
   const compared = copy?.quality != null;
+  const lowers = compared && mayLower(overrideOf(result), { resolution: copy.quality ?? undefined });
   return [
     {
       type: "facts",
@@ -119,6 +136,8 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
     compared
       ? { type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] }
       : { type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") },
+    // WHAT THIS FILM PUTS FIRST MAY TAKE A LOWER VERSION, and « rien de moins bon » above it would be untrue.
+    ...(lowers ? [{ type: "warning" as const, strong: say("mayLower.heading"), text: say("mayLower.text", { held: copy.quality }) }] : []),
     ...(seeding === undefined ? [] : [{ type: "warning" as const, strong: say("seed.heading"), text: seeding }]),
     ...(copy !== undefined && !copy.diskReadable
       ? [{ type: "warning" as const, strong: say("disk.heading"), text: say("disk.unreadable") }]

@@ -45,7 +45,11 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
     "source": (
         frozenset({"web-dl", "webdl", "web dl", "web.dl", "web"}),
         frozenset({"webrip", "web-rip", "web rip", "web.rip"}),
-        frozenset({"bluray", "blu-ray", "uhd.bluray", "uhd bluray", "uhd-bluray"}),
+        # A BDRip is encoded from a BluRay: a BluRay source, never a remux.
+        frozenset(
+            {"bluray", "blu-ray", "blu ray", "blu.ray", "bdrip"}
+            | {f"uhd{first}blu{then}ray" for first in " .-" for then in ("", " ", ".", "-")}
+        ),
     ),
     "audio": (
         frozenset({"dts-hd", "dtshd", "dts hd", "dts.hd", "dts-hd ma"}),
@@ -137,10 +141,10 @@ def rank(
         media_kind: The wanted item's kind (``"movie"`` or ``"episode"``) when
             the grab context knows it, so per-type size thresholds can be applied.
             ``None`` (default) keeps the current byte-identical behaviour.
-        language_of: Names the language of a release whose NAME carries no mark, from what else
-            tells it (its tracker's label, the medium's original language), as a token of the
-            ``language`` criterion's map (row 863). ``None`` (default) scores such a release 0
-            on the language, as before.
+        language_of: Names the language each release scores as, a token of the ``language`` criterion's
+            map: for one whose NAME carries no mark, from what else tells it (its tracker's label, the
+            medium's original language, row 863); for one that carries several, the one to score.
+            ``None`` (default) scores the release's own ``language``, and 0 when it has none.
 
     Returns:
         Sorted list of (result, score) pairs, highest score first.
@@ -165,10 +169,7 @@ def rank(
             continue
         total = 0
         for c, cf in zip(ranking.criteria, cf_values, strict=True):
-            v = getattr(r, c.field, None)
-            if v is None and c.field == "language" and language_of is not None:
-                # No mark in the name: the audio the hard filter read it by scores (row 863).
-                v = language_of(r)
+            v = language_of(r) if c.field == "language" and language_of is not None else getattr(r, c.field, None)
             if v is None:
                 continue
             pts = 0

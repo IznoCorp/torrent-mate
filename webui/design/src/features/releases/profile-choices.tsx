@@ -215,6 +215,10 @@ function KeptChoice({ criterion, override, onChange }: {
         ))}
       </div>
       <p className={qualityHint()}>{t("screens.profile.keepOnlyHint")}</p>
+      {/* « MULTi » ALONE PROVES NO DUBBING: a title kept to VFF refuses it, and says so where it is chosen. */}
+      {criterion === "tracks" && kept.length > 0 && !kept.includes("MULTI") ? (
+        <p className={qualityHint()} data-part="profile/bare-multi">{t("screens.profile.bareMulti")}</p>
+      ) : null}
       <FirstChoice criterion={named} values={kept.length === 0 ? KEPT_VALUES[criterion] : kept} override={override} onChange={onChange} />
     </Fold>
   );

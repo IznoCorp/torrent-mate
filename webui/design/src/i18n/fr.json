@@ -1161,13 +1161,12 @@
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
       "followNote": "Ce suivi part du profil par défaut et n'en change que ce que vous choisissez ici, pour lui seul : le profil lui-même ne bouge pas, et ce que vous ne changez pas le suit.",
       "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
-      "savedFollow": "Enregistré. En vigueur : {{floor}}.",
       "exceptionHeading": "Exception VOSTFR",
       "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que ce titre accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
       "acceptSubtitles": "Accepter la VOSTFR",
       "acceptSubtitlesHint": "Pour ce titre seulement",
-      "savedException": "Enregistré. VOSTFR acceptée pour ce suivi : ses demandes en attente vont être recherchées de nouveau.",
-      "savedNoException": "Enregistré. Ce suivi n'accepte plus que le français.",
+      "savedException": "Ce titre accepte aussi la VOSTFR.",
+      "savedNoException": "Ce titre n'accepte plus que le français.",
       "savedDefault": "Enregistré : la prochaine recherche automatique l'appliquera.",
       "restartOwed": "Le reste du service l'appliquera après un redémarrage, proposé dans Réglages.",
       "held": "Pas encore enregistré : l'écriture partira au retour du réseau.",
@@ -1182,7 +1181,6 @@
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
       "audioSubject": "le réglage des pistes audio",
-      "savedExceptionIdle": "Enregistré. VOSTFR acceptée pour ce suivi : aucune de ses demandes n'est en attente, les prochaines l'accepteront.",
       "name": "Profil de qualité",
       "applied": "Profil appliqué",
       "titleChanges": "Ce titre y change",
@@ -1209,15 +1207,22 @@
       "overrideHeading": "Pour ce titre seulement",
       "overrideHint": "« Ne garder que » écarte tout le reste. « Passe en premier » ne refuse rien : le classement général départage le reste. Le français, la taille maximale, le freeleech et les ratios restent ceux des réglages.",
       "backToProfile": "Revenir au profil par défaut",
-      "savedOverride": "Enregistré pour ce titre : {{changes}}.",
-      "savedNoOverride": "Enregistré. Ce titre suit de nouveau le profil et le classement.",
-      "searchedAgain": "Ce que le profil lui avait refusé sera recherché de nouveau.",
-      "countedAtSearch": "comptés à la prochaine recherche",
+      "savedOverride": "Ce titre change : {{changes}}.",
+      "savedNoOverride": "Ce titre suit de nouveau le profil et le classement.",
+      "searchedAgain": "Ce que le profil lui avait refusé est recherché de nouveau, et téléchargé si une version convient.",
+      "countedAtSearch": "comptés par la recherche, pas ici",
       "addFilmNote": "Ce film sera demandé avec le profil par défaut, et ce que vous y changez ici pour lui seul. Sa première recherche en tiendra compte.",
       "addShowNote": "Cette série sera suivie avec le profil par défaut, et ce que vous y changez ici pour elle seule. Sa première recherche en tiendra compte.",
       "addFilm": "Ajouter avec ce profil",
       "followShow": "Suivre avec ce profil",
-      "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande."
+      "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande.",
+      "saved": "Enregistré.",
+      "savedFloor": "Résolution minimale en vigueur : {{floor}}.",
+      "startsSearch_one": "À l'enregistrement, la demande que le profil avait refusée est recherchée de nouveau tout de suite, et téléchargée si une version convient. Les autres gardent leur heure.",
+      "startsSearch_other": "À l'enregistrement, les {{count}} demandes que le profil avait refusées sont recherchées de nouveau tout de suite, et téléchargées si une version convient. Les autres gardent leur heure.",
+      "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
+      "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
+      "mayLower": "Ce qui passe en premier ici peut faire prendre une version inférieure à celle en place ({{held}}) : elle la remplacera."
     },
     "add": {
       "back": "Retour",
@@ -4405,7 +4410,9 @@
       "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
       "underWay": "« {{title}} » : la demande est déjà partie, la réponse arrive.",
       "restored": "« {{title}} » est de retour dans vos suivis.",
-      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé."
+      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé.",
+      "profileKept": "« {{title}} » était déjà demandé : son profil en place s'applique ({{changes}}), vos choix ne le remplacent pas.",
+      "profileKeptPlain": "« {{title}} » était déjà demandé : son profil en place, celui par défaut, s'applique, vos choix ne le remplacent pas."
     },
     "deck": {
       "loaded": "{{count}} suggestions de plus — la réserve en compte {{total}}.",
@@ -4626,7 +4633,11 @@
       "cancel": "Annuler",
       "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'à ce que la nouvelle soit rangée.",
       "refused": "Le serveur a refusé le remplacement : rien n'a été demandé.",
-      "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
+      "unread": "La version en place n'a pas pu être lue : rien n'a été demandé.",
+      "mayLower": {
+        "heading": "Une version inférieure peut être prise.",
+        "text": "Le profil de ce film fait passer en premier un autre critère que celui de la version en place ({{held}}) : une version inférieure peut la remplacer. Ouvrez son profil de qualité pour le changer."
+      }
     }
   },
   "acts": {

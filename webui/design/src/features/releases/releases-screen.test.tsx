@@ -76,6 +76,18 @@ beforeEach(() => {
   reads.followsRead = true;
 });
 
+describe("the way out when nothing passes", () => {
+  it("opens the profile of a standing follow, and offers none for a season asked once", async () => {
+    const { ReleasesScreen } = await import("./releases-screen");
+    reads.releases = [];
+    reads.follows = [{ ...SOUGHT, ids: { tmdb: 438631 }, searchCount: 1 }];
+    expect(renderToStaticMarkup(createElement(ReleasesScreen))).toContain('data-profile="Dune"');
+    reads.follows = [];
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", kind: "show", season: 1, acquisitionId: "a-1" }] };
+    expect(renderToStaticMarkup(createElement(ReleasesScreen))).not.toContain("data-profile=");
+  });
+});
+
 /** The visible text of the screen, whitespace folded. */
 async function screenText(): Promise<string> {
   await i18next.changeLanguage("fr");
@@ -259,7 +271,8 @@ describe("the release list of a title nothing is sought under", () => {
     const text = await screenText();
     expect(text).not.toContain(i18next.t("screens.releases.nothingSought"));
     expect(text).toContain(COUNT());
-    expect(text).toContain(i18next.t("screens.releases.openProfile"));
+    // NO FOLLOW HOLDS IT: there is no profile page to open.
+    expect(text).not.toContain(i18next.t("screens.releases.openProfile"));
   });
 
   it("says it when the queue answered and holds nothing of the title", async () => {

@@ -63,6 +63,10 @@ describe("the acts of a film the library holds", () => {
     expect(markup({ ...OWNED, prov: { imdb: "tt1160419" } })).not.toContain("data-replacefilm");
   });
 
+  it("prints no comment of its source on the sheet of a medium nobody follows", () => {
+    expect(markup({ ...OWNED, owns: false }).replace(/<[^>]*>/g, " ")).not.toMatch(/\/\/|sheet-refresh/);
+  });
+
   it("gives way to the running acquisition's card: one replacement at a time", () => {
     const html = markup({ ...OWNED, acquiring: true, acquisitionPanel: "journey:j-1" });
     expect(html).not.toContain("data-replacefilm");

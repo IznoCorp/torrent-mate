@@ -182,8 +182,12 @@ class FollowSubStore(Protocol):
         """Write what this acquisition changes in the quality profile for itself; whether that changed."""
         ...
 
-    def search_refused_again(self, followed_id: int) -> int:
-        """Make the waiting rows the acquisition's profile refused due again, once; how many."""
+    def refused_by_profile(self, followed_id: int) -> list[int]:
+        """The rows a change of the acquisition's profile searches again."""
+        ...
+
+    def search_refused_again(self, followed_id: int, wanted_id: int | None = None) -> list[int]:
+        """Make the rows the acquisition's profile refused due again, once; which."""
         ...
 
     def merge_metadata(

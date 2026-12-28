@@ -27,7 +27,7 @@ vi.mock("./queries", () => ({
     all: () => held,
     setStatus: async () => "held",
     remove: async () => "held",
-    add: async () => "held",
+    add: async () => ({ came: "held" }),
     restore: () => undefined,
   },
 }));

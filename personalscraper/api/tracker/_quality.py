@@ -30,7 +30,7 @@ _TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
     # A bare WEB is a source too (``1080p.WEB.H264``): last, so WEB-DL and WEBRip are read first, a
     # WEBRip with its separator too (``WEB.Rip`` read as a bare WEB scored as a WEB-DL).
     "source": re.compile(
-        r"\b(uhd[. ]bluray|bluray|brrip|web[-. ]?dl|web[-. ]?rip|hdtv|dvdrip|web)\b",
+        r"\b(uhd[-. ]blu[-. ]?ray|blu[-. ]?ray|bdrip|brrip|web[-. ]?dl|web[-. ]?rip|hdtv|dvdrip|web)\b",
         re.IGNORECASE,
     ),
     # ``DTS.HD.MA`` is DTS-HD: its dot was read as the end of a plain DTS (row 834). E-AC3 is written

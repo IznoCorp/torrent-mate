@@ -181,8 +181,6 @@ def test_a_film_held_by_a_tvdb_id_answers_on_every_item_route(v1_client: ClientF
     answers = {
         "updateFollow": client.patch(item, json={"status": "disabled"}),
         "setAcquisitionPause": client.put(f"{item}/pause", json={"paused": False}),
-        "setAcquisitionQuality": client.put(f"{item}/quality", json={"profile": "1080p"}),
-        "setAcquisitionAudio": client.put(f"{item}/audio", json={"subtitlesAccepted": True}),
         "setAcquisitionProfile": client.put(f"{item}/profile", json={"override": {"sources": ["BluRay"]}}),
         "readFollowCompleteness": client.get(f"{item}/completeness"),
         "deleteFollow": client.delete(item),
@@ -762,12 +760,12 @@ def test_nothing_removed_under_a_key_is_not_restorable(v1_client: ClientFactory)
 
 
 def test_the_quality_floor_the_caller_sets_is_in_force(v1_client: ClientFactory) -> None:
-    """``setAcquisitionQuality``: the caller's floor is its own and, alone, the one in force; ``null`` clears it."""
+    """``setAcquisitionProfile``: the caller's floor is its own and, alone, the one in force; ``null`` clears it."""
     client = v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(client)
 
-    set_floor = client.put(f"/acquisition/followed/{SILO_KEY}/quality", json={"profile": "1080p"})
-    cleared = client.put(f"/acquisition/followed/{SILO_KEY}/quality", json={"profile": None})
+    set_floor = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": "1080p"})
+    cleared = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": None})
 
     assert (set_floor.status_code, set_floor.json()["ownQuality"], set_floor.json()["quality"]) == (
         200,
@@ -814,13 +812,42 @@ def test_a_medium_is_added_with_the_profile_chosen_for_it(v1_client: ClientFacto
     assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
 
 
+def test_a_part_left_out_changes_nothing_and_one_emptied_does(v1_client: ClientFactory) -> None:
+    """One write for the three parts: absent is not ``null``, nor an empty override."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+    address = f"/acquisition/followed/{SILO_KEY}/profile"
+
+    all_three = client.put(
+        address, json={"floor": "1080p", "subtitlesAccepted": True, "override": {"codecs": ["x264"]}}
+    ).json()
+    untouched = client.put(address, json={}).json()
+    emptied = client.put(address, json={"floor": None, "override": {}}).json()
+
+    assert (all_three["quality"], all_three["subtitlesAccepted"]) == ("1080p", True)
+    assert all_three["profileOverride"] == {"codecs": ["x264"]}
+    assert untouched == all_three
+    assert (emptied["quality"], emptied["subtitlesAccepted"], "profileOverride" in emptied) == (None, True, False)
+
+
+def test_an_account_that_joins_reads_the_profile_in_force_and_not_whose_it_is(v1_client: ClientFactory) -> None:
+    """The first requester's override stands; the joiner, who may not see requesters, is told no name."""
+    first, second = v1_client(role="admin"), v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(first, {**SILO, "profile": {"override": {"codecs": ["x264"]}}})
+
+    joined = _follow(second, {**SILO, "profile": {"override": {"codecs": ["x265"]}}})
+
+    assert joined["profileOverride"] == {"codecs": ["x264"]}
+    assert _account_id(first) not in str(joined)
+
+
 def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
-    """``setAcquisitionAudio``: the follow says the exception, and says nothing once it is withdrawn."""
+    """``setAcquisitionProfile``: the follow says the exception, and says nothing once it is withdrawn."""
     client = v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(client)
 
-    asked = client.put(f"/acquisition/followed/{SILO_KEY}/audio", json={"subtitlesAccepted": True})
-    withdrawn = client.put(f"/acquisition/followed/{SILO_KEY}/audio", json={"subtitlesAccepted": False})
+    asked = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"subtitlesAccepted": True})
+    withdrawn = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"subtitlesAccepted": False})
 
     assert (asked.status_code, asked.json()["subtitlesAccepted"]) == (200, True)
     assert "subtitlesAccepted" not in withdrawn.json()
@@ -831,7 +858,7 @@ def test_a_floor_outside_the_enum_is_a_400(v1_client: ClientFactory) -> None:
     client = v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(client)
 
-    response = client.put(f"/acquisition/followed/{SILO_KEY}/quality", json={"profile": "480p"})
+    response = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": "480p"})
 
     assert response.status_code == 400
     assert response.json()["code"] == "request.invalid"
@@ -969,7 +996,7 @@ _CALLS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("PATCH", f"/acquisition/followed/{SILO_KEY}", {"status": "disabled"}),
     ("DELETE", f"/acquisition/followed/{SILO_KEY}", None),
     ("POST", f"/acquisition/followed/{SILO_KEY}/restore", None),
-    ("PUT", f"/acquisition/followed/{SILO_KEY}/quality", {"profile": "720p"}),
+    ("PUT", f"/acquisition/followed/{SILO_KEY}/profile", {"floor": "720p"}),
     ("PUT", f"/acquisition/followed/{SILO_KEY}/pause", {"paused": True}),
     ("POST", "/acquisition/requesters/reassign", {"kind": "follow", "acquisition": SILO_KEY, "from": "a", "to": "b"}),
     ("GET", f"/acquisition/followed/{SILO_KEY}/completeness", None),
@@ -1006,7 +1033,7 @@ def test_without_its_right_a_write_is_403_naming_the_right(
         ("PATCH", f"/acquisition/followed/{SILO_KEY}", {"status": "disabled"}, "acquisition.follow"),
         ("DELETE", f"/acquisition/followed/{SILO_KEY}", None, "acquisition.follow"),
         ("POST", f"/acquisition/followed/{SILO_KEY}/restore", None, "acquisition.follow"),
-        ("PUT", f"/acquisition/followed/{SILO_KEY}/quality", {"profile": "720p"}, "acquisition.quality.own"),
+        ("PUT", f"/acquisition/followed/{SILO_KEY}/profile", {"floor": "720p"}, "acquisition.quality.own"),
         ("PUT", f"/acquisition/followed/{SILO_KEY}/pause", {"paused": True}, "acquisition.pause.own"),
         (
             "POST",
@@ -1036,7 +1063,7 @@ def test_the_read_only_instance_refuses_every_write_even_to_an_admin(
     [
         ("DELETE", "", None),
         ("PATCH", "", {"status": "disabled"}),
-        ("PUT", "/quality", {"profile": "720p"}),
+        ("PUT", "/profile", {"floor": "720p"}),
         ("PUT", "/pause", {"paused": True}),
     ],
 )

@@ -135,8 +135,6 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         # a write, refused on a read-only instance (the account's own writes, ruling of 2026-10-03).
         "dismissClosure": SignedIn(write=True),
         "rescrapeJourney": _PILOT,
-        "setAcquisitionQuality": holds(Right.ACQUISITION_QUALITY_OWN),
-        "setAcquisitionAudio": holds(Right.ACQUISITION_QUALITY_OWN),
         "setAcquisitionProfile": holds(Right.ACQUISITION_QUALITY_OWN),
         "setAcquisitionPause": holds(Right.ACQUISITION_PAUSE_OWN),
         "reassignRequester": holds(Right.ACQUISITION_REASSIGN),

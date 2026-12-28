@@ -8010,196 +8010,17 @@
         ]
       }
     },
-    "/acquisition/followed/{followedId}/quality": {
-      "put": {
-        "operationId": "setAcquisitionQuality",
-        "x-rights": "acquisition.quality.own",
-        "summary": "Set the caller's quality profile on one acquisition",
-        "tags": [
-          "acquisition"
-        ],
-        "responses": {
-          "200": {
-            "description": "the follow, its profile in force recomputed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Follow"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "description": "no follow answers to that key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "500": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "name": "followedId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^(tvdb|tmdb|imdb):.+$"
-            },
-            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "profile": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "the resolution floor the caller sets on this acquisition, or null to follow the default. The floor is the whole of the operation: no other field of a quality profile (audio, 3D, a known resolution) has a write",
-                    "enum": [
-                      "720p",
-                      "1080p",
-                      "2160p",
-                      null
-                    ]
-                  }
-                },
-                "required": [
-                  "profile"
-                ]
-              }
-            }
-          }
-        },
-        "x-unseeded": "invented: the engine has no per-acquisition profile (demand K)"
-      }
-    },
-    "/acquisition/followed/{followedId}/audio": {
-      "put": {
-        "operationId": "setAcquisitionAudio",
-        "x-rights": "acquisition.quality.own",
-        "summary": "Accept, or stop accepting, a release subtitled in French for one acquisition",
-        "tags": [
-          "acquisition"
-        ],
-        "responses": {
-          "200": {
-            "description": "the follow as it now stands, `subtitlesAccepted` true while the exception holds",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Follow"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "description": "no follow answers to that key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "500": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "name": "followedId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^(tvdb|tmdb|imdb):.+$"
-            },
-            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "subtitlesAccepted": {
-                    "type": "boolean",
-                    "description": "whether this acquisition also takes a release in the original version subtitled in French (VOSTFR). French audio stays the rule of every other acquisition (the operator, 2026-12-23) and still comes first in this one; asked, its waiting rows are searched again at once"
-                  }
-                },
-                "required": [
-                  "subtitlesAccepted"
-                ]
-              }
-            }
-          }
-        },
-        "x-unseeded": "invented: no seeded follow carries the exception"
-      }
-    },
     "/acquisition/followed/{followedId}/profile": {
       "put": {
         "operationId": "setAcquisitionProfile",
         "x-rights": "acquisition.quality.own",
-        "summary": "Write what one acquisition changes in the quality profile, never the profile itself",
+        "summary": "Write what one acquisition changes in the quality profile, never the profile itself, in one write",
         "tags": [
           "acquisition"
         ],
         "responses": {
           "200": {
-            "description": "the follow as it now stands, `profileOverride` holding what it changes",
+            "description": "the follow as it now stands: `quality` the floor in force, `subtitlesAccepted` and `profileOverride` what the acquisition changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -8257,21 +8078,12 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "override": {
-                    "$ref": "#/components/schemas/ProfileOverride",
-                    "description": "the whole override, replacing the one that stands; empty, the acquisition goes back to the profile. The waiting requests its profile refused are due again, once"
-                  }
-                },
-                "required": [
-                  "override"
-                ]
+                "$ref": "#/components/schemas/ChosenProfile"
               }
             }
           }
         },
-        "x-unseeded": "invented: no seeded follow overrides the profile"
+        "x-unseeded": "invented: no seeded follow changes the profile"
       }
     },
     "/acquisition/followed/{followedId}/pause": {
@@ -10626,6 +10438,15 @@
           "profileOverride": {
             "$ref": "#/components/schemas/ProfileOverride",
             "description": "what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is."
+          },
+          "refusedByProfile": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused"
+          },
+          "replacedCopy": {
+            "$ref": "#/components/schemas/ReplacedCopy",
+            "description": "the copy in place a film's replacement is compared with, while the replacement waits: a preference may let a lower one take its place, and the screen says which version is held. Left out otherwise"
           },
           "releaseDate": {
             "type": "string",
@@ -15476,10 +15297,24 @@
                 "VF"
               ]
             },
-            "description": "the French audio tracks kept: `MULTI`, several tracks with French among them; `VFF`, the dubbing of France; `VFQ`, the dubbing of Quebec; `VF`, a French track the release does not say more of. A French release of another one is refused (`track`); a release taken under the VOSTFR exception is not measured by it"
+            "description": "the French audio tracks kept: `MULTI`, several tracks with French among them; `VFF`, the dubbing of France; `VFQ`, the dubbing of Quebec; `VF`, a French track the release does not say more of. Every mark of the name is read: `MULTi.VFF` is several tracks AND the dubbing of France; a MULTi that names no track proves none of the three others. A French release of another one is refused (`track`); a release taken under the VOSTFR exception is not measured by it"
           },
           "prefers": {
             "$ref": "#/components/schemas/ProfilePreferences"
+          }
+        }
+      },
+      "ReplacedCopy": {
+        "type": "object",
+        "description": "what is known of the film copy a replacement would replace",
+        "properties": {
+          "resolution": {
+            "type": "string",
+            "description": "its frame size (`2160p`); left out when its streams were never read"
+          },
+          "source": {
+            "type": "string",
+            "description": "the source its file's name tells (`BluRay`); left out when it tells none"
           }
         }
       },
@@ -15527,23 +15362,28 @@
       },
       "ChosenProfile": {
         "type": "object",
-        "description": "what a person chose of the quality profile while adding a medium: written with the follow, so that its first search reads it. It asks the right `acquisition.quality.own`, as the acts that write each part afterwards.",
+        "description": "what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other",
         "properties": {
           "floor": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "720p",
               "1080p",
-              "2160p"
+              "2160p",
+              null
             ],
-            "description": "the caller's own resolution floor; left out, none"
+            "description": "the caller's own resolution floor, or null for none; the highest among the requesters whose role holds the right is in force"
           },
           "subtitlesAccepted": {
             "type": "boolean",
-            "description": "whether the acquisition also takes a release subtitled in French (VOSTFR); left out, no"
+            "description": "whether the acquisition also takes a release in the original version subtitled in French (VOSTFR); French audio stays the rule of every other (the operator, 2026-12-23), and always goes first in this one"
           },
           "override": {
-            "$ref": "#/components/schemas/ProfileOverride"
+            "$ref": "#/components/schemas/ProfileOverride",
+            "description": "the whole override, replacing the one that stands; empty, the acquisition goes back to the profile"
           }
         }
       },

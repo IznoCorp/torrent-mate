@@ -262,6 +262,27 @@ class PassGatesMixin:
         """
         return resolve_effective_profile(self._store, item)
 
+    def _due_if_profile_moved(self, item: WantedItem, profile: QualityProfile) -> bool:
+        """Make a row due again when its profile changed while a pass worked on it, and refused it under the old one.
+
+        The write that changed the profile clears the rows that WAIT; this one was claimed, and its verdict,
+        written since, answered the profile the pass had read. Called after the row was handed back: a change
+        made before that instant is seen here, one made after it found the row waiting.
+
+        Args:
+            item: The row (``item.id`` non-None).
+            profile: The profile the pass read.
+
+        Returns:
+            Whether the row is due again.
+        """
+        if self._resolve_profile(item) == profile:
+            return False
+        again = bool(self._store.follow.search_refused_again(item.followed_id, item.id))
+        if again:
+            log.info("acquire.service.profile_moved_meanwhile", wanted_id=item.id, followed_id=item.followed_id)
+        return again
+
 
 def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityProfile:
     """Resolve the effective :class:`QualityProfile` for one wanted item.

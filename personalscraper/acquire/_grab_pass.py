@@ -34,6 +34,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
+    from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedItem, WantedStatus
     from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome
     from personalscraper.acquire.service import _ItemOutcome
@@ -48,6 +49,13 @@ class GrabClaimLost(Exception):
 
     Raised from the intent hook, so the orchestrator's contract holds (a raise there means the
     add never runs): no torrent is handed to the client for a row the claim no longer covers.
+    """
+
+
+class ProfileMoved(Exception):
+    """The acquisition's profile changed since the grab read it: the release was chosen under the old one.
+
+    Raised from the intent hook, just before the add, which then never runs.
     """
 
 
@@ -159,7 +167,6 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             log.info("acquire.service.already_grabbed_skipped", wanted_id=wanted_id)
             return "skipped"
 
-        profile = self._resolve_profile(current)
         # reswitch #342 — exclude releases already grabbed-and-failed for this
         # item (dead swarm / broken payload), so a re-grab after an auto-reswitch
         # never re-picks the same dead release. Empty on the ordinary first grab.
@@ -174,17 +181,25 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             grab = partial(grab, release=release)
         if release_id is not None:
             grab = partial(grab, release_id=release_id)
-        try:
-            outcome = grab(
-                current,
-                profile,
-                on_intent=lambda info_hash: self._record_grab_intent(wanted_id, info_hash),
-                exclude_hashes=tried,
-            )
-        except GrabClaimLost:
-            # Another writer owns the row (a season want absorbed it, or it was deleted): the add never ran,
-            # and every status write below would be over the other writer's row.
-            return "skipped"
+        while True:
+            # READ AGAIN JUST BEFORE THE ADD: a release the profile stopped accepting while it was fetched is not
+            # added. The grab starts over under the new profile, which may take another, or say why it takes none.
+            profile = self._resolve_profile(current)
+            try:
+                outcome = grab(
+                    current,
+                    profile,
+                    on_intent=partial(self._reserve_under, current, profile),
+                    exclude_hashes=tried,
+                )
+            except ProfileMoved:
+                log.info("acquire.service.grab_profile_moved", wanted_id=wanted_id)
+                continue
+            except GrabClaimLost:
+                # Another writer owns the row (a season want absorbed it, or it was deleted): the add never ran,
+                # and every status write below would be over the other writer's row.
+                return "skipped"
+            break
 
         if outcome.disposition == "success":
             return self._persist_success(current, outcome)
@@ -255,6 +270,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                 # Nothing is offered at all, so what a person named is gone: hold the row, its verdict stands.
                 self._store.wanted.record_grab_failure(wanted_id, CHOSEN_RELEASE_GONE, int(time.time()))
                 return "gone"
+            self._due_if_profile_moved(current, profile)
             return "retried"
         # "retryable" — the grab's own search did NOT conclude (circuit, API
         # error, add failure). The SEARCH pass's verdict stands untouched:
@@ -271,6 +287,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         # never re-verify it. Back to 'pending' is the honest place for it.
         if not self._hand_back(wanted_id, "available" if current.last_search_outcome == "available" else "pending"):
             return "skipped"
+        self._due_if_profile_moved(current, profile)
         return "gone" if outcome.reason == CHOSEN_RELEASE_GONE else "retried"
 
     def _hand_back(self, wanted_id: int, status: WantedStatus) -> bool:
@@ -291,6 +308,23 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             return True
         log.info("acquire.service.grab_hand_back_lost", wanted_id=wanted_id, status=status)
         return False
+
+    def _reserve_under(self, item: WantedItem, profile: QualityProfile, info_hash: str) -> None:
+        """Reserve the release about to be added, while the acquisition's profile is the one it was chosen under.
+
+        Args:
+            item: The claimed row (``item.id`` non-None).
+            profile: The profile the grab read.
+            info_hash: Info-hash of the release about to be added.
+
+        Raises:
+            ProfileMoved: The profile changed since.
+            GrabClaimLost: The store refuses the intent (:meth:`_record_grab_intent`).
+        """
+        assert item.id is not None  # claimed by id
+        if self._resolve_profile(item) != profile:
+            raise ProfileMoved(item.id)
+        self._record_grab_intent(item.id, info_hash)
 
     def _record_grab_intent(self, wanted_id: int, info_hash: str) -> None:
         """Reserve *info_hash* on the claimed row before the torrent is added (D2).

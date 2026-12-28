@@ -10,7 +10,8 @@ criteria, the bonuses and the seeders minimum are his, so a later edit of his ra
 criterion his ranking does not score at all is scored for this title, the value preferred alone.
 
 A RESTRICTION KEEPS WHAT A RELEASE STATES: a release whose name does not tell its source or its codec is refused by an
-acquisition that keeps to one, since nothing says it is that one.
+acquisition that keeps to one, since nothing says it is that one. A track is read from EVERY mark of the name:
+« MULTi.VFF » is several tracks and the dubbing of France. A MULTi alone is French audio, and no proof of which.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.desired import ProfileOverride
 from personalscraper.acquire.refusals import RefusalCause
-from personalscraper.api.tracker._language import AudioTier, tier_of
+from personalscraper.api.tracker._language import AudioTier, language_marks, tier_of
 from personalscraper.api.tracker._ranking import RankingCriterion, spellings_of
 
 if TYPE_CHECKING:
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.api.tracker._ranking import RankingConfig
 
-__all__ = ["ranking_for", "refused_by_override"]
+__all__ = ["language_scored", "ranking_for", "refused_by_override"]
 
 #: The language marks that say each French track (:data:`~personalscraper.acquire.desired.OVERRIDE_TRACKS`). VF2
 #: carries both dubbings; TRUEFRENCH and VOF are the French of France.
@@ -70,13 +71,45 @@ def _states(field: str, token: str | None, kept: Iterable[str]) -> bool:
     return token is not None and any(token.casefold() in _marks(field, value) for value in kept)
 
 
+def _states_track(release: TrackerResult, language: str | None, kept: Iterable[str]) -> bool:
+    """Whether a release states one of the French tracks an acquisition keeps to.
+
+    Args:
+        release: The release.
+        language: The audio it was read to have when its name carries no mark.
+        kept: The tracks kept.
+
+    Returns:
+        ``True`` when one of its marks says so.
+    """
+    marks = language_marks(release.title) or {language}
+    return any(_states("language", mark, kept) for mark in marks)
+
+
+def language_scored(release: TrackerResult, override: ProfileOverride, language: str | None) -> str | None:
+    """The language mark a release scores by for one acquisition.
+
+    Args:
+        release: The release.
+        override: The acquisition's override.
+        language: Its best mark, or the audio it was read to have when its name carries none.
+
+    Returns:
+        The track the acquisition prefers when the release states it, whatever its other marks; else *language*.
+    """
+    first = override.prefers.get("language")
+    if first is None or tier_of(language) is not AudioTier.FRENCH or not _states_track(release, language, (first,)):
+        return language
+    return min(_TRACK_MARKS[first])
+
+
 def refused_by_override(release: TrackerResult, override: ProfileOverride, language: str | None) -> RefusalCause | None:
     """Name what an acquisition's own override refuses a release for.
 
     Args:
         release: The release, which the profile's other filters kept.
         override: The acquisition's override.
-        language: The release's language mark, or the audio it was read to have when its name carries none.
+        language: The release's best language mark, or the audio it was read to have when its name carries none.
 
     Returns:
         :attr:`RefusalCause.SOURCE`, :attr:`RefusalCause.CODEC` or :attr:`RefusalCause.TRACK`; ``None`` when the
@@ -87,7 +120,11 @@ def refused_by_override(release: TrackerResult, override: ProfileOverride, langu
         return RefusalCause.SOURCE
     if override.codecs and not _states("codec", release.codec, override.codecs):
         return RefusalCause.CODEC
-    if override.tracks and tier_of(language) is AudioTier.FRENCH and not _states("language", language, override.tracks):
+    if (
+        override.tracks
+        and tier_of(language) is AudioTier.FRENCH
+        and not _states_track(release, language, override.tracks)
+    ):
         return RefusalCause.TRACK
     return None
 

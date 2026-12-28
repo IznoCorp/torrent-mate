@@ -262,6 +262,7 @@ def _run_dry(
         season_year_window,
         sure_first,
     )
+    from personalscraper.acquire.profile_override import ranking_for  # noqa: PLC0415
     from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies  # noqa: PLC0415
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
 
@@ -417,7 +418,7 @@ def _run_dry(
                         cost_limits=cost_limits,
                     ).survivors,
                     held_copy_of(item.criteria_json),
-                    registry.ranking,
+                    ranking_for(registry.ranking, profile.override),
                     exclude_hashes=tried,
                     media_kind=item.kind,
                 )

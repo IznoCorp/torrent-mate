@@ -294,8 +294,9 @@ export function acquisitionRoutes(): MockRoute[] {
       // the caller becomes one more of its requesters (round 9 Q16).
       const followed = state.follows.find((follow) => follow.title === title);
       if (followed !== undefined) {
+        const joins = !requestersOf(title).some((one) => one.id === signedInId());
         claimRequest(title, true);
-        if (chosen !== undefined) chooseProfile(title, chosen);
+        if (chosen !== undefined) chooseProfile(title, chosen, joins);
         return withAcquisitionFacts([followed])[0];
       }
       // THE MEDIUM'S IDENTITY: the request's own AND the joined identity of the
@@ -332,7 +333,7 @@ export function acquisitionRoutes(): MockRoute[] {
                               identity, source?.poster ?? known?.poster ?? null);
       state.follows = [added, ...state.follows];
       claimRequest(title, false);
-      if (chosen !== undefined) chooseProfile(title, chosen);
+      if (chosen !== undefined) chooseProfile(title, chosen, false);
       return withAcquisitionFacts([added])[0];
     }),
     route(

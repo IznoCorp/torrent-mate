@@ -2,9 +2,9 @@
 // The quality-profile screen (NOT the account page at `?page=profil`).
 //
 // IT OFFERS WHAT THE SERVER HOLDS, AND NOTHING ELSE. A follow's profile is the default one, and what this acquisition
-// changes in it for itself alone: a resolution floor, one per requester (`setAcquisitionQuality`), the VOSTFR exception
-// (`setAcquisitionAudio`), and what it keeps to or puts first (`setAcquisitionProfile`). The default profile, opened at
-// `/quality/global`, is one configuration setting: the audio a release must carry (`acquire.accepted_audio`).
+// changes in it for itself alone, in one write (`setAcquisitionProfile`): a resolution floor, one per requester, the
+// VOSTFR exception, and what it keeps to or puts first. The default profile, opened at `/quality/global`, is one
+// configuration setting: the audio a release must carry (`acquire.accepted_audio`).
 //
 // « ENREGISTRER » SENDS, AND THE ANSWER IS SAID: the follow as the server answered it, with the floor in force;
 // the configuration's own refusal; or that the write is held.
@@ -43,10 +43,8 @@ import { followKeyOf } from "../../lib/follow-key";
 import {
   defaultProfileSaid,
   saveAcceptedAudio,
-  saveOwnQuality,
-  saveProfileOverride,
-  saveSubtitlesAccepted,
-  type QualitySaved,
+  saveProfile,
+  type ProfileParts,
   useAcceptedAudio,
   useFollowAt,
 } from "../../lib/own-quality";
@@ -54,7 +52,7 @@ import { pendingEdits } from "../../lib/pending-edits-door";
 import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { MediaKind } from "../../lib/held-identity";
-import { overrideWords, restricts, sameOverride, type ProfileOverride } from "../../lib/profile-override";
+import { mayLower, overrideWords, restricts, sameOverride, type ProfileOverride } from "../../lib/profile-override";
 import { AddProfile } from "./profile-add";
 import { ExceptionChoice, FloorChoice, OverrideChoices, ProfileApplied, underFloor, type ProfileDraft } from "./profile-choices";
 import { ProfileFrame } from "./profile-frame";
@@ -76,31 +74,42 @@ const UNTOUCHED: ProfileDraft = {};
 const NOTHING: ProfileOverride = {};
 
 /**
- * The words of the exception as it was saved.
+ * What a save says: each part written, as the server now holds it, and what the change made it search again.
  *
- * A SEARCH IS PROMISED ONLY WHERE A REQUEST WAITS: a follow up to date has none to search again.
+ * A SEARCH IS SAID ONLY WHERE THE SERVER MADE A REQUEST DUE: those the profile had refused. Every other keeps its hour.
  *
- * @param follow The follow the server answered.
- * @returns The translation key.
+ * @param sent What was written.
+ * @param before The follow as it stood.
+ * @param now The follow the server answered.
+ * @param t The catalogue.
+ * @returns The sentences.
  */
-export function exceptionSaved(follow: Pick<Schemas["Follow"], "subtitlesAccepted" | "askCounts">): string {
-  if (follow.subtitlesAccepted !== true) return "screens.profile.savedNoException";
-  return follow.askCounts === undefined ? "screens.profile.savedExceptionIdle" : "screens.profile.savedException";
+export function profileSaved(
+  sent: ProfileParts, before: Pick<Schemas["Follow"], "refusedByProfile">, now: Partial<Schemas["Follow"]>, t: TFunction,
+): string {
+  const changes = overrideWords(now.profileOverride, t);
+  return [
+    t("screens.profile.saved"),
+    sent.floor === undefined ? "" : t("screens.profile.savedFloor", { floor: now.quality ?? t("screens.profile.inForceDefault") }),
+    sent.subtitlesAccepted === undefined ? ""
+      : t(now.subtitlesAccepted === true ? "screens.profile.savedException" : "screens.profile.savedNoException"),
+    sent.override === undefined ? ""
+      : changes === "" ? t("screens.profile.savedNoOverride") : t("screens.profile.savedOverride", { changes }),
+    (before.refusedByProfile ?? 0) > (now.refusedByProfile ?? 0) ? t("screens.profile.searchedAgain") : "",
+  ].filter((one) => one !== "").join(" ");
 }
 
 /**
- * The words of what a title changes, as it was saved.
+ * Whether a floor chosen may move the one in force, which is the highest among the requesters'.
  *
- * @param follow The follow the server answered.
- * @param t The catalogue.
- * @returns The sentence: what it changes now, and that what the profile refused is searched again where a request waits.
+ * @param chosen The floor chosen, or null.
+ * @param follow The follow.
+ * @returns False when another requester's higher floor stands whatever this one becomes.
  */
-export function overrideSaved(follow: Pick<Schemas["Follow"], "profileOverride" | "askCounts">, t: TFunction): string {
-  const changes = overrideWords(follow.profileOverride, t);
-  return [
-    changes === "" ? t("screens.profile.savedNoOverride") : t("screens.profile.savedOverride", { changes }),
-    follow.askCounts === undefined ? "" : t("screens.profile.searchedAgain"),
-  ].filter((one) => one !== "").join(" ");
+export function floorMoves(chosen: Resolution | null, follow: Pick<Schemas["Follow"], "ownQuality" | "quality">): boolean {
+  const order = [null, "720p", "1080p", "2160p"];
+  const inForce = order.indexOf(follow.quality ?? null);
+  return order.indexOf(follow.ownQuality ?? null) === inForce || order.indexOf(chosen) > inForce;
 }
 
 /**
@@ -202,6 +211,10 @@ function FollowProfile({ subject }: { subject: string }) {
   const changesProfile = (ownFloor && chosen !== null) || exception || !sameOverride(override, NOTHING);
   const changes = settable
     ? Number(ownFloor && chosen !== stored) + Number(exception !== storedException) + Number(overrideMoved) : 0;
+  // WHAT THE SAVE STARTS IS SAID BEFORE IT: the requests the profile refused are searched at once, and downloaded.
+  const searches = changes > 0 && (exception !== storedException || overrideMoved || floorMoves(chosen, follow!))
+    ? follow?.refusedByProfile ?? 0 : 0;
+  const inPlace = follow?.replacedCopy;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
   const { data: listed } = useReleases(
     title ? baseTitle(title) : "",
@@ -226,39 +239,23 @@ function FollowProfile({ subject }: { subject: string }) {
     setOutcome(null);
     dropOutdated(toast?.read?.());
     setSaving(true);
-    let taken = true;
-    let left = draft;
-    // ONE PRESS, ONE WRITE PER SETTING CHANGED, each with its own answer: a floor saved beside an exception
-    // refused says both.
-    const sentences: string[] = [];
-    const said = (answered: QualitySaved, saved: (follow: Schemas["Follow"]) => string) =>
-      answered.kind === "saved" ? saved(answered.follow) : answered.kind === "held" ? t("screens.profile.held") : answered.words;
+    // ONE PRESS, ONE WRITE of everything changed, read by one search.
+    const parts: ProfileParts = {
+      ...(ownFloor && chosen !== stored ? { floor: chosen } : {}),
+      ...(exception !== storedException ? { subtitlesAccepted: exception } : {}),
+      ...(overrideMoved ? { override } : {}),
+    };
+    let words: string;
+    let taken: boolean;
     try {
-      if (ownFloor && chosen !== stored) {
-        const answered = await saveOwnQuality(client, key, chosen);
-        taken = taken && answered.kind !== "refused";
-        if (answered.kind === "saved") setDraft((left = { ...left, floor: undefined }));
-        sentences.push(said(answered, (now) =>
-          t("screens.profile.savedFollow", { floor: now.quality ?? t("screens.profile.inForceDefault") })));
-      }
-      if (exception !== storedException) {
-        const answered = await saveSubtitlesAccepted(client, key, exception);
-        taken = taken && answered.kind !== "refused";
-        if (answered.kind === "saved") setDraft((left = { ...left, exception: undefined }));
-        sentences.push(said(answered, (now) =>
-          t(exceptionSaved(now))));
-      }
-      if (overrideMoved) {
-        const answered = await saveProfileOverride(client, key, override);
-        taken = taken && answered.kind !== "refused";
-        if (answered.kind === "saved") setDraft((left = { ...left, override: undefined }));
-        sentences.push(said(answered, (now) => overrideSaved(now, t)));
-      }
+      const answered = await saveProfile(client, key, parts);
+      taken = answered.kind !== "refused";
+      if (answered.kind === "saved") setDraft(UNTOUCHED);
+      words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t)
+        : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     } finally {
       setSaving(false);
     }
-    // TWO WRITES THAT WAIT FOR THE NETWORK ARE ONE SENTENCE.
-    const words = [...new Set(sentences)].join(" ");
     setOutcome(words);
     toast?.show({ message: words });
     return taken;
@@ -331,8 +328,9 @@ function FollowProfile({ subject }: { subject: string }) {
           <span data-part="profile/kept">
             {listed === undefined ? (
               ""
-            ) : overrideMoved && restricts(override) ? (
-              // A LISTED RELEASE DOES NOT SAY ITS CODEC, NOR EVERY TRACK: the search counts it, never this page.
+            ) : restricts(override) ? (
+              // A LISTED RELEASE DOES NOT SAY ITS CODEC, NOR EVERY TRACK: the search counts what the title's choices
+              // keep, saved or not, never this page.
               t("screens.profile.countedAtSearch")
             ) : releases.length === 0 ? (
               t("screens.profile.noCandidates")
@@ -352,6 +350,14 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
 
+      {settable && inPlace !== undefined && mayLower(override, inPlace) ? (
+        <p className={ruleNote()} data-part="profile/may-lower">
+          {t("screens.profile.mayLower", { held: [inPlace.resolution, inPlace.source].filter(Boolean).join(" ") })}
+        </p>
+      ) : null}
+      {settable && searches > 0 ? (
+        <p className={ruleNote()} data-part="profile/searches">{t("screens.profile.startsSearch", { count: searches })}</p>
+      ) : null}
       {settable ? (
         <SaveAction
           offered={changes > 0}

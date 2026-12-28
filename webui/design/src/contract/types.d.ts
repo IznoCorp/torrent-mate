@@ -1964,40 +1964,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/acquisition/followed/{followedId}/quality": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Set the caller's quality profile on one acquisition */
-        put: operations["setAcquisitionQuality"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/acquisition/followed/{followedId}/audio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Accept, or stop accepting, a release subtitled in French for one acquisition */
-        put: operations["setAcquisitionAudio"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/acquisition/followed/{followedId}/profile": {
         parameters: {
             query?: never;
@@ -2006,7 +1972,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Write what one acquisition changes in the quality profile, never the profile itself */
+        /** Write what one acquisition changes in the quality profile, never the profile itself, in one write */
         put: operations["setAcquisitionProfile"];
         post?: never;
         delete?: never;
@@ -2573,6 +2539,10 @@ export interface components {
             subtitlesAccepted?: boolean;
             /** @description what this acquisition changes in the quality profile for itself alone. Left out while it follows the profile as it is. */
             profileOverride?: components["schemas"]["ProfileOverride"];
+            /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
+            refusedByProfile?: number;
+            /** @description the copy in place a film's replacement is compared with, while the replacement waits: a preference may let a lower one take its place, and the screen says which version is held. Left out otherwise */
+            replacedCopy?: components["schemas"]["ReplacedCopy"];
             /**
              * Format: date
              * @description a film's release date, while it is still ahead and nothing was found nor taken for the film, the follow paused or not: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
@@ -4074,9 +4044,16 @@ export interface components {
             sources?: ("BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip")[];
             /** @description the video codecs kept; a release of another one, or whose name does not tell it, is refused (`codec`) */
             codecs?: ("x265" | "x264" | "AV1")[];
-            /** @description the French audio tracks kept: `MULTI`, several tracks with French among them; `VFF`, the dubbing of France; `VFQ`, the dubbing of Quebec; `VF`, a French track the release does not say more of. A French release of another one is refused (`track`); a release taken under the VOSTFR exception is not measured by it */
+            /** @description the French audio tracks kept: `MULTI`, several tracks with French among them; `VFF`, the dubbing of France; `VFQ`, the dubbing of Quebec; `VF`, a French track the release does not say more of. Every mark of the name is read: `MULTi.VFF` is several tracks AND the dubbing of France; a MULTi that names no track proves none of the three others. A French release of another one is refused (`track`); a release taken under the VOSTFR exception is not measured by it */
             tracks?: ("MULTI" | "VFF" | "VFQ" | "VF")[];
             prefers?: components["schemas"]["ProfilePreferences"];
+        };
+        /** @description what is known of the film copy a replacement would replace */
+        ReplacedCopy: {
+            /** @description its frame size (`2160p`); left out when its streams were never read */
+            resolution?: string;
+            /** @description the source its file's name tells (`BluRay`); left out when it tells none */
+            source?: string;
         };
         /** @description the values one acquisition puts first, by criterion of the ranking: the value scores twice the best points the operator's ranking gives that criterion, under the criterion's own weight. A preference, never a filter: everything else of the ranking still counts. A criterion left out is scored as the ranking scores it. */
         ProfilePreferences: {
@@ -4092,15 +4069,16 @@ export interface components {
              */
             language?: "MULTI" | "VFF" | "VFQ" | "VF";
         };
-        /** @description what a person chose of the quality profile while adding a medium: written with the follow, so that its first search reads it. It asks the right `acquisition.quality.own`, as the acts that write each part afterwards. */
+        /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
         ChosenProfile: {
             /**
-             * @description the caller's own resolution floor; left out, none
-             * @enum {string}
+             * @description the caller's own resolution floor, or null for none; the highest among the requesters whose role holds the right is in force
+             * @enum {string|null}
              */
-            floor?: "720p" | "1080p" | "2160p";
-            /** @description whether the acquisition also takes a release subtitled in French (VOSTFR); left out, no */
+            floor?: "720p" | "1080p" | "2160p" | null;
+            /** @description whether the acquisition also takes a release in the original version subtitled in French (VOSTFR); French audio stays the rule of every other (the operator, 2026-12-23), and always goes first in this one */
             subtitlesAccepted?: boolean;
+            /** @description the whole override, replacing the one that stands; empty, the acquisition goes back to the profile */
             override?: components["schemas"]["ProfileOverride"];
         };
         /** @description how many releases one demand of the quality profile refused */
@@ -8905,105 +8883,6 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
-    setAcquisitionQuality: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
-                followedId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /**
-                     * @description the resolution floor the caller sets on this acquisition, or null to follow the default. The floor is the whole of the operation: no other field of a quality profile (audio, 3D, a known resolution) has a write
-                     * @enum {string|null}
-                     */
-                    profile: "720p" | "1080p" | "2160p" | null;
-                };
-            };
-        };
-        responses: {
-            /** @description the follow, its profile in force recomputed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Follow"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            /** @description no follow answers to that key */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    setAcquisitionAudio: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
-                followedId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description whether this acquisition also takes a release in the original version subtitled in French (VOSTFR). French audio stays the rule of every other acquisition (the operator, 2026-12-23) and still comes first in this one; asked, its waiting rows are searched again at once */
-                    subtitlesAccepted: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description the follow as it now stands, `subtitlesAccepted` true while the exception holds */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Follow"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            /** @description no follow answers to that key */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
     setAcquisitionProfile: {
         parameters: {
             query?: never;
@@ -9019,14 +8898,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    /** @description the whole override, replacing the one that stands; empty, the acquisition goes back to the profile. The waiting requests its profile refused are due again, once */
-                    override: components["schemas"]["ProfileOverride"];
-                };
+                "application/json": components["schemas"]["ChosenProfile"];
             };
         };
         responses: {
-            /** @description the follow as it now stands, `profileOverride` holding what it changes */
+            /** @description the follow as it now stands: `quality` the floor in force, `subtitlesAccepted` and `profileOverride` what the acquisition changes */
             200: {
                 headers: {
                     [name: string]: unknown;

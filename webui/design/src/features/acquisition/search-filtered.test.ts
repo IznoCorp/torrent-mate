@@ -85,7 +85,7 @@ describe("the follow panel of a blocked follow with no folder", () => {
     follow: { title: "LOLA", kind: "movie", status: "pending" }, isFilm: true, isFollowed: true, incomplete: false,
     toTake: false, toResolve: true, toProfile, plexMatch: false, plexNotFound: false, tunnelError: false,
     closure: null, setAside: false, hasSheet: true, resolveMedium: null, errorMedium: null, setAsideMedium: null,
-    inLibrary: false, followOffer: null,
+    inLibrary: false, followOffer: null, followKey: "tmdb:19",
   }) as unknown as FollowFacts;
 
   // THE RELEASES SCREEN LISTS NONE FOR THIS FOLLOW (the server stores no rejected candidate), so a door named for the
@@ -94,7 +94,7 @@ describe("the follow panel of a blocked follow with no folder", () => {
   it("leads with the quality profile, not the identification nor the releases, and offers it once", () => {
     const primary = primaryAction(facts(true))!;
     expect(primary.text).toBe(i18next.t("screens.releases.openProfile"));
-    expect(primary.target).toEqual({ profile: "LOLA" });
+    expect(primary.target).toEqual({ profile: "LOLA", "follow-key": "tmdb:19" });
     const others = secondaryActions(facts(true)).filter((one) => one !== null);
     expect(others.filter((one) => one?.target?.releases !== undefined)).toEqual([]);
     expect(others.filter((one) => one?.target?.profile !== undefined)).toEqual([]);

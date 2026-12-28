@@ -86,6 +86,27 @@ export function restricts(override: ProfileOverride): boolean {
   return (["sources", "codecs", "tracks"] as const).some((criterion) => (override[criterion]?.length ?? 0) > 0);
 }
 
+/** What is known of the copy a replacement is compared with. */
+export type CopyInPlace = Schemas["ReplacedCopy"];
+
+/**
+ * Whether what a title puts first may let a version lower than the copy in place replace it.
+ *
+ * THE COPY IS COMPARED UNDER THE SAME PREFERENCE, and one outweighs what the ranking gives any other criterion: « 720p
+ * d'abord » puts a 720p above a 2160p, and « BluRay d'abord » a BluRay of any resolution above a WEB-DL.
+ *
+ * @param override What the title changes.
+ * @param copy The copy in place, as it is known.
+ * @returns True when it may; false where nothing is known to compare.
+ */
+export function mayLower(override: ProfileOverride | undefined, copy: CopyInPlace | undefined): boolean {
+  const { resolution, source } = override?.prefers ?? {};
+  if (copy === undefined) return false;
+  const order: readonly string[] = PREFERRED_RESOLUTIONS;
+  if (resolution !== undefined && copy.resolution !== undefined && order.indexOf(resolution) < order.indexOf(copy.resolution)) return true;
+  return source !== undefined && source !== copy.source && (copy.source !== undefined || copy.resolution !== undefined);
+}
+
 /**
  * What an override changes, in words.
  *

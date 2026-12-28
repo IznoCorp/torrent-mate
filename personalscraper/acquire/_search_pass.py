@@ -222,7 +222,15 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
                         )
                     return "waiting"
 
-        return self._apply_search_verdict(current, verdict)
+        outcome = self._apply_search_verdict(current, verdict)
+        if outcome in ("waiting", "unverified") and self._due_if_profile_moved(current, profile):
+            # Its profile changed while it was searched: the verdict answered the old one. Searched again at once.
+            again = self._store.wanted.get(wanted_id)
+            if again is not None:
+                return self._search_item(
+                    again, int(time.time()), cadence=cadence, season_probed=season_probed, at_once=at_once
+                )
+        return outcome
 
     def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
         """Answer the ONE rule — may this episode escalate to its season? — that R2 and D1 both ask.

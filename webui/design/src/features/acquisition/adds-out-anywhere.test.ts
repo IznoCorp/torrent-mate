@@ -37,7 +37,7 @@ vi.mock("./queries", () => ({
     add: (follow: Follow) => {
       sends += 1;
       follows = [follow, ...follows];
-      return new Promise((resolve) => { answer = resolve; });
+      return new Promise((resolve) => { answer = (came) => resolve({ came }); });
     },
   },
 }));

@@ -352,15 +352,16 @@ export function ReleasesScreen() {
               </>
             ) : <>
             {t("screens.releases.emptyBody")}
-            <button
+            {/* A PROFILE IS A STANDING FOLLOW'S: a season asked once has none, and the page could only say so. */}
+            {follow === undefined ? null : <button
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}
               data-part="card/foot"
               data-profile={title}
               // THE PROFILE IS THE FOLLOW'S, opened at its key (never at a title two media may share).
-              data-follow-key={follow === undefined ? undefined : followKeyOf(follow) ?? undefined}
+              data-follow-key={followKeyOf(follow) ?? undefined}
             >
               {t("screens.releases.openProfile")}
-            </button>
+            </button>}
             </>}
           </div> : null}
         </div>

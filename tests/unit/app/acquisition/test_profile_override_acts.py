@@ -12,7 +12,12 @@ import pytest
 
 from personalscraper.acquire._pass_gates import resolve_effective_profile
 from personalscraper.acquire.desired import ProfileOverride
-from personalscraper.acquire.domain import WantedCandidate
+from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_GONE,
+    CHOSEN_RELEASE_OFF_PROFILE,
+    HOLD_REASONS,
+    WantedCandidate,
+)
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.follows import ChosenProfile
@@ -106,7 +111,7 @@ def test_the_override_is_its_acquisitions_alone(world: FollowWorld) -> None:
     asked, other = _follow(world), _follow(world, key=OTHER)
     items = [world.store.wanted.get(world.season_row(one, 1)) for one in (asked, other)]
 
-    view = world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    view = world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
 
     assert view.profile_override == DISC
     assert [resolve_effective_profile(world.store, item).override for item in items if item is not None] == [
@@ -118,12 +123,12 @@ def test_the_override_is_its_acquisitions_alone(world: FollowWorld) -> None:
 def test_the_floor_the_exception_and_the_override_stand_beside_each_other(world: FollowWorld) -> None:
     """Each act writes its own part, whatever the order, and clearing the override leaves the two others."""
     row = _follow(world)
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
-    world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
-    view = world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
+    view = world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
     assert (view.profile_override, view.quality, view.subtitles_accepted) == (DISC, QualityFloor.P1080, True)
 
-    view = world.follows.set_profile(actor(ALICE), SHOW, NOTHING)
+    view = world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=NOTHING))
 
     assert (view.profile_override.empty, view.quality, view.subtitles_accepted) == (True, QualityFloor.P1080, True)
     assert world.profile_floor(row) == 1080
@@ -137,7 +142,7 @@ def test_what_the_profile_refused_is_due_again_and_nothing_else(world: FollowWor
     grabbed = world.episode(row, 5, 1, "grabbed")
     before = len(world.primes())
 
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
 
     assert _due(world, *refused, *others) == [True, True, False, False]
     assert world.status(grabbed) == "grabbed"
@@ -148,12 +153,12 @@ def test_the_same_override_twice_and_a_second_change_ask_nothing_more(world: Fol
     """Once: the rows have no verdict left to clear, so changes in a row send no second pass."""
     row = _follow(world)
     _refused(world, row, 1, RefusalCause.SOURCE)
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
     world.settle_all()
     before = len(world.primes())
 
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
-    world.follows.set_profile(actor(ALICE), SHOW, NOTHING)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=NOTHING))
 
     assert len(world.primes()) == before
 
@@ -165,7 +170,7 @@ def test_a_paused_follow_is_made_due_and_searched_by_nobody(world: FollowWorld) 
     world.follows.set_pause(actor(ALICE), SHOW, True)
     before = len(world.primes())
 
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
 
     assert _due(world, waiting) == [True]
     assert len(world.primes()) == before
@@ -174,14 +179,14 @@ def test_a_paused_follow_is_made_due_and_searched_by_nobody(world: FollowWorld) 
 def test_a_floor_that_moves_makes_what_it_refused_due_again(world: FollowWorld) -> None:
     """The floor is a demand of the same profile: lowered, its refusals are searched again; unchanged, never."""
     row = _follow(world)
-    world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P2160)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P2160))
     waiting = _refused(world, row, 1, RefusalCause.RESOLUTION)
     before = len(world.primes())
 
-    world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P2160)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P2160))
     assert (_due(world, waiting), len(world.primes())) == ([False], before)
 
-    world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
     assert (_due(world, waiting), len(world.primes())) == ([True], before + 1)
 
 
@@ -190,8 +195,8 @@ def test_who_did_not_ask_for_it_is_refused_and_who_pilots_them_all_is_not(world:
     _follow(world)
 
     with pytest.raises(AppForbidden):
-        world.follows.set_profile(actor(BOB), SHOW, DISC)
-    assert world.follows.set_profile(actor(CAROL), SHOW, DISC).profile_override == DISC
+        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(override=DISC))
+    assert world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(override=DISC)).profile_override == DISC
 
 
 def test_a_show_added_with_its_profile_is_searched_under_it(world: FollowWorld) -> None:
@@ -210,7 +215,7 @@ def test_a_show_added_with_its_profile_is_searched_under_it(world: FollowWorld) 
 def test_joining_a_show_without_choosing_leaves_its_override(world: FollowWorld) -> None:
     """A second requester who sets nothing changes nothing of what the first one set."""
     _follow(world)
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
 
     world.follows.create(actor(BOB), SHOW, title="Nebula", kind="show", year=2020)
 
@@ -221,7 +226,7 @@ def test_joining_a_show_without_choosing_leaves_its_override(world: FollowWorld)
 def test_a_follow_restored_keeps_its_override_and_one_asked_anew_does_not(world: FollowWorld) -> None:
     """The override belonged to the ask that ended, as the VOSTFR exception does."""
     _follow(world)
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
     world.follows.remove(actor(ALICE), SHOW)
     assert world.follows.restore(actor(ALICE), SHOW).profile_override == DISC
 
@@ -251,6 +256,122 @@ def test_the_releases_kept_under_another_profile_leave_with_the_verdict(world: F
     )
     world.store.candidates.replace(waiting, [kept])
 
-    world.follows.set_profile(actor(ALICE), SHOW, DISC)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
 
     assert list(world.store.candidates.list_for(waiting)) == []
+
+
+def _prime_rows(world: FollowWorld) -> list[tuple[int, ...]]:
+    """The rows each queued pass is held to, in the order asked; an empty tuple for a whole amorce.
+
+    Args:
+        world: The world.
+
+    Returns:
+        Their rowids.
+    """
+    return [request.job.wanted_ids for request in world.runs.queue_view().acquisition_queued]  # type: ignore[union-attr]
+
+
+def test_an_account_that_joins_replaces_neither_the_override_nor_the_exception(world: FollowWorld) -> None:
+    """Its own floor is taken; what it sent of the two others is not, and the answer says which are in force."""
+    row = _follow(world)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC, subtitles_accepted=True))
+    chosen = ChosenProfile(
+        floor=QualityFloor.P1080, subtitles_accepted=False, override=ProfileOverride(codecs=frozenset({"x264"}))
+    )
+
+    view = world.follows.create(actor(BOB), SHOW, title="Nebula", kind="show", year=2020, profile=chosen)
+
+    assert (view.profile_override, view.subtitles_accepted, view.quality) == (DISC, True, QualityFloor.P1080)
+    assert world.profile_floor(row) == 1080
+
+
+def test_an_add_with_an_empty_choice_empties_nothing(world: FollowWorld) -> None:
+    """« Left out » is not « emptied on purpose »: its own requester adding the title again changes nothing."""
+    _follow(world)
+    world.follows.set_profile(
+        actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080, override=DISC, subtitles_accepted=True)
+    )
+
+    view = world.follows.create(actor(ALICE), SHOW, title="Nebula", kind="show", year=2020, profile=ChosenProfile())
+    assert (view.profile_override, view.subtitles_accepted, view.quality) == (DISC, True, QualityFloor.P1080)
+
+    emptied = ChosenProfile(floor=None, override=NOTHING, subtitles_accepted=False)
+    view = world.follows.create(actor(ALICE), SHOW, title="Nebula", kind="show", year=2020, profile=emptied)
+    assert (view.profile_override, view.subtitles_accepted, view.quality) == (NOTHING, False, None)
+
+
+def test_the_three_parts_are_one_write_and_one_search(world: FollowWorld) -> None:
+    """Floor, exception and override together: one transaction, and one pass that reads all three."""
+    row = _follow(world)
+    refused = _refused(world, row, 1, RefusalCause.SOURCE)
+
+    view = world.follows.set_profile(
+        actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080, override=DISC, subtitles_accepted=True)
+    )
+
+    assert (view.quality, view.profile_override, view.subtitles_accepted) == (QualityFloor.P1080, DISC, True)
+    assert _prime_rows(world) == [(refused,)]
+
+
+@pytest.mark.parametrize(
+    "chosen",
+    [
+        ChosenProfile(floor=QualityFloor.P1080),
+        ChosenProfile(subtitles_accepted=True),
+        ChosenProfile(override=DISC),
+    ],
+    ids=["floor", "exception", "override"],
+)
+def test_the_pass_asked_is_held_to_the_requests_the_profile_refused(world: FollowWorld, chosen: ChosenProfile) -> None:
+    """Every other request keeps its clock and its verdict, and the pass is not asked for it."""
+    row = _follow(world)
+    refused = _refused(world, row, 1, RefusalCause.LANGUAGE)
+    others = [_refused(world, row, 2), _refused(world, row, 3, RefusalCause.OVER_SIZE)]
+
+    world.follows.set_profile(actor(ALICE), SHOW, chosen)
+
+    assert _prime_rows(world) == [(refused,)]
+    assert _due(world, refused, *others) == [True, False, False]
+
+
+def test_the_follow_says_how_many_requests_a_change_searches_again(world: FollowWorld) -> None:
+    """What the screen says before the tap: none once they are due, none while the follow is paused."""
+    row = _follow(world)
+    _refused(world, row, 1, RefusalCause.SOURCE)
+    _refused(world, row, 2)
+    (view,) = world.follows.read_follows(actor(ALICE))
+    assert view.refused_by_profile == 1
+
+    assert world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC)).refused_by_profile == 0
+
+    _refused(world, row, 3, RefusalCause.SOURCE)
+    assert world.follows.set_pause(actor(ALICE), SHOW, True).refused_by_profile == 0
+
+
+def test_a_pick_the_profile_refused_is_held_no_more_once_it_changes(world: FollowWorld) -> None:
+    """The sentence promises it: held for a release off the profile, the row is searched again under the new one."""
+    row = _follow(world)
+    held = world.searched_row(row, 1, last_search_at=NOW - 60, status="available", outcome="available")
+    world.store.wanted.record_grab_failure(held, CHOSEN_RELEASE_OFF_PROFILE, NOW)
+    gone = world.searched_row(row, 2, last_search_at=NOW - 60, status="available", outcome="available")
+    world.store.wanted.record_grab_failure(gone, CHOSEN_RELEASE_GONE, NOW)
+
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
+
+    assert (world.status(held), world.status(gone)) == ("pending", "available")
+    assert _due(world, held, gone) == [True, False]
+    assert world.store.wanted.ids_with_grab_reason(HOLD_REASONS) == {gone}
+    assert _prime_rows(world) == [(held,)]
+
+
+def test_who_pilots_every_acquisition_sets_no_floor_for_one_it_did_not_ask_for(world: FollowWorld) -> None:
+    """A floor is one requester's own; the override is the acquisition's. Refused, nothing of the write stands."""
+    _follow(world)
+
+    with pytest.raises(AppForbidden):
+        world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(floor=QualityFloor.P1080, override=DISC))
+
+    (view,) = world.follows.read_follows(actor(ALICE))
+    assert (view.quality, view.profile_override) == (None, NOTHING)

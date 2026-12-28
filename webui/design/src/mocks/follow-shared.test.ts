@@ -84,18 +84,35 @@ describe("the settings of a follow somebody else asked for", () => {
   it("lets who pilots every acquisition settle its VOSTFR exception, and no floor of its own", () => {
     // As an Admin's role does, it reads every follow: the answer is the follow.
     adoptAccount({ ...PILOT_ANY, role: { ...PILOT_ANY.role, rights: [...PILOT_ANY.role.rights, "acquisition.see.others", "acquisition.quality.own"] } });
-    expect(write("audio", { subtitlesAccepted: true })).toMatchObject({ subtitlesAccepted: true });
-    expect(write("audio", { subtitlesAccepted: false })).not.toHaveProperty("subtitlesAccepted");
+    expect(write("profile", { subtitlesAccepted: true })).toMatchObject({ subtitlesAccepted: true });
+    expect(write("profile", { subtitlesAccepted: false })).not.toHaveProperty("subtitlesAccepted");
     expect(write("profile", { override: { codecs: ["x264"] } })).toMatchObject({ profileOverride: { codecs: ["x264"] } });
     expect(write("profile", { override: {} })).not.toHaveProperty("profileOverride");
-    expect(settled(200, write("quality", { profile: "1080p" }) as never).status).toBe(403);
+    expect(settled(200, write("profile", { floor: "1080p" }) as never).status).toBe(403);
   });
 
   it("refuses both to an account that neither asked for it nor pilots every one", () => {
     adoptAccount(PILOT_OWN);
-    expect(settled(200, write("audio", { subtitlesAccepted: true }) as never).status).toBe(403);
-    expect(settled(200, write("quality", { profile: "1080p" }) as never).status).toBe(403);
+    expect(settled(200, write("profile", { subtitlesAccepted: true }) as never).status).toBe(403);
+    expect(settled(200, write("profile", { floor: "1080p" }) as never).status).toBe(403);
     expect(settled(200, write("profile", { override: {} }) as never).status).toBe(403);
+  });
+
+  it("keeps the profile in force when another account joins with its own", () => {
+    const right = "acquisition.quality.own" as const;
+    adoptAccount({ ...PILOT_ANY, role: { ...PILOT_ANY.role, rights: [...PILOT_ANY.role.rights, right] } });
+    write("profile", { override: { codecs: ["x264"] } });
+
+    adoptAccount({ ...PILOT_OWN, role: { ...PILOT_OWN.role, rights: [...PILOT_OWN.role.rights, right] } });
+    const joined = resolve(routes(), "POST", "/acquisition/followed")!.route.handle({
+      path: "/acquisition/followed", parameters: {}, query: new URLSearchParams(),
+      body: { title: follow.title, kind: "show", profile: { floor: "1080p", override: { codecs: ["x265"] } } },
+    });
+    expect(joined).toMatchObject({ ownQuality: "1080p", profileOverride: { codecs: ["x264"] } });
+
+    // NOW ONE OF ITS REQUESTERS, it may change it; a part left out stays.
+    expect(write("profile", { subtitlesAccepted: true })).toMatchObject({ ownQuality: "1080p", profileOverride: { codecs: ["x264"] }, subtitlesAccepted: true });
+    expect(write("profile", { floor: null, override: {} })).not.toHaveProperty("profileOverride");
   });
 
   it("creates a follow with the profile chosen for it, and refuses one to a role that chooses none", () => {

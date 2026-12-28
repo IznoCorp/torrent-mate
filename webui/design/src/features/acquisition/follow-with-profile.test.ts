@@ -3,20 +3,23 @@
 // WHAT MAKES THIS NON-VACUOUS. The verb is run on the element the page draws; a create that lost the choices would add
 // the title under the profile it was meant to change, and nothing on screen would say so.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
 import type { Right, Rights } from "../../lib/rights";
 
 const verbs = new Map<string, (value: string, element: HTMLElement) => unknown>();
 const created: unknown[][] = [];
+const said: string[] = [];
+let served: unknown = { came: "added", follow: {} };
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string, element: HTMLElement) => unknown) => void verbs.set(name, run),
 }));
 vi.mock("../../lib/shell-doors", () => ({
-  toast: { show: () => undefined }, panel: { close: () => undefined }, bridge: {}, icons: {}, dialog: undefined,
+  toast: { show: ({ message }: { message: string }) => void said.push(message) }, panel: { close: () => undefined }, bridge: {}, icons: {}, dialog: undefined,
 }));
 vi.mock("../../lib/store-access", () => ({ store: { touch: () => undefined } }));
 vi.mock("./queries", () => ({
   suggestions: undefined,
-  followActions: { all: () => [], add: async (...sent: unknown[]) => { created.push(sent); return "added"; } },
+  followActions: { all: () => [], add: async (...sent: unknown[]) => { created.push(sent); return served; } },
 }));
 
 await import("./follow-verbs");
@@ -25,7 +28,12 @@ const { profileDoor } = await import("./act-rights");
 const act = (dataset: Record<string, string>) => ({ closest: () => null, dataset }) as unknown as HTMLElement;
 const IDENTITY = { fkind: "movie", followIds: '{"tmdb":"438631"}' };
 
-beforeEach(() => void (created.length = 0));
+beforeEach(async () => {
+  created.length = 0;
+  said.length = 0;
+  served = { came: "added", follow: {} };
+  await i18next.changeLanguage("fr");
+});
 
 describe("a title added with a profile of its own", () => {
   it("sends the choices with the create", async () => {
@@ -37,6 +45,28 @@ describe("a title added with a profile of its own", () => {
   it("sends none for an add that chose nothing", async () => {
     await verbs.get("follow")!("Dune", act(IDENTITY));
     expect(created[0][1]).toBeUndefined();
+  });
+});
+
+describe("a title others already asked for", () => {
+  const add = () => verbs.get("follow")!("Dune", act({ ...IDENTITY, followProfile: '{"override":{"codecs":["x265"]}}' }));
+
+  it("says which profile applies when the one chosen does not", async () => {
+    served = { came: "added", follow: { profileOverride: { sources: ["BluRay"] }, subtitlesAccepted: true } };
+    await add();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("était déjà demandé"); // french-ok: verbs.follows.profileKept
+    expect(said[0]).toContain("VOSTFR acceptée · BluRay seulement"); // french-ok: what is in force
+
+    served = { came: "added", follow: {} };
+    await add();
+    expect(said[1]).toBe(i18next.t("verbs.follows.profileKeptPlain", { title: "Dune" }));
+  });
+
+  it("says the add alone when the choices were taken", async () => {
+    served = { came: "added", follow: { profileOverride: { codecs: ["x265"] } } };
+    await add();
+    expect(said).toEqual([i18next.t("verbs.follows.added", { title: "Dune" })]);
   });
 });
 
