@@ -7,7 +7,8 @@ downloaded (the independent reading of torrent-mate#1593, points 6 and 7).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import itertools
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -23,7 +24,7 @@ from personalscraper.acquire.desired import (
 )
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome, SearchVerdict
-from personalscraper.acquire.refusals import RefusalCause
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -134,6 +135,99 @@ def test_a_release_the_new_profile_refuses_is_not_added(store: ConcreteAcquireSt
     assert (added, [profile.override for profile in read]) == ([], [ProfileOverride(), DISC])
     item = store.wanted.get(row)
     assert item is not None and (item.status, item.grabbed_hash) == ("pending", None)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status"),
+    [
+        (GrabOutcome(disposition="not_found", reason="all_filtered", found=0, searched=REFUSED), "pending"),
+        (GrabOutcome(disposition="retryable", reason="no_seeders"), "available"),
+    ],
+    ids=["nothing-takeable", "not-concluded"],
+)
+def test_a_grab_that_added_nothing_answers_the_profile_changed_meanwhile(
+    store: ConcreteAcquireStore, outcome: GrabOutcome, status: str
+) -> None:
+    """No add, so no last reading: the row it hands back, refused under the old profile, is due again."""
+    row = _row(store, "available")
+    if status == "available":
+        # A row kept for a person's choice, which the profile's floor had refused releases of.
+        store.wanted.record_search_outcome(
+            row, "all_filtered", 0, refusals=SearchRefusals(raw=1, causes={RefusalCause.SOURCE: 1})
+        )
+
+    def _grab(_item: WantedItem, _profile: QualityProfile, **_kwargs: object) -> GrabOutcome:
+        store.follow.set_profile_override(1, DISC)
+        store.follow.search_refused_again(1)
+        return outcome
+
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.grab.side_effect = _grab
+
+    _service(store, orchestrator).run()
+
+    item = store.wanted.get(row)
+    assert item is not None and (item.status, item.grabbed_hash) == ("pending", None)
+    assert (item.last_search_at, item.last_search_outcome) == (None, None)
+
+
+def _turning(store: ConcreteAcquireStore) -> Callable[[], None]:
+    """A profile changed at each call, never twice the same.
+
+    Args:
+        store: The store.
+
+    Returns:
+        The change.
+    """
+    turns = itertools.cycle([DISC, ProfileOverride()])
+
+    def _turn() -> None:
+        store.follow.set_profile_override(1, next(turns))
+        store.follow.search_refused_again(1)
+
+    return _turn
+
+
+def test_a_profile_that_keeps_changing_does_not_hold_the_search(store: ConcreteAcquireStore) -> None:
+    """The trackers are asked three times at most: the row stays due, and the next pass takes it."""
+    row, turn = _row(store, "pending"), _turning(store)
+
+    def _search(_item: WantedItem, _profile: QualityProfile, **_kwargs: object) -> SearchVerdict:
+        assert orchestrator.search.call_count < 10, "without end"
+        turn()
+        return REFUSED
+
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.search.side_effect = _search
+
+    _service(store, orchestrator).run_search()
+
+    assert orchestrator.search.call_count == 3
+    item = store.wanted.get(row)
+    assert item is not None and (item.status, item.last_search_at) == ("pending", None)
+
+
+def test_a_profile_that_keeps_changing_does_not_hold_the_grab(store: ConcreteAcquireStore) -> None:
+    """Three choices at most, nothing added and nothing reserved: the row stays takeable."""
+    row, turn = _row(store, "available"), _turning(store)
+    added: list[str] = []
+
+    def _grab(_item: WantedItem, _profile: QualityProfile, **kwargs: object) -> GrabOutcome:
+        assert orchestrator.grab.call_count < 10, "without end"
+        turn()
+        kwargs["on_intent"]("a" * 40)  # type: ignore[operator]
+        added.append("a" * 40)
+        return GrabOutcome(disposition="success", info_hash="a" * 40)
+
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.grab.side_effect = _grab
+
+    _service(store, orchestrator).run()
+
+    assert (added, orchestrator.grab.call_count) == ([], 3)
+    item = store.wanted.get(row)
+    assert item is not None and (item.status, item.grabbed_hash) == ("available", None)
 
 
 def test_a_profile_that_did_not_move_adds_its_release(store: ConcreteAcquireStore) -> None:

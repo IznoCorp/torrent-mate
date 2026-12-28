@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.desired import ProfileOverride
 from personalscraper.acquire.refusals import RefusalCause
-from personalscraper.api.tracker._language import AudioTier, language_marks, tier_of
-from personalscraper.api.tracker._ranking import RankingCriterion, spellings_of
+from personalscraper.api.tracker._language import FRENCH_MARKS, AudioTier, language_marks, tier_of
+from personalscraper.api.tracker._ranking import RankingCriterion, categorical_points, spellings_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -144,6 +144,12 @@ def _preferring(criterion: RankingCriterion, value: str) -> RankingCriterion:
     best = max(points.values(), default=0)
     lead = 2 * best if best > 0 else _UNSCORED_BEST
     others = {key: score for key, score in points.items() if key.casefold() not in marks}
+    if criterion.field == "language" and "french" in marks:
+        # A FRENCH MARK THE RANKING DOES NOT NAME scores as its « FRENCH » entry: written here with the points it had,
+        # or « VF first » put a VOF and a VF2 first too, through the entry it raises.
+        before = {key.casefold(): score for key, score in points.items()}
+        unnamed = {mark.casefold() for mark in FRENCH_MARKS} - marks - set(before)
+        others |= {mark: categorical_points("language", mark, before) for mark in sorted(unnamed)}
     return criterion.model_copy(update={"values": others | dict.fromkeys(sorted(marks), lead)})
 
 

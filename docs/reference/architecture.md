@@ -481,7 +481,9 @@ Every mark of the name is read (`language_marks`): `MULTi.VFF` states MULTI and 
 dubbing and « only VFF » refuses it. A French version goes before a subtitled one whatever the two score. A *preferred*
 value is worth twice the best points the operator's ranking gives its criterion, under the criterion's weight:
 `ranking_for` edits the ranking for the title and `rank()` stays the one formula; a replacement's copy in place is
-compared under the same edit, so a preference may take a lower version, which the page and the confirmation say.
+compared under the same edit only while the preference is the one its confirmation showed (`HeldCopy.confirmed`, fixed
+by who holds `library.delete`; `effective_quality` drops any other): a profile changed since never lets a lower copy
+replace, the general ranking compares, and a second `askReplacement` confirms again (`OwnedCopy.confirmable`).
 
 The floor, the VOSTFR exception and the override are ONE write (`setAcquisitionProfile`, `FollowService.set_profile`), in
 one transaction; a part left out is left as it is, and is not one emptied on purpose. An account that joins an
@@ -490,9 +492,11 @@ refused due again, once (`search_refused_again`: the waiting rows refused by a `
 as `chosen_release_off_profile`), and asks one prime HELD to those rows (`AcquisitionJob.wanted_ids`): nothing is
 detected, no other row is searched, and every other keeps its clock. A profile moved while a pass holds a row is seen
 by that pass: a search it refused is searched again, and a grab reads the profile again just before the add
-(`ProfileMoved`) and starts over under the new one.
+(`ProfileMoved`) and starts over under the new one, three times at most in one pass (`MOST_PROFILE_MOVES`). A row held
+for a release a person picked is let go by that person's change alone (`FollowService._own_picks`), and a film still to
+come out is made due without a pass being asked.
 
- is set by default. `acquire.max_release_size_gb` refuses a release above the ceiling, and one
+**Cost limits.** Neither is set by default. `acquire.max_release_size_gb` refuses a release above the ceiling, and one
 whose size the tracker does not state (zero). `acquire.freeleech_only_trackers` refuses, on a tracker it lists, a release
 the tracker does not state freeleech: a tracker client sets `TrackerResult.freeleech_stated` when its answer carried the
 field, and `TrackerResult.freeleech` reads `True`, `False`, or `None` when it did not say; `None` is refused (unknown is

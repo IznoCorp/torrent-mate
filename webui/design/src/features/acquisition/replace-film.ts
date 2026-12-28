@@ -19,9 +19,7 @@ import { heldRights } from "../../lib/account";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { dayOf } from "../../lib/clock";
-import { followKeyOf } from "../../lib/follow-key";
-import { mayLower, type ProfileOverride } from "../../lib/profile-override";
-import type { Schemas } from "../../lib/contract-schemas";
+import { mayLower, qualityPreferences } from "../../lib/profile-override";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import { resultAt } from "./result-at";
 import { identifying } from "./add-visit";
@@ -76,6 +74,8 @@ export function replacementOffered(result: SearchResult): boolean {
  */
 export function replacementAsked(result: SearchResult): boolean {
   const id = filmId(result);
+  // PUT FIRST SINCE THE CONFIRMATION: the server takes a second one, which says what may come now.
+  if (result.ownedCopy?.confirmable === true) return false;
   return result.ownedCopy?.replacing === true || (id !== undefined && asked.has(id));
 }
 
@@ -96,19 +96,6 @@ function seedingWords(result: SearchResult): string | undefined {
 }
 
 /**
- * What the film's follow changes in the profile, which its replacement is searched under.
- *
- * @param result The held film.
- * @returns The changes; undefined where no follow stands, or none was read.
- */
-function overrideOf(result: SearchResult): ProfileOverride | undefined {
-  const key = `${FILM_PROVIDER}:${filmId(result)}`;
-  const reads = sharedQueryClient?.getQueriesData<Schemas["Follow"][]>({ queryKey: [`${ACQUISITION}/followed`] }) ?? [];
-  return reads.flatMap(([, follows]) => (Array.isArray(follows) ? follows : []))
-    .find((follow) => follow.kind === "movie" && followKeyOf(follow) === key)?.profileOverride;
-}
-
-/**
  * What the confirmation says: the copy in place, when it goes, and what the filing waits for.
  *
  * @param result The held film.
@@ -119,7 +106,10 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
   const folders = copy?.folders ?? [];
   const seeding = seedingWords(result);
   const compared = copy?.quality != null;
-  const lowers = compared && mayLower(overrideOf(result), { resolution: copy.quality ?? undefined });
+  // WHAT THE FILM PUTS FIRST, as the server read it with the copy. UNREAD IS NOT « NOTHING »: it is said, and nothing is
+  // promised of what will be taken.
+  const prefers = copy?.prefers ?? null;
+  const lowers = compared && prefers !== null && mayLower({ prefers }, { resolution: copy.quality ?? undefined });
   return [
     {
       type: "facts",
@@ -133,11 +123,11 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
     // WHAT MAY TAKE ITS PLACE. The server compares every release with the copy in place, by the ranking, and
     // takes none that is not scored above it. A copy whose quality it could not read is compared with nothing:
     // said here, so the person confirms knowing the new version may be lower (no silent replacement).
-    compared
-      ? { type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] }
-      : { type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") },
-    // WHAT THIS FILM PUTS FIRST MAY TAKE A LOWER VERSION, and « rien de moins bon » above it would be untrue.
-    ...(lowers ? [{ type: "warning" as const, strong: say("mayLower.heading"), text: say("mayLower.text", { held: copy.quality }) }] : []),
+    // WHAT THIS FILM PUTS FIRST MAY TAKE A LOWER VERSION: said in its place, « seulement mieux » would be untrue.
+    !compared ? { type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") }
+      : prefers === null ? { type: "warning" as const, strong: say("profileUnread.heading"), text: say("profileUnread.text") }
+        : lowers ? { type: "warning" as const, strong: say("mayLower.heading"), text: say("mayLower.text", { held: copy.quality }) }
+          : { type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] },
     ...(seeding === undefined ? [] : [{ type: "warning" as const, strong: say("seed.heading"), text: seeding }]),
     ...(copy !== undefined && !copy.diskReadable
       ? [{ type: "warning" as const, strong: say("disk.heading"), text: say("disk.unreadable") }]
@@ -163,6 +153,8 @@ async function askReplacement(result: SearchResult): Promise<void> {
       ...(result.year == null ? {} : { year: result.year }),
       provider: FILM_PROVIDER,
       providerId: id,
+      // WHAT THE CONFIRMATION SHOWED: the server lets a lower version pass under this preference, and no other.
+      ...(result.ownedCopy?.prefers == null ? {} : { confirmed: qualityPreferences(result.ownedCopy.prefers) }),
     });
     if (answer === HELD) return;
   } catch (failure) {

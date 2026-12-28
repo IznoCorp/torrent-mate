@@ -96,6 +96,50 @@ OVERRIDE_PREFERENCES: Final[Mapping[str, tuple[str, ...]]] = {
     "language": OVERRIDE_TRACKS,
 }
 
+#: The preferences a replacement compares the copy in place under: what may make a lower version pass it.
+QUALITY_PREFERENCES: Final = ("resolution", "source")
+
+#: The stored overrides already logged as unreadable in part, so each is logged once per process.
+_UNKNOWN_OVERRIDES_LOGGED: set[str] = set()
+
+
+def _say_unknown(data: object, read: Mapping[str, Any]) -> None:
+    """Leave one line for a stored override this code does not wholly read: what it drops applies to nothing.
+
+    Args:
+        data: The stored override.
+        read: What was read of it.
+    """
+    text = json.dumps(data, sort_keys=True, default=str)
+    if text not in _UNKNOWN_OVERRIDES_LOGGED:
+        _UNKNOWN_OVERRIDES_LOGGED.add(text)
+        log.warning("acquire.profile_override_unknown", stored=text, read=dict(read))
+
+
+def _preferences(data: object) -> dict[str, str]:
+    """Decode the values put first, dropping what this code does not offer.
+
+    Args:
+        data: The stored mapping.
+
+    Returns:
+        The value by criterion.
+    """
+    pairs = data.items() if isinstance(data, Mapping) else ()
+    return {name: str(value) for name, value in pairs if value in OVERRIDE_PREFERENCES.get(name, ())}
+
+
+def quality_preferences(prefers: Mapping[str, str]) -> dict[str, str]:
+    """What a title puts first that a replacement compares the copy in place by.
+
+    Args:
+        prefers: The values put first, by criterion.
+
+    Returns:
+        Its resolution and its source alone.
+    """
+    return {name: prefers[name] for name in QUALITY_PREFERENCES if name in prefers}
+
 
 @dataclass(frozen=True, kw_only=True)
 class ProfileOverride:
@@ -141,7 +185,7 @@ class ProfileOverride:
 
     @classmethod
     def from_dict(cls, data: object) -> ProfileOverride:
-        """Decode an override; a value this code does not offer is dropped.
+        """Decode an override; a value this code does not offer is dropped, and leaves a line in the log.
 
         Args:
             data: The stored ``override``, or ``None``.
@@ -149,19 +193,22 @@ class ProfileOverride:
         Returns:
             The override; the empty one for no data.
         """
-        if not isinstance(data, dict):
+        if data is None:
             return cls()
-        prefers = data.get("prefers")
-        return cls(
+        if not isinstance(data, dict):
+            _say_unknown(data, {})
+            return cls()
+        override = cls(
             sources=frozenset(OVERRIDE_SOURCES) & frozenset(data.get("sources") or ()),
             codecs=frozenset(OVERRIDE_CODECS) & frozenset(data.get("codecs") or ()),
             tracks=frozenset(OVERRIDE_TRACKS) & frozenset(data.get("tracks") or ()),
-            prefers={
-                name: str(value)
-                for name, value in (prefers.items() if isinstance(prefers, dict) else ())
-                if value in OVERRIDE_PREFERENCES.get(name, ())
-            },
+            prefers=_preferences(data.get("prefers")),
         )
+        read = override.to_dict()
+        kept = {name: sorted(value) if isinstance(value, list) else value for name, value in read.items()}
+        if kept != {name: sorted(value) if isinstance(value, list) else value for name, value in data.items() if value}:
+            _say_unknown(data, read)
+        return override
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -213,12 +260,16 @@ class HeldCopy:
         size_bytes: The size of its largest video file, ``None`` when the index holds none.
         release: The name of the release it was filed from, ``None`` when no grab recorded one: that very
             release is no better copy, whatever tracker offers it.
+        confirmed: What the title put first (:data:`QUALITY_PREFERENCES`) as the person who confirmed the
+            replacement was shown it. WHAT A REPLACEMENT MAY LOWER IS FIXED THERE: under any other preference the
+            copy is compared by the general ranking (:func:`effective_quality`).
     """
 
     resolution: str | None = None
     source: str | None = None
     size_bytes: int | None = None
     release: str | None = None
+    confirmed: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def known(self) -> bool:
@@ -229,14 +280,16 @@ class HeldCopy:
         """Encode the facts for the want's criteria.
 
         Returns:
-            ``{"resolution": ..., "source": ..., "size_bytes": ..., "release": ...}``.
+            ``{"resolution": ..., "source": ..., "size_bytes": ..., "release": ...}``, and ``confirmed`` when the
+            confirmation showed a preference.
         """
-        return {
+        facts: dict[str, Any] = {
             "resolution": self.resolution,
             "source": self.source,
             "size_bytes": self.size_bytes,
             "release": self.release,
         }
+        return facts | ({"confirmed": dict(self.confirmed)} if self.confirmed else {})
 
     @classmethod
     def from_dict(cls, data: object) -> HeldCopy | None:
@@ -257,6 +310,7 @@ class HeldCopy:
             source=str(source) if source else None,
             size_bytes=int(size) if isinstance(size, (int, float)) and not isinstance(size, bool) else None,
             release=str(release) if release else None,
+            confirmed=quality_preferences(_preferences(data.get("confirmed"))),
         )
 
 
@@ -355,6 +409,7 @@ def override_of(blob: str | None) -> ProfileOverride:
     try:
         return quality_profile_from_json(blob).override
     except (ValueError, TypeError, AttributeError):
+        _say_unknown(blob, {})
         return ProfileOverride()
 
 
@@ -534,6 +589,9 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
     **RP5b: decode-only** — no live producer until Follow D4.  This helper is
     shipped so the precedence is tested, not speculative.
 
+    A replacement keeps the preferences of resolution and source its confirmation showed, and no other
+    (:attr:`HeldCopy.confirmed`): a profile changed since never lets a lower copy replace the one held.
+
     Item fields override series fields only when explicitly set (non-None /
     non-empty): a ``SourceCriteria()`` with all defaults leaves the series
     profile unchanged.
@@ -547,6 +605,11 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
     Returns:
         Effective :class:`QualityProfile` to use for the grab attempt.
     """
+    held, prefers = item.held_copy, series.override.prefers
+    if held is not None and quality_preferences(prefers) != held.confirmed:
+        # NOBODY CONFIRMED A LOWER COPY UNDER THIS PREFERENCE: the general ranking alone compares, and chooses.
+        others = {name: value for name, value in prefers.items() if name not in QUALITY_PREFERENCES}
+        series = replace(series, override=replace(series.override, prefers=others))
     min_res = item.preferred_resolution if item.preferred_resolution is not None else series.min_resolution
     audio = item.required_audio if item.required_audio else series.required_audio
     return replace(series, min_resolution=min_res, required_audio=audio)
@@ -558,6 +621,7 @@ __all__ = [
     "OVERRIDE_RESOLUTIONS",
     "OVERRIDE_SOURCES",
     "OVERRIDE_TRACKS",
+    "QUALITY_PREFERENCES",
     "HeldCopy",
     "ProfileOverride",
     "QualityProfile",
@@ -572,6 +636,7 @@ __all__ = [
     "effective_quality",
     "held_copy_of",
     "override_of",
+    "quality_preferences",
     "quality_profile_from_json",
     "quality_profile_to_json",
     "source_criteria_from_json",

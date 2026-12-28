@@ -1204,7 +1204,9 @@ class _HeldHeat:
         Returns:
             Heat's copy, else ``None``.
         """
-        return HeldFilm(folders=(Path("/library/Heat (1995)"),), disk_readable=True) if ref.tmdb_id == 949 else None
+        if ref.tmdb_id != 949:
+            return None
+        return HeldFilm(folders=(Path("/library/Heat (1995)"),), disk_readable=True, quality="2160p", source="BluRay")
 
 
 def _holding_heat(client: TestClient) -> TestClient:
@@ -1232,6 +1234,39 @@ def test_a_replacement_answers_the_films_follow_replacing(v1_client: ClientFacto
     assert set(response.json()) >= FOLLOW_REQUIRED
     listed = client.get("/acquisition/followed").json()
     assert [(one["title"], one.get("replacing")) for one in listed] == [("Heat", True)]
+
+
+def test_the_follow_serves_the_copy_replaced_and_how_many_requests_the_profile_refused(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """``replacedCopy`` and ``refusedByProfile``, read in the answers the profile's page draws; neither where none."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))
+    plain = _follow(client, SILO)
+    assert "replacedCopy" not in plain and "refusedByProfile" not in plain
+
+    asked = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "confirmed": {"resolution": "720p"}})
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["replacedCopy"] == {
+        "resolution": "2160p",
+        "source": "BluRay",
+        "confirmed": {"resolution": "720p"},
+    }
+
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (follow,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=949), kind="movie")
+        assert follow.id is not None
+        (want,) = store.wanted.list_for_followed(follow.id, kind="movie")
+        assert want.id is not None
+        store.wanted.claim_for_search(want.id, 10)
+        refused = SearchRefusals(raw=1, causes={RefusalCause.NOT_BETTER: 1})
+        store.wanted.record_search_outcome(want.id, "all_filtered", 0, refusals=refused)
+        store.wanted.set_status(want.id, "pending")
+    finally:
+        store.close()
+    served = {one["title"]: one for one in client.get("/acquisition/followed").json()}
+    assert served["Heat"]["refusedByProfile"] == 1
+    assert served["Heat"]["replacedCopy"]["resolution"] == "2160p"
 
 
 def test_a_follow_with_no_replacement_leaves_replacing_out(v1_client: ClientFactory) -> None:

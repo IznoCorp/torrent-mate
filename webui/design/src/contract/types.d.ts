@@ -578,7 +578,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a film the library holds
-         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).
+         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers). What the replacement may lower is fixed when it is confirmed, by who may delete from the library: a preference of the film's profile (`confirmed`) lets a lower version pass only while it is the one the confirmation showed. A profile changed since is compared by the general ranking, until the replacement is confirmed again: an ask on a standing replacement whose copy reads `confirmable` is accepted, and changes nothing else.
          */
         post: operations["askReplacement"];
         delete?: never;
@@ -2607,6 +2607,10 @@ export interface components {
             folders: string[];
             /** @description the frame size of the copy's largest video file (`2160p`, `1080p`, `720p`, `480p`); null when its streams were never read: the replacement is then compared with nothing, and the confirmation says so */
             quality: string | null;
+            /** @description what the film's profile puts first, whoever chose it, which its replacement is compared under once confirmed; empty when no follow stands or it puts nothing first; null when it could not be read: the confirmation says so and promises nothing of what will be taken */
+            prefers: components["schemas"]["ProfilePreferences"] | null;
+            /** @description a replacement stands, and the film's profile puts first since what its confirmation did not show: `askReplacement` is accepted again, to confirm it */
+            confirmable: boolean;
         };
         SearchResult: {
             title: string;
@@ -4093,6 +4097,8 @@ export interface components {
             resolution?: string;
             /** @description the source its file's name tells (`BluRay`); left out when it tells none */
             source?: string;
+            /** @description what the film put first, resolution and source, when its replacement was confirmed; left out when nothing. Under any other preference the copy is compared by the general ranking */
+            confirmed?: components["schemas"]["ProfilePreferences"];
         };
         /** @description the values one acquisition puts first, by criterion of the ranking: the value scores twice the best points the operator's ranking gives that criterion, under the criterion's own weight. A preference, never a filter: everything else of the ranking still counts. A criterion left out is scored as the ranking scores it. */
         ProfilePreferences: {
@@ -5895,6 +5901,8 @@ export interface operations {
                     year?: number;
                     provider: string;
                     providerId: number;
+                    /** @description what the film's profile puts first (`OwnedCopy.prefers`), as the confirmation showed it: only the resolution and the source count; left out when it could not be read. WHAT THE REPLACEMENT MAY LOWER IS FIXED BY IT: under any other preference, the copy held is compared by the general ranking */
+                    confirmed?: components["schemas"]["ProfilePreferences"];
                 };
             };
         };
@@ -5919,7 +5927,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            /** @description refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; or `follow.ambiguous` */
+            /** @description refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended, and nothing is left to confirm again; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;

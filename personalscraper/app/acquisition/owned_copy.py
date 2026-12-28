@@ -9,9 +9,9 @@ judgement here.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.delete_authority import (
@@ -22,18 +22,22 @@ from personalscraper.acquire.delete_authority import (
     DeleteAuthority,
     ReplacementSeedDuty,
 )
+from personalscraper.acquire.desired import held_copy_of, override_of, quality_preferences
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import FollowedSeries, WantedItem
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.app.acquisition.held_films import HeldFilms
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.acquisition.owned_copy")
 
-__all__ = ["OwnedCopy", "OwnedCopyReader", "combined_duty", "filing_authority"]
+__all__ = ["OwnedCopy", "OwnedCopyReader", "combined_duty", "filing_authority", "to_confirm_again"]
 
 #: The duties from the gentlest to the gravest: a film held in several folders reads its gravest.
 _GRAVITY: tuple[str, ...] = (SEED_DUTY_NONE, SEED_DUTY_ELSEWHERE, SEED_DUTY_UNKNOWN, SEED_DUTY_WAITS)
@@ -51,6 +55,9 @@ class OwnedCopy:
         replacing: A replacement of the film is already asked and not ended.
         folders: The copy's media folders as the library names them: what the replacement replaces.
         quality: The frame size of its largest video file, ``None`` when its streams were never read.
+        prefers: What the film's follow puts first, which its replacement is compared under once confirmed; empty
+            when no follow stands or it puts nothing first, ``None`` when the follows cannot be read.
+        confirmable: The replacement asked may be confirmed again (:func:`to_confirm_again`): a second ask is taken.
     """
 
     seed_duty: str | None
@@ -59,6 +66,31 @@ class OwnedCopy:
     replacing: bool
     folders: tuple[str, ...] = ()
     quality: str | None = None
+    prefers: Mapping[str, str] | None = field(default_factory=dict)
+    confirmable: bool = False
+
+
+def to_confirm_again(store: AcquireStore, row: FollowedSeries) -> WantedItem | None:
+    """The request of a standing replacement whose film puts first what its confirmation did not show.
+
+    The replacement goes on under the general ranking alone; the person who may delete from the library may confirm it
+    again under what the film prefers now. A release already taken is past confirming.
+
+    Args:
+        store: The open acquire store.
+        row: The film's follow.
+
+    Returns:
+        The request; ``None`` when nothing is left to confirm.
+    """
+    if row.id is None or row.kind != "movie" or not row.replace_owned or row.removed_at is not None:
+        return None
+    want = store.wanted.find(
+        followed_id=row.id, kind="movie", season=None, episode=None, statuses=tuple(sorted(OPEN_WANTED_STATUSES))
+    )
+    held = None if want is None or want.grabbed_hash else held_copy_of(want.criteria_json)
+    prefers = quality_preferences(override_of(row.quality_profile_json).prefers)
+    return want if held is not None and prefers and prefers != held.confirmed else None
 
 
 def combined_duty(duties: list[ReplacementSeedDuty | None]) -> ReplacementSeedDuty | None:
@@ -116,13 +148,16 @@ class OwnedCopyReader:
         if film is None:
             return None
         duty = self._duty(film.folders)
+        replacing, confirmable, prefers = self._follow(ref)
         return OwnedCopy(
             seed_duty=None if duty is None else duty.duty,
             seed_owed_until=None if duty is None else duty.owed_until,
             disk_readable=film.disk_readable,
-            replacing=self._replacing(ref),
+            replacing=replacing,
             folders=film.names,
             quality=film.quality,
+            prefers=prefers,
+            confirmable=confirmable,
         )
 
     def _duty(self, folders: tuple[Path, ...]) -> ReplacementSeedDuty | None:
@@ -143,8 +178,8 @@ class OwnedCopyReader:
             log.warning("app.acquisition.owned_copy.unread", error=type(exc).__name__)
             return None
 
-    def _replacing(self, ref: MediaRef) -> bool:
-        """Whether a STANDING film follow under *ref* carries a replacement asked and not ended.
+    def _follow(self, ref: MediaRef) -> tuple[bool, bool, Mapping[str, str] | None]:
+        """What the STANDING film follow under *ref* says of a replacement.
 
         The server's own test for refusing a second ask (``FollowService.ask_replacement``): a removed
         follow keeps its flag while its torrent is in flight, and a new ask of it is accepted, so the
@@ -154,15 +189,20 @@ class OwnedCopyReader:
             ref: The film's provider ids.
 
         Returns:
-            True when one does; an unreadable store reads ``False`` (logged).
+            Whether a replacement is asked and not ended; whether it may be confirmed again; what the film puts
+            first, whoever chose it. An unreadable store reads no replacement and ``None`` (logged).
         """
         try:
             with closing(self._open_store()) as store:
-                rows = store.follow.find_all_by_refs([(ref, "movie")])[0]
+                rows = [row for row in store.follow.find_all_by_refs([(ref, "movie")])[0] if row.removed_at is None]
+                return (
+                    any(row.replace_owned for row in rows),
+                    any(to_confirm_again(store, row) is not None for row in rows),
+                    next((override_of(row.quality_profile_json).prefers for row in rows), {}),
+                )
         except Exception as exc:  # noqa: BLE001 — the dialog then reads no replacement asked
             log.warning("app.acquisition.owned_copy.follows_unread", error=type(exc).__name__)
-            return False
-        return any(row.replace_owned and row.removed_at is None for row in rows)
+            return False, False, None
 
 
 @contextmanager

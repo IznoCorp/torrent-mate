@@ -73,7 +73,7 @@ def spellings_of(field: str, token: str) -> frozenset[str]:
     return next((one for one in _SPELLINGS.get(field, ()) if folded in one), frozenset({folded}))
 
 
-def _categorical_points(field: str, token: str, values: dict[str, int]) -> int:
+def categorical_points(field: str, token: str, values: dict[str, int]) -> int:
     """Score one categorical token against a criterion's map, whatever its spelling.
 
     Args:
@@ -174,7 +174,7 @@ def rank(
                 continue
             pts = 0
             if cf is not None:
-                pts = _categorical_points(c.field, str(v).casefold(), cf)
+                pts = categorical_points(c.field, str(v).casefold(), cf)
             elif c.thresholds:
                 # Per-media-type size thresholds override the generic size
                 # criterion's thresholds when the grab context knows the wanted

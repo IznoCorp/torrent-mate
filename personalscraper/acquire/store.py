@@ -58,7 +58,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -1106,17 +1106,18 @@ class _FollowSubStore:
             )
             return True
 
-    def refused_by_profile(self, followed_id: int) -> list[int]:
+    def refused_by_profile(self, followed_id: int, *, picks: Collection[int] = ()) -> list[int]:
         """The requests the acquisition's profile stands in the way of: those a change of it searches again.
 
         A waiting row holding no release whose last search was refused by a demand of the profile
-        (:data:`~personalscraper.acquire.refusals.PROFILE_CAUSES`), and a row held because the profile refused the
-        release a person picked. A row held for another reason of a pick waits for the person, whatever the
+        (:data:`~personalscraper.acquire.refusals.PROFILE_CAUSES`), and, among *picks*, a row held because the profile
+        refused the release a person picked. A row held for another reason of a pick waits for the person, whatever the
         profile; one refused for anything else (nothing on the trackers, a cost limit, a dead swarm) is not
         lifted by the change; one with no verdict is due already.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
+            picks: The held rows whoever changes the profile may let go: those it picked a release for.
 
         Returns:
             Their rowids, oldest first.
@@ -1129,7 +1130,7 @@ class _FollowSubStore:
         ).fetchall()
         refused: list[int] = []
         for row in rows:
-            if row["last_grab_reason"] == CHOSEN_RELEASE_OFF_PROFILE:
+            if row["last_grab_reason"] == CHOSEN_RELEASE_OFF_PROFILE and int(row["id"]) in picks:
                 refused.append(int(row["id"]))
                 continue
             if row["status"] != "pending" or row["last_search_at"] is None or row["last_grab_reason"] in HOLD_REASONS:
@@ -1142,7 +1143,9 @@ class _FollowSubStore:
                 refused.append(int(row["id"]))
         return refused
 
-    def search_refused_again(self, followed_id: int, wanted_id: int | None = None) -> list[int]:
+    def search_refused_again(
+        self, followed_id: int, wanted_id: int | None = None, *, picks: Collection[int] = ()
+    ) -> list[int]:
         """Make the requests the acquisition's profile refused due again, once.
 
         Each row of :meth:`refused_by_profile` loses its verdict, its clock and the releases kept beside it: they
@@ -1153,12 +1156,13 @@ class _FollowSubStore:
         Args:
             followed_id: Rowid of the ``followed_series`` row.
             wanted_id: The one row to look at; ``None`` for every row of the follow.
+            picks: The rows held for a pick it lets go (:meth:`refused_by_profile`).
 
         Returns:
             The rows due again.
         """
         with _write_tx(self._conn):
-            refused = [one for one in self.refused_by_profile(followed_id) if wanted_id in (None, one)]
+            refused = [one for one in self.refused_by_profile(followed_id, picks=picks) if wanted_id in (None, one)]
             for row_id in refused:
                 self._conn.execute("DELETE FROM wanted_candidate WHERE wanted_id = ?", (row_id,))
                 self._conn.execute(

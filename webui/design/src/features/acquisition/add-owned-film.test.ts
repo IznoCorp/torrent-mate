@@ -68,7 +68,7 @@ fillToastDoor({ show: ({ message }: { message: string }) => void said.push(messa
 
 const COPY = {
   seedDuty: "none", seedOwedUntil: null, diskReadable: true, replacing: false,
-  folders: ["films/Dune (2021)"], quality: "1080p",
+  folders: ["films/Dune (2021)"], quality: "1080p", prefers: {}, confirmable: false,
 };
 const ownedFilm = {
   title: "Dune", kind: "movie", year: 2021, owned: true, followed: false, ids: { tmdb: 438631 }, poster: null, ownedCopy: COPY,

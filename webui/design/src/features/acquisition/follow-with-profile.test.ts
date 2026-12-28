@@ -2,9 +2,12 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The verb is run on the element the page draws; a create that lost the choices would add
 // the title under the profile it was meant to change, and nothing on screen would say so.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Right, Rights } from "../../lib/rights";
+import { keepDraft, useScreenDraft } from "../../lib/screen-draft";
 
 const verbs = new Map<string, (value: string, element: HTMLElement) => unknown>();
 const created: unknown[][] = [];
@@ -63,10 +66,32 @@ describe("a title others already asked for", () => {
     expect(said[1]).toBe(i18next.t("verbs.follows.profileKeptPlain", { title: "Dune" }));
   });
 
+  it("names the floor in force, never « par défaut » beside one", async () => {
+    served = { came: "added", follow: { quality: "1080p" } };
+    await add();
+    expect(said[0]).toBe(i18next.t("verbs.follows.profileKept", { title: "Dune", changes: `1080p ${i18next.t("screens.profile.orBetter")}` }));
+  });
+
   it("says the add alone when the choices were taken", async () => {
     served = { came: "added", follow: { profileOverride: { codecs: ["x265"] } } };
     await add();
     expect(said).toEqual([i18next.t("verbs.follows.added", { title: "Dune" })]);
+  });
+});
+
+describe("what was ticked before the add", () => {
+  const PAGE = "/quality/tmdb:438631";
+  const NOTHING = {};
+  /** What a page at the title's address finds ticked. */
+  const ticked = () => renderToStaticMarkup(createElement(() => createElement("i", null, JSON.stringify(useScreenDraft(PAGE, NOTHING)[0]))));
+
+  // LEFT THERE, the page of the title now followed offered them as changes to save on a profile others share.
+  it.each(["added", "refused", "held"])("is dropped once the add is %s", async (came) => {
+    served = { came, follow: {} };
+    keepDraft(PAGE, { floor: 720 });
+    expect(ticked()).toContain("720");
+    await verbs.get("follow")!("Dune", act({ fkind: "movie", followIds: '{"tmdb":"438631"}', followProfile: '{"floor":"720p"}' }));
+    expect(ticked()).toBe("<i>{}</i>");
   });
 });
 

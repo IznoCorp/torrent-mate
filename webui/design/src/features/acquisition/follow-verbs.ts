@@ -27,6 +27,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
 import { store } from "../../lib/store-access";
 import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
+import { forgetDraft } from "../../lib/screen-draft";
 import { panel, toast } from "../../lib/shell-doors";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { undoable, type Undoable } from "../../lib/undo";
@@ -83,6 +84,15 @@ function profileOn(element: HTMLElement): ChosenProfile | undefined {
   return written === undefined ? undefined : (JSON.parse(written) as ChosenProfile);
 }
 
+/**
+ * Drops what was ticked on the page a title's profile is chosen on before it is added.
+ *
+ * @param ids The title's identity; the page is addressed by one of them.
+ */
+function forgetAddDraft(ids: Follow["ids"] | null | undefined): void {
+  for (const [provider, id] of Object.entries(ids ?? {})) forgetDraft(`/quality/${provider}:${id}`);
+}
+
 /** How long a dismissed row takes to collapse, in milliseconds. */
 const COLLAPSE = 320;
 
@@ -131,6 +141,8 @@ function profileKept(title: string, sent: ChosenProfile | undefined, now: Partia
   const excepts = sent.subtitlesAccepted === undefined || sent.subtitlesAccepted === (now.subtitlesAccepted === true);
   if (overrides && excepts) return undefined;
   const changes = [
+    // THE FLOOR IN FORCE IS OF THE PROFILE TOO: « celui par défaut » was said beside a 1080p another account asked.
+    now.quality == null ? "" : `${now.quality} ${i18next.t("screens.profile.orBetter")}`,
     now.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : "",
     overrideWords(now.profileOverride, i18next.t),
   ].filter((one) => one !== "").join(" · ");
@@ -172,6 +184,7 @@ async function follow(title: string, kind: string,
   // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands. ONE THE OUTBOX KEEPS is not followed
   // yet: the message says that it waits.
   if (followedAlready(followActions?.all() ?? [], medium)) {
+    forgetAddDraft(ids);
     if (isAddKept(medium)) sayWriteHeld();
     else sayFollowed(title);
     return "already";
@@ -209,6 +222,9 @@ async function follow(title: string, kind: string,
     answeredFollow = came?.follow;
   } finally {
     answered();
+    // THE ADD HAS ENDED, whatever became of it: its choices are nobody's changes any more. Left there, the page of the
+    // title now followed offered them to be saved over the profile everyone who asked for it shares.
+    forgetAddDraft(ids);
   }
   if (outcome === "refused") {
     toast?.show({ message: i18next.t("verbs.follows.refused", { title }) });

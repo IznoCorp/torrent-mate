@@ -108,6 +108,29 @@ export function mayLower(override: ProfileOverride | undefined, copy: CopyInPlac
 }
 
 /**
+ * What a title puts first that a replacement compares the copy in place by: its resolution and its source.
+ *
+ * @param prefers What it puts first.
+ * @returns Those two alone, in one order, so that equal ones read equal.
+ */
+export function qualityPreferences(prefers: ProfileOverride["prefers"]): NonNullable<ProfileOverride["prefers"]> {
+  const { resolution, source } = prefers ?? {};
+  return { ...(resolution === undefined ? {} : { resolution }), ...(source === undefined ? {} : { source }) };
+}
+
+/**
+ * Whether a standing replacement goes by the general ranking alone: the title puts first what nobody confirmed for it.
+ *
+ * @param override What the title changes.
+ * @param copy The copy in place, with what its confirmation showed.
+ * @returns True when a preference of the title does not count for the replacement.
+ */
+export function unconfirmed(override: ProfileOverride | undefined, copy: CopyInPlace | undefined): boolean {
+  const now = JSON.stringify(qualityPreferences(override?.prefers));
+  return copy !== undefined && now !== "{}" && now !== JSON.stringify(qualityPreferences(copy.confirmed));
+}
+
+/**
  * What an override changes, in words.
  *
  * @param override What the title changes.

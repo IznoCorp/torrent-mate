@@ -1222,7 +1222,8 @@
       "startsSearch_other": "On saving, the {{count}} requests the profile had refused are searched again at once, and downloaded if a version suits. The others keep their hour.",
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
-      "mayLower": "What comes first here may take a version lower than the one in place ({{held}}): it will replace it."
+      "mayLower": "What comes first here may take a version lower than the one in place ({{held}}): it will replace it.",
+      "keepsBetter": "A replacement is already requested. What this title puts first does not count for it yet: only a version the general ranking scores above the one in place is taken, until someone allowed to delete from the library confirms it again, from “Replace”."
     },
     "add": {
       "back": "Back",
@@ -4621,6 +4622,10 @@
       "searched": "A new version will be searched for and downloaded. ",
       "staysUntilFiled": "The version in place stays in your library until the new one is filed, which then replaces it.",
       "onlyBetter": "Only a version your ranking scores above the one in place is taken: while there is none, nothing is downloaded or replaced.",
+      "profileUnread": {
+        "heading": "This film's profile was not read.",
+        "text": "What this film puts first could not be read: this confirmation does not say which version will be taken. The server decides."
+      },
       "uncompared": {
         "heading": "Quality in place unknown.",
         "text": "The quality of the version in place could not be read: the new version will not be compared with it. It is chosen by your profile and your ranking alone, and may be of lower or identical quality."

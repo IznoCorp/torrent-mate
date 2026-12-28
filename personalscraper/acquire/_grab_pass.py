@@ -17,7 +17,7 @@ import time
 from functools import partial
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire._pass_gates import PassGatesMixin
+from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
 from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
@@ -181,6 +181,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             grab = partial(grab, release=release)
         if release_id is not None:
             grab = partial(grab, release_id=release_id)
+        moves = 0
         while True:
             # READ AGAIN JUST BEFORE THE ADD: a release the profile stopped accepting while it was fetched is not
             # added. The grab starts over under the new profile, which may take another, or say why it takes none.
@@ -193,8 +194,13 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                     exclude_hashes=tried,
                 )
             except ProfileMoved:
-                log.info("acquire.service.grab_profile_moved", wanted_id=wanted_id)
-                continue
+                moves += 1
+                log.info("acquire.service.grab_profile_moved", wanted_id=wanted_id, moves=moves)
+                if moves < MOST_PROFILE_MOVES:
+                    continue
+                # Nothing was reserved nor added: the row waits for the next pass as it was.
+                self._hand_back(wanted_id, "available" if current.last_search_outcome == "available" else "pending")
+                return "retried"
             except GrabClaimLost:
                 # Another writer owns the row (a season want absorbed it, or it was deleted): the add never ran,
                 # and every status write below would be over the other writer's row.

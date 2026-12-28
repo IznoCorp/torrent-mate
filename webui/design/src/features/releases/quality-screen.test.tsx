@@ -73,6 +73,15 @@ vi.mock("../../lib/pending-edits-door", () => ({
 vi.mock("../../lib/account", () => ({
   useRights: () => ({ forbidden: [], holds: () => held.rights }),
 }));
+// The save the screen hands to its button and to the question asked at the leave: the button's own press.
+const saves: (() => Promise<boolean>)[] = [];
+vi.mock("../../lib/screen-draft", async (original) => ({
+  ...(await original<typeof import("../../lib/screen-draft")>()),
+  useDraftSaid: (_address: string, screen: { save: () => Promise<boolean> }) => {
+    saves.push(screen.save);
+    return screen.save;
+  },
+}));
 vi.mock("../../lib/rights", () => ({ isOwn: () => held.own, isRequester: () => held.requester }));
 vi.mock("../../lib/query-client", () => ({ sharedQueryClient: undefined }));
 
@@ -189,7 +198,7 @@ describe("a replacement a preference may take lower", () => {
   it("is warned of above the save, with the version held", async () => {
     const { keepDraft } = await import("../../lib/screen-draft");
     route.name = "tmdb:438631";
-    held.follow = { ...DUNE, replacedCopy: { resolution: "2160p", source: "BluRay" } };
+    held.follow = { ...DUNE, replacedCopy: { resolution: "2160p", source: "BluRay", confirmed: { resolution: "720p" } } };
     expect((await readQualityScreen()).html).not.toContain('data-part="profile/may-lower"');
 
     keepDraft("/quality/tmdb:438631", { override: { prefers: { resolution: "720p" } } });
@@ -197,6 +206,50 @@ describe("a replacement a preference may take lower", () => {
     keepDraft("/quality/tmdb:438631", {});
     expect(text).toContain(i18next.t("screens.profile.mayLower", { held: "2160p BluRay" }));
     expect(html.indexOf('data-part="profile/may-lower"')).toBeLessThan(html.indexOf("data-save-profile"));
+  });
+});
+
+describe("a preference nobody confirmed for the replacement that stands", () => {
+  it("is said not to count, and is not said to lower anything", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    route.name = "tmdb:438631";
+    for (const replacedCopy of [{ resolution: "2160p" }, { resolution: "2160p", confirmed: { resolution: "1080p" } }, {}]) {
+      held.follow = { ...DUNE, replacedCopy };
+      keepDraft("/quality/tmdb:438631", { override: { prefers: { resolution: "720p" } } });
+      const { text, html } = await readQualityScreen();
+      expect(text).toContain((i18next.t("screens.profile.keepsBetter") as string).replace(/[ \n]+/g, " "));
+      expect(html).not.toContain('data-part="profile/may-lower"');
+    }
+    // A CODEC FIRST LOWERS NOTHING: nothing is said of it.
+    keepDraft("/quality/tmdb:438631", { override: { prefers: { codec: "x264" } } });
+    expect((await readQualityScreen()).html).not.toContain('data-part="profile/keeps-better"');
+    keepDraft("/quality/tmdb:438631", {});
+  });
+});
+
+describe("« Enregistrer »", () => {
+  it.each([
+    ["each part changed, in one write", { floor: "720p", exception: true, override: { codecs: ["x264"] } }, true,
+      { floor: "720p", subtitlesAccepted: true, override: { codecs: ["x264"] } }],
+    ["a floor taken off as null, and no part left as it was", { floor: null, exception: false, override: {} }, true, { floor: null }],
+    ["an override emptied as an empty one", { override: {} }, true, { override: {} }],
+    ["never the floor of an account that did not ask for the title", { floor: "720p", exception: true }, false,
+      { subtitlesAccepted: true }],
+  ] as [string, object, boolean, Record<string, object | string | boolean | null>][])("sends %s", async (_named, draft, requester, parts) => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    const { saveProfile } = await import("../../lib/own-quality");
+    vi.mocked(saveProfile).mockReset().mockResolvedValue({ kind: "held" });
+    route.name = "tmdb:438631";
+    held.requester = requester;
+    held.follow = { ...DUNE, ...(JSON.stringify(parts.override) === "{}"
+      ? { profileOverride: { sources: ["BluRay"] } } : {}) };
+    keepDraft("/quality/tmdb:438631", draft);
+    await readQualityScreen();
+
+    expect(await saves.at(-1)!()).toBe(true);
+    keepDraft("/quality/tmdb:438631", {});
+
+    expect(vi.mocked(saveProfile).mock.calls.map(([, key, sent]) => [key, sent])).toEqual([["tmdb:438631", parts]]);
   });
 });
 

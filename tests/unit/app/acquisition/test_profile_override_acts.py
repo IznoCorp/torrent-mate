@@ -17,12 +17,14 @@ from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_OFF_PROFILE,
     HOLD_REASONS,
     WantedCandidate,
+    WantedItem,
 )
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden
+from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, NOW, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -364,6 +366,74 @@ def test_a_pick_the_profile_refused_is_held_no_more_once_it_changes(world: Follo
     assert _due(world, held, gone) == [True, False]
     assert world.store.wanted.ids_with_grab_reason(HOLD_REASONS) == {gone}
     assert _prime_rows(world) == [(held,)]
+
+
+def _picked_off_profile(world: FollowWorld, row: int, picker: AccountId | None) -> int:
+    """A row held because the profile refuses the release an account picked for it.
+
+    Args:
+        world: The world.
+        row: The follow.
+        picker: Who picked; ``None`` when no request kept says so.
+
+    Returns:
+        The row.
+    """
+    held = world.searched_row(row, 1, last_search_at=NOW - 60, status="available", outcome="available")
+    if picker is not None:
+        job = AcquisitionJob(JobKind.GRAB, followed_id=row, release="Nebula.S01-NOGRP", wanted_id=held)
+        world.runs.ask_acquisition(actor(picker), job)
+        world.settle_all()
+    world.store.wanted.record_grab_failure(held, CHOSEN_RELEASE_OFF_PROFILE, NOW)
+    return held
+
+
+@pytest.mark.parametrize(
+    ("picker", "changer", "released"),
+    [(ALICE, BOB, False), (ALICE, ALICE, True), (None, BOB, False)],
+    ids=["another-s-pick", "its-own-pick", "nobody-knows"],
+)
+def test_a_pick_is_let_go_by_its_own_pickers_change_alone(
+    world: FollowWorld, picker: AccountId | None, changer: AccountId, released: bool
+) -> None:
+    """Two accounts ask for the show: the change of one never gives up the release the other picked by hand."""
+    row = _follow(world)
+    world.follows.create(actor(BOB), SHOW, title="Nebula", kind="show", year=2020)
+    world.settle_all()
+    held = _picked_off_profile(world, row, picker)
+    (view,) = world.follows.read_follows(actor(changer))
+    assert view.refused_by_profile == int(released)
+
+    world.follows.set_profile(actor(changer), SHOW, ChosenProfile(override=DISC))
+
+    assert _due(world, held) == [released]
+    assert world.store.wanted.ids_with_grab_reason(HOLD_REASONS) == (set() if released else {held})
+
+
+def test_a_film_still_to_come_out_is_not_said_searched_at_once(world: FollowWorld) -> None:
+    """No pass searches it before its date: the page announces none, none is asked, and its request is due that day."""
+    film = AcquisitionKey.parse("tmdb:603")
+    world.follows.create(actor(ALICE), film, title="Film", kind="movie", year=2020)
+    row = world.store.follow.find_all_by_ref(film.ref(), kind="movie")[0].id
+    assert row is not None
+    world.settle_all()
+    want = world.store.wanted.add(
+        WantedItem(media_ref=film.ref(), kind="movie", status="pending", enqueued_at=NOW, followed_id=row)
+    )
+    world.store.wanted.claim_for_search(want, NOW - 60)
+    refused = SearchRefusals(raw=1, causes={RefusalCause.SOURCE: 1})
+    world.store.wanted.record_search_outcome(want, "all_filtered", 0, refusals=refused)
+    world.store.wanted.set_status(want, "pending")
+    (view,) = world.follows.read_follows(actor(ALICE))
+    assert view.refused_by_profile == 1, "out: searched at once"
+    world.store.follow.set_release(row, release_date="2999-01-01", unreleased=True, read_at=NOW)
+    (view,) = world.follows.read_follows(actor(ALICE))
+    assert view.refused_by_profile == 0
+
+    world.follows.set_profile(actor(ALICE), film, ChosenProfile(override=DISC))
+
+    assert world.primes() == []
+    assert _due(world, want) == [True]
 
 
 def test_who_pilots_every_acquisition_sets_no_floor_for_one_it_did_not_ask_for(world: FollowWorld) -> None:

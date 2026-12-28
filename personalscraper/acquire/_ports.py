@@ -182,11 +182,13 @@ class FollowSubStore(Protocol):
         """Write what this acquisition changes in the quality profile for itself; whether that changed."""
         ...
 
-    def refused_by_profile(self, followed_id: int) -> list[int]:
-        """The rows a change of the acquisition's profile searches again."""
+    def refused_by_profile(self, followed_id: int, *, picks: Collection[int] = ()) -> list[int]:
+        """The rows a change of the acquisition's profile searches again; of those held for a pick, *picks* alone."""
         ...
 
-    def search_refused_again(self, followed_id: int, wanted_id: int | None = None) -> list[int]:
+    def search_refused_again(
+        self, followed_id: int, wanted_id: int | None = None, *, picks: Collection[int] = ()
+    ) -> list[int]:
         """Make the rows the acquisition's profile refused due again, once; which."""
         ...
 

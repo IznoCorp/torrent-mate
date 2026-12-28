@@ -25,6 +25,7 @@ from personalscraper.conf.models._ranking import RankingBonuses, RankingConfig, 
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.acquisition import PreferencesModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
@@ -171,6 +172,10 @@ class OwnedCopyModel(ContractModel):
         replacing: A replacement of the film is already asked and not ended.
         folders: The copy's media folders as the library names them: what the replacement replaces.
         quality: The frame size of its largest video file, ``None`` when its streams were never read.
+        prefers: What the film's profile puts first, whoever chose it; empty when nothing, ``None`` when it cannot
+            be read.
+        confirmable: The replacement asked may be confirmed again: the film puts first since what its confirmation
+            did not show.
     """
 
     seed_duty: _SeedDuty
@@ -179,6 +184,8 @@ class OwnedCopyModel(ContractModel):
     replacing: bool
     folders: list[str]
     quality: str | None
+    prefers: PreferencesModel | None
+    confirmable: bool
 
     @classmethod
     def from_copy(cls, copy: OwnedCopy) -> OwnedCopyModel:
@@ -197,6 +204,8 @@ class OwnedCopyModel(ContractModel):
             replacing=copy.replacing,
             folders=list(copy.folders),
             quality=copy.quality,
+            prefers=None if copy.prefers is None else PreferencesModel.model_validate(dict(copy.prefers)),
+            confirmable=copy.confirmable,
         )
 
 

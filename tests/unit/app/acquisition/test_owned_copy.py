@@ -20,7 +20,8 @@ from personalscraper.acquire.delete_authority import (
     SEED_DUTY_WAITS,
     ReplacementSeedDuty,
 )
-from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.desired import HeldCopy, ProfileOverride, SourceCriteria, source_criteria_to_json
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.acquisition.owned_copy import OwnedCopy, OwnedCopyReader, combined_duty, filing_authority
@@ -183,6 +184,32 @@ class TestTheReader:
 
         assert copy is not None and copy.replacing is True
 
+    def test_what_the_film_puts_first_is_read_whoever_chose_it(self, store: ConcreteAcquireStore) -> None:
+        """The confirmation warns by it; put first since the ask, it may be confirmed again."""
+        followed = store.follow.add(FollowedSeries(media_ref=FILM, title="Film", added_at=1, kind="movie"))
+        reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
+        copy = reader.owned_copy(FILM)
+        assert copy is not None and (copy.prefers, copy.confirmable) == ({}, False)
+
+        store.follow.set_profile_override(followed, ProfileOverride(prefers={"resolution": "720p"}))
+        copy = reader.owned_copy(FILM)
+        assert copy is not None and (copy.prefers, copy.confirmable) == ({"resolution": "720p"}, False)
+
+        store.follow.set_replace_owned(followed)
+        criteria = SourceCriteria(held_copy=HeldCopy(resolution="2160p"))
+        store.wanted.add(
+            WantedItem(
+                media_ref=FILM,
+                kind="movie",
+                status="pending",
+                enqueued_at=1,
+                followed_id=followed,
+                criteria_json=source_criteria_to_json(criteria),
+            )
+        )
+        copy = reader.owned_copy(FILM)
+        assert copy is not None and (copy.replacing, copy.confirmable) == (True, True)
+
     def test_a_removed_follow_carrying_the_flag_reads_no_replacement(self, store: ConcreteAcquireStore) -> None:
         """``replacing`` is the standing follow's alone.
 
@@ -210,6 +237,7 @@ class TestTheReader:
         copy = reader.owned_copy(FILM)
 
         assert copy is not None and copy.replacing is False and copy.seed_duty == SEED_DUTY_NONE
+        assert copy.prefers is None, "unread is not « nothing first »"
 
     def test_a_film_not_held_reads_none(self, store: ConcreteAcquireStore) -> None:
         """No live file: no copy."""
@@ -270,4 +298,6 @@ class TestTheModel:
                 "replacing": False,
                 "folders": ["films/Film (1999)"],
                 "quality": "1080p",
+                "prefers": {},
+                "confirmable": False,
             }

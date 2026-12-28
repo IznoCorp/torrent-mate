@@ -218,7 +218,10 @@ def ask_replacement(
     if body.kind != "movie":
         raise refuse_film_only()
     key = AcquisitionKey.of(parse_media_ref(body.provider, str(body.provider_id)), "movie")
-    view = app_services.acquisition.follows.ask_replacement(signed_in, key, title=body.title, year=body.year)
+    confirmed = None if body.confirmed is None else body.confirmed.model_dump(exclude_none=True)
+    view = app_services.acquisition.follows.ask_replacement(
+        signed_in, key, title=body.title, year=body.year, confirmed=confirmed
+    )
     return FollowModel.from_view(view, _now())
 
 

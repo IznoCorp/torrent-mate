@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Final, Literal, get_args
 
-from pydantic import Field, WithJsonSchema
+from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, model_serializer
 
 from personalscraper.app.acquisition.completeness import (
     Completeness,
@@ -143,6 +143,19 @@ class PreferencesModel(ContractModel):
     codec: CodecName | None = None
     language: TrackName | None = None
 
+    @model_serializer(mode="wrap")
+    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
+    def _omit_unset(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """Leave a criterion nothing is put first of out of the body: the contract names no null there.
+
+        Args:
+            handler: Pydantic's own serialisation of the model.
+
+        Returns:
+            The body, its values alone.
+        """
+        return {name: value for name, value in handler(self).items() if value is not None}
+
 
 class ProfileOverrideModel(ContractModel):
     """The contract's ``ProfileOverride``: what one acquisition changes in the quality profile, for itself alone.
@@ -182,10 +195,12 @@ class ReplacedCopyModel(ContractModel):
     Attributes:
         resolution: Its frame size; left out when its streams were never read.
         source: The source its file's name tells; left out when it tells none.
+        confirmed: What the film put first when its replacement was confirmed; left out when nothing.
     """
 
     resolution: str | None = None
     source: str | None = None
+    confirmed: PreferencesModel | None = None
 
 
 class RefusalCountModel(ContractModel):
@@ -466,7 +481,12 @@ class FollowModel(ContractModel):
         if view.refused_by_profile > 0:
             exception["refused_by_profile"] = view.refused_by_profile
         if view.replaced_copy is not None:
-            copy = {"resolution": view.replaced_copy.resolution, "source": view.replaced_copy.source}
+            shown = view.replaced_copy.confirmed
+            copy: dict[str, Any] = {
+                "resolution": view.replaced_copy.resolution,
+                "source": view.replaced_copy.source,
+                "confirmed": PreferencesModel.model_validate(shown) if shown else None,
+            }
             exception["replaced_copy"] = ReplacedCopyModel(**{k: v for k, v in copy.items() if v is not None})
         return cls(
             **held,
@@ -561,6 +581,8 @@ class AskReplacementBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
+        confirmed: What the film's profile puts first, as the confirmation showed it; left out when it could not be
+            read. The replacement takes a version lower than the one held under that preference alone.
     """
 
     title: str
@@ -568,6 +590,7 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
+    confirmed: PreferencesModel | None = None
 
 
 class UpdateFollowBody(ContractModel):

@@ -30,6 +30,7 @@ from personalscraper.acquire.desired import (
     override_of,
     quality_profile_from_json,
     quality_profile_to_json,
+    source_criteria_from_json,
 )
 from personalscraper.acquire.domain import held_pick_of
 from personalscraper.acquire.held_copy import serving_trackers
@@ -346,7 +347,7 @@ class TestWhatItPutsFirst:
         for field, values in OVERRIDE_PREFERENCES.items():
             for value in values:
                 (first, *_) = ranking_for(RankingConfig(), ProfileOverride(prefers={field: value})).criteria
-                assert first.field == field and set(first.values or {}) and min((first.values or {}).values()) > 0
+                assert first.field == field and set(first.values or {}) and max((first.values or {}).values()) > 0
 
 
 class TestTheEnginesOtherReaders:
@@ -362,6 +363,20 @@ class TestTheEnginesOtherReaders:
 
         assert dict(plain.refusals) == {RefusalCause.NOT_BETTER: 2}
         assert [one.tracker_id for one, _score in overridden.ranked] == [disc.tracker_id]
+
+    @pytest.mark.parametrize("resolution", ["2160p", None], ids=["known", "never-read"])
+    def test_a_preference_nobody_confirmed_lets_no_lower_version_replace(self, resolution: str | None) -> None:
+        """« 720p first », set after the confirmation: compared and chosen by the general ranking alone."""
+        low, high = _named("MULTi.720p.BluRay.x264"), _named("MULTi.2160p.BluRay.x265")
+        want = _want(HeldCopy(resolution=resolution, source="WEB-DL", size_bytes=8_000_000_000))
+        profile = effective_quality(
+            _overridden(prefers={"resolution": "720p"}), source_criteria_from_json(want.criteria_json)
+        )
+
+        verdict = _orchestrator([low, high]).search(want, profile)
+
+        assert verdict.ranked[0][0].tracker_id == high.tracker_id
+        assert resolution is None or [one.tracker_id for one, _score in verdict.ranked] == [high.tracker_id]
 
     def test_a_tracker_serves_a_replacement_under_what_this_title_prefers(self) -> None:
         """Compared under the general ranking, a tracker holding what he prefers was asked again for nothing."""
@@ -394,3 +409,29 @@ class TestTheEnginesOtherReaders:
         )
 
         assert (outcome.disposition, held_pick_of(outcome.reason)) == ("retryable", "off_profile")
+
+
+@pytest.mark.parametrize("mark", ["VOF", "VF2"])
+def test_a_plain_french_track_first_puts_no_named_dubbing_first(mark: str) -> None:
+    """« VF first »: a VOF and a VF2 kept the points of « FRENCH », which the preference had just raised."""
+    named, plain = _named(f"{mark}.1080p.BluRay.x264"), _named("FRENCH.1080p.BluRay.x264")
+    alone = {one.tracker_id: score for one, score in rank([named], RANKING)}
+    first = ranking_for(RANKING, ProfileOverride(prefers={"language": "VF"}))
+
+    scores = {one.tracker_id: score for one, score in rank([named, plain], first)}
+
+    assert scores[named.tracker_id] == alone[named.tracker_id]
+    assert scores[plain.tracker_id] > scores[named.tracker_id]
+
+
+def test_a_stored_override_this_code_does_not_read_leaves_one_line() -> None:
+    """Dropped, it applies to nothing: said once in the log, and never of one read whole."""
+    stored = {"sources": ["LaserDisc", "BluRay"], "prefers": {"grain": "fine", "codec": "x264"}}
+
+    with patch("personalscraper.acquire.desired.log") as log:
+        read = [ProfileOverride.from_dict(stored) for _ in range(2)]
+        ProfileOverride.from_dict(read[0].to_dict())
+        ProfileOverride.from_dict(None)
+
+    assert read[0] == ProfileOverride(sources=frozenset({"BluRay"}), prefers={"codec": "x264"})
+    assert [call.args[0] for call in log.warning.call_args_list] == ["acquire.profile_override_unknown"]

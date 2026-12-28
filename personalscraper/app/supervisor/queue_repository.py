@@ -273,6 +273,23 @@ class QueueRepository:
         return None if row is None else _request(row)
 
     @serialised
+    def picker_of(self, wanted_id: int) -> str | None:
+        """The account that last picked a release for a wanted row by hand.
+
+        Args:
+            wanted_id: The row of ``acquire.db``.
+
+        Returns:
+            The account; ``None`` when no request kept names one.
+        """
+        row = self._conn.execute(
+            "SELECT asked_by FROM run_request WHERE kind = ? AND json_extract(options_json, '$.wanted_id') = ?"
+            " ORDER BY asked_at DESC LIMIT 1",
+            (RunKind.ACQUISITION.value, wanted_id),
+        ).fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    @serialised
     def open_for_tunnel(self, tunnel_id: str) -> tuple[RunRequest, ...]:
         """Every request of a tunnel still queued or running, oldest ask first: the ones an ask for it may join.
 

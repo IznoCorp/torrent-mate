@@ -32,7 +32,7 @@ its ``prime`` as the system actor, the act being nobody's.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -47,11 +47,13 @@ from personalscraper.acquire.desired import (
     effective_cadence,
     held_copy_of,
     override_of,
+    quality_preferences,
     quality_profile_from_json,
     source_criteria_from_json,
     source_criteria_to_json,
 )
 from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_OFF_PROFILE,
     OPEN_WANTED_STATUSES,
     FollowedSeries,
     FollowKind,
@@ -60,7 +62,13 @@ from personalscraper.acquire.domain import (
     held_pick_of,
 )
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
-from personalscraper.acquire.film_release import Awaited, FilmRelease, awaited_of, film_release_of
+from personalscraper.acquire.film_release import (
+    Awaited,
+    FilmRelease,
+    awaited_of,
+    film_release_of,
+    followed_film_can_exist,
+)
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.reconcile import owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
@@ -86,6 +94,7 @@ from personalscraper.app.acquisition.model import (
     Unset,
     Via,
 )
+from personalscraper.app.acquisition.owned_copy import to_confirm_again
 from personalscraper.app.acquisition.refusals import (
     refuse_already_asked,
     refuse_ambiguous,
@@ -610,7 +619,7 @@ class FollowService:
             if profile is not None:
                 if not joins:
                     self._write_shared(store, follow.id, profile)
-                again = self._due_again(store, before, follow.id)
+                again = self._due_again(store, before, follow, actor, owner)
             row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
@@ -618,7 +627,15 @@ class FollowService:
         return self._after_write(actor, key, follow.id, started, again)
 
     @requires("askReplacement")
-    def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
+    def ask_replacement(
+        self,
+        actor: Actor,
+        key: AcquisitionKey,
+        *,
+        title: str,
+        year: int | None,
+        confirmed: Mapping[str, str] | None = None,
+    ) -> FollowView:
         """Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).
 
         ONE acquire transaction writes the whole ask: the follow created, joined or revived (``createFollow``'s
@@ -627,15 +644,20 @@ class FollowService:
         ``tried_hashes``, so the search never picks the copy in place, and the held copy's facts (resolution,
         source, size, as the library knows them) in its criteria, so the engine takes no release the ranking
         does not score strictly above it. A copy whose resolution the library never read sets no floor: the
-        confirmation said so. Asked while a replacement of the film stands, it is refused: one replacement at
-        a time. The flag lives until the replacement ends (the filing, the want abandoned, its torrent removed,
-        its staged medium abandoned), never at the enqueue. The prime runs after the commit.
+        confirmation said so. WHAT IT MAY LOWER IS FIXED HERE: the preferences the confirmation showed
+        (*confirmed*) are kept beside those facts, and under any other the copy is compared by the general
+        ranking. Asked while a replacement of the film stands, it is refused, one replacement at a time, unless it
+        confirms what the film's profile puts first since. The flag lives until the replacement ends (the filing,
+        the want abandoned, its torrent removed, its staged medium abandoned), never at the enqueue.
+        The prime runs after the commit.
 
         Args:
             actor: Who asks; needs ``library.delete`` (the held copy is what the filing replaces).
             key: The film's key.
             title: Its title, for a new follow.
             year: Its year, for a new follow; read from the provider when the client sends none.
+            confirmed: What the film's profile puts first, as the confirmation showed it; ``None`` when it could
+                not be read, and nothing lower was confirmed then.
 
         Returns:
             The follow as the actor reads it, ``replacing`` true.
@@ -658,6 +680,9 @@ class FollowService:
             raise refuse_not_held(key)
         now = int(self._clock())
         owner = self._owner()
+        facts = replace(held.facts(), confirmed=quality_preferences(confirmed or {}))
+        if facts.confirmed and (standing_again := self._confirmed_again(actor, key, facts, owner)) is not None:
+            return standing_again
         if year is None:
             year = self._film_year(key, title)
         with self._guarded(key) as store:
@@ -686,7 +711,7 @@ class FollowService:
             # reopened as on a new one, its other criteria left as they are.
             current = store.wanted.get(want)
             criteria = source_criteria_from_json(None if current is None else current.criteria_json)
-            store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=held.facts())))
+            store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=facts)))
             for info_hash in tried:
                 store.wanted.append_tried_hash(want, info_hash)
             row = repository.row(follow.id)
@@ -707,6 +732,40 @@ class FollowService:
                 else SeriesFollowed(media_ref=row.media_ref, title=row.title)
             )
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active))
+
+    def _confirmed_again(
+        self, actor: Actor, key: AcquisitionKey, facts: HeldCopy, owner: AccountId
+    ) -> FollowView | None:
+        """Confirm a standing replacement again, under what the film's profile puts first now.
+
+        Args:
+            actor: Who confirms.
+            key: The film's key.
+            facts: The copy in place, and the preferences this confirmation showed.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            The follow as the actor reads it; ``None`` when nothing is confirmed: no replacement stands, the
+            profile puts nothing else first, a release is taken already, or the confirmation showed another
+            preference than the one that stands.
+        """
+        with self._guarded(key) as store:
+            repository = FollowRepository(store)
+            found = repository.get(key, "movie")
+            row = None if found is None else repository.row(found.id)
+            want = None if row is None else to_confirm_again(store, row)
+            if found is None or row is None or want is None or want.id is None:
+                return None
+            if facts.confirmed != quality_preferences(override_of(row.quality_profile_json).prefers):
+                return None
+            criteria = source_criteria_from_json(want.criteria_json)
+            store.wanted.set_criteria(want.id, source_criteria_to_json(replace(criteria, held_copy=facts)))
+            again = store.follow.search_refused_again(int(found.id), picks=self._own_picks(store, actor, found, owner))
+            if not row.active:
+                again = []
+        log.info("app.follows.replacement_confirmed_again", followed_id=found.id, wanted_id=want.id)
+        self._bus.emit(AcquisitionChanged(media_ref=row.media_ref))
+        return self._after_write(actor, key, found.id, False, again)
 
     @staticmethod
     def _replacement_want(
@@ -1130,7 +1189,7 @@ class FollowService:
                 moved = self._moved(repository, follow, changed, owner)
             if self._write_shared(store, follow.id, chosen) and before is not None:
                 moved = before.media_ref
-            again = self._due_again(store, before, follow.id)
+            again = self._due_again(store, before, follow, actor, owner)
         log.info("app.follows.profile_written", followed_id=follow.id, changed=moved is not None, again=len(again))
         self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started, again)
@@ -1168,27 +1227,71 @@ class FollowService:
         """
         return any(one.account_id == actor.account_id for one in follow.requesters_or_owner(owner))
 
-    @staticmethod
-    def _due_again(store: AcquireStore, before: FollowedSeries | None, follow_id: FollowId) -> list[int]:
+    def _own_picks(self, store: AcquireStore, actor: Actor, follow: Follow, owner: AccountId) -> set[int]:
+        """The rows held because the profile refuses a release THIS account picked: a change of its lets them go.
+
+        A pick made by another account is that account's to give up. Where no request says who picked, it is the
+        actor's only when nobody else asked for the acquisition.
+
+        Args:
+            store: The open store.
+            actor: Who changes the profile.
+            follow: The follow.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            Their rowids.
+        """
+        held = store.wanted.ids_with_grab_reason({CHOSEN_RELEASE_OFF_PROFILE})
+        if not held:
+            return set()
+        alone = {one.account_id for one in follow.requesters_or_owner(owner)} == {actor.account_id}
+        rows = {
+            item.id
+            for kind in _ROW_KINDS
+            for item in store.wanted.list_for_followed(int(follow.id), kind=kind)
+            if item.id is not None
+        }
+        pickers = {row: self._runs.picker_of(row) for row in held & rows}
+        return {row for row, picker in pickers.items() if picker == actor.account_id or (picker is None and alone)}
+
+    def _takes_work(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a pass searches a follow's rows today: not paused, and no film still to come out.
+
+        Args:
+            store: The open store.
+            row: The follow's row.
+
+        Returns:
+            ``False`` when its rows wait for the pause to be lifted, or for the release date.
+        """
+        assert row.id is not None
+        return row.active and (row.kind != "movie" or followed_film_can_exist(store, row.id, self._today()))
+
+    def _due_again(
+        self, store: AcquireStore, before: FollowedSeries | None, follow: Follow, actor: Actor, owner: AccountId
+    ) -> list[int]:
         """Make the rows a follow's profile refused due again, when a write changed that profile.
 
         Args:
             store: The open store, its transaction open.
             before: The follow's row before the write.
-            follow_id: The follow.
+            follow: The follow.
+            actor: Who changed it: a release another account picked stays held.
+            owner: The account a requester-less follow is the ask of.
 
         Returns:
             The rows a pass is owed for; none while the follow takes no work, which are due the day it does.
         """
-        after = store.follow.get(int(follow_id))
+        after = store.follow.get(int(follow.id))
         if before is None or after is None:
             return []
         if quality_profile_from_json(before.quality_profile_json) == quality_profile_from_json(
             after.quality_profile_json
         ):
             return []
-        again = store.follow.search_refused_again(int(follow_id))
-        return again if after.active else []
+        again = store.follow.search_refused_again(int(follow.id), picks=self._own_picks(store, actor, follow, owner))
+        return again if self._takes_work(store, after) else []
 
     @staticmethod
     def _forget_exception(store: AcquireStore, found: Follow) -> None:
@@ -1688,7 +1791,11 @@ class FollowService:
             release_undated=announced is not None and announced.release_date is None,
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
             profile_override=override_of(row.quality_profile_json),
-            refused_by_profile=len(store.follow.refused_by_profile(follow.id)) if row.active else 0,
+            refused_by_profile=len(
+                store.follow.refused_by_profile(follow.id, picks=self._own_picks(store, actor, follow, owner))
+            )
+            if self._takes_work(store, row)
+            else 0,
             replaced_copy=self._replaced_copy(store, row),
             grab_failed=self._grab_failed(store, row),
         )

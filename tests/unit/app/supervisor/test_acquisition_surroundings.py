@@ -528,6 +528,19 @@ class TestOpenEngineSurroundings:
 
         assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
 
+    def test_a_prime_held_to_rows_reconciles_and_never_reswitches(self, test_config: Config) -> None:
+        """A reswitch removes torrents: a pass limited to the requests a profile refused never runs it."""
+        order: list[str] = []
+        held = AcquisitionJob(JobKind.PRIME, followed_id=7, wanted_ids=(3,))
+        with _opened(test_config, held, order) as engine:
+            assert engine.before_grab() == ReconcileSummary(closed_owned=1)
+        assert order == ["redis_built", "reconcile_before_run", "redis_closed"]
+
+        order.clear()
+        with _opened(test_config, AcquisitionJob(JobKind.PRIME, followed_id=7), order) as engine:
+            engine.before_grab()
+        assert "reswitch_before_run" in order, "the whole amorce of a follow keeps it"
+
     def test_a_check_says_on_its_own_bus_that_its_figures_moved(self, test_config: Config) -> None:
         """The screen that is open reads the figures again at each of them."""
         context = _Context(_Acquire(grab=_GrabCore()))

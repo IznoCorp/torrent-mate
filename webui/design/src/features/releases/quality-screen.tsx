@@ -52,7 +52,7 @@ import { pendingEdits } from "../../lib/pending-edits-door";
 import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { MediaKind } from "../../lib/held-identity";
-import { mayLower, overrideWords, restricts, sameOverride, type ProfileOverride } from "../../lib/profile-override";
+import { mayLower, overrideWords, restricts, sameOverride, unconfirmed, type ProfileOverride } from "../../lib/profile-override";
 import { AddProfile } from "./profile-add";
 import { ExceptionChoice, FloorChoice, OverrideChoices, ProfileApplied, underFloor, type ProfileDraft } from "./profile-choices";
 import { ProfileFrame } from "./profile-frame";
@@ -350,7 +350,10 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
 
-      {settable && inPlace !== undefined && mayLower(override, inPlace) ? (
+      {/* WHAT A REPLACEMENT MAY LOWER WAS FIXED BY WHO CONFIRMED IT: put first since, a preference does not count for it. */}
+      {settable && unconfirmed(override, inPlace) ? (
+        <p className={ruleNote()} data-part="profile/keeps-better">{t("screens.profile.keepsBetter")}</p>
+      ) : settable && inPlace !== undefined && mayLower(override, inPlace) ? (
         <p className={ruleNote()} data-part="profile/may-lower">
           {t("screens.profile.mayLower", { held: [inPlace.resolution, inPlace.source].filter(Boolean).join(" ") })}
         </p>
