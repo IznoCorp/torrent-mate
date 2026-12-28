@@ -18,8 +18,10 @@ import pytest
 
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.catalogue import CatalogueStore
+from personalscraper.acquire.desired import ProfileOverride, quality_profile_from_json
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE
 from personalscraper.acquire.events import AcquisitionChanged, SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
+from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
@@ -27,7 +29,8 @@ from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, OWNER, FollowWorld, actor
+from tests.fixtures.acquire_rows import remove_follow_row
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, NOW, OWNER, FollowWorld, actor
 from tests.unit.app.library.world import FixtureIndex, catalogued
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
@@ -253,6 +256,20 @@ def test_a_removed_follow_asked_one_season_gives_up_its_other_seasons(world: Fol
     assert world.status(first_grabbed) == "grabbed"
     assert world.status(second_episode) == "abandoned"
     assert (asked.reused, asked.queued) == (False, True)
+
+
+def test_a_removed_follow_asked_one_season_starts_with_the_profile(world: FollowWorld) -> None:
+    """The override and the VOSTFR exception belonged to the follow that ended: a season asked since has neither."""
+    row = _followed(world)
+    _hold_show(world)
+    chosen = ChosenProfile(override=ProfileOverride(sources=frozenset({"BluRay"})), subtitles_accepted=True)
+    world.follows.set_profile(actor(ALICE), SHOW, chosen)
+    remove_follow_row(world.store, row, now=NOW)
+
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    stored = quality_profile_from_json(world.row(row).quality_profile_json)
+    assert (stored.override, stored.required_audio) == (ProfileOverride(), frozenset())
 
 
 def test_a_removed_follow_whose_season_is_still_open_is_reused_and_primed(world: FollowWorld) -> None:

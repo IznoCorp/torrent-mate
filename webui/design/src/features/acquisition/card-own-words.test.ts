@@ -37,7 +37,7 @@ describe("the card of a folder several journeys share", () => {
 });
 
 describe("a card says its own request", () => {
-  it.each(["over_size", "not_freeleech", "not_better", "gone", "failed"] as const)("says why the release picked was not taken: %s", (pickHeld) => {
+  it.each(["over_size", "not_freeleech", "not_better", "off_profile", "gone", "failed"] as const)("says why the release picked was not taken: %s", (pickHeld) => {
     const said = words(mediumCardMarkup(card({ pickHeld })));
 
     expect(said).toContain(i18next.t(`screens.acquisition.pickHeld.${pickHeld}`));

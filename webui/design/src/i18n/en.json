@@ -1116,16 +1116,14 @@
       "inForce": "In force: {{floor}} — the highest quality requested by those who can choose it.",
       "inForceDefault": "the default profile",
       "audioHint": "A release must carry at least one of the checked tracks. At least one track stays checked.",
-      "followNote": "This follow sets two things: your minimum resolution, and an exception to the French-audio rule. The audio every other follow accepts is set in the default profile (Settings).",
+      "followNote": "This follow starts from the default profile and changes only what you choose here, for itself alone: the profile itself does not move, and what you leave follows it.",
       "defaultNote": "The default profile sets the audio tracks a release must carry, for every follow. The minimum resolution is set follow by follow.",
-      "savedFollow": "Saved. In force: {{floor}}.",
       "exceptionHeading": "VOSTFR exception",
-      "exceptionHint": "French audio stays the rule of every follow. Tick this for this one to also accept the original version with French subtitles; a French version always comes first.",
+      "exceptionHint": "French audio stays the rule of every follow. Tick this for this title to also accept the original version with French subtitles; a French version always comes first.",
       "acceptSubtitles": "Accept VOSTFR",
-      "acceptSubtitlesHint": "For this follow only",
-      "exceptionInForce": "VOSTFR accepted for this follow.",
-      "savedException": "Saved. VOSTFR accepted for this follow: its waiting requests will be searched again.",
-      "savedNoException": "Saved. This follow only accepts French audio again.",
+      "acceptSubtitlesHint": "For this title only",
+      "savedException": "This title also accepts VOSTFR.",
+      "savedNoException": "This title only accepts French audio again.",
       "savedDefault": "Saved: the next automatic search will apply it.",
       "restartOwed": "The rest of the service will apply it after a restart, offered in Settings.",
       "held": "Not saved yet: the write will go out when the network is back.",
@@ -1140,8 +1138,49 @@
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",
       "audioSubject": "the audio tracks setting",
-      "savedExceptionIdle": "Saved. VOSTFR accepted for this follow: none of its requests is waiting, the next ones will accept it.",
-      "name": "Quality profile"
+      "name": "Quality profile",
+      "applied": "Profile applied",
+      "titleChanges": "This title changes",
+      "changesNothing": "nothing",
+      "only": "{{values}} only",
+      "first": "{{value}} first",
+      "criteria": {
+        "resolution": "Resolution",
+        "source": "Source",
+        "codec": "Video codec",
+        "language": "French track"
+      },
+      "asProfile": "as the profile",
+      "asRanking": "As the ranking",
+      "keepOnly": "Keep only",
+      "keepOnlyHint": "Nothing ticked: all of them, as the profile. A release whose name does not say it is discarded once a choice is ticked.",
+      "passesFirst": "Comes first",
+      "trackHints": {
+        "MULTI": "Several languages, French among them",
+        "VFF": "French dubbing of France (VFF, TRUEFRENCH)",
+        "VFQ": "Dubbing of Quebec",
+        "VF": "French, not said which (VF, FRENCH)"
+      },
+      "overrideHeading": "For this title only",
+      "overrideHint": "“Keep only” discards everything else. “Comes first” refuses nothing: the general ranking separates the rest. French audio, the maximum size, freeleech and the ratios stay those of the settings.",
+      "backToProfile": "Back to the default profile",
+      "savedOverride": "This title changes: {{changes}}.",
+      "savedNoOverride": "This title follows the profile and the ranking again.",
+      "searchedAgain": "What the profile had refused it is searched again, and downloaded if a version suits.",
+      "countedAtSearch": "counted by the search, not here",
+      "addFilmNote": "This film will be requested with the default profile, and what you change in it here for this film alone. Its first search will read it.",
+      "addShowNote": "This series will be followed with the default profile, and what you change in it here for this series alone. Its first search will read it.",
+      "addFilm": "Add with this profile",
+      "followShow": "Follow with this profile",
+      "addNotOwn": "Your role does not choose the quality of a request.",
+      "saved": "Saved.",
+      "savedFloor": "Minimum resolution in force: {{floor}}.",
+      "startsSearch_one": "On saving, the request the profile had refused is searched again at once, and downloaded if a version suits. The others keep their hour.",
+      "startsSearch_other": "On saving, the {{count}} requests the profile had refused are searched again at once, and downloaded if a version suits. The others keep their hour.",
+      "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
+      "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
+      "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
+      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. This title's profile can set versions aside, never have others accepted: what comes first and the VOSTFR exception change nothing here."
     },
     "add": {
       "back": "Back",
@@ -2032,6 +2071,22 @@
         "year": {
           "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film has this title",
           "notStated_other": "{{count}} pass the profile, but no name states the year and another film has this title"
+        },
+        "source": {
+          "notKept_one": "{{count}} found, not of a source kept for this title",
+          "notKept_other": "{{count}} found, none of a source kept for this title"
+        },
+        "codec": {
+          "notKept_one": "{{count}} found, not in a codec kept for this title",
+          "notKept_other": "{{count}} found, none in a codec kept for this title"
+        },
+        "track": {
+          "notKept_one": "{{count}} found, not with a French track kept for this title",
+          "notKept_other": "{{count}} found, none with a French track kept for this title"
+        },
+        "better_off_profile": {
+          "setAside_one": "{{count}} better than the version in place, set aside by this title's profile",
+          "setAside_other": "{{count}} better than the version in place, set aside by this title's profile"
         }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
@@ -2053,7 +2108,8 @@
         "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
         "not_better": "The release you picked is no better than the version in place, or is the same release: it was not taken. Pick another.",
         "gone": "The release you picked is no longer offered by the trackers: it was not taken. Pick another.",
-        "failed": "The release you picked could not be taken. Pick another, or search again."
+        "failed": "The release you picked could not be taken. Pick another, or search again.",
+        "off_profile": "The release you picked is no longer accepted by this title's profile: it was not taken. Pick another, or change its profile."
       },
       "searchInconclusive": "The last search concluded nothing.",
       "searchKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
@@ -3214,7 +3270,8 @@
         "kept_for_seeding": "Kept for seeding only: it will not be filed in the library.",
         "not_own": "This torrent no longer belongs to this instance: it will not be filed in its library.",
         "shared": "Its torrent stays shared."
-      }
+      },
+      "profileOverridden": "Profile adapted"
     },
     "error": {
       "lead": "Unable to load {{subject}}.",
@@ -4053,7 +4110,8 @@
       "ownedFilm": "This film is already in your library.",
       "seeSheet": "See the sheet",
       "replace": "Replace…",
-      "replacementAsked": "Replacement asked"
+      "replacementAsked": "Replacement asked",
+      "chooseProfile": "Choose its quality profile"
     },
     "follow": {
       "film": "Movie",
@@ -4100,7 +4158,8 @@
       "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it.",
       "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open.",
       "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
-      "replacing": "Replacement asked: the version in place stays in your library until the new one is filed."
+      "replacing": "Replacement asked: the version in place stays in your library until the new one is filed.",
+      "profileOverride": "Profile adapted for this acquisition: {{changes}}. The rest follows the default profile."
     },
     "reassign": {
       "act": "Reassign…",
@@ -4411,7 +4470,9 @@
       "already": "“{{title}}” is already in your follows: nothing was added.",
       "underWay": "“{{title}}”: the request has already left, its answer is on its way.",
       "restored": "“{{title}}” is back in your follows.",
-      "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone."
+      "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone.",
+      "profileKept": "“{{title}}” was already requested: its profile in place applies ({{changes}}), your choices do not replace it.",
+      "profileKeptPlain": "“{{title}}” was already requested: its profile in place, the default one, applies, your choices do not replace it."
     },
     "deck": {
       "loaded": "{{count}} more suggestions — the reserve holds {{total}}.",

@@ -348,6 +348,7 @@ class TestSearchQueued:
             ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.GRAB, followed_id=8)),
             ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.SEARCH)),
             ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.DETECT, followed_id=9)),
+            ask(RunKind.ACQUISITION, AcquisitionJob(JobKind.PRIME, followed_id=10, wanted_ids=(4,))),
         )
 
         def queued(lane: Lane) -> tuple[RunRequest, ...]:
@@ -356,6 +357,19 @@ class TestSearchQueued:
 
         assert queued_follow_passes(SimpleNamespace(queued=queued)) == frozenset({7, 8})  # type: ignore[arg-type]
         assert asked_lanes == [Lane.ACQUISITION]
+
+    def test_a_pass_held_to_rows_speaks_for_no_other_row_of_its_follow(self) -> None:
+        """A profile changed: only the rows with no verdict left are being searched."""
+        held = RunRequest.ask(
+            RunKind.ACQUISITION,
+            RunTrigger.WEB,
+            AcquisitionJob(JobKind.PRIME, followed_id=7, wanted_ids=(4,)),
+            _OWNER,
+            100.0,
+        )
+        queue = SimpleNamespace(running=lambda _lane: (), queued=lambda _lane: (held,))
+
+        assert searches_under_way(queue) == {7: 0.0}  # type: ignore[arg-type]
 
     def test_a_search_under_way_is_said_of_the_rows_its_pass_has_not_reached(self, test_config: Config) -> None:
         """« En cours » said « Rien en cours » while 21 episodes were searched (the play of 2026-12-27)."""

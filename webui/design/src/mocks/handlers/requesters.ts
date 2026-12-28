@@ -88,9 +88,11 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
   // Q6): the follow stops being looked for, as the generic pause stops it.
   return withRequesters(follows).map((follow) => {
     const settings = settingsOf(follow.title);
-    const excepted = Object.values(preferencesOf(follow.title)).some((one) => one.subtitles === true);
+    const written = Object.values(preferencesOf(follow.title));
+    const excepted = written.some((one) => one.subtitles === true);
+    const override = written.find((one) => one.override !== undefined && Object.keys(one.override).length > 0)?.override;
     return { ...follow, ...settings, status: settings.paused ? PAUSED : follow.status,
-      ...(excepted ? { subtitlesAccepted: true } : {}) };
+      ...(excepted ? { subtitlesAccepted: true } : {}), ...(override === undefined ? {} : { profileOverride: override }) };
   });
 }
 
@@ -104,14 +106,44 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
 function setOwn(followedId: string, change: Preference): unknown {
   const follow = followForKey(followedId);
   if (follow === undefined) return refused(MISSING, NO_SUCH);
-  // THE EXCEPTION IS THE ACQUISITION'S: who pilots every one settles it too. A floor and a pause are each account's own.
-  const pilots = change.subtitles !== undefined && signedInRights().holds("acquisition.pilot.any");
+  // THE EXCEPTION AND THE OVERRIDE ARE THE ACQUISITION'S: who pilots every one settles them too. A floor and a pause
+  // are each account's own.
+  const pilots = change.quality === undefined && change.paused === undefined && signedInRights().holds("acquisition.pilot.any");
   if (!pilots && !requestersOf(follow.title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_THEIRS);
   const preferences = preferencesOf(follow.title);
   // THE EXCEPTION IS THE ACQUISITION'S, whoever asked it: withdrawn by one requester, it is withdrawn.
   if (change.subtitles !== undefined) for (const one of Object.values(preferences)) one.subtitles = change.subtitles;
+  if (change.override !== undefined) for (const one of Object.values(preferences)) one.override = change.override;
   preferences[signedInId()] = { ...preferences[signedInId()], ...change };
   return withAcquisitionFacts([follow])[0];
+}
+
+/**
+ * The parts of a profile a body carries: one left out is no change, and is not one emptied.
+ *
+ * @param chosen The contract's `ChosenProfile`.
+ * @returns Them, as this layer keeps them.
+ */
+function asPreference(chosen: Schemas["ChosenProfile"]): Preference {
+  return {
+    ...(chosen.floor === undefined ? {} : { quality: chosen.floor }),
+    ...(chosen.subtitlesAccepted === undefined ? {} : { subtitles: chosen.subtitlesAccepted }),
+    ...(chosen.override === undefined ? {} : { override: chosen.override }),
+  };
+}
+
+/**
+ * Writes what the caller chose of the quality profile while adding a medium, as `createFollow` takes it.
+ *
+ * @param title The medium, already claimed by the caller.
+ * @param chosen The contract's `ChosenProfile`.
+ * @param joins Whether others had asked for it: their exception and override stand, the caller's floor is its own.
+ */
+export function chooseProfile(title: string, chosen: Schemas["ChosenProfile"], joins: boolean): void {
+  const preferences = preferencesOf(title);
+  const { quality, ...shared } = asPreference(chosen);
+  if (!joins) for (const one of Object.values(preferences)) Object.assign(one, shared);
+  preferences[signedInId()] = { ...preferences[signedInId()], ...(quality === undefined ? {} : { quality }), ...(joins ? {} : shared) };
 }
 
 /** Every route this subject answers. */
@@ -131,12 +163,8 @@ export function requesterRoutes(): MockRoute[] {
       return moved === undefined ? refused(FORBIDDEN, NOT_THEIRS, "acquisition.not_requester")
         : { requesters: moved };
     }),
-    route("setAcquisitionQuality", PUT, "/acquisition/followed/{followedId}/quality", (request) => {
-      const profile = field(request.body, "profile");
-      return setOwn(request.parameters.followedId, { quality: typeof profile === "string" ? profile : null });
-    }),
-    route("setAcquisitionAudio", PUT, "/acquisition/followed/{followedId}/audio", (request) =>
-      setOwn(request.parameters.followedId, { subtitles: field(request.body, "subtitlesAccepted") === true })),
+    route("setAcquisitionProfile", PUT, "/acquisition/followed/{followedId}/profile", (request) =>
+      setOwn(request.parameters.followedId, asPreference(request.body as Schemas["ChosenProfile"]))),
     route("setAcquisitionPause", PUT, "/acquisition/followed/{followedId}/pause", (request) =>
       setOwn(request.parameters.followedId, { paused: field(request.body, "paused") === true })),
   ];

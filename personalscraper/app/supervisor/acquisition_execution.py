@@ -258,7 +258,7 @@ class SearchPass(Protocol):
             limit: The most items attempted; ``None`` for all.
             followed_id: Restrict the pass to one follow; ``None`` for the whole queue.
             before_release: Search a film whose release date is still ahead: a person's own ask only.
-            wanted_ids: The only rows searched; passed only by a check, with what it detected.
+            wanted_ids: The only rows searched; passed only by a check (what it detected) or a prime held to rows.
             on_item: Called after each item; passed only by a check.
 
         Returns:
@@ -292,7 +292,7 @@ class GrabPass(Protocol):
                 job names one, so a grab without it is called exactly as before.
             wanted_id: The one row the named release is asked of; passed only when the job names one.
             release_id: The handle of the very release picked on that row; passed only when the job names one.
-            wanted_ids: The only rows grabbed; passed only by a check, with what it detected.
+            wanted_ids: The only rows grabbed; passed only by a check (what it detected) or a prime held to rows.
             on_item: Called after each item; passed only by a check.
 
         Returns:
@@ -358,6 +358,9 @@ def run_acquisition_job(
     (every item unverified: « panne ≠ absence »). A pass that raises ends the job: the exception goes to the
     caller, which turns it into an exit 1.
 
+    A ``prime`` held to rows (a follow's profile changed) detects nothing, and searches and grabs those rows alone.
+    Their verdict was cleared, so they are due: one a scheduled pass searched since is not searched twice.
+
     A ``check`` detects, then searches and grabs the rows that detect opened, and no other: see :func:`_check`.
 
     A grab that names a release (a person's choice, DESIGN O-14) asks the engine for that release alone. When
@@ -385,7 +388,8 @@ def run_acquisition_job(
     code = 0
     if job.kind is JobKind.CHECK:
         return _check(job, engine, clock, run_uid, record, on_failure)
-    if job.kind in (JobKind.DETECT, JobKind.PRIME) and _detect(job, engine, clock, run_uid, record) is None:
+    detects = job.kind is JobKind.DETECT or (job.kind is JobKind.PRIME and not job.wanted_ids)
+    if detects and _detect(job, engine, clock, run_uid, record) is None:
         on_failure(RunErrorCode.FOLLOW_NOT_ACTIVE)
         return 1
     if job.kind in (JobKind.SEARCH, JobKind.PRIME):
@@ -395,11 +399,12 @@ def run_acquisition_job(
         # A SEARCH of one acquisition is a person's own ask (« Chercher maintenant »): it searches a film
         # before its release date. The schedule's pass and a follow's amorce never do (row 813).
         by_hand = job.kind is JobKind.SEARCH and job.followed_id is not None
-        searched = (
-            engine.search.run_search(limit=job.limit, followed_id=job.followed_id, before_release=True)
-            if by_hand
-            else engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
-        )
+        if job.wanted_ids:
+            searched = engine.search.run_search(wanted_ids=frozenset(job.wanted_ids))
+        elif by_hand:
+            searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id, before_release=True)
+        else:
+            searched = engine.search.run_search(limit=job.limit, followed_id=job.followed_id)
         _log_pass("search", job, run_uid, asdict(searched))
         inconclusive = bool(searched.unverified) and not (searched.available or searched.waiting or searched.abandoned)
         # The step says what the job says: recorded « success », the run's page read « échoué » over
@@ -578,6 +583,8 @@ def _grab(job: AcquisitionJob, service: GrabPass, run_uid: RunUid) -> RunSummary
     Returns:
         The pass's counts.
     """
+    if job.wanted_ids:
+        return service.run(run_uid=run_uid, wanted_ids=frozenset(job.wanted_ids))
     if job.release is None:
         return service.run(limit=job.limit, followed_id=job.followed_id, run_uid=run_uid)
     if job.wanted_id is None:

@@ -655,6 +655,35 @@
         "title": "ChangeOwnPasswordBody",
         "type": "object"
       },
+      "ChosenProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ChosenProfile``: what a person chose of one acquisition's quality profile, in one write.\n\nA part left out changes nothing; ``null`` clears the floor, an empty override goes back to the profile.\n\nAttributes:\n    floor: Their own resolution floor, ``null`` for none.\n    subtitles_accepted: Whether the acquisition also takes a release subtitled in French.\n    override: Everything the acquisition changes in the profile for itself.",
+        "properties": {
+          "floor": {
+            "enum": [
+              "720p",
+              "1080p",
+              "2160p",
+              null
+            ],
+            "title": "Floor",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverrideModel"
+          },
+          "subtitlesAccepted": {
+            "default": false,
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
+          }
+        },
+        "title": "ChosenProfileModel",
+        "type": "object"
+      },
       "ClosureModel": {
         "additionalProperties": false,
         "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.",
@@ -1024,11 +1053,21 @@
       },
       "CreateFollowBody": {
         "additionalProperties": false,
-        "description": "The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.\n\nThe pair is optional on the wire and required here in fact: a follow with no identity has no sheet\nto open, so the route refuses a body that names none.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie`` or ``show``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.",
+        "description": "The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.\n\nThe pair is optional on the wire and required here in fact: a follow with no identity has no sheet\nto open, so the route refuses a body that names none.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie`` or ``show``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    profile: What the caller chose of its quality profile, in force from its first search.",
         "properties": {
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChosenProfileModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provider": {
             "anyOf": [
@@ -2999,7 +3038,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -3163,7 +3202,8 @@
                   "failed",
                   "over_size",
                   "not_freeleech",
-                  "not_better"
+                  "not_better",
+                  "off_profile"
                 ],
                 "type": "string"
               },
@@ -3184,6 +3224,16 @@
             ],
             "title": "Poster"
           },
+          "profileOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileOverrideModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quality": {
             "anyOf": [
               {
@@ -3194,6 +3244,17 @@
               }
             ],
             "title": "Quality"
+          },
+          "refusedByProfile": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusedbyprofile"
           },
           "releaseDate": {
             "anyOf": [
@@ -6755,6 +6816,81 @@
         "title": "PlexSignInBody",
         "type": "object"
       },
+      "PreferencesModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ProfilePreferences``: the value one acquisition puts first, by criterion.\n\nAttributes:\n    resolution: The resolution put first.\n    source: The source put first.\n    codec: The video codec put first.\n    language: The French audio track put first.",
+        "properties": {
+          "codec": {
+            "anyOf": [
+              {
+                "enum": [
+                  "x265",
+                  "x264",
+                  "AV1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "MULTI",
+                  "VFF",
+                  "VFQ",
+                  "VF"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "720p",
+                  "1080p",
+                  "2160p"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BluRay",
+                  "WEB-DL",
+                  "WEBRip",
+                  "HDTV",
+                  "DVDRip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "title": "PreferencesModel",
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "description": "The contract's ``Problem`` (``#/components/schemas/Problem``).\n\nAttributes:\n    status: The HTTP status, repeated in the body.\n    title: What went wrong, in one English line \u2014 the code's title.\n    detail: The real reason, an English developer line; never shown as is.\n    code: The refusal's code; the interface renders it through ``fr.json``.\n    params: The typed facts the interface composes its sentence from.",
@@ -6793,6 +6929,87 @@
           "code"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "ProfileOverrideModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ProfileOverride``: what one acquisition changes in the quality profile, for itself alone.\n\nA field left out follows the profile, its later edits included.\n\nAttributes:\n    sources: The sources kept.\n    codecs: The video codecs kept.\n    tracks: The French audio tracks kept.\n    prefers: The values put first, by criterion.",
+        "properties": {
+          "codecs": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "x265",
+                    "x264",
+                    "AV1"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codecs"
+          },
+          "prefers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferencesModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "BluRay",
+                    "WEB-DL",
+                    "WEBRip",
+                    "HDTV",
+                    "DVDRip"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
+          },
+          "tracks": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "MULTI",
+                    "VFF",
+                    "VFQ",
+                    "VF"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracks"
+          }
+        },
+        "title": "ProfileOverrideModel",
         "type": "object"
       },
       "Provider": {
@@ -7540,7 +7757,8 @@
                   "failed",
                   "over_size",
                   "not_freeleech",
-                  "not_better"
+                  "not_better",
+                  "off_profile"
                 ],
                 "type": "string"
               },
@@ -8468,6 +8686,9 @@
           "language",
           "title",
           "resolution",
+          "source",
+          "codec",
+          "track",
           "stereo_3d",
           "seeders",
           "not_video",
@@ -8476,6 +8697,7 @@
           "over_size",
           "not_freeleech",
           "not_better",
+          "better_off_profile",
           "held_copy",
           "year"
         ],
@@ -10748,21 +10970,6 @@
         "title": "SetAccountAccessBody",
         "type": "object"
       },
-      "SetAudioBody": {
-        "additionalProperties": false,
-        "description": "The contract's ``setAcquisitionAudio`` body.\n\nAttributes:\n    subtitles_accepted: Whether this acquisition also takes a release subtitled in French.",
-        "properties": {
-          "subtitlesAccepted": {
-            "title": "Subtitlesaccepted",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "subtitlesAccepted"
-        ],
-        "title": "SetAudioBody",
-        "type": "object"
-      },
       "SetEpisodeAsideBody": {
         "additionalProperties": false,
         "description": "The contract's ``setEpisodeAside`` body.\n\nAttributes:\n    episode: The episode's number; ``None`` (or no body) sets the whole season aside.",
@@ -10810,30 +11017,6 @@
           "paused"
         ],
         "title": "SetPauseBody",
-        "type": "object"
-      },
-      "SetQualityBody": {
-        "additionalProperties": false,
-        "description": "The contract's ``setAcquisitionQuality`` body.\n\nAttributes:\n    profile: The resolution floor the caller sets, ``None`` to follow the default.",
-        "properties": {
-          "profile": {
-            "enum": [
-              "720p",
-              "1080p",
-              "2160p",
-              null
-            ],
-            "title": "Profile",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "profile"
-        ],
-        "title": "SetQualityBody",
         "type": "object"
       },
       "SettingModel": {
@@ -14097,7 +14280,7 @@
         "summary": "Read Follows"
       },
       "post": {
-        "description": "Follow a medium: a new follow, or the signed-in account joining the one that exists.\n\nArgs:\n    body: The medium: its title, kind, year and one provider pair.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key.",
+        "description": "Follow a medium: a new follow, or the signed-in account joining the one that exists.\n\nArgs:\n    body: The medium: its title, kind, year and one provider pair, and the profile chosen for it, if any.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.\n    AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key.",
         "operationId": "createFollow",
         "parameters": [
           {
@@ -14459,139 +14642,6 @@
           }
         },
         "summary": "Update Follow"
-      }
-    },
-    "/acquisition/followed/{followedId}/audio": {
-      "put": {
-        "description": "Ask, or withdraw, the VOSTFR exception of one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether a release subtitled in French is accepted for it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one.",
-        "operationId": "setAcquisitionAudio",
-        "parameters": [
-          {
-            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
-            "in": "path",
-            "name": "followedId",
-            "required": true,
-            "schema": {
-              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
-              "title": "Followedid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 255,
-                  "minLength": 1,
-                  "pattern": "^[\\x21-\\x7e]+$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetAudioBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FollowModel"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          }
-        },
-        "summary": "Set Acquisition Audio"
       }
     },
     "/acquisition/followed/{followedId}/completeness": {
@@ -14969,10 +15019,10 @@
         "summary": "Set Acquisition Pause"
       }
     },
-    "/acquisition/followed/{followedId}/quality": {
+    "/acquisition/followed/{followedId}/profile": {
       "put": {
-        "description": "Set the caller's quality floor on one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: The floor, ``null`` to follow the default.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow, its profile in force recomputed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
-        "operationId": "setAcquisitionQuality",
+        "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
+        "operationId": "setAcquisitionProfile",
         "parameters": [
           {
             "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
@@ -15011,7 +15061,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetQualityBody"
+                "$ref": "#/components/schemas/ChosenProfileModel"
               }
             }
           },
@@ -15099,7 +15149,7 @@
             "description": "A refusal, answered as a Problem."
           }
         },
-        "summary": "Set Acquisition Quality"
+        "summary": "Set Acquisition Profile"
       }
     },
     "/acquisition/followed/{followedId}/restore": {

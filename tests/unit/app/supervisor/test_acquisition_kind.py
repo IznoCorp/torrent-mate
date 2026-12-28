@@ -211,6 +211,18 @@ def _state(store: AppStore, uid: RunUid) -> tuple[RequestState, Settlement | Non
 class TestTheJob:
     """What an acquisition job is, and what it is not."""
 
+    def test_the_rows_a_prime_is_held_to_travel_with_it(self) -> None:
+        """Two changes of one follow are two jobs; the whole amorce keeps the text it had."""
+        held = AcquisitionJob(JobKind.PRIME, followed_id=7, wanted_ids=(4, 9))
+        whole = AcquisitionJob(JobKind.PRIME, followed_id=7)
+        texts = []
+        for job in (held, whole):
+            request = RunRequest.ask(RunKind.ACQUISITION, RunTrigger.WEB, job, AccountId("a"), 1.0)
+            assert request.job == job
+            texts.append(request.options_json)
+
+        assert ["wanted_ids" in (text or "") for text in texts] == [True, False]
+
     def test_a_job_round_trips_through_its_canonical_text(self) -> None:
         """The request stores the job as text and reads the same job back."""
         job = AcquisitionJob(JobKind.GRAB, followed_id=7, limit=3, release="Show.S01E01.1080p")
@@ -230,6 +242,7 @@ class TestTheJob:
         "kwargs",
         [
             {"kind": JobKind.PRIME},
+            {"kind": JobKind.SEARCH, "followed_id": 7, "wanted_ids": (4,)},
             {"kind": JobKind.DETECT, "limit": 2},
             {"kind": JobKind.GRAB, "limit": 0},
             {"kind": JobKind.SEARCH, "followed_id": 1, "release": "x"},
@@ -1023,6 +1036,18 @@ class TestWorker:
         assert code == worker.FAILED_EXIT
         assert [name for name, _ in calls] == ["detect", "search"]
         assert "worker.acquisition_grab_skipped" in _event_names(events)
+
+    def test_a_prime_held_to_rows_searches_and_grabs_those_alone(self, store: AppStore, test_config: Config) -> None:
+        """A profile changed: nothing is detected, no other row of the follow is searched, no reswitch."""
+        request = _running(store, AcquisitionJob(JobKind.PRIME, followed_id=7, wanted_ids=(4, 9)))
+        calls: list[tuple[str, dict[str, object]]] = []
+
+        assert _run_worker(store, test_config, request.uid, _engine(calls)) == 0
+
+        assert [(name, kwargs["wanted_ids"]) for name, kwargs in calls] == [
+            ("search", frozenset({4, 9})),
+            ("grab", frozenset({4, 9})),
+        ]
 
     @pytest.mark.parametrize("status", [DetectStatus.NO_MATCH, DetectStatus.NO_ACTIVE])
     @pytest.mark.parametrize("kind", [JobKind.DETECT, JobKind.PRIME])

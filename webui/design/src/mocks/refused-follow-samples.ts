@@ -108,6 +108,8 @@ export function refusedFollow(which: RefusedFollow, now: number = Math.floor(Dat
     nextSearchAt: now + DAY,
     allFiltered: posed.allFiltered,
     searchRefusals: structuredClone(posed.searchRefusals) as Follow["searchRefusals"],
+    // ITS ONE REQUEST WAITS ON THE PROFILE where a demand of it refused a release: a change searches it again.
+    ...(posed.searchRefusals.causes.some((one) => one.cause === "language") ? { refusedByProfile: 1 } : {}),
     fresh: false,
     ids: posed.kind === "show" ? { tvdb: posed.id } : { tmdb: posed.id },
     poster: null,
