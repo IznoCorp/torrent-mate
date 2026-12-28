@@ -119,13 +119,13 @@ describe("a journey stopped on purpose", () => {
       title: TITLE, failedStep: "scrape", failedReason: reason,
     } as unknown as MediumCard);
 
-    expect(words(STOPPED.failedReason)).toContain("Arrêté volontairement par Camille"); // french-ok: the catalogue's words
-    expect(words({ code: "step.stopped", params: {} })).toContain("Arrêté volontairement à l"); // french-ok: the catalogue's words
+    expect(words(STOPPED.failedReason)).toContain("Arrêté volontairement par Camille"); // french-ok: the words of the catalogue
+    expect(words({ code: "step.stopped", params: {} })).toContain("Arrêté volontairement à l"); // french-ok: the words of the catalogue
     expect(words(STOPPED.failedReason)).not.toContain(FAILED);
   });
 
   it("says it on its sheet, and that a relaunch takes it up again", () => {
-    expect(wordsOver(STOPPED)).toContain("Arrêté volontairement par Camille. Rien n'a échoué"); // french-ok: the catalogue's words
+    expect(wordsOver(STOPPED)).toContain("Arrêté volontairement par Camille. Rien n'a échoué"); // french-ok: the words of the catalogue
   });
 
   it("keeps saying it once resumed, where a step that failed is still said blocked", () => {
@@ -133,8 +133,8 @@ describe("a journey stopped on purpose", () => {
       ladder: [{ ...LADDER[0], blocks: [{ reason: "step_error", since: 1790000000, resumedAt: 1790000060, ...(stopped ? { stopped } : {}) }] }],
     });
 
-    expect(lifted(true)).toContain("arrêté volontairement"); // french-ok: the catalogue's words
-    expect(lifted(true)).not.toContain("bloqué —"); // french-ok: the catalogue's words
-    expect(lifted(false)).toContain("bloqué —"); // french-ok: the catalogue's words
+    expect(lifted(true)).toContain("arrêté volontairement"); // french-ok: the words of the catalogue
+    expect(lifted(true)).not.toContain("bloqué —"); // french-ok: the words of the catalogue
+    expect(lifted(false)).toContain("bloqué —"); // french-ok: the words of the catalogue
   });
 });

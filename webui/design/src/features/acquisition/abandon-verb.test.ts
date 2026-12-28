@@ -97,7 +97,7 @@ describe("abandoning a medium on its way to a disk", () => {
 
   it("says that one waiting for its disk is taken out in time, and that a copy begun goes to its end", async () => {
     expect(await saidOver("waiting")).toContain("Il attend son disque");
-    expect(await saidOver("copying")).toContain("ira à son terme"); // french-ok: the catalogue's words
+    expect(await saidOver("copying")).toContain("ira à son terme"); // french-ok: the words of the catalogue
   });
 });
 

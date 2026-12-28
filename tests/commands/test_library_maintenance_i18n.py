@@ -87,7 +87,7 @@ _PLEX = {
     PlexOutcome.FAILED: ("failed", "échec"),
     PlexOutcome.NOT_CONFIGURED: ("not configured", "non configuré"),
     PlexOutcome.NOT_NEEDED: ("not needed", "inutile"),
-    PlexOutcome.FOLLOWING: ("told apart", "prévenu à part"),  # french-ok: the command's rendered French
+    PlexOutcome.FOLLOWING: ("told apart", "suivra"),
     PlexOutcome.TRASH_KEPT: ("trash kept", "corbeille conservée"),
 }
 
