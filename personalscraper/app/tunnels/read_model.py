@@ -75,6 +75,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
     from personalscraper.acquire.ratio_cost import RatioCost
+    from personalscraper.dispatch.filing_progress import FilingProgress
 
 __all__ = [
     "Acquisition",
@@ -494,6 +495,7 @@ class Stage:
         steps: The steps it carries, in order (« rangé », « enrichi »).
         replacement_withheld: On « téléchargement » while it runs: why the reswitch holds back the replacement of
             this download judged dead, and since when (row 954); ``None`` on every other rung and download.
+        filing: On « rangé » while the dispatch runs: where the copy stands; ``None`` otherwise.
     """
 
     rung: LadderRung
@@ -507,6 +509,7 @@ class Stage:
     kept_newer: tuple[FilingUnit, ...] = ()
     steps: tuple[Stage, ...] = ()
     replacement_withheld: ReplacementWithheld | None = None
+    filing: FilingProgress | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1492,6 +1495,7 @@ class CardReads:
         film_dirs: Collection[str] = (),
         ingested: Callable[[str], bool] | None = None,
         parked: Callable[[], Sequence[ParkedFolder]] | None = None,
+        filings: Callable[[], Mapping[str, FilingProgress]] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1515,9 +1519,12 @@ class CardReads:
                 arrival watch passes such a torrent by; ``None`` when no record is wired, and none is read.
             parked: Reads the films the sorter parked and that are still beside their place
                 (``StagingTree.parked_folders``); ``None`` when none is wired, and none is said.
+            filings: Reads where the copy of each tunnel on its dispatch stands, by tunnel id; ``None`` when
+                none is wired, and none is said.
         """
         self._ingested = ingested
         self._parked = parked
+        self._filings = filings
         self._show_dirs = frozenset(show_dirs)
         self._film_dirs = frozenset(film_dirs)
         self._tunnels = tunnels
@@ -2202,7 +2209,7 @@ class CardReads:
             *before,
             _arrived(tunnel),
             _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
-            _carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)),
+            replace(_carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)), filing=self._filing_of(tunnel)),
             _verified(tunnel),
         )
         if tunnel.state in _ENDED:
@@ -2225,6 +2232,19 @@ class CardReads:
         if standing is None:
             return ladder
         return (*ladder[:standing], _waiting_on(ladder[standing], reason), *ladder[standing + 1 :])
+
+    def _filing_of(self, tunnel: Tunnel) -> FilingProgress | None:
+        """Where a tunnel's copy stands, while its dispatch runs.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            It; ``None`` for a tunnel on another rung, stopped, or whose destination is not known yet.
+        """
+        if self._filings is None or tunnel.state is not TunnelState.RUNNING or tunnel.rung is not Rung.DISPATCH:
+            return None
+        return self._filings().get(tunnel.id)
 
     def _waits_on_medium(self, tunnel: Tunnel) -> bool:
         """Whether a tunnel on its way waits for the lock of a media folder another tunnel holds.

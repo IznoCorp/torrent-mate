@@ -50,6 +50,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision, veto
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.dispatch import _item
 from personalscraper.dispatch._item import (
     DispatchSpec,
     TransferOutcome,
@@ -65,6 +66,8 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.filing_progress import FilingProgress, FilingState, reporting_filings
+from personalscraper.dispatch.filing_signal import FilingStopped, stoppable_before_the_copy
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import (
@@ -78,7 +81,7 @@ from personalscraper.indexer.destructive_journal import (
     list_recent,
     read_page,
 )
-from personalscraper.lock import library_folder_lock
+from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
@@ -1449,6 +1452,49 @@ def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
     assert _disk_is_held(data_dir, "disk1") is False
 
 
+@pytest.mark.parametrize("in_place", [True, False])
+def test_a_stop_asked_while_it_waited_for_its_disk_files_nothing(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    in_place: bool,
+) -> None:
+    """The stop is read once the disk is held: the library's copy is not superseded, a new medium is not moved."""
+    name = "Dune (2021)"
+    if in_place:
+        _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _ProbingTransfer(data_dir, "disk1")
+    moved: list[Path] = []
+
+    def move_new(src: Path, _dest: Path, capability: object = None) -> bool:
+        moved.append(src)
+        return True
+
+    def asked() -> bool:
+        return any(_disk_is_held(data_dir, disk.id) for disk in char_config.disks)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    monkeypatch.setattr(dispatcher, "_move_new", move_new)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+    try:
+        with stoppable_before_the_copy(asked), pytest.raises(FilingStopped):
+            _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert (transfer.held, moved) == ([], [])
+    assert (source / "new.mkv").is_file()
+    assert not asked()
+
+
 def test_a_new_media_move_holds_the_picked_disk_lock(
     char_config: Config,
     char_db_path: Path,
@@ -1650,6 +1696,111 @@ def test_dispatch_one_files_the_medium_under_its_disk_lock_with_its_events(
     assert held == [True]
     assert [(e.item, e.status) for e in progress] == [(source.name, "started"), (source.name, "moved")]
     assert _disk_is_held(data_dir, "disk2") is False
+
+
+class _Board:
+    """A board that keeps every report.
+
+    Attributes:
+        written: The reports, oldest first.
+        wrote: Set once the first one is kept.
+    """
+
+    def __init__(self) -> None:
+        """Hold nothing."""
+        self.written: list[FilingProgress] = []
+        self.wrote = threading.Event()
+
+    def write(self, progress: FilingProgress) -> None:
+        """Keep a report."""
+        self.written.append(progress)
+        self.wrote.set()
+
+    def clear(self) -> None:
+        """Forget nothing: the test reads them all."""
+
+
+def test_a_film_says_its_disk_before_its_copy_and_waits_its_turn_there(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The disk held by another filing: the film reads waiting with its destination known, then copies and finishes."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    size = 2 * 1024**2
+    source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": bytes(size)})
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+    board = _Board()
+    results: list[DispatchResult] = []
+
+    def _file() -> None:
+        with reporting_filings(board):
+            results.append(dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True))
+
+    filing = threading.Thread(target=_file)
+    with dispatch_disk_lock("disk2", char_config.paths.data_dir):
+        filing.start()
+        assert board.wrote.wait(20)
+        ((waiting,)) = board.written
+    filing.join(60)
+
+    assert [one.action for one in results] == ["moved"]
+    assert (waiting.state, waiting.disk, waiting.bytes_done, waiting.bytes_total) == (
+        FilingState.WAITING,
+        "disk2",
+        0,
+        size,
+    )
+    assert (char_disks[1] / waiting.folder).is_dir()
+    assert [one.state for one in board.written[1:]] == [FilingState.COPYING, FilingState.FINISHING]
+
+
+def test_two_films_that_reach_one_disk_together_say_which_one_waits(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """Both find the disk free, then both ask for it: the one that does not get it says it waits, then copies."""
+    _patch_disk_usage(
+        monkeypatch,
+        {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
+    )
+    together = threading.Barrier(2)
+    real = _item.dispatch_disk_lock
+
+    def _lock_together(*args: Any, **kwargs: Any) -> Any:
+        together.wait(20)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_item, "dispatch_disk_lock", _lock_together)
+    boards = {"Oppenheimer (2023)": _Board(), "Barbie (2023)": _Board()}
+    actions: list[str] = []
+
+    def _file(name: str) -> None:
+        source = _make_media_dir(tmp_path / "staging_src", name, {"movie.mkv": bytes(1024**2)})
+        verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+        with reporting_filings(boards[name]):
+            result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+        actions.append(result.action)
+
+    filings = [threading.Thread(target=_file, args=(name,)) for name in boards]
+    for filing in filings:
+        filing.start()
+    for filing in filings:
+        filing.join(60)
+
+    assert actions == ["moved", "moved"]
+    said = sorted([one.state.value for one in board.written] for board in boards.values())
+    assert said == [["copying", "finishing"], ["waiting", "copying", "finishing"]]
 
 
 def test_dispatch_one_skips_a_medium_with_no_category(
@@ -1888,7 +2039,7 @@ def test_new_media_whose_room_went_under_the_disk_lock_names_the_room_it_needed(
             source,
             CID.MOVIES,
             _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False)),
-            held.append,
+            lambda disk_id, _on_wait: held.append(disk_id),
         )
     finally:
         index.close()
@@ -1923,7 +2074,7 @@ def test_a_supersede_whose_room_went_under_the_disk_lock_names_its_disk(
             source,
             CID.MOVIES,
             _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False)),
-            held.append,
+            lambda disk_id, _on_wait: held.append(disk_id),
         )
     finally:
         index.close()

@@ -55,7 +55,7 @@ class TestRsyncArgvNtfs:
         source.mkdir()
         dest = tmp_path / "dest"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync(source, dest)
 
@@ -74,7 +74,7 @@ class TestRsyncArgvNtfs:
         source.mkdir()
         dest = tmp_path / "dest"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync(source, dest, delete=True)
 
@@ -93,7 +93,7 @@ class TestRsyncArgvNtfs:
         source.mkdir()
         dest = tmp_path / "dest"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync(source, dest)
 
@@ -112,7 +112,7 @@ class TestRsyncMergeArgvNtfs:
         dest = tmp_path / "dest"
         backup = tmp_path / "backup"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync_merge(source, dest, backup)
 
@@ -129,7 +129,7 @@ class TestRsyncMergeArgvNtfs:
         dest = tmp_path / "dest"
         backup = tmp_path / "backup"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync_merge(source, dest, backup)
 
@@ -154,7 +154,7 @@ class TestRsyncArgvApfs:
         source.mkdir()
         dest = tmp_path / "dest"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync(source, dest, capability=APFS)
 
@@ -177,7 +177,7 @@ class TestRsyncArgvApfs:
         source.mkdir()
         dest = tmp_path / "dest"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             _transfer.rsync(source, dest, capability=APFS)
 

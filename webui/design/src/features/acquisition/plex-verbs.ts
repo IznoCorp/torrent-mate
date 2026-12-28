@@ -14,7 +14,8 @@
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { refusalWords } from "../../lib/refusal";
-import { sendVerb } from "./verb-outcome";
+import { queuedAct, sendVerb } from "./verb-outcome";
+import { sayQueued } from "../../lib/queued-acts";
 import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, queueNow, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
@@ -175,6 +176,8 @@ async function abandonJourney(title: string, journeyId: string | null): Promise<
   // THE SCREEN IS LEFT BEFORE ITS CARD GOES: read again under it, it would say no medium is identified.
   if (onItsResolutionScreen(title)) bridge.back();
   for (const queryKey of LEFT_BY_ABANDON) await heldClient?.invalidateQueries({ queryKey });
+  const queued = queuedAct(sent.answer);
+  if (queued !== null) return sayQueued("abandon_journey", title, queued);
   toast?.show({ message: say("done") });
 }
 

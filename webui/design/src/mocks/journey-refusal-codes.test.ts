@@ -79,11 +79,11 @@ describe("abandonJourney's refusals", () => {
     expect(refusal(ask(unfiledCard().journeyId, "abandon"))).toEqual([409, "journey.not_filed"]);
   });
 
-  it("answers journey.running for a journey running again, before asking whether it is filed", () => {
+  it("answers journey.not_filed for a journey running again whose medium is still in the staging", () => {
     const journey = unfiledCard().journeyId;
     expect(ask(journey, "rescrape").status).toBe(200);
 
-    expect(refusal(ask(journey, "abandon"))).toEqual([409, "journey.running"]);
+    expect(refusal(ask(journey, "abandon"))).toEqual([409, "journey.not_filed"]);
   });
 });
 

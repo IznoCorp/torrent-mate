@@ -26,7 +26,9 @@ One loop, two cadences (:meth:`Supervisor.run`):
   (K6) takes no lock and does not pause either: one at a time, a hand search first, then a
   completion's, then the schedule's, and none while the day's searches are spent (every request still
   queued then waits ``quota_spent``; a worker that finds them spent after its admission goes back to the
-  queue). A maintenance write is
+  queue). The acts lane holds the acts asked by hand while something held what they touch: admitted before the
+  pipeline lane's head so a waiting run never delays them, one at a time, never beside a writer nor before the
+  tunnel or the folder it waits for is free. A maintenance write is
   a pipeline-lane request and follows its rules. The admission is saved BEFORE the worker is
   started, so a crash in between leaves a running request that goes stale, never a worker on a queued one.
   A worker that died without finishing (killed by a signal, or found gone) finalized nothing: its
@@ -73,6 +75,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.events import DownloadRates
@@ -82,6 +85,7 @@ from personalscraper.app.history.passages import record_left_passages, record_pa
 from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
 from personalscraper.app.supervisor.launcher import (
     HELD_EXIT,
@@ -109,6 +113,8 @@ from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
     any_scrape_resolve_active,
+    is_library_folder_held,
+    is_tunnel_lock_held,
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
     tunnel_waits_on_held,
@@ -840,7 +846,11 @@ class Supervisor:
         for request in self._store.runs.running():
             pid = request.worker_pid
             code = None if pid is None else self._launcher.exit_code(pid)
-            if self._requeue_nothing_ran(request, code) or self._judged_by_child(request, code, now):
+            if (
+                self._requeue_nothing_ran(request, code)
+                or self._judged_by_child(request, code, now)
+                or self._judged_act(request, code, now)
+            ):
                 continue
             if code == NOT_RUN_EXIT and request.kind is RunKind.TUNNEL:
                 # A rescrape whose tunnel ended before it ran: nothing ran, so never ``success``.
@@ -909,6 +919,38 @@ class Supervisor:
             # The worker finished its command and finalized its row before it went: the row tells how.
             return False
         self._settle(request, Settlement.KILLED, now, exit_code=None, dead_pid=pid)
+        return True
+
+    def _judged_act(self, request: RunRequest, code: int | None, now: float) -> bool:
+        """Judge an act whose worker ended without exiting by itself, from what the worker recorded of it.
+
+        AN ACT FIRES ONCE: its worker records that it begins before it touches anything. One that recorded
+        nothing began nothing and is queued again; one that began and never ended is settled ``interrupted``
+        and never run a second time.
+
+        Args:
+            request: The running request.
+            code: Its worker's exit code, if one was read.
+            now: The tick's epoch.
+
+        Returns:
+            ``True`` when it was judged here; ``False`` for any other kind, a worker still there, and one that
+            exited by itself.
+        """
+        if request.kind is not RunKind.ACT:
+            return False
+        pid = request.worker_pid
+        killed = code is not None and code < 0
+        if not killed and (code is not None or pid is None or self._pid_alive(pid)):
+            return False
+        # Read again: the worker may have said it began after this tick read the request, before it died.
+        end = ActEnd.of(self._store.runs.get(request.uid) or request)
+        if end is None:
+            self._requeue_items_held(request)
+        elif end.result is ActResult.STARTED:
+            self._settle(request, Settlement.INTERRUPTED, now, exit_code=code)
+        else:
+            self._settle(request, end.settlement, now, exit_code=code)
         return True
 
     def _requeue_nothing_ran(self, request: RunRequest, code: int | None) -> bool:
@@ -1178,7 +1220,8 @@ class Supervisor:
         Args:
             now: The tick's epoch.
         """
-        for lane in Lane:
+        # The acts first: one waited for the run that just ended, and the next run would hold it again.
+        for lane in (Lane.ACTS, *(lane for lane in Lane if lane is not Lane.ACTS)):
             if lane is Lane.TUNNEL and not self._config.pipeline.tunnels.enabled:
                 # Tunnels off (production's default): the lane admits nothing; nothing asks one either.
                 continue
@@ -1203,7 +1246,7 @@ class Supervisor:
 
         The pipeline and acquisition lanes record the reason on their head; the tunnel lane on every
         tunnel still queued, so each card reads its wait (DESIGN § 2.3, « the others wait visibly »);
-        the jobs and cross-seed lanes on every request still queued, since the one that starts next
+        the jobs, cross-seed and acts lanes on every request still queued, since the one that starts next
         is not always the oldest.
 
         Args:
@@ -1222,15 +1265,16 @@ class Supervisor:
             if not self._start(head, now):
                 return
             head = self._head(lane, held)
-        if lane in (Lane.TUNNEL, Lane.JOBS, Lane.CROSS_SEED):
+        if lane in (Lane.TUNNEL, Lane.JOBS, Lane.CROSS_SEED, Lane.ACTS):
+            # One waiting on a held folder waits behind the run that holds it, whatever stops the lane.
+            on_held = WaitReason.ITEMS_HELD if lane is Lane.ACTS else WaitReason.BEHIND_RUN
             for waiting in runs.queued(lane):
-                # One waiting on a held folder waits behind the run that holds it, whatever stops the lane.
-                self._wait(waiting, WaitReason.BEHIND_RUN if waiting.uid in held else reason)
+                self._wait(waiting, on_held if waiting.uid in held else reason)
         elif head is not None:
             self._wait(head, reason)
 
     def _medium_held(self, lane: Lane) -> frozenset[str]:
-        """The queued tunnel requests whose tunnel was refused at a media folder still held.
+        """The queued tunnel requests whose tunnel was refused at a media folder still held, and the acts held.
 
         Starting one would spawn a worker that opens the engine only to find the folder held again,
         at every admission tick for as long as the holder works (P7 review, finding 2): it waits
@@ -1240,8 +1284,11 @@ class Supervisor:
             lane: The lane.
 
         Returns:
-            Their uids; none outside the tunnel lane.
+            Their uids; in the acts lane, those of the acts whose folder is held or whose tunnel still runs;
+            none in the other lanes.
         """
+        if lane is Lane.ACTS:
+            return self._acts_held()
         if lane is not Lane.TUNNEL:
             return frozenset()
         locks = tunnel_locks_dir_for(self._config.paths.data_dir)
@@ -1251,19 +1298,41 @@ class Supervisor:
             if tunnel_waits_on_held(request.tunnel_job.tunnel_id, locks)
         )
 
+    def _acts_held(self) -> frozenset[str]:
+        """The queued acts that something other than a writer keeps from running now.
+
+        Returns:
+            The uids of the acts whose tunnel has a request admitted, or one of whose folders a tunnel, a
+            dispatch or another deletion holds.
+        """
+        data_dir = self._config.paths.data_dir
+        tunnel_locks = tunnel_locks_dir_for(data_dir)
+        climbing = {request.tunnel_job.tunnel_id for request in self._store.runs.running(Lane.TUNNEL)}
+        held: set[str] = set()
+        for request in self._store.runs.queued(Lane.ACTS):
+            act = request.hand_act
+            folders = [Path(path) for path in act.paths]
+            if act.tunnel_id in climbing or any(
+                is_library_folder_held(folder, data_dir) or is_tunnel_lock_held(folder, tunnel_locks)
+                for folder in folders
+            ):
+                held.add(request.uid)
+        return frozenset(held)
+
     def _head(self, lane: Lane, held: frozenset[str] = frozenset()) -> RunRequest | None:
         """The request *lane* starts next.
 
         Args:
             lane: The lane.
-            held: The tunnel requests waiting on a held media folder, passed over.
+            held: The tunnel requests and the acts waiting on something held, passed over.
 
         Returns:
             The oldest queued request — in the tunnel lane, the oldest whose tunnel has no request
             running (a rescrape queued behind its tunnel's run waits for it: its worker would only
             find the tunnel's lock held) and that does not wait on a held folder; in the jobs lane, the
             oldest identical to none running, and not heavy while a heavy one runs; in the cross-seed
-            lane, the oldest of the highest rank (:attr:`RunRequest.cross_seed_rank`); ``None`` when
+            lane, the oldest of the highest rank (:attr:`RunRequest.cross_seed_rank`); in the acts lane, the
+            oldest that nothing holds; ``None`` when
             there is none.
         """
         runs = self._store.runs
@@ -1272,6 +1341,8 @@ class Supervisor:
         if lane is Lane.CROSS_SEED:
             # ``min`` keeps the first of equals, and the queue is read oldest first.
             return min(runs.queued(lane), key=lambda request: request.cross_seed_rank, default=None)
+        if lane is Lane.ACTS:
+            return next((request for request in runs.queued(lane) if request.uid not in held), None)
         if lane is not Lane.TUNNEL:
             return runs.first_queued(lane)
         running = {request.tunnel_job.tunnel_id for request in runs.running(lane)}
@@ -1317,13 +1388,17 @@ class Supervisor:
             scrape-resolve lock is held, or, for the pipeline lane, a tunnel lock or a library folder is
             held (the worker would find it and exit); ``None`` otherwise. The acquisition, jobs and
             cross-seed lanes neither pause nor lock: ``None`` for them, save ``quota_spent`` for the
-            cross-seed lane while today's searches are spent.
+            cross-seed lane while today's searches are spent. An act waits ``behind_run`` while a writer runs
+            and never for the pause, which stops no act that runs at once.
         """
         if lane is Lane.CROSS_SEED:
             spent = self._cross_seed_quota_spent is not None and self._cross_seed_quota_spent()
             return WaitReason.QUOTA_SPENT if spent else None
         if lane in (Lane.ACQUISITION, Lane.JOBS):
             return None
+        if lane is Lane.ACTS:
+            writer = hold.writer(self._store, self._clock(), pid_alive=self._pid_alive, this_host=self._host)
+            return WaitReason.BEHIND_RUN if hold.excludes(writer) else None
         if self._excluded(lane):
             return WaitReason.BEHIND_RUN
         data_dir = self._config.paths.data_dir
@@ -1348,12 +1423,12 @@ class Supervisor:
             lane: The pipeline or the tunnel lane.
 
         Returns:
-            For the pipeline lane, whether a tunnel runs; for the tunnel lane, whether a pipeline-lane
-            request runs or waits, so it runs once the running tunnels end (O-13 A).
+            For the pipeline lane, whether a tunnel or an act asked by hand runs; for the tunnel lane, whether a
+            pipeline-lane request runs or waits, so it runs once the running tunnels end (O-13 A).
         """
         runs = self._store.runs
         if lane is Lane.PIPELINE:
-            return bool(runs.running(Lane.TUNNEL))
+            return bool(runs.running(Lane.TUNNEL)) or bool(runs.running(Lane.ACTS))
         return bool(runs.running(Lane.PIPELINE)) or runs.first_queued(Lane.PIPELINE) is not None
 
     def _wait(self, request: RunRequest, reason: WaitReason) -> None:

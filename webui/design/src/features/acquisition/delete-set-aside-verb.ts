@@ -15,7 +15,8 @@ import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
-import { sendVerb } from "./verb-outcome";
+import { queuedAct, sendVerb } from "./verb-outcome";
+import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
@@ -54,6 +55,8 @@ async function deleteFolder(title: string, mediaId: string | null): Promise<void
     return void toast?.show({ message: say("failed") });
   }
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+  const queued = queuedAct(outcome.answer);
+  if (queued !== null) return sayQueued("delete_staged", title, queued);
   toast?.show({ message: say("done") });
 }
 

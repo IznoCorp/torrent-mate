@@ -51,6 +51,10 @@ describe("the tunnels' events", () => {
     expect(refreshedBy("TunnelProgressed")).toEqual([HISTORY, JOURNEYS, QUEUE, STAGING].sort());
   });
 
+  it("FilingProgressed moves them too, and the runs: the four places a copy under way is said", () => {
+    expect(refreshedBy("FilingProgressed")).toEqual([HISTORY, JOURNEYS, QUEUE, STAGING].sort());
+  });
+
   it("TunnelResumed moves them too, and where the lifted cause was said", () => {
     expect(refreshedBy("TunnelResumed")).toEqual([DEPENDENCIES, JOURNEYS, QUEUE, STAGING, TRACKERS].sort());
   });

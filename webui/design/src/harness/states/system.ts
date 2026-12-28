@@ -7,6 +7,7 @@
 import { applyState, poseTrail, type NamedState } from "../drive";
 import type { components } from "../../contract/types";
 import { owed } from "../owed";
+import { redraw } from "../../lib/shell-doors";
 
 // How long a read is held back to show a section that is still waiting. Long
 // enough that the state can be looked at, and it is a latency rather than a
@@ -328,6 +329,29 @@ export function systemStates(): NamedState[] {
       () => {
         applyState({ page: "sys", phase: "ready", fault: false });
         window.__screens.run("a-run-nobody-knows");
+      },
+    ],
+    /* WHAT WAS ASKED BY HAND and could not be done at once: waiting, running, and every way it ends. */
+    [
+      "system-queued-acts",
+      "Système — demandes en file : en attente, en cours, faites, gardées, interrompues, refusées",
+      () => {
+        applyState({ page: "sys", phase: "ready", fault: false });
+        window.__mocks?.poseQueuedActs([
+          { uid: "act-waits", verb: "delete_library", title: "Les Animaniacs", waitReason: "behind_run" },
+          { uid: "act-another", verb: "delete_library", title: "Les Animaniacs", waitReason: "behind_run", mine: false },
+          { uid: "act-tunnel", verb: "discard_staged", title: LATE_SUBJECT, waitReason: "items_held" },
+          { uid: "act-runs", verb: "delete_library", title: "Earl", state: "running" },
+          { uid: "act-done", verb: "abandon_journey", title: "RoboCop", state: "settled", outcome: "done" },
+          { uid: "act-kept", verb: "delete_library", title: "Ninja Turtles", state: "settled", outcome: "kept", reason: "disk_unreachable" },
+          { uid: "act-partly", verb: "delete_library", title: "Le Phare des Sables", state: "settled", outcome: "kept",
+            reason: "failed", foldersPartlyDeleted: 1 },
+          { uid: "act-broken", verb: "delete_staged", title: "Les Grues de Marbre", state: "settled", outcome: "interrupted",
+            reason: "internal" },
+          { uid: "act-refused", verb: "delete_library", title: "La cour de récré", state: "settled", outcome: "refused",
+            reason: "library.folders_changed" },
+        ]);
+        redraw();
       },
     ],
     [

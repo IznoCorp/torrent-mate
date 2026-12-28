@@ -148,6 +148,14 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "from « À traiter » to « En cours » with no gesture",
   },
   {
+    types: ["FilingProgressed"],
+    keys: [QUEUE_KEY, STAGING_KEY, JOURNEY_KEY],
+    because:
+      "a copy onto a disk moved on, stalled or ended: the card and the journey "
+      + "say its bytes and its time left on « rangé ». The engine sends it at most "
+      + "every ten seconds for a copy that only moves on",
+  },
+  {
     types: ["FilmAcquired"],
     keys: [FOLLOWED_KEY, QUEUE_KEY],
     because:

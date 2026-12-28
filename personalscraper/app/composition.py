@@ -647,6 +647,8 @@ def build_app_services(
         The application services, on the process's :class:`EventBus`, with the build
         read at boot and the account services over the environment's ``app.db``.
     """
+    from personalscraper.app.acts.service import HandActs  # noqa: PLC0415 — the library and tunnel trees load here
+
     owned: LazyProviders | None = None
     if providers is None:
         owned = LazyProviders(lambda: _build_library_registry(config, settings, event_bus=event_bus))
@@ -684,6 +686,7 @@ def build_app_services(
     tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
+    same_id = _build_same_id(config, deletion, tunnels)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -691,7 +694,7 @@ def build_app_services(
         sheets=sheets,
         rescrape=rescrape,
         deletion=deletion,
-        same_id=_build_same_id(config, deletion, tunnels),
+        same_id=same_id,
         catalogue_view=view,
         app_store=app_store,
         sessions=sessions,
@@ -711,6 +714,17 @@ def build_app_services(
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
+        acts=HandActs(
+            store=app_store,
+            runs=runs,
+            deletion=deletion,
+            same_id=same_id,
+            tunnels=tunnels.tunnels,
+            staged=tunnels.staged,
+            sessions=sessions,
+            data_dir=config.paths.data_dir,
+            bus=event_bus,
+        ),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
         push_relay=push_relay,
@@ -738,6 +752,7 @@ def _build_system_services(
     from personalscraper.app.history.detected import with_what_became  # noqa: PLC0415 — the indexer loads on first use
     from personalscraper.app.history.passages import (  # noqa: PLC0415 — idem
         completed_steps,
+        filing_of_run,
         passage_journey,
         running_passages,
         waiting_request,
@@ -783,6 +798,7 @@ def _build_system_services(
             waiting=partial(waiting_request, app_store),
             completed=completed,
             journey=partial(passage_journey, app_store),
+            filing=partial(filing_of_run, app_store),
             follow_titles=partial(_follow_titles, config),
         ),
     )
@@ -1073,6 +1089,7 @@ def _build_tunnel_services(
             ),
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
             paused=lambda: pipeline_paused(config.paths.data_dir),
+            filings=lambda: app_store.filings.of_tunnels(),
             show_dirs=folder_names_of(config, FileType.TVSHOW),
             film_dirs=folder_names_of(config, FileType.MOVIE),
             # The arrival watch's own record: a complete download it lists is never taken again, and its card

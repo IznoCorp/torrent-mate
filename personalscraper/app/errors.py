@@ -154,6 +154,8 @@ class RefusalCode(StrEnum):
     CROSS_SEED_DRAFT_MISSING = "cross_seed.draft_missing"
     CROSS_SEED_TRACKER_UNAVAILABLE = "cross_seed.tracker_unavailable"
     MAINTENANCE_ACTION_UNKNOWN = "maintenance.action_unknown"
+    ACT_UNKNOWN = "act.unknown"
+    ACT_STARTED = "act.started"
     MAINTENANCE_DUPLICATE = "maintenance.duplicate"
     MAINTENANCE_DRY_RUN_FIRST = "maintenance.dry_run_first"
     MAINTENANCE_JOURNAL_UNAVAILABLE = "maintenance.journal_unavailable"

@@ -22,6 +22,8 @@ const ERRORS_KEY = ["/api/v1/system/errors"];
 const HISTORY_KEY = ["/api/v1/pipeline/history"];
 /** What holds the pipeline, and what a crash left behind. */
 const LOCKS_KEY = ["/api/v1/maintenance/locks"];
+/** The acts asked by hand that wait their turn, and what became of them. */
+const ACTS_KEY = ["/api/v1/acts"];
 /** The pipeline's own state, which the levers draw. */
 const PIPELINE_KEY = ["/api/v1/pipeline/status"];
 
@@ -42,6 +44,13 @@ export const systemLiveRules: readonly LiveRule[] = [
       "a maintenance run and a scheduled job go through the engine's queue "
       + "(K8 § 2.9): admitted, it takes the lock; settled, it frees it, is the "
       + "job's last pass and a new row of the history",
+  },
+  {
+    types: ["RunQueued", "RunAdmitted", "RunSettled"],
+    keys: [ACTS_KEY],
+    because:
+      "an act that waits its turn is a request of the same queue: queued it appears, admitted it can no longer be "
+      + "taken back, settled its outcome is said; and what it waits behind is another request's own end",
   },
   {
     types: ["RunProgressed"],
@@ -88,6 +97,14 @@ export const systemLiveRules: readonly LiveRule[] = [
       "a tunnel climbing is a running line of the history that says the rung "
       + "it is on (row 414 D22): admitted it appears, settled it is replaced by "
       + "its passage, and between the two only its rung moves",
+  },
+  {
+    types: ["FilingProgressed"],
+    keys: [HISTORY_KEY],
+    because:
+      "a copy onto a disk moved on, stalled or ended: the running line of the "
+      + "history and the run's page say its bytes and its time left. The engine "
+      + "sends it at most every ten seconds for a copy that only moves on",
   },
   {
     types: ["TunnelResumed"],

@@ -13,8 +13,12 @@ import { AcquisitionTabs } from "./acquisition-tabs";
 import { FollowsTab } from "./follows-tab";
 import { NowTab } from "./now-tab";
 import { TodoTab } from "./todo-tab";
+import { QueuedActs } from "../../ui/queued-acts";
 import { useRights } from "../../lib/account";
 import { drawnTab } from "./tab-memory";
+
+/** The acts this page asks, which it shows while they wait and says the end of. */
+const STAGED_ACTS = ["discard_staged", "delete_staged", "enqueue_staged", "abandon_journey"] as const;
 
 export function AcquisitionPage(): ReactElement | null {
   const state = useUiState();
@@ -33,6 +37,7 @@ export function AcquisitionPage(): ReactElement | null {
     return (
       <>
         <AcquisitionTabs />
+      <QueuedActs verbs={STAGED_ACTS} standsAlone />
         <NowTab />
       </>
     );
@@ -41,6 +46,7 @@ export function AcquisitionPage(): ReactElement | null {
     return (
       <>
         <AcquisitionTabs />
+      <QueuedActs verbs={STAGED_ACTS} standsAlone />
         <TodoTab />
       </>
     );
@@ -50,6 +56,7 @@ export function AcquisitionPage(): ReactElement | null {
   return (
     <>
       <AcquisitionTabs />
+      <QueuedActs verbs={STAGED_ACTS} standsAlone />
       <FollowsTab />
     </>
   );

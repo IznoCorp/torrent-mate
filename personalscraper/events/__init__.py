@@ -65,7 +65,7 @@ from personalscraper.core.circuit import (
     CircuitBreakerOpened,
 )
 from personalscraper.dispatch import events as _dispatch_events  # noqa: F401
-from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.events import FilingProgressed, ItemDispatched
 from personalscraper.indexer import events as _indexer_events  # noqa: F401
 from personalscraper.indexer.events import (
     BackfillCompleted,
@@ -110,6 +110,7 @@ __all__ = [
     "DiskFullWarning",
     "GrabFailed",
     "GrabSucceeded",
+    "FilingProgressed",
     "ItemDispatched",
     "ItemProgressed",
     "LibraryItemsDeleted",

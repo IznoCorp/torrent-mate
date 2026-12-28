@@ -79,7 +79,7 @@
     "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
     "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
     "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
-    "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
+    "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser."
   },
   "provider": {
     "key_refused": "Un fournisseur de métadonnées refuse la clé qui lui est donnée ; corrigez-la dans les réglages.",
@@ -195,5 +195,9 @@
   },
   "restart": {
     "not_configured": "Aucun redémarrage n'est réglé pour cette instance."
+  },
+  "act": {
+    "unknown": "Cette demande n'est plus en file : elle a été annulée, ou elle n'est plus gardée.",
+    "started": "Trop tard pour annuler : cette demande a déjà commencé."
   }
 }

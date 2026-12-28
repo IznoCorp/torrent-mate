@@ -7,7 +7,9 @@ vi.mock("./drive", () => ({ onLeave: (stop: () => void) => void leaving.stops.pu
 // The page's `window` is the global here: its timers are the ones the fake clock drives.
 vi.stubGlobal("window", globalThis);
 
-const { owed } = await import("./owed");
+vi.stubGlobal("requestAnimationFrame", (frame: () => void) => setTimeout(frame, 16));
+
+const { owed, owedOnceDrawn } = await import("./owed");
 
 /** Leaves the state, the way `__go` does before it drives the next one. */
 function leave(): void {
@@ -46,5 +48,30 @@ describe("an act a named state owes", () => {
     vi.advanceTimersByTime(400);
     expect(produce).not.toHaveBeenCalled();
     expect(owedActs()).toBe(0);
+  });
+
+  it("is owed from the ask until what it taps is drawn, tapped, and its transition under way", () => {
+    let drawn = false;
+    const tap = vi.fn();
+    owedOnceDrawn(() => { if (drawn) tap(); return drawn; }, 3000);
+    vi.advanceTimersByTime(500);
+    expect([owedActs(), tap.mock.calls.length]).toEqual([1, 0]);
+    drawn = true;
+    vi.advanceTimersByTime(16);
+    expect([owedActs(), tap.mock.calls.length]).toEqual([1, 1]);
+    vi.advanceTimersByTime(200);
+    expect([owedActs(), tap.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it("is given up at its limit, and never tapped once its state is left", () => {
+    const attempt = vi.fn(() => false);
+    owedOnceDrawn(attempt, 100);
+    vi.advanceTimersByTime(200);
+    expect(owedActs()).toBe(0);
+    owedOnceDrawn(attempt, 3000);
+    leave();
+    attempt.mockClear();
+    vi.advanceTimersByTime(3000);
+    expect([owedActs(), attempt.mock.calls.length]).toEqual([0, 0]);
   });
 });

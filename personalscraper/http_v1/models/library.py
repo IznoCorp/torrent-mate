@@ -16,7 +16,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
-from personalscraper.app.library.deletion import DeletionPreview, DeletionReport, KeptReason, MediaDeletion
+from personalscraper.app.acts.service import QueuedAct, QueuedDeletion
+from personalscraper.app.library.deletion import DeletionPreview, KeptReason, MediaDeletion
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.reads import (
     CategoryCount,
@@ -27,6 +28,7 @@ from personalscraper.app.library.reads import (
     UnidentifiedItem,
 )
 from personalscraper.app.library.same_id import FolderBlock, SameIdMedium
+from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
 
@@ -360,7 +362,8 @@ class LibraryDeletion(ContractModel):
 
     Attributes:
         ref: The medium, as the request named it.
-        outcome: ``deleted`` when it went, ``kept`` when it is still in the library.
+        outcome: ``deleted`` when it went, ``kept`` when it is still in the library, ``queued`` when something
+            holds it: the deletion waits its turn (``act``) and is judged again then.
         reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a
             sandbox, the guard refused one of its folders and none of them was removed (row 718).
         owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when
@@ -374,16 +377,42 @@ class LibraryDeletion(ContractModel):
             gone, their removal having failed on the way.
         folders_of_another_medium: Its media folders left in place because their NFO names another medium,
             ``<category>/<media folder>``; on ``deleted`` as on ``kept``.
+        act: On ``queued``, the act that waits, as ``readQueuedActs`` lists it; ``None`` otherwise.
     """
 
     ref: MediaRefModel
-    outcome: Literal["deleted", "kept"]
+    outcome: Literal["deleted", "kept", "queued"]
     reason: _KeptReasonOrNone
     owed_until: _EpochSeconds
     tracker: str | None
     folders_deleted: int
     folders_partly_deleted: int
     folders_of_another_medium: list[str]
+    act: str | None
+
+    @classmethod
+    def from_queued(cls, ref: MediaRef, queued: QueuedAct) -> LibraryDeletion:
+        """Map one medium's deletion that waits its turn.
+
+        Args:
+            ref: The medium.
+            queued: The act.
+
+        Returns:
+            The body: nothing is deleted yet.
+        """
+        provider, provider_id = ref_key(ref)
+        return cls(
+            ref=MediaRefModel(provider=provider, provider_id=provider_id),
+            outcome="queued",
+            reason=None,
+            owed_until=None,
+            tracker=None,
+            folders_deleted=0,
+            folders_partly_deleted=0,
+            folders_of_another_medium=[],
+            act=queued.uid,
+        )
 
     @classmethod
     def from_deletion(cls, deletion: MediaDeletion) -> LibraryDeletion:
@@ -406,6 +435,7 @@ class LibraryDeletion(ContractModel):
             folders_deleted=deletion.folders_deleted,
             folders_partly_deleted=deletion.folders_partial,
             folders_of_another_medium=list(deletion.folders_of_another),
+            act=None,
         )
 
 
@@ -496,22 +526,29 @@ class DeleteLibraryItemsResult(ContractModel):
     """``deleteLibraryItems``'s answer: what the deletion did, per medium.
 
     Attributes:
-        media: Each medium deleted or kept, in request order.
+        media: Each medium deleted, kept or queued, in request order.
     """
 
     media: list[LibraryDeletion]
 
     @classmethod
-    def from_report(cls, report: DeletionReport) -> DeleteLibraryItemsResult:
-        """Map a deletion's report.
+    def from_answers(cls, answers: Sequence[MediaDeletion | QueuedDeletion]) -> DeleteLibraryItemsResult:
+        """Map what became of each medium asked.
 
         Args:
-            report: The service's report.
+            answers: The service's answers.
 
         Returns:
             The body.
         """
-        return cls(media=[LibraryDeletion.from_deletion(deletion) for deletion in report.media])
+        return cls(
+            media=[
+                LibraryDeletion.from_queued(one.ref, one.act)
+                if isinstance(one, QueuedDeletion)
+                else LibraryDeletion.from_deletion(one)
+                for one in answers
+            ]
+        )
 
 
 class SameIdFolderModel(ContractModel):

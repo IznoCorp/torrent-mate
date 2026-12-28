@@ -30,6 +30,7 @@ import { poseDroppedByHand, poseUnknownIdentity } from "./handlers/posed-identit
 import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/posed-block";
 import { poseTrackerOutage } from "./handlers/posed-outage";
 import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
+import { poseFiling, poseRunFiling } from "./handlers/posed-filing";
 import { poseReplacementWithheld } from "./handlers/posed-withheld";
 import { poseSearchFiltered } from "./handlers/posed-search-filtered";
 import { poseStepError } from "./handlers/posed-step-error";
@@ -42,6 +43,7 @@ import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseInventedFlight, poseSeedOnlyTorrent } from "./handlers/posed-seed-only";
 import { poseNoStage } from "./handlers/posed-no-stage";
+import { poseQueuedActs } from "./handlers/queued-acts";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
@@ -109,6 +111,10 @@ export type MockSeeds = {
   poseSearchedNothing: typeof poseSearchedNothing;
   /** Poses a running download as dead, its replacement held back — a DERIVATION, never read: the backend serves the reswitch's record on the rung (row 954). */
   poseReplacementWithheld: typeof poseReplacementWithheld;
+  /** Poses a film being copied onto its disk — a DERIVATION, never read: the backend serves the copy on « rangé ». */
+  poseFiling: typeof poseFiling;
+  /** Poses a pipeline run copying a medium — a DERIVATION, never read: the backend serves the copy on the run. */
+  poseRunFiling: typeof poseRunFiling;
   /** Poses a follow's last search as concluded with releases that all fail the profile — a DERIVATION, never read: the backend serves the verdict, a blocked card and the follow's flag (rows 615, 616). */
   poseSearchFiltered: typeof poseSearchFiltered;
   /** Poses a film whose tunnel a crashed step stopped on a rung no pipeline step names — a DERIVATION, never read: the backend serves the block and its token (row 597). */
@@ -134,6 +140,8 @@ export type MockSeeds = {
   poseClosedNeverLived: typeof poseClosedNeverLived;
   /** The vanished medium back: a new tunnel under the same key, the closed one still unseen (BK3). */
   poseMediumBack: typeof poseMediumBack;
+  /** Lays acts asked by hand in the queue, waiting or ended. */
+  poseQueuedActs: typeof poseQueuedActs;
   /** An invented film in « En cours », for the states that show no real medium (row 866). */
   poseInventedFlight: typeof poseInventedFlight;
   /** An invented film's torrent kept for seeding only, never filed (row 866). */
@@ -244,6 +252,8 @@ export const mockSeeds: MockSeeds = {
   poseTrackerOutage,
   poseSearchedNothing,
   poseReplacementWithheld,
+  poseFiling,
+  poseRunFiling,
   poseSearchFiltered,
   poseStepError,
   poseAskCounts,
@@ -261,6 +271,7 @@ export const mockSeeds: MockSeeds = {
   poseClosure,
   poseClosedNeverLived,
   poseMediumBack,
+  poseQueuedActs,
   poseInventedFlight,
   poseSeedOnlyTorrent,
   poseFiledByHand,

@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 
 import { ActionButton } from "./action-button";
 import { BadgeReads } from "./badge-reads";
+import { QueuedActsWatch } from "./queued-acts-watch";
 import { BottomSlot } from "./bottom-slot";
 import { NavigationDrawer } from "./drawer";
 import { EntryPage } from "./entry-page";
@@ -50,6 +51,7 @@ export function Frame(): ReactElement {
     <>
       <EntryPage />
       <BadgeReads />
+      <QueuedActsWatch />
       <MenuBadge />
       <ActionButton />
       <BottomSlot />

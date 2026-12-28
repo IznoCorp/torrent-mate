@@ -36,6 +36,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { identityTarget } from "../../lib/held-identity";
+import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
 import { failureInWords } from "../../lib/reasons";
@@ -467,6 +468,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             }), true, closed);
             return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
           }),
+          // THE COPY UNDER WAY, under the last of them, the move onto a disk: how much, how long still, and the folder it goes to.
+          ...(stage.filing ? [filingLine(stage.filing), ...filingDetails(stage.filing)].map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.now, terne: false,
+          })) : []),
         ]),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):

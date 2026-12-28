@@ -61,6 +61,7 @@ from personalscraper.app.tunnels.read_model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
+from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
 
 ALICE = AccountId("account-alice")
 BOB = AccountId("account-bob")
@@ -492,6 +493,47 @@ def test_a_journey_the_pause_stopped_says_so(
 
     standing = next(stage for stage in card.ladder if stage.state is not StageState.DONE)
     assert (standing.state, standing.reason) == expected
+
+
+def test_a_tunnel_on_its_dispatch_says_where_its_copy_stands_and_no_other_does(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """« rangé » carries the copy under way; a tunnel stopped on that rung carries none, whatever row is left."""
+    acquisitions.add(_acquisition(1, ALICE))
+    passed = _passed(Rung.INGEST, Rung.SORT, Rung.SCRAPE)
+    repository.save(_tunnel("t-copies", rung=Rung.DISPATCH, state=TunnelState.RUNNING, rungs=passed))
+    repository.save(
+        _tunnel("t-queued", info_hash="b" * 40, rung=Rung.DISPATCH, state=TunnelState.QUEUED, rungs=list(passed))
+    )
+    filing = FilingProgress(
+        item="Film (2024)",
+        disk="disk1",
+        folder="movies/Film (2024)",
+        state=FilingState.COPYING,
+        since=1000.0,
+        arrived_at=990.0,
+        bytes_done=5,
+        bytes_total=12,
+        eta_s=480,
+    )
+    reads = CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        filings=lambda: {"t-copies": filing, "t-queued": filing},
+    )
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+    said = {
+        str(journey): [stage.rung for stage in card.ladder if stage.filing is not None]
+        for journey, card in cards.items()
+    }
+
+    assert said == {"t-copies": [LadderRung.SHELVED], "t-queued": []}
+    assert _rung(cards[TunnelId("t-copies")].ladder, LadderRung.SHELVED).filing == filing
 
 
 def test_a_lifted_block_is_in_its_rungs_blocks(
