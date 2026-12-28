@@ -9898,6 +9898,508 @@
         },
         "x-unseeded": "invented: the layer adds a pending decision on that folder"
       }
+    },
+    "/library/off-catalogue": {
+      "get": {
+        "operationId": "readOffCatalogue",
+        "x-rights": "library.rescrape",
+        "summary": "The episode files the catalogue does not know",
+        "description": "An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misfiled. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show whose catalogue was never fetched, or is empty, has nothing to be compared with and is left out; so is an episode a person said is right.",
+        "tags": [
+          "library"
+        ],
+        "responses": {
+          "200": {
+            "description": "the queue, by show title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "corrections": {
+                      "items": {
+                        "$ref": "#/components/schemas/EpisodeCorrection"
+                      },
+                      "type": "array",
+                      "description": "the corrections made in the last thirty days that stand, the latest first"
+                    },
+                    "shows": {
+                      "items": {
+                        "$ref": "#/components/schemas/OffCatalogueShow"
+                      },
+                      "type": "array",
+                      "description": "the shows with a file nobody answered"
+                    }
+                  },
+                  "required": [
+                    "corrections",
+                    "shows"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer answers an empty queue unless a dial gives it one"
+      }
+    },
+    "/library/off-catalogue/accept": {
+      "post": {
+        "operationId": "acceptOffCatalogue",
+        "x-rights": "library.rescrape",
+        "summary": "These episodes are right: never ask again",
+        "description": "No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. An episode no longer in the queue is left out of the count; 404 `media.not_found` when none is there.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accepted": {
+                    "type": "boolean",
+                    "description": "true when they are right as they are; false takes that back"
+                  },
+                  "episodes": {
+                    "items": {
+                      "$ref": "#/components/schemas/OffCatalogueEpisode"
+                    },
+                    "maxItems": 2000,
+                    "minItems": 1,
+                    "type": "array",
+                    "description": "the episodes answered"
+                  }
+                },
+                "required": [
+                  "accepted",
+                  "episodes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "what was taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "episodes": {
+                      "type": "integer",
+                      "description": "how many were taken"
+                    }
+                  },
+                  "required": [
+                    "episodes"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer takes the episodes out of its queue"
+      }
+    },
+    "/library/off-catalogue/{fileId}/shows": {
+      "get": {
+        "operationId": "searchCorrectionShows",
+        "x-rights": "library.rescrape",
+        "summary": "The shows a file may belong to",
+        "description": "The shows of the library whose title holds the text, that have a folder on the file's disk and a catalogue: a correction renames, it never copies from a disk to another. Twenty at most.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "description": "the file, by its `id` in the queue",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "description": "what the title holds",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the shows, by title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CorrectionShow"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer answers its own shows"
+      }
+    },
+    "/library/off-catalogue/{fileId}/correction": {
+      "get": {
+        "operationId": "previewEpisodeCorrection",
+        "x-rights": "library.rescrape",
+        "summary": "What a correction would rename",
+        "description": "Every name the video and its companions (subtitles, NFO, thumbnail) would take, or `block` saying why it cannot be done. Nothing is touched. The episode must be one the catalogue holds: a file that is right under a number the catalogue lacks is accepted instead.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "description": "the file, by its `id` in the queue",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": true,
+            "description": "the season it is said to be of, 0 for a special",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            }
+          },
+          {
+            "name": "episode",
+            "in": "query",
+            "required": true,
+            "description": "its first episode",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            }
+          },
+          {
+            "name": "lastEpisode",
+            "in": "query",
+            "required": true,
+            "description": "its last one, `episode` itself for a single one",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "description": "the other show's provider; absent for the show it is filed under",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tvdb",
+                "tmdb",
+                "imdb"
+              ]
+            }
+          },
+          {
+            "name": "providerId",
+            "in": "query",
+            "required": false,
+            "description": "its id there",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeCorrectionPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer names the files as the engine would"
+      }
+    },
+    "/library/off-catalogue/{fileId}/correct": {
+      "post": {
+        "operationId": "correctEpisode",
+        "x-rights": "library.rescrape",
+        "summary": "Rename a file as the episode it is",
+        "description": "After a preview that shows every new name. The video and its companions are renamed on their disk, the NFO written again for the episode, the index, the seeding records and Plex follow, the journal keeps each rename. NOTHING IS EVER OVERWRITTEN NOR DELETED, and a step that fails puts everything back. Refused 409 `library.folders_changed` when the files are not the ones `seen` names, 409 `library.correction_refused` with `params.reason` (the preview's `block`), 404 `media.not_found` when the file does not wait any more. While a run or a dispatch holds a folder, `status: queued`: the act waits its turn, and the state `seen` names is compared again then.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "description": "the file, by its `id` in the queue",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "episode": {
+                    "maximum": 9999.0,
+                    "minimum": 0.0,
+                    "type": "integer",
+                    "description": "its first episode"
+                  },
+                  "lastEpisode": {
+                    "maximum": 9999.0,
+                    "minimum": 0.0,
+                    "type": "integer",
+                    "description": "its last one"
+                  },
+                  "ref": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/MediaRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "the show it belongs to; null for the one it is filed under"
+                  },
+                  "season": {
+                    "maximum": 9999.0,
+                    "minimum": 0.0,
+                    "type": "integer",
+                    "description": "the season, 0 for a special"
+                  },
+                  "seen": {
+                    "type": "string",
+                    "description": "the preview confirmed"
+                  }
+                },
+                "required": [
+                  "episode",
+                  "lastEpisode",
+                  "ref",
+                  "season",
+                  "seen"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "what was done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeCorrected"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer takes the file out of its queue and lists the correction"
+      }
+    },
+    "/library/off-catalogue/corrections/{correctionId}/undo": {
+      "post": {
+        "operationId": "undoEpisodeCorrection",
+        "x-rights": "library.rescrape",
+        "summary": "Put a corrected file back",
+        "description": "The video, its companions and what its NFO said go back where they were; of a correction that stopped in the middle, what was renamed does. Refused 409 `library.correction_refused` with `params.reason` when a file changed since or its old name was taken, 404 `media.not_found` when no such correction stands. `status: queued` as `correctEpisode`.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "description": "the correction",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "what was put back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeCorrected"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer puts the file back in its queue"
+      }
     }
   },
   "components": {
@@ -16527,6 +17029,7 @@
           "provider.unavailable",
           "provider.key_refused",
           "library.folders_changed",
+          "library.correction_refused",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
@@ -16803,7 +17306,7 @@
       },
       "QueuedAct": {
         "type": "object",
-        "description": "One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one.",
+        "description": "One act asked by hand that waited its turn: a library deletion, the correction of an episode or its undo, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one.",
         "properties": {
           "uid": {
             "type": "string",
@@ -16817,9 +17320,11 @@
               "discard_staged",
               "delete_staged",
               "enqueue_staged",
-              "abandon_journey"
+              "abandon_journey",
+              "correct_episode",
+              "undo_correction"
             ],
-            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`"
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`"
           },
           "title": {
             "type": "string",
@@ -17829,6 +18334,433 @@
           "folder",
           "state",
           "since"
+        ]
+      },
+      "CatalogueSeason": {
+        "type": "object",
+        "description": "what the catalogue holds of one season",
+        "properties": {
+          "episodes": {
+            "type": "integer",
+            "description": "how many episodes"
+          },
+          "last": {
+            "type": "integer",
+            "description": "the last one's number"
+          },
+          "season": {
+            "type": "integer",
+            "description": "its number, 0 for the specials"
+          }
+        },
+        "required": [
+          "episodes",
+          "last",
+          "season"
+        ]
+      },
+      "CatalogueEpisode": {
+        "type": "object",
+        "description": "one episode of the catalogue",
+        "properties": {
+          "airDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its date, YYYY-MM-DD; null when the catalogue has none"
+          },
+          "episode": {
+            "type": "integer",
+            "description": "its number"
+          },
+          "season": {
+            "type": "integer",
+            "description": "its season"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its title; null when the catalogue has none"
+          }
+        },
+        "required": [
+          "airDate",
+          "episode",
+          "season",
+          "title"
+        ]
+      },
+      "OffCatalogueFile": {
+        "type": "object",
+        "description": "one file of the library the catalogue does not know",
+        "properties": {
+          "disk": {
+            "type": "string",
+            "description": "its disk"
+          },
+          "episode": {
+            "type": "integer",
+            "description": "its number there, the first one when it holds several"
+          },
+          "folder": {
+            "type": "string",
+            "description": "its folder below the disk's root"
+          },
+          "id": {
+            "type": "integer",
+            "description": "what an act names"
+          },
+          "lastEpisode": {
+            "type": "integer",
+            "description": "the last one, `episode` itself for a single one"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name"
+          },
+          "nearby": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueEpisode"
+            },
+            "type": "array",
+            "description": "the catalogued episodes nearest to its number"
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "whether its disk is mounted: a correction needs it"
+          },
+          "season": {
+            "type": "integer",
+            "description": "the season it is filed under, 0 for a special"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "its size"
+          }
+        },
+        "required": [
+          "disk",
+          "episode",
+          "folder",
+          "id",
+          "lastEpisode",
+          "name",
+          "nearby",
+          "reachable",
+          "season",
+          "sizeBytes"
+        ]
+      },
+      "OffCatalogueShow": {
+        "type": "object",
+        "description": "a show and its files the catalogue does not know",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/OffCatalogueFile"
+            },
+            "type": "array",
+            "description": "the files, by season then episode"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueSeason"
+            },
+            "type": "array",
+            "description": "what the catalogue holds"
+          },
+          "title": {
+            "type": "string",
+            "description": "its title"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its year"
+          }
+        },
+        "required": [
+          "files",
+          "ref",
+          "seasons",
+          "title",
+          "year"
+        ]
+      },
+      "CorrectionShow": {
+        "type": "object",
+        "description": "a show of the library a misfiled episode may belong to",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueSeason"
+            },
+            "type": "array",
+            "description": "what the catalogue holds"
+          },
+          "title": {
+            "type": "string",
+            "description": "its title"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its year"
+          }
+        },
+        "required": [
+          "ref",
+          "seasons",
+          "title",
+          "year"
+        ]
+      },
+      "EpisodeCorrection": {
+        "type": "object",
+        "description": "a correction made lately that stands",
+        "properties": {
+          "after": {
+            "type": "string",
+            "description": "its name now"
+          },
+          "at": {
+            "type": "number",
+            "description": "when, Unix-epoch seconds"
+          },
+          "before": {
+            "type": "string",
+            "description": "the video's name before"
+          },
+          "block": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "other_disk",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index, or the correction, knows; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots"
+          },
+          "id": {
+            "type": "integer",
+            "description": "what its undo names"
+          },
+          "newTitle": {
+            "type": "string",
+            "description": "the one it is filed under now"
+          },
+          "title": {
+            "type": "string",
+            "description": "the show the file was filed under"
+          },
+          "whole": {
+            "type": "boolean",
+            "description": "whether it ended; false when it stopped in the middle: its undo puts back the rest"
+          }
+        },
+        "required": [
+          "after",
+          "at",
+          "before",
+          "block",
+          "id",
+          "newTitle",
+          "title",
+          "whole"
+        ]
+      },
+      "OffCatalogueEpisode": {
+        "type": "object",
+        "description": "an episode of the queue, named by its show and its numbers",
+        "properties": {
+          "episode": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "type": "integer",
+            "description": "its first number"
+          },
+          "lastEpisode": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "type": "integer",
+            "description": "its last one, `episode` itself for a single one"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "season": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "type": "integer",
+            "description": "its season"
+          }
+        },
+        "required": [
+          "episode",
+          "lastEpisode",
+          "ref",
+          "season"
+        ]
+      },
+      "EpisodeCorrectionPreview": {
+        "type": "object",
+        "description": "what a correction would do",
+        "properties": {
+          "block": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "other_disk",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index, or the correction, knows; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots"
+          },
+          "episodes": {
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array",
+            "description": "the title of each episode it is said to be, null where the catalogue has none"
+          },
+          "folder": {
+            "type": "string",
+            "description": "the folder it goes to, below the disk's root; empty when it cannot be done"
+          },
+          "renames": {
+            "items": {
+              "type": "object",
+              "properties": {
+                "after": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "after",
+                "before"
+              ]
+            },
+            "type": "array",
+            "description": "every file renamed, the video first; empty when it cannot be done"
+          },
+          "rewritesNfo": {
+            "type": "boolean",
+            "description": "whether its NFO is written again for the episode it becomes"
+          },
+          "seen": {
+            "type": "string",
+            "description": "what `correctEpisode` gives back; empty when it cannot be done"
+          },
+          "title": {
+            "type": "string",
+            "description": "the show the file goes to"
+          }
+        },
+        "required": [
+          "block",
+          "episodes",
+          "folder",
+          "renames",
+          "rewritesNfo",
+          "seen",
+          "title"
+        ]
+      },
+      "EpisodeCorrected": {
+        "type": "object",
+        "description": "what became of a correction, or of its undo",
+        "properties": {
+          "act": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `queued`, the act; null otherwise"
+          },
+          "correction": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "on `done`, what an undo names; null otherwise"
+          },
+          "files": {
+            "type": "integer",
+            "description": "on `done`, how many files were renamed"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `done`, its name now"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "queued"
+            ],
+            "type": "string",
+            "description": "`done`, or `queued` when something holds the folders: the act waits its turn (`readQueuedActs`)"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `done`, the show the file is filed under now"
+          }
+        },
+        "required": [
+          "act",
+          "correction",
+          "files",
+          "name",
+          "status",
+          "title"
         ]
       }
     },

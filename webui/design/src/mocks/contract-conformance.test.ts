@@ -20,7 +20,8 @@ import { describe, expect, it } from "vitest";
 import contract from "../../../../contract/openapi.json";
 import { routes } from "./handlers";
 import { journeyIdOf } from "./held-card";
-import { resetMockState } from "./state";
+import { mockState, resetMockState } from "./state";
+import type { components } from "../contract/types";
 import type { MockRequest } from "./router";
 
 type Shape = {
@@ -54,6 +55,15 @@ function successShape(operation: {
   const answer = operation.responses["200"] ?? operation.responses["201"];
   return resolved(answer?.content?.["application/json"]?.schema);
 }
+
+/** The one file the catalogue does not know, which its two reads by file are asked about: the seed holds none. */
+const OFF_CATALOGUE: components["schemas"]["OffCatalogueShow"] = {
+  ref: { provider: "tvdb", providerId: "501" }, title: "Demo", year: 2020, seasons: [{ season: 1, episodes: 10, last: 10 }],
+  files: [{
+    id: 1, name: "S01E12 - Demo.mkv", folder: "tv/Demo/Saison 01", disk: "Disk1", sizeBytes: 1, season: 1, episode: 12,
+    lastEpisode: 12, nearby: [], reachable: true,
+  }],
+};
 
 /** A value for each path parameter, taken from what the layer really holds. */
 const KNOWN_VALUE: Record<string, string> = {
@@ -100,6 +110,7 @@ describe("every answer carries what the contract requires of it", () => {
       if (shape === undefined) return;
 
       resetMockState();
+      mockState().offCatalogue.shows = [OFF_CATALOGUE];
       const parameters: Record<string, string> = {};
       for (const segment of route.template.split("/")) {
         if (segment.startsWith("{")) {

@@ -841,7 +841,7 @@ __all__ = ["EVENT_SAMPLE_FACTORIES", "register_factory"]
 
 from personalscraper.acquire.events import AcquisitionChanged, BrokenObligationSeen, SuggestionsChanged  # noqa: E402
 from personalscraper.app.tunnels.events import DecisionsChanged, StagingChanged  # noqa: E402
-from personalscraper.indexer.events import LibraryItemsDeleted  # noqa: E402
+from personalscraper.indexer.events import LibraryEpisodesCorrected, LibraryItemsDeleted  # noqa: E402
 
 
 @register_factory(AcquisitionChanged)
@@ -878,6 +878,12 @@ def make_staging_changed() -> StagingChanged:
 def make_library_items_deleted() -> LibraryItemsDeleted:
     """Realistic :class:`LibraryItemsDeleted` factory."""
     return LibraryItemsDeleted(media_count=1)
+
+
+@register_factory(LibraryEpisodesCorrected)
+def make_library_episodes_corrected() -> LibraryEpisodesCorrected:
+    """Realistic :class:`LibraryEpisodesCorrected` factory."""
+    return LibraryEpisodesCorrected(files=1)
 
 
 from personalscraper.acquire.events import CrossSeedExclusionChanged  # noqa: E402

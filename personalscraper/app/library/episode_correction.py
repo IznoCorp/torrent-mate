@@ -1,0 +1,994 @@
+"""« It is another episode »: a file the catalogue does not know, renamed with its companions as what it is.
+
+THREE STEPS. :meth:`EpisodeCorrections.preview` says every new name, or why it cannot be done, and a fingerprint of
+what it read; :meth:`EpisodeCorrections.correct` does exactly that, or refuses when anything is no longer what was
+shown; :meth:`EpisodeCorrections.undo` puts every file and the NFO back.
+
+WHAT PROTECTS A FILE, in the order it is judged, all of it under the locks of the folders it leaves and enters:
+
+* no writer runs and nobody else holds either folder (``library.locked``; the caller queues the act);
+* the plan is made again and compared with the fingerprint (``library.folders_changed``);
+* the target is an episode the catalogue holds, which no file of the show covers, under names nobody bears;
+* no torrent of the client, whoever's, has its content there, and a client that does not answer refuses: what is not
+  known is never taken for free;
+* the sandbox's own roots, outside production;
+* the journal takes the intent, and ``app.db`` what an undo needs, before the first rename;
+* :func:`~personalscraper.app.library.episode_moves.carry_out` never overwrites, never deletes, and puts everything
+  back when a step fails.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, RefusalCode
+from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion, _DeletionPlan
+from personalscraper.app.library.deletion import follow_up_plex
+from personalscraper.app.library.episode_moves import (
+    HalfMoved,
+    NameTaken,
+    Rename,
+    carry_out,
+    companions_of,
+    is_video,
+    nfo_for,
+    tail_of,
+    taken,
+)
+from personalscraper.app.library.identity import Provider, parse_media_ref
+from personalscraper.app.library.listing import deletable_folder, open_reader
+from personalscraper.app.library.off_catalogue import OffCatalogue, ShowOfFile
+from personalscraper.app.store.off_catalogue_repository import Correction
+from personalscraper.conf.environment import is_sandboxed
+from personalscraper.core.delete_permit import ALLOW
+from personalscraper.core.identity import ItemId
+from personalscraper.core.path_forms import fold_text, is_same_or_under
+from personalscraper.indexer.episode_files import EpisodeFile, FileMove, follow_moves
+from personalscraper.indexer.events import LibraryEpisodesCorrected
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
+from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
+from personalscraper.scraper.episode_manager import episode_file_stem, episode_name_span
+
+if TYPE_CHECKING:
+    from personalscraper.api.torrent import TorrentItem
+    from personalscraper.app.library.episode_moves import MoveJournal
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.filing_port import FiledRecords
+
+log = get_logger("app.library.episode_correction")
+
+__all__ = [
+    "CorrectionBlock",
+    "CorrectionDone",
+    "CorrectionPreview",
+    "CorrectionView",
+    "EpisodeCorrections",
+    "EpisodeTarget",
+]
+
+#: How long a correction stays listed, with its undo.
+SHOWN_S: Final = 30 * 24 * 3600.0
+
+#: How many corrections are listed at most.
+MAX_SHOWN: Final = 20
+
+#: The widest span of episodes one file is said to hold.
+_MAX_SPAN: Final = 60
+
+
+class CorrectionBlock(StrEnum):
+    """Why a file cannot be renamed so; nothing was touched."""
+
+    DISK_UNREACHABLE = "disk_unreachable"
+    """Its disk is not mounted."""
+    UNREADABLE = "unreadable"
+    """A folder, or its NFO, cannot be read, or is reached through a link."""
+    FILE_CHANGED = "file_changed"
+    """The file on the disk is not the one the index, or the correction, knows."""
+    UNKNOWN_EPISODE = "unknown_episode"
+    """The show's catalogue holds no such episode."""
+    EPISODE_HELD = "episode_held"
+    """The library holds a file of that episode already."""
+    NAME_TAKEN = "name_taken"
+    """A file already bears one of the names."""
+    SHARED_NAME = "shared_name"
+    """Another video bears the same name: whose the companions are cannot be told."""
+    OTHER_DISK = "other_disk"
+    """The other show has no folder on the file's disk, or several."""
+    SEEDING = "seeding"
+    """A torrent seeds from the file itself."""
+    SEEDING_UNKNOWN = "seeding_unknown"
+    """Whether one does cannot be read."""
+    FAILED = "failed"
+    """A step failed; everything was put back."""
+    OUTSIDE_SANDBOX = "outside_sandbox"
+    """The folder lies outside this environment's own roots."""
+
+
+@dataclass(frozen=True, slots=True)
+class EpisodeTarget:
+    """What a file is said to be.
+
+    Attributes:
+        season: The season, 0 for a special.
+        first: Its first episode.
+        last: Its last one.
+        show: ``(provider, id)`` of another show of the library; ``None`` for the same one.
+    """
+
+    season: int
+    first: int
+    last: int
+    show: tuple[str, str] | None = None
+
+    @property
+    def numbers(self) -> range:
+        """The episodes, in their season.
+
+        Returns:
+            Their numbers.
+        """
+        return range(self.first, self.last + 1)
+
+
+@dataclass(frozen=True, slots=True)
+class CorrectionPreview:
+    """What a correction would do.
+
+    Attributes:
+        title: The show the file is filed under once corrected.
+        episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.
+        folder: Where it goes: ``<category>/<show>/<season>``.
+        renames: Each file's name before and after, the video first; empty when it cannot be done.
+        rewrites_nfo: Whether its NFO is written again for the episode it becomes.
+        block: Why it cannot be done; ``None`` when it can.
+        seen: What the act gives back; empty when it cannot be done.
+    """
+
+    title: str
+    episodes: tuple[str | None, ...]
+    folder: str
+    renames: tuple[tuple[str, str], ...] = ()
+    rewrites_nfo: bool = False
+    block: CorrectionBlock | None = None
+    seen: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class CorrectionDone:
+    """A correction, or its undo, once whole.
+
+    Attributes:
+        id: What an undo names.
+        title: The show the file is filed under now.
+        name: The video's name now.
+        files: How many files were renamed.
+    """
+
+    id: int
+    title: str
+    name: str
+    files: int
+
+
+@dataclass(frozen=True, slots=True)
+class CorrectionView:
+    """One correction made lately, as the queue shows it.
+
+    Attributes:
+        id: What an undo names.
+        title: The show the file was filed under.
+        new_title: The one it is filed under now.
+        before: The video's name before.
+        after: Its name now.
+        at: When, epoch seconds.
+        whole: Whether it ended; ``False`` when the process stopped in the middle, and an undo puts back the rest.
+        block: Why it cannot be undone now; ``None`` when it can.
+    """
+
+    id: int
+    title: str
+    new_title: str
+    before: str
+    after: str
+    at: float
+    whole: bool
+    block: CorrectionBlock | None
+
+
+@dataclass(frozen=True, slots=True)
+class GoingFile:
+    """What an act that waits its turn is named by.
+
+    Attributes:
+        title: The show.
+        paths: The folders it touches.
+    """
+
+    title: str
+    paths: tuple[str, ...]
+
+
+class _Blocked(Exception):
+    """The plan cannot be made."""
+
+    def __init__(self, block: CorrectionBlock) -> None:
+        """Say why.
+
+        Args:
+            block: Why.
+        """
+        super().__init__(block.value)
+        self.block = block
+
+
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    """A correction ready to be carried out.
+
+    Attributes:
+        file: The file.
+        rename: What is renamed.
+        old_title: The show it leaves.
+        title: The show it enters.
+        show_folders: The show folders touched, as the index spells them.
+        seen: The fingerprint of all of it.
+    """
+
+    file: EpisodeFile
+    rename: Rename
+    old_title: str
+    title: str
+    show_folders: tuple[str, ...]
+    seen: str
+
+
+def _refused(block: CorrectionBlock) -> AppConflict:
+    """The refusal a block is answered with.
+
+    Args:
+        block: Why.
+
+    Returns:
+        ``library.correction_refused``, its reason among its facts.
+    """
+    return AppConflict(
+        "The file cannot be renamed so.", code=RefusalCode.LIBRARY_CORRECTION_REFUSED, params={"reason": block.value}
+    )
+
+
+def _changed() -> AppConflict:
+    """The refusal of an act over something else than what was shown.
+
+    Returns:
+        ``library.folders_changed``.
+    """
+    return AppConflict("The file is not what was shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
+
+
+class EpisodeCorrections:
+    """Previews, carries out and undoes the corrections of episode files."""
+
+    def __init__(
+        self,
+        *,
+        queue: OffCatalogue,
+        index: LibraryIndex,
+        index_db: Path,
+        store: AppStore,
+        deletion: LibraryDeletion,
+        journal: MoveJournal,
+        records: Callable[[], AbstractContextManager[FiledRecords]],
+        torrents: Callable[[], Sequence[TorrentItem] | None],
+        bus: EventBus,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        """Hold what the acts go through; nothing is opened yet.
+
+        Args:
+            queue: The files the catalogue does not know.
+            index: ``library.db``, read-only.
+            index_db: Its path, which the act writes the new places in.
+            store: The environment's ``app.db``, which keeps what an undo needs.
+            deletion: The library's deletion, whose folder locks, writer check, sandbox guard and Plex client serve
+                here; nothing is deleted through it.
+            journal: Where each rename is traced.
+            records: Opens the seeding records that name library files by their path.
+            torrents: Lists every torrent of the client, whoever's; ``None`` when no client is configured. It raises
+                when the client does not answer.
+            bus: The process's bus, where a correction is published.
+            clock: The epoch clock.
+        """
+        self._queue = queue
+        self._index = index
+        self._index_db = index_db
+        self._store = store
+        self._deletion = deletion
+        self._journal = journal
+        self._records = records
+        self._torrents = torrents
+        self._bus = bus
+        self._clock = clock
+
+    @requires("previewEpisodeCorrection")
+    def preview(self, actor: Actor, file_id: int, target: EpisodeTarget) -> CorrectionPreview:
+        """Say what a correction would rename, or why it cannot be done; nothing is touched.
+
+        Args:
+            actor: Who asks; authorised by ``@requires``.
+            file_id: The file.
+            target: What it is said to be.
+
+        Returns:
+            The new names, or the reason.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when the file does not wait any more, or no such show is held.
+            AppUnavailable: ``library.unavailable``.
+        """
+        del actor  # authorised by ``@requires``
+        with open_reader(self._index) as reader:
+            own, file = self._queue.waiting_file(reader, file_id)
+            show = self._target_show(reader, own, target)
+            named = tuple(
+                None if (known := show.catalogue.get((target.season, number))) is None else known.title
+                for number in target.numbers
+            )
+            try:
+                plan = self._plan(reader, own, file, show, target)
+                self._free_of_torrents(plan.rename.root, plan.rename.moves)
+            except _Blocked as exc:
+                return CorrectionPreview(title=show.row.title, episodes=named, folder="", block=exc.block)
+        return CorrectionPreview(
+            title=show.row.title,
+            episodes=named,
+            folder=str(plan.rename.moves[0].new.parent),
+            renames=tuple((move.old.name, move.new.name) for move in plan.rename.moves),
+            rewrites_nfo=plan.rename.nfo is not None,
+            seen=plan.seen,
+        )
+
+    @requires("correctEpisode")
+    def correct(
+        self, actor: Actor, file_id: int, target: EpisodeTarget, *, seen: str, wait_s: float = LIBRARY_FOLDER_WAIT_S
+    ) -> CorrectionDone:
+        """Rename a file and its companions as the episode it is.
+
+        Args:
+            actor: Who asks; authorised by ``@requires``.
+            file_id: The file.
+            target: What it is.
+            seen: The fingerprint of the preview that was confirmed.
+            wait_s: How long it waits for a folder something holds, before ``library.locked``.
+
+        Returns:
+            What was done.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.
+            AppConflict: ``library.locked``, ``library.folders_changed`` or ``library.correction_refused``; nothing
+                is touched, or everything was put back.
+            AppInternalError: ``internal`` when it failed on the way and not everything could be put back: the
+                correction is listed as stopped, and its undo puts back the rest.
+            AppUnavailable: ``library.unavailable``.
+        """
+        plan = self._as_shown(file_id, target, seen)
+        plans = [self._plan_of(plan.rename.root, folder) for folder in plan.show_folders]
+        with ExitStack() as locks:
+            self._deletion._hold(locks, plans, wait_s=wait_s)
+            # THE FOLDERS ARE HELD NOW: anything written there while the locks were awaited changes the plan.
+            plan = self._as_shown(file_id, target, seen)
+            self._inside_sandbox(plans)
+            self._judge_torrents(plan.rename)
+            now = self._clock()
+            stat = os.stat(plan.rename.root / plan.rename.moves[0].old)
+            kept = Correction(
+                id=0,
+                by=actor.account_id,
+                title=plan.old_title,
+                new_title=plan.title,
+                disk_id=plan.file.disk_id,
+                root=plan.rename.root,
+                moves=plan.rename.moves,
+                size_bytes=stat.st_size,
+                mtime_ns=stat.st_mtime_ns,
+                nfo_before=plan.rename.nfo_before,
+                begun_at=now,
+            )
+            correction_id = self._store.off_catalogue.begin(kept)
+            try:
+                self._carry_out(actor, plan.rename, plan.file.disk_id)
+            except AppConflict:
+                self._store.off_catalogue.forget(correction_id)
+                raise
+            self._store.off_catalogue.done(correction_id, self._clock())
+            self._deletion._drain_outbox()
+        video = plan.rename.moves[0]
+        log.info("app.library.episode_corrected", correction=correction_id, files=len(plan.rename.moves))
+        self._told(plan.rename)
+        return CorrectionDone(correction_id, plan.title, video.new.name, len(plan.rename.moves))
+
+    @requires("undoEpisodeCorrection")
+    def undo(self, actor: Actor, correction_id: int, *, wait_s: float = LIBRARY_FOLDER_WAIT_S) -> CorrectionDone:
+        """Put a corrected file, its companions and its NFO back where they were.
+
+        Args:
+            actor: Who asks; authorised by ``@requires``.
+            correction_id: The correction.
+            wait_s: How long it waits for a folder something holds, before ``library.locked``.
+
+        Returns:
+            What was put back.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when no such correction stands.
+            AppConflict: ``library.locked`` or ``library.correction_refused``; nothing is touched, or everything is
+                as it was before the undo.
+            AppInternalError: ``internal`` when it failed on the way and not everything could be put back.
+        """
+        correction = self._standing(correction_id)
+        root = correction.root
+        plans = [self._plan_of(root, folder) for folder in _folders_of(correction)]
+        with ExitStack() as locks:
+            self._deletion._hold(locks, plans, wait_s=wait_s)
+            correction = self._standing(correction_id)
+            self._inside_sandbox(plans)
+            try:
+                back = self._way_back(correction)
+            except _Blocked as exc:
+                raise _refused(exc.block) from exc
+            if back is not None:
+                self._judge_torrents(back)
+                self._carry_out(actor, back, correction.disk_id)
+            self._store.off_catalogue.undone(correction_id, self._clock())
+            self._deletion._drain_outbox()
+        files = 0 if back is None else len(back.moves)
+        log.info("app.library.episode_correction_undone", correction=correction_id, files=files)
+        if back is not None:
+            self._told(back)
+        return CorrectionDone(correction_id, correction.title, correction.moves[0].old.name, files)
+
+    @requires("readOffCatalogue")
+    def lately(self, actor: Actor) -> tuple[CorrectionView, ...]:
+        """The corrections made lately that stand, each with whether it can be undone.
+
+        Args:
+            actor: Who reads; authorised by ``@requires``.
+
+        Returns:
+            Them, the latest first.
+        """
+        del actor  # authorised by ``@requires``
+        found = []
+        for one in self._store.off_catalogue.corrections(since=self._clock() - SHOWN_S, limit=MAX_SHOWN):
+            block = None
+            try:
+                self._way_back(one)
+            except _Blocked as exc:
+                block = exc.block
+            video = one.moves[0]
+            whole = one.done_at is not None
+            found.append(
+                CorrectionView(
+                    one.id, one.title, one.new_title, video.old.name, video.new.name, one.begun_at, whole, block
+                )
+            )
+        return tuple(found)
+
+    def going(self, file_id: int, target: EpisodeTarget, seen: str) -> GoingFile:
+        """What a correction touches, for an act that waits its turn.
+
+        Args:
+            file_id: The file.
+            target: What it is.
+            seen: The fingerprint confirmed.
+
+        Returns:
+            The show and the folders.
+
+        Raises:
+            AppNotFound: ``media.not_found``.
+            AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
+        """
+        plan = self._as_shown(file_id, target, seen)
+        return self._going(plan.old_title, plan.rename.root, plan.show_folders)
+
+    def going_back(self, correction_id: int) -> GoingFile:
+        """What an undo touches, for an act that waits its turn.
+
+        Args:
+            correction_id: The correction.
+
+        Returns:
+            The show and the folders.
+
+        Raises:
+            AppNotFound: ``media.not_found``.
+        """
+        one = self._standing(correction_id)
+        return self._going(one.title, one.root, _folders_of(one))
+
+    def _going(self, title: str, root: Path, folders: Sequence[str]) -> GoingFile:
+        """Name what is touched, in every spelling a dispatch may lock it by.
+
+        Args:
+            title: The show.
+            root: The disk's root.
+            folders: The show folders, below it.
+
+        Returns:
+            Them.
+
+        Raises:
+            AppConflict: ``library.correction_refused`` when a folder is not reached.
+        """
+        plans = [self._plan_of(root, folder) for folder in folders]
+        paths = dict.fromkeys(
+            str(folder) for plan in plans for folder in (*(one for _root, one in plan.targets), *plan.spelled)
+        )
+        return GoingFile(title, tuple(paths))
+
+    def _standing(self, correction_id: int) -> Correction:
+        """Read a correction that was not undone.
+
+        Args:
+            correction_id: The correction.
+
+        Returns:
+            It.
+
+        Raises:
+            AppNotFound: ``media.not_found``.
+        """
+        found = self._store.off_catalogue.correction(correction_id)
+        if found is None or found.undone_at is not None:
+            raise AppNotFound("No such correction stands.", code=RefusalCode.MEDIA_NOT_FOUND)
+        return found
+
+    def _target_show(self, reader: LibraryReader, own: ShowOfFile, target: EpisodeTarget) -> ShowOfFile:
+        """The show a file is said to belong to.
+
+        Args:
+            reader: The open index.
+            own: The one it is filed under.
+            target: What it is said to be.
+
+        Returns:
+            It.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when the library holds no such show with a catalogue, or several rows.
+        """
+        if target.show is None or target.show == (own.provider, own.provider_id):
+            return own
+        rows: list[IndexItem] = reader.holders(*target.show, "show")
+        found = [show for row in rows if (show := self._queue.show_of(row)) is not None]
+        if len(found) != 1:
+            raise AppNotFound("No such show is held.", code=RefusalCode.MEDIA_NOT_FOUND)
+        return found[0]
+
+    def _as_shown(self, file_id: int, target: EpisodeTarget, seen: str) -> _Plan:
+        """Make the plan again and hold it to what was confirmed.
+
+        Args:
+            file_id: The file.
+            target: What it is.
+            seen: The fingerprint confirmed.
+
+        Returns:
+            The plan.
+
+        Raises:
+            AppNotFound: ``media.not_found``.
+            AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
+        """
+        with open_reader(self._index) as reader:
+            own, file = self._queue.waiting_file(reader, file_id)
+            try:
+                plan = self._plan(reader, own, file, self._target_show(reader, own, target), target)
+            except _Blocked as exc:
+                raise _refused(exc.block) from exc
+        if plan.seen != seen:
+            raise _changed()
+        return plan
+
+    def _plan(
+        self, reader: LibraryReader, own: ShowOfFile, file: EpisodeFile, show: ShowOfFile, target: EpisodeTarget
+    ) -> _Plan:
+        """Say every rename of a correction, over the index and the disk as they are now.
+
+        Args:
+            reader: The open index.
+            own: The show the file is filed under.
+            file: The file.
+            show: The one it is said to belong to.
+            target: What it is said to be.
+
+        Returns:
+            The plan.
+
+        Raises:
+            _Blocked: It cannot be done.
+        """
+        if not target.first <= target.last <= target.first + _MAX_SPAN or not show.knows(target.season, target.numbers):
+            raise _Blocked(CorrectionBlock.UNKNOWN_EPISODE)
+        if not file.mounted or file.mount_path is None:
+            raise _Blocked(CorrectionBlock.DISK_UNREACHABLE)
+        folder = file.media_folder
+        if show is not own:
+            folders = OffCatalogue.folders_on(reader, show.row, file)
+            if len(folders) != 1:
+                raise _Blocked(CorrectionBlock.OTHER_DISK)
+            folder = folders[0]
+        for other in reader.episode_files():
+            if (
+                other.file_id != file.file_id
+                and other.item_id == show.row.item_id
+                and other.season == target.season
+                and set(other.numbers) & set(target.numbers)
+            ):
+                raise _Blocked(CorrectionBlock.EPISODE_HELD)
+        root = Path(file.mount_path)
+        for one in {file.media_folder, folder}:
+            if deletable_folder((file.mount_path, one)) is None:
+                raise _Blocked(CorrectionBlock.UNREADABLE)
+        try:
+            return self._plan_on_disk(root, own, file, show, folder, target)
+        except (OSError, UnicodeDecodeError) as exc:
+            log.warning("app.library.correction_unreadable", file_id=file.file_id, error=type(exc).__name__)
+            raise _Blocked(CorrectionBlock.UNREADABLE) from exc
+
+    def _plan_on_disk(
+        self,
+        root: Path,
+        own: ShowOfFile,
+        file: EpisodeFile,
+        show: ShowOfFile,
+        folder: str,
+        target: EpisodeTarget,
+    ) -> _Plan:
+        """Say every rename over the two folders' content.
+
+        Args:
+            root: The disk's root, as the index spells it.
+            own: The show the file is filed under.
+            file: The file.
+            show: The one it is said to belong to.
+            folder: That one's folder, below the root.
+            target: What it is said to be.
+
+        Returns:
+            The plan.
+
+        Raises:
+            _Blocked: It cannot be done.
+            OSError: A folder cannot be read.
+            UnicodeDecodeError: The NFO is no UTF-8 text: an undo could not put it back.
+        """
+        directory = PurePosixPath(file.directory.strip("/"))
+        _no_link(root, directory)
+        name = next((one for one in os.listdir(root / directory) if fold_text(one) == fold_text(file.name)), None)
+        if name is None:
+            raise _Blocked(CorrectionBlock.FILE_CHANGED)
+        video = root / directory / name
+        stat = os.lstat(video)
+        if video.is_symlink() or stat.st_size != file.size_bytes:
+            raise _Blocked(CorrectionBlock.FILE_CHANGED)
+        companions = companions_of(video)
+        if companions is None:
+            raise _Blocked(CorrectionBlock.SHARED_NAME)
+        season = _season_dir(root, folder, target.season)
+        if (root / season).is_dir():
+            _no_link(root, season)
+            for one in os.listdir(root / season):
+                span = episode_name_span(one) if is_video(one) and root / season / one != video else None
+                if (
+                    span is not None
+                    and span[0] == target.season
+                    and set(range(span[1], span[2] + 1)) & set(target.numbers)
+                ):
+                    raise _Blocked(CorrectionBlock.EPISODE_HELD)
+        entry = show.catalogue[(target.season, target.first)]
+        title = entry.title or f"Episode {target.first}"
+        stem = episode_file_stem(NamingPatterns(), target.season, target.first, title, target.last)
+        moves = tuple(
+            FileMove(directory / one, season / (stem + tail_of(one, video.stem))) for one in (name, *companions)
+        )
+        for move in moves:
+            if taken(root / move.new, but=root / move.old):
+                raise _Blocked(CorrectionBlock.NAME_TAKEN)
+        nfo = nfo_before = None
+        nfo_at = next((move for move in moves if move.new.name == f"{stem}.nfo"), None)
+        if nfo_at is not None:
+            nfo_before = (root / nfo_at.old).read_bytes().decode("utf-8")
+            nfo = nfo_for(root / nfo_at.old, [_facts(show, target.season, number) for number in target.numbers])
+        state = [
+            file.file_id,
+            str(root),
+            [[str(one.old), str(one.new), *_sizes(root / one.old)] for one in moves],
+            [show.provider, show.provider_id, target.season, target.first, target.last],
+            nfo_before,
+        ]
+        return _Plan(
+            file=file,
+            rename=Rename(root, moves, nfo, nfo_before),
+            old_title=own.row.title,
+            title=show.row.title,
+            show_folders=tuple(dict.fromkeys((file.media_folder, folder))),
+            seen=hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32],
+        )
+
+    def _way_back(self, correction: Correction) -> Rename | None:
+        """Say the renames that undo a correction, over the disk as it is now.
+
+        Of a correction that stopped in the middle, only the files that were renamed go back.
+
+        Args:
+            correction: The correction.
+
+        Returns:
+            The renames; ``None`` when every file is back already.
+
+        Raises:
+            _Blocked: It cannot be undone.
+        """
+        root = correction.root
+        if any(deletable_folder((str(root), folder)) is None for folder in _folders_of(correction)):
+            raise _Blocked(CorrectionBlock.DISK_UNREACHABLE if not root.is_dir() else CorrectionBlock.UNREADABLE)
+        whole = correction.done_at is not None
+        video = correction.moves[0]
+        try:
+            there = [move for move in correction.moves if (root / move.new).is_file()]
+            at = video.new if video in there else video.old
+            stat = os.lstat(root / at)
+            if stat.st_size != correction.size_bytes or stat.st_mtime_ns != correction.mtime_ns:
+                raise _Blocked(CorrectionBlock.FILE_CHANGED)
+            if whole and video not in there:
+                raise _Blocked(CorrectionBlock.FILE_CHANGED)
+            if any(taken(root / move.old, but=root / move.new) for move in there):
+                raise _Blocked(CorrectionBlock.NAME_TAKEN)
+            if not there:
+                return None
+            nfo_at = next((move for move in there if move.new == video.new.with_suffix(".nfo")), None)
+            now = None if nfo_at is None else (root / nfo_at.new).read_bytes().decode("utf-8")
+        except FileNotFoundError as exc:
+            raise _Blocked(CorrectionBlock.FILE_CHANGED) from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            raise _Blocked(CorrectionBlock.UNREADABLE) from exc
+        return Rename(root, tuple(move.reversed() for move in there), correction.nfo_before, now)
+
+    def _free_of_torrents(self, root: Path, moves: Sequence[FileMove]) -> None:
+        """Know that no torrent has its content where the files are.
+
+        Args:
+            root: The disk's root.
+            moves: The renames.
+
+        Raises:
+            _Blocked: One has, or it cannot be known.
+        """
+        files = [root / move.old for move in moves]
+        try:
+            torrents = self._torrents()
+        except Exception as exc:
+            log.warning("app.library.correction_client_unread", error=type(exc).__name__)
+            raise _Blocked(CorrectionBlock.SEEDING_UNKNOWN) from exc
+        if torrents is None:
+            # No client to ask: a file the seeding records protect stays as it is.
+            permit = self._deletion.permit
+            if permit is None or any(permit.may_delete(file) is not ALLOW for file in files):
+                raise _Blocked(CorrectionBlock.SEEDING_UNKNOWN)
+            return
+        for torrent in torrents:
+            if torrent.content_path:
+                if any(is_same_or_under(file, torrent.content_path) for file in files):
+                    raise _Blocked(CorrectionBlock.SEEDING)
+            elif not torrent.save_path or any(is_same_or_under(file, torrent.save_path) for file in files):
+                raise _Blocked(CorrectionBlock.SEEDING_UNKNOWN)
+
+    def _judge_torrents(self, rename: Rename) -> None:
+        """Refuse the act while a torrent may seed from its files.
+
+        Args:
+            rename: The renames.
+
+        Raises:
+            AppConflict: ``library.correction_refused``.
+        """
+        try:
+            self._free_of_torrents(rename.root, rename.moves)
+        except _Blocked as exc:
+            raise _refused(exc.block) from exc
+
+    def _plan_of(self, root: Path, folder: str) -> _DeletionPlan:
+        """Name a show's folder to the deletion's locks and sandbox guard, in the disk's and the index's spelling.
+
+        Args:
+            root: The disk's root.
+            folder: ``<category>/<show>``.
+
+        Returns:
+            What :meth:`LibraryDeletion._hold` locks.
+
+        Raises:
+            AppConflict: ``library.correction_refused`` when the folder is not reached.
+        """
+        target = deletable_folder((str(root), folder))
+        if target is None:
+            raise _refused(CorrectionBlock.UNREADABLE if root.is_dir() else CorrectionBlock.DISK_UNREACHABLE)
+        return _DeletionPlan(
+            ref=parse_media_ref(Provider.TVDB, "1"),
+            item_id=ItemId(0),
+            targets=(target,),
+            unresolved=0,
+            unreachable=0,
+            spelled=(root / folder,),
+            named=(folder,),
+            kind="show",
+            ids={},
+        )
+
+    def _inside_sandbox(self, plans: Sequence[_DeletionPlan]) -> None:
+        """Refuse a folder outside a sandbox's own roots; a no-op in production.
+
+        Args:
+            plans: The folders.
+
+        Raises:
+            AppConflict: ``library.correction_refused``.
+        """
+        if any(self._deletion._judged_in_sandbox(plan, Provider.TVDB) != (0, 0) for plan in plans):
+            raise _refused(CorrectionBlock.OUTSIDE_SANDBOX)
+
+    def _carry_out(self, actor: Actor, rename: Rename, disk_id: int) -> None:
+        """Rename, or answer what stopped it.
+
+        Args:
+            actor: Who asked.
+            rename: The renames.
+            disk_id: The index's disk.
+
+        Raises:
+            AppConflict: ``library.correction_refused``: everything is where it was.
+            AppInternalError: ``internal``: not everything could be put back.
+        """
+        try:
+            with self._records() as records:
+                carry_out(
+                    rename,
+                    journal=self._journal,
+                    records=records,
+                    follow=lambda moves: follow_moves(self._index_db, disk_id, rename.root, moves),
+                    actor=f"web:{actor.account_id}",
+                )
+        except NameTaken as exc:
+            raise _refused(CorrectionBlock.NAME_TAKEN) from exc
+        except HalfMoved as exc:
+            log.error("app.library.correction_half_done", detail=str(exc), exc_info=True)
+            raise AppInternalError("Files were left renamed.", code=RefusalCode.INTERNAL) from exc
+        except Exception as exc:  # whatever failed, :func:`carry_out` put everything back
+            log.warning("app.library.correction_failed", error=type(exc).__name__, exc_info=True)
+            raise _refused(CorrectionBlock.FAILED) from exc
+
+    def _told(self, rename: Rename) -> None:
+        """Tell the screens, then Plex: the folder the file left is scanned with its trash, and the one it entered.
+
+        Args:
+            rename: What was renamed.
+        """
+        self._bus.emit(LibraryEpisodesCorrected(files=1))
+        plex = self._deletion._plex
+        if plex is None:
+            return
+        video = rename.moves[0]
+        try:
+            # The new place first: a Plex that saw it already keeps what it knows of the file when the old one goes.
+            entered = plex.refresh(rename.root / video.new.parent)
+            follow_up_plex(
+                plex,
+                [rename.root / video.old],
+                disk_unmounted=self._deletion._disk_unmounted(),
+                clean_bundles=False,
+                own_sections_only=is_sandboxed(),
+                sleep=self._deletion._sleep,
+                clock=self._deletion._monotonic,
+            )
+        except Exception:  # the files are renamed: Plex finds them at its next scan
+            log.warning("app.library.correction_plex_failed", exc_info=True)
+            return
+        log.info("app.library.correction_plex", refreshed=entered)
+
+
+def _folders_of(correction: Correction) -> tuple[str, ...]:
+    """The show folders a correction touched.
+
+    Args:
+        correction: The correction.
+
+    Returns:
+        ``<category>/<show>`` each, once.
+    """
+    return tuple(
+        dict.fromkeys("/".join(place.parts[:2]) for move in correction.moves for place in (move.new, move.old))
+    )
+
+
+def _no_link(root: Path, directory: PurePosixPath) -> None:
+    """Refuse a directory reached through a link: the files would not be on this disk.
+
+    Args:
+        root: The disk's root.
+        directory: The directory, below it.
+
+    Raises:
+        _Blocked: One of its parts is a link.
+    """
+    place = root
+    for part in directory.parts:
+        place = place / part
+        if place.is_symlink():
+            raise _Blocked(CorrectionBlock.UNREADABLE)
+
+
+def _season_dir(root: Path, folder: str, season: int) -> PurePosixPath:
+    """The directory a show keeps a season in: the one it has, else the one the scrape would make.
+
+    Args:
+        root: The disk's root.
+        folder: The show's folder.
+        season: The season.
+
+    Returns:
+        Its place below the root.
+    """
+    held = sorted(
+        one.name for one in os.scandir(root / folder) if season_number_from_dir(one.name) == season and one.is_dir()
+    )
+    return PurePosixPath(folder) / (held[0] if held else NamingPatterns().format("season_dir", Season=season))
+
+
+def _facts(show: ShowOfFile, season: int, number: int) -> dict[str, str | int]:
+    """What the catalogue says of an episode, as the NFO generator reads it.
+
+    Args:
+        show: The show.
+        season: The season.
+        number: The episode.
+
+    Returns:
+        The generator's facts.
+    """
+    known = show.catalogue[(season, number)]
+    return {
+        "name": known.title or f"Episode {number}",
+        "showtitle": show.row.title,
+        "season_number": season,
+        "episode_number": number,
+        "aired": known.air_date.isoformat() if known.air_date is not None else "",
+    }
+
+
+def _sizes(file: Path) -> tuple[int, int]:
+    """What tells a file from another at the same place.
+
+    Args:
+        file: The file.
+
+    Returns:
+        Its size and modification time.
+    """
+    stat = os.lstat(file)
+    return stat.st_size, stat.st_mtime_ns

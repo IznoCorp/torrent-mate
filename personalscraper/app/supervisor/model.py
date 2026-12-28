@@ -243,6 +243,10 @@ class ActVerb(StrEnum):
     ENQUEUE_STAGED = "enqueue_staged"
     #: End a journey whose medium is filed.
     ABANDON_JOURNEY = "abandon_journey"
+    #: Rename an episode file of the library as the episode it is.
+    CORRECT_EPISODE = "correct_episode"
+    #: Put a corrected episode file back where it was.
+    UNDO_CORRECTION = "undo_correction"
 
 
 @dataclass(frozen=True)

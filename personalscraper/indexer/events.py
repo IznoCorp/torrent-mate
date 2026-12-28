@@ -186,11 +186,23 @@ class LibraryItemsDeleted(Event):
     media_count: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class LibraryEpisodesCorrected(Event):
+    """What the library says of episodes was corrected by a person: a file is another episode, or is right as it is.
+
+    Attributes:
+        files: How many files it is about.
+    """
+
+    files: int
+
+
 __all__ = [
     "DiskFullWarning",
     "LibraryScanCompleted",
     "LibraryScanSkipped",
     "LibraryItemsDeleted",
+    "LibraryEpisodesCorrected",
     "ScanSkipReason",
     "BackfillStarted",
     "BackfillItemCompleted",
