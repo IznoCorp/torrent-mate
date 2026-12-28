@@ -14,3 +14,6 @@ export const outcomeText = cva("outcome-text flex-1 min-h-0 overflow-y-auto over
 export const loggedErrors = cva(
   "logged-errors mt-2 mb-0 max-h-[20dvh] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-1",
 );
+
+/** The acts on a whole show of « Épisodes hors catalogue », one under the other, never touching. */
+export const showActs = cva("flex flex-col gap-3 mt-3");

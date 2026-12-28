@@ -61,13 +61,14 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
+from personalscraper.app.tunnels.typed_year import MISSING_YEAR, PARAM_MISSING, last_year_typed, typed_year
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -694,6 +695,7 @@ class EngineKernels:
                 journal=require_destruction(self.destruction),
                 decisions=self.decisions,
             ) as context:
+                context.scraper.typed_year = last_year_typed(tunnel)
                 if chosen is not None:
                     result = scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
                 else:
@@ -708,6 +710,7 @@ class EngineKernels:
                 params={"folder": result.folder_taken},
             )
         if result.action == "error":
+            self._renamed(tunnel, folder, result.media_path)
             unanswered = next(
                 (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
                 None,
@@ -831,6 +834,23 @@ class EngineKernels:
         except Exception:  # the disk's next scan catches the index up
             log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
 
+    def _renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
+        """Take a staged tunnel and its folder's decision along with a rename, before anything else can refuse it.
+
+        Left on the former name, the next relaunch would find no folder and close the journey over a medium that is
+        still in the staging. The runner saves the tunnel, whatever its rung ends on, and names the folder on the others
+        that share it. A filed medium's folder is the library's, no longer the staging's.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder before.
+            renamed: The folder after.
+        """
+        if renamed == folder or tunnel.filed:
+            return
+        tunnel.staging_path = str(renamed)
+        self._follow(folder, renamed)
+
     def _follow(self, folder: Path, renamed: Path) -> None:
         """Move the folder's decision with the folder its scrape renamed.
 
@@ -895,7 +915,9 @@ class EngineKernels:
             tunnel: The tunnel.
             medium: Where the medium is.
 
-        A fix that renamed the folder moves its decision with it, as the scrape's rename does.
+        A year typed on its card is written first into a film's sheet that says none: the naming fix reads it there.
+        A fix that renames the folder takes its tunnel and its decision along at once (:meth:`_renamed`): what refuses
+        the medium after, or breaks, finds them on the new name.
 
         Returns:
             The folder after a fix renamed it.
@@ -903,17 +925,31 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or it is blocked.
         """
+        from personalscraper.verify.film_year import date_film, lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
         folder = self._staged(tunnel, medium)
-        result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
+        year = typed_year(tunnel)
+        if year is not None:
+            date_film(folder, year)
+        result = verify_one(
+            folder,
+            self.settings,
+            self.config,
+            event_bus=self.event_bus,
+            on_renamed=partial(self._renamed, tunnel),
+        )
         if result.status not in _DISPATCHABLE:
             checks = "; ".join(result.error_codes)
             raise RungRefused(
                 f"verify {result.status}: {checks}",
                 code=RunErrorCode.VERIFY_BLOCKED,
                 params={"status": result.status, "checks": checks},
-                step_reason=_verify_reason(folder, result.error_codes),
+                step_reason=_verify_reason(
+                    result.media_path,
+                    result.error_codes,
+                    asks_year=_SHEET_CHECK in result.error_codes and lacks_only_its_year(result.media_path),
+                ),
             )
         if result.media_type == "tvshow" and self._own_left(tunnel, folder, result.media_path):
             raise RungRefused(
@@ -922,7 +958,6 @@ class EngineKernels:
                 params={"status": "blocked", "checks": _UNPLACED},
                 step_reason=_verify_reason(result.media_path, (_UNPLACED,)),
             )
-        self._follow(folder, result.media_path)
         return result.media_path
 
     def _own_left(self, tunnel: Tunnel, named: Path, folder: Path) -> bool:
@@ -1403,17 +1438,25 @@ def _no_response_names() -> frozenset[str]:
     return frozenset(names)
 
 
-def _verify_reason(folder: Path, checks: Iterable[str]) -> StepReason:
+#: The check a film's sheet without its year fails.
+_SHEET_CHECK: Final = "nfo_valid"
+
+
+def _verify_reason(folder: Path, checks: Iterable[str], *, asks_year: bool = False) -> StepReason:
     """Name what a verification refused a medium for, as the pipeline's own step does.
 
     Args:
         folder: The medium's folder.
         checks: The names of the checks it fails.
+        asks_year: Its film lacks a year a person can type.
 
     Returns:
         The reason its card and its journey say.
     """
-    return StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": folder.name, "checks": list(dict.fromkeys(checks))})
+    facts: dict[str, ReasonParam] = {"name": folder.name, "checks": list(dict.fromkeys(checks))}
+    if asks_year:
+        facts[PARAM_MISSING] = MISSING_YEAR
+    return StepReason(StepReasonCode.VERIFY_BLOCKED, facts)
 
 
 def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> StepReason | None:

@@ -55,7 +55,7 @@ describe("a sentence whose key is built at run time", () => {
   it.each([
     ["written whole", 'say("requeueHeld"); say("gone")', ["verbs.journey.gone"]],
     ["chosen between two", 'say(late ? "requeueHeld" : "gone")', ["verbs.journey.gone"]],
-    ["made of a variable and an ending", 'say(verb + "Held"); say(verb + "Gone")', ["verbs.journey.requeueGone", "verbs.journey.rescrapeGone"]],
+    ["made of a variable and an ending", 'say(verb + "Held"); say(verb + "Gone")', ["verbs.journey.requeueGone", "verbs.journey.yearGone", "verbs.journey.rescrapeGone"]],
   ])("is reported when it is not there: %s", (_how, calls, missing) => {
     const source = `const say = (key: string) => i18next.t(\`verbs.journey.\${key}\`);\n${calls}`;
 

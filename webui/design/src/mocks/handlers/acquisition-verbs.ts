@@ -16,6 +16,8 @@
 // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (`../follow-key`), a journey by its
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
+import { filmYearOf } from "../../lib/film-year";
+import { asksYear } from "../../lib/reasons";
 import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
@@ -70,6 +72,7 @@ const CONFLICT = 409;
 const SEASON_UNKNOWN = "The episode list of that show is not known yet.";
 const JOURNEY_ENDED = "That journey has ended.";
 const JOURNEY_RUNNING = "That journey is running.";
+const NO_YEAR_AWAITED = "That journey waits on no year.";
 const JOURNEY_NOT_FILED = "That journey's medium is not filed.";
 
 // AN ABANDONED JOURNEY IS HELD AGAINST THE STATE it was abandoned on: a reset forgets it with
@@ -312,6 +315,24 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         // QUEUED, so nothing runs: every unfinished stage is waiting. A PLEX CHECK asked again keeps
         // its card blocked until it passes (the server keeps the match under check).
         if (!waitsOnPlex(key)) restart(key, false);
+        return { queued: queued(), runUid: null };
+      },
+    ),
+    route(
+      "setJourneyYear",
+      POST,
+      "/acquisition/journeys/{journeyId}/year",
+      (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+        if (filmYearOf(String((request.body as { year?: unknown }).year)) === null)
+          return refused(400, "No film is of that year.", "request.invalid", { fields: ["year"] });
+        const card = mockState().blocked.find((one) => acquisitionKey(one) === key && asksYear(one.failedReason));
+        if (card === undefined) return refused(CONFLICT, NO_YEAR_AWAITED, "journey.year_not_awaited");
+        // DATED, so its step no longer fails: it goes on from its verification.
+        delete card.failedStep;
+        delete card.failedReason;
+        restart(key, true);
         return { queued: queued(), runUid: null };
       },
     ),

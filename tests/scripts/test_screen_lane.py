@@ -58,6 +58,7 @@ DESTROYING = frozenset(
         "runPipeline",
         "setAccountAccess",
         "setEpisodeAside",
+        "setJourneyYear",
         "undoEpisodeCorrection",
         "unresolveDecision",
         "updateConfigurationFile",

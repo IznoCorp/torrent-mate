@@ -16,7 +16,8 @@ The domain refusals are answered here, each under the code that says it (NE-DOIT
   Plex answer to a journey waiting on no match ``journey.not_at_plex``; a confirmation of a folder Plex
   showed no item for ``journey.nothing_to_confirm``; a closure marked seen on a journey not closed
   ``journey.not_closed``; an abandon of a journey that runs ``journey.running``, of one whose medium
-  is not filed ``journey.not_filed``.
+  is not filed ``journey.not_filed``; a year typed for a journey that waits on none
+  ``journey.year_not_awaited``.
 
 A relaunch of a journey already queued or running is never refused: it joins that request (202, the
 same ``runUid``).
@@ -44,6 +45,7 @@ from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.acquisition_queue import (
     AcquisitionQueueModel,
     JourneyAsked,
+    JourneyYear,
     PlexMatchAnswered,
     PlexMatchAsk,
 )
@@ -167,6 +169,41 @@ def requeue_journey(
         asked = app_services.tunnels.tunnels.requeue(
             signed_in, TunnelId(journey_id), app_services.tunnels.decisions.take_up
         )
+    return JourneyAsked.from_asked(asked)
+
+
+@router.post(
+    "/acquisition/journeys/{journeyId}/year",
+    operation_id="setJourneyYear",
+    response_model=JourneyAsked,
+    status_code=202,
+    responses=_RELAUNCH_RESPONSES,
+)
+def set_journey_year(
+    journey_id: JourneyIdParam,
+    body: JourneyYear,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> JourneyAsked:
+    """Date a film no source dates, and send its journey on from its verification (§ 6).
+
+    Args:
+        journey_id: The journey.
+        body: The year typed.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Whether the request answering waits, and its uid.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``year``, or ``journeyId`` under ``acquisition.pilot.any``.
+        AppConflict: ``journey.ended`` or ``journey.year_not_awaited``.
+        AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,
+            an unknown one included.
+    """
+    with journey_answers():
+        asked = app_services.tunnels.tunnels.set_year(signed_in, TunnelId(journey_id), body.year)
     return JourneyAsked.from_asked(asked)
 
 

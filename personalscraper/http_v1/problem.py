@@ -132,6 +132,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.JOURNEY_NOT_CLOSED: "This journey is not closed: there is no closure to mark seen.",
     RefusalCode.JOURNEY_RUNNING: "This journey is running: it is abandoned once it stops.",
     RefusalCode.JOURNEY_NOT_FILED: "This journey's medium is not filed: its staged folder is discarded instead.",
+    RefusalCode.JOURNEY_YEAR_NOT_AWAITED: "This journey waits on no year: another cause blocks it, or it goes on.",
     RefusalCode.JOURNEY_NOTHING_TO_CONFIRM: "Plex shows no item for this folder: there is no match to confirm.",
     RefusalCode.TUNNEL_MEDIUM_FILED: "The tunnel's medium is filed: it left the staging.",
     RefusalCode.DECISION_NOT_FOUND: "No decision answers this id.",

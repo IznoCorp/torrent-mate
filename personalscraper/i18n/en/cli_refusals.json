@@ -149,6 +149,7 @@
     "not_closed": "This journey is not closed: there is no closure to mark seen.",
     "running": "This journey is running: it is abandoned once it stops.",
     "not_filed": "This journey's medium is not filed: its staged folder is discarded instead.",
+    "year_not_awaited": "This journey waits on no year: another cause blocks it, or it goes on.",
     "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm."
   },
   "tunnel": {

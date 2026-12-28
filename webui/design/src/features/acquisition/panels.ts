@@ -4,6 +4,8 @@
 // producer, so this feature gathers its own siblings here. Each import runs a
 // module for its SIDE EFFECT: it registers what produces a descriptor.
 import "./panel-journey";
+// The field of a film's year, which the journey sheet draws where no source dates the film.
+import "./panel-film-year";
 import "./panel-more";
 import "./panel-suggestion";
 import "./panel-discover-header";
