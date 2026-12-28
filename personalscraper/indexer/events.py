@@ -201,8 +201,10 @@ class OffCatalogueAnswered(Event):
 class LibraryEpisodesCorrected(Event):
     """An episode file was renamed as another episode, put back, stopped on the way, or its correction closed.
 
+    Also the files a filing replaced, once they left the index.
+
     Attributes:
-        files: How many episode files.
+        files: How many files.
     """
 
     files: int

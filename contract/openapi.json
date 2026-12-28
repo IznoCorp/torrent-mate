@@ -10542,7 +10542,7 @@
         "operationId": "undoEpisodeCorrection",
         "x-rights": "library.rescrape",
         "summary": "Put a corrected file back",
-        "description": "The video, its companions and what its NFO said go back where they were; of a correction that stopped, what was renamed does. An NFO that came after the correction stays (`leaves`). Refused 409 `library.correction_refused` with `params.reason` (the correction's `block`), 409 `library.folders_changed` when it is not the one `seen` names, 404 `media.not_found` when no such correction stands, thirty days after it too. 500 `internal` when it stopped on the way: it is listed as `stopped`, and taken up again. `status: queued` as `correctEpisode`.",
+        "description": "The video, its companions and what its NFO said go back where they were; of a correction that stopped, what was renamed does. An NFO that came after the correction stays (`leaves`). Refused 409 `library.correction_refused` with `params.reason` (the correction's `block`), 409 `library.folders_changed` when it is not the one `seen` names, 404 `library.correction_gone` when no such correction stands, thirty days after it too. 500 `internal` when it stopped on the way: it is listed as `stopped`, and taken up again. `status: queued` as `correctEpisode`.",
         "tags": [
           "library"
         ],
@@ -10611,7 +10611,7 @@
         "operationId": "dismissEpisodeCorrection",
         "x-rights": "library.rescrape",
         "summary": "Close a correction that cannot be undone",
-        "description": "For one that is `closable`: every file stays where it is; the text of the former NFO is dropped. No file is touched. Refused 409 `library.folders_changed` when it can be undone, or may be later, or is not the one `seen` names, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands. `status: queued` while a scan or a correction writes the index.",
+        "description": "For one that is `closable`: every file stays where it is; the text of the former NFO is dropped. No file is touched. Refused 409 `library.folders_changed` when it can be undone, or may be later, or is not the one `seen` names, `library.correction_refused` when the seeding records could not follow; 404 `library.correction_gone` when no such correction stands. `status: queued` while a scan or a correction writes the index.",
         "tags": [
           "library"
         ],
@@ -18377,6 +18377,7 @@
           "provider.key_refused",
           "library.folders_changed",
           "library.correction_refused",
+          "library.correction_gone",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",

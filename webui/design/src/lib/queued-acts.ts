@@ -97,8 +97,10 @@ export function isOpenAct(act: QueuedAct): boolean {
   return act.state !== "settled";
 }
 
-/** The refusals that mean the medium is no longer what was confirmed. */
-const CHANGED: readonly string[] = ["library.folders_changed", "media.ambiguous", "library.folder_unreadable"];
+/** The refusals that mean the medium, or the correction, is no longer what was confirmed. */
+const CHANGED: readonly string[] = [
+  "library.folders_changed", "media.ambiguous", "library.folder_unreadable", "library.correction_gone",
+];
 
 /**
  * Why an act was refused at its turn.

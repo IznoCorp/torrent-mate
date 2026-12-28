@@ -100,6 +100,11 @@ live and names the skipped directories. A file whose visit raises
 `PermissionError` is sheltered the same way (`ScanVisitor.skip_unreadable_file`) and the walk goes on, so
 the other files and the other disks are still scanned.
 
+A file a filing replaced under another name (« S01E06-E08 » over « S01E06-E07 ») waits for no strike: the maintenance
+that follows the filing, once the disk's scan has ended well, soft-deletes the files of the folders it filed into that the
+scan did not see and that their folder, listed, lacks (`deleted_item.reason` `dispatch_replaced`,
+`dispatch/post_maintenance.py`). A disk not mounted, or a folder that does not list, retires nothing.
+
 ### Two folders holding one id
 
 `item_attribute(dispatch_path)` names a medium's own folder: the dispatch files there, and the deletions, the

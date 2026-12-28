@@ -9604,6 +9604,7 @@
           "provider.key_refused",
           "library.folders_changed",
           "library.correction_refused",
+          "library.correction_gone",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
@@ -24731,7 +24732,7 @@
     },
     "/library/off-catalogue/corrections/{correctionId}/dismiss": {
       "post": {
-        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
+        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.correction_gone`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
         "operationId": "dismissEpisodeCorrection",
         "parameters": [
           {
@@ -24864,7 +24865,7 @@
     },
     "/library/off-catalogue/corrections/{correctionId}/undo": {
       "post": {
-        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
+        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.correction_gone`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
         "operationId": "undoEpisodeCorrection",
         "parameters": [
           {

@@ -680,6 +680,9 @@ class HandActs:
             if exc.code is RefusalCode.MEDIA_NOT_FOUND and act.verb not in _NOT_DONE_WHEN_GONE:
                 # What was to go is gone already, or left the staging by hand: there is nothing left to do.
                 return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
+            if exc.code is RefusalCode.LIBRARY_CORRECTION_GONE and act.verb is ActVerb.CLOSE_CORRECTION:
+                # Closed or undone on another page meanwhile: nothing is left to close.
+                return ActEnd(ActResult.DONE, RefusalCode.LIBRARY_CORRECTION_GONE.value)
             if (
                 exc.code is RefusalCode.MEDIA_NOT_FOUND
                 and act.verb is ActVerb.ENQUEUE_STAGED

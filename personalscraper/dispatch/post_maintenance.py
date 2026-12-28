@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from personalscraper._fs_utils import name_key, name_variants
 from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.sqlite import connect_read_only, is_mounted, refuse_newer_schema
-from personalscraper.indexer.events import LibraryScanSkipped, ScanSkipReason
+from personalscraper.indexer.events import LibraryEpisodesCorrected, LibraryScanSkipped, ScanSkipReason
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
 from personalscraper.logger import get_logger
@@ -482,6 +482,64 @@ def _scopes_of(config: Config, destinations: dict[str, set[Path]]) -> list[_Scop
     ]
 
 
+def _retire_replaced(config: Config, *, disks: set[str], scopes: list[_Scope]) -> int:
+    """Take out of the index the files a filing replaced, read gone from the folders it filed into.
+
+    A replacement of another name (« S01E06-E08 » for « S01E06-E07 ») leaves the old file's row live: the
+    incremental scan strikes nothing, and three full scans, weeks apart, retired it. Until then it was counted as
+    owned and offered for a correction. No strike is waited for here: only a folder that lists, and lacks the
+    name, retires a row. A disk that is not mounted retires nothing. No file is touched.
+
+    Args:
+        config: Validated application Config.
+        disks: The disks whose scan ended well: a file moved within them was followed to where it is.
+        scopes: The subtrees filed into.
+
+    Returns:
+        Number of files taken out.
+    """
+    from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.drift import soft_delete_live_files_under
+
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+    if not scopes:
+        return 0
+    conn = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    retired = 0
+    try:
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        _apply_pragmas(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        scanned = {
+            disk_id: generation
+            for disk_id, label, generation in conn.execute(
+                "SELECT d.id, d.label, MAX(mf.scan_generation) FROM disk d JOIN path p ON p.disk_id = d.id"
+                " JOIN media_file mf ON mf.path_id = p.id WHERE d.is_mounted = 1 GROUP BY d.id"
+            )
+            if label in disks
+        }
+        for scope in scopes:
+            if scope.disk_id in scanned and is_mounted(scope.mount):
+                # WHAT THE SCAN JUST SAW IS THERE: only the others are looked for, one listing each.
+                retired += soft_delete_live_files_under(
+                    conn,
+                    scope.disk_id,
+                    set(scope.rel_variants),
+                    reason="dispatch_replaced",
+                    unseen_before=scanned[scope.disk_id],
+                    gone_from=Path(scope.mount),
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    _log.info("post_maintenance_replaced_retired", files=retired)
+    return retired
+
+
 def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
     """Refresh ``season.episodes_with_nfo`` and ``season.has_poster`` from the disk.
 
@@ -781,6 +839,15 @@ def run_post_dispatch_maintenance(
             scan_failures.append(disk)
             _log.warning("post_maintenance_scan_exception", disk=disk, error=str(exc))
     _announce_scan_skipped(event_bus, set(scan_failures), ScanSkipReason.FAILED)
+
+    # What the filing replaced leaves the index, and the pages that show it read again: the scan's own event came
+    # before it left.
+    try:
+        scanned = touched_disks - set(scan_failures)
+        if retired := _retire_replaced(config, disks=scanned, scopes=_scopes_of(config, destinations or {})):
+            event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=retired))
+    except Exception as exc:  # noqa: BLE001 — the rows stay until the full scans have missed them
+        _log.warning("post_maintenance_retire_replaced_exception", error=str(exc))
 
     # Global relink — fast, DB-only.
     relink_failed = False

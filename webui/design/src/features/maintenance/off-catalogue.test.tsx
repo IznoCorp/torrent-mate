@@ -278,6 +278,19 @@ describe("the correction of an episode", () => {
     expect(toasts.at(-1)?.message).toBe(words);
   });
 
+  it.each(["undo", "dismiss"] as const)("says that a correction ended elsewhere is over, and reads the list again: %s", async (act) => {
+    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], uncompared: 0, unplaced: [], corrections: [CORRECTION] });
+    answer = Object.assign(new Error("refused"), { status: 404, code: "library.correction_gone" });
+    if (act === "undo") await undo(client, CORRECTION);
+    else {
+      dismiss(client, CORRECTION);
+      opened.at(-1)?.actions?.find((one) => one.tone === "primary")?.run?.();
+    }
+    await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(i18next.t("refusals.library.correction_gone")));
+    expect(toasts.at(-1)?.message).not.toBe(i18next.t("refusals.media.not_found"));
+    await vi.waitFor(() => expect(client.getQueryState(offCatalogueQuery.queryKey)?.isInvalidated).toBe(true));
+  });
+
   it("words every reason a correction is refused", () => {
     const reasons = Object.keys(i18next.getResource("fr", "translation", "screens.maintenance.offCatalogue.block") as object);
     const asked = contract.components.schemas.EpisodeCorrection.properties.block.enum.filter((one) => one !== null);
