@@ -438,11 +438,14 @@ def test_a_release_folder_holding_an_image_the_application_wrote_goes(
     assert not release.exists()
 
 
-def test_a_release_folder_holding_a_link_stays(written: WrittenFiles, show: Path, test_config: Config) -> None:
+@pytest.mark.parametrize("target", ["tvshow.nfo", "Saison 01"])
+def test_a_release_folder_holding_a_link_stays(
+    written: WrittenFiles, show: Path, test_config: Config, target: str
+) -> None:
     """A link is of no kind a release leaves: the folder stays, and so does what the link points at."""
     release = show / _RELEASE
     release.mkdir()
-    (release / f"{_RELEASE}.nfo").symlink_to(show / "tvshow.nfo")
+    (release / f"{_RELEASE}.nfo").symlink_to(show / target)
 
     removed = _cleanup_empty_release_dirs(
         show, staging_dir=test_config.paths.staging_dir, journal=RecordingJournal(), written=written

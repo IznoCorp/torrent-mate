@@ -466,7 +466,8 @@ def _keeping(subdir: Path, files: list[Path], written: WrittenFiles) -> list[Pat
     Raises:
         OSError: A file or the record cannot be read: nothing is proven.
     """
-    keeping = []
+    # A linked folder is no file of the listing, and no release leaves one.
+    keeping = [entry for entry in subdir.rglob("*") if entry.is_symlink() and entry.is_dir()]
     for file in files:
         suffix = file.suffix.lower()
         if file.is_symlink():
