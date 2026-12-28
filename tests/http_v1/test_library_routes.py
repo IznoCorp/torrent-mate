@@ -1021,7 +1021,6 @@ class TestDeleteLibraryItemsEndToEnd:
                     "folders": [f"{folder.parent.name}/{folder.name}"],
                     "foldersGone": 0,
                     "foldersOfAnotherMedium": [],
-                    "plexFollows": False,
                 }
             ]
         }
