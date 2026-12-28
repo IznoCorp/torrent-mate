@@ -70,7 +70,8 @@
   },
   "rule": {
     "not_found": "Cette règle n'existe plus, ou ne propose plus ce titre : rien n'a été changé.",
-    "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt."
+    "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt.",
+    "too_many": "Vous avez déjà {{count}} règles, le maximum : supprimez-en une pour en créer une autre."
   },
   "suggestion": {
     "not_found": "Aucune suggestion ne répond à cet identifiant : rien n'a été changé."

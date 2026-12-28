@@ -70,7 +70,8 @@
   },
   "rule": {
     "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
-    "already_exists": "You already have the rule {{label}} on this: change that one instead."
+    "already_exists": "You already have the rule {{label}} on this: change that one instead.",
+    "too_many": "You already have {{count}} rules, the most allowed: delete one to create another."
   },
   "suggestion": {
     "not_found": "No suggestion answers this identifier: nothing was changed."
