@@ -12,7 +12,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
-import { outageCards, todoCards } from "../../lib/arrival-slots";
+import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
@@ -566,7 +566,7 @@ export function acquisitionBadge(): number {
   const off = triggerOff(sharedQueryClient?.getQueryData<PipelineStatus>(PIPELINE_STATUS_KEY));
   return queue
     ? todoCards(queue).filter((card) => isOwn(card, rights)).length + outageCards(queue).length
-      + triggerHolds(queue, off).length
+      + triggerHolds(queue, off).length + lostSeedCards(queue).length
     : 0;
 }
 

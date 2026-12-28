@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Literal
 
 from personalscraper.app.supervisor.service import RunAsked
-from personalscraper.app.tunnels.read_model import Queue, TrackerOutage
+from personalscraper.app.tunnels.read_model import LostSeed, Queue, TrackerOutage
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.cards import PlexMatchModel, QueueCardModel, spelt
 
@@ -40,6 +40,34 @@ class TrackerOutageModel(ContractModel):
         return cls(tracker=outage.tracker, since=outage.since, waiting=outage.waiting)
 
 
+class LostSeedModel(ContractModel):
+    """The contract's ``LostSeed``: a torrent still in the client whose files left the disk while it was owed.
+
+    Attributes:
+        info_hash: The torrent.
+        tracker: The tracker the seeding is owed to.
+        title: What the engine names it.
+        since: When its obligation was marked broken, epoch seconds.
+    """
+
+    info_hash: str
+    tracker: str
+    title: str
+    since: float
+
+    @classmethod
+    def from_lost(cls, lost: LostSeed) -> LostSeedModel:
+        """Map one lost seed.
+
+        Args:
+            lost: The read model's.
+
+        Returns:
+            The body.
+        """
+        return cls(info_hash=lost.info_hash, tracker=lost.tracker, title=lost.title, since=lost.since)
+
+
 class AcquisitionQueueModel(ContractModel):
     """``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.
 
@@ -49,6 +77,7 @@ class AcquisitionQueueModel(ContractModel):
         in_flight: Searching, downloading, or carried by a season.
         arrivals: Every tunnel's card, on its ladder.
         outages: One card per tracker that does not answer.
+        lost_seeds: One card per torrent whose files left the disk while it was owed.
     """
 
     takeable: list[QueueCardModel]
@@ -56,6 +85,7 @@ class AcquisitionQueueModel(ContractModel):
     in_flight: list[QueueCardModel]
     arrivals: list[QueueCardModel]
     outages: list[TrackerOutageModel]
+    lost_seeds: list[LostSeedModel]
 
     @classmethod
     def from_queue(cls, queue: Queue) -> AcquisitionQueueModel:
@@ -73,6 +103,7 @@ class AcquisitionQueueModel(ContractModel):
             in_flight=spelt(queue.in_flight),
             arrivals=spelt(queue.arrivals),
             outages=[TrackerOutageModel.from_outage(outage) for outage in queue.outages],
+            lost_seeds=[LostSeedModel.from_lost(lost) for lost in queue.lost_seeds],
         )
 
 

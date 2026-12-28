@@ -8,6 +8,7 @@ const TRACKERS = "/api/v1/trackers";
 const DOWNLOADS = "/api/v1/acquisition/downloads";
 const OBLIGATIONS = "/api/v1/acquisition/obligations";
 const MEDIA_CROSS_SEED = "/api/v1/media/cross-seed";
+const QUEUE = "/api/v1/acquisition/to-handle";
 
 const asked: string[] = [];
 installLiveUpdates({
@@ -41,8 +42,8 @@ describe("the events of a download client and its trackers", () => {
     expect(refreshedBy("DownloadRates")).toEqual([DOWNLOADS]);
   });
 
-  it("SeedObligationReleased moves the obligations", () => {
-    expect(refreshedBy("SeedObligationReleased")).toEqual([OBLIGATIONS]);
+  it("SeedObligationReleased moves the obligations, and the blocked list a lost seed stood in", () => {
+    expect(refreshedBy("SeedObligationReleased")).toEqual([QUEUE, OBLIGATIONS].sort());
   });
 
   it.each(["TrackerDisabled", "TrackerReenabled"])("%s moves the trackers", (type) => {

@@ -135,6 +135,9 @@ export function heldUp(card: Laddered): string | null {
   return rung?.reason ?? null;
 }
 
+/** One torrent whose files left the disk while its seeding was owed (the contract's `LostSeed`). */
+export type LostSeed = components["schemas"]["LostSeed"];
+
 /** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */
 export type TrackerOutage = components["schemas"]["TrackerOutage"];
 
@@ -350,4 +353,14 @@ export function tabHolding(
 export function liveCards(queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }): QueueCard[] {
   // A CARD FILED, ITS PLEX CHECK OWED, IS NO LIVE ACQUISITION: the library holds its medium already.
   return [...inFlightCards(queue).filter((card) => !plexCheckOwed(card)), ...todoCards(queue)];
+}
+
+/**
+ * The lost seeds « À traiter » draws, one card each: the files gone, the torrent still in the client.
+ *
+ * @param queue The queue's answer.
+ * @returns The lost seeds it serves, none when it serves none.
+ */
+export function lostSeedCards(queue: { lostSeeds?: LostSeed[] }): LostSeed[] {
+  return queue.lostSeeds ?? [];
 }
