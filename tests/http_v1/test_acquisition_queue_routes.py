@@ -198,7 +198,7 @@ class TestReadAcquisitionQueue:
             store.watch.set_marks(FILES_GONE_MARK, {str(ids[0]): 400.0})
 
         seen = v1_client(rights=_READER | {Right.TRACKERS_VIEW}).get("/acquisition/to-handle").json()["lostSeeds"]
-        unseen = v1_client(rights=_READER).get("/acquisition/to-handle").json()["lostSeeds"]
+        unseen = v1_client(role="household").get("/acquisition/to-handle").json()["lostSeeds"]
 
         assert seen == [{"infoHash": "a" * 40, "tracker": "c411", "title": "Ronin", "since": 500}]
         assert unseen == []

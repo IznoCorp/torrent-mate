@@ -58,6 +58,7 @@ class _Client:
                 "hash": HASH,
                 "name": self.file.name,
                 "size": 7,
+                "total_size": 7,
                 "progress": self.progress,
                 "state": self.state,
                 "content_path": str(self.file),
@@ -127,7 +128,7 @@ def _sweep(store: ConcreteAcquireStore, client: _Client, at: int) -> list[Event]
     bus, said = EventBus(), []
     bus.subscribe(SeedObligationBreached, said.append)
     bus.subscribe(SeedObligationReleased, said.append)
-    sweep_obligations(
+    report = sweep_obligations(
         store,
         client,
         now=at,
@@ -137,6 +138,7 @@ def _sweep(store: ConcreteAcquireStore, client: _Client, at: int) -> list[Event]
         scope=None,
         economies=ECONOMIES,
     )
+    assert not report.client_error, "the pass read nothing, so it proves nothing"
     return said
 
 

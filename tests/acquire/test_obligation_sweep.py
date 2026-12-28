@@ -67,7 +67,7 @@ class FakeClient:
 
 def _item(info_hash: str, *, seeding_time_s: int | None, ratio: float = 0.0) -> SimpleNamespace:
     """Build a TorrentItem-shaped object with the fields the sweep reads."""
-    return SimpleNamespace(hash=info_hash, seeding_time_s=seeding_time_s, ratio=ratio)
+    return SimpleNamespace(hash=info_hash, seeding_time_s=seeding_time_s, ratio=ratio, error_code=None)
 
 
 def _add(store: ConcreteAcquireStore, info_hash: str = "aaaa", *, path: str | None = None, added_at: int = _NOW) -> int:
@@ -267,7 +267,7 @@ def test_a_write_that_changed_nothing_emits_and_counts_nothing(store: ConcreteAc
     """When ``mark_satisfied`` / ``release`` report 0 rows, no event and no count."""
     _add(store, "aaaa")
     _add(store, "bbbb")
-    fake_store = SimpleNamespace(seed=_ZeroWriteSeed(store.seed))
+    fake_store = SimpleNamespace(seed=_ZeroWriteSeed(store.seed), watch=store.watch)
     bus, seen = _recording_bus()
     client = FakeClient([_item("aaaa", seeding_time_s=_FLOOR_S)])
     first = sweep_obligations(
