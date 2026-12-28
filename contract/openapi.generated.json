@@ -4669,8 +4669,12 @@
       },
       "LostSeedModel": {
         "additionalProperties": false,
-        "description": "The contract's ``LostSeed``: a torrent still in the client whose files left the disk while it was owed.\n\nAttributes:\n    info_hash: The torrent.\n    tracker: The tracker the seeding is owed to.\n    title: What the engine names it.\n    since: When its obligation was marked broken, epoch seconds.",
+        "description": "The contract's ``LostSeed``: a torrent still in the client whose files left the disk while it was owed.\n\nAttributes:\n    info_hash: The torrent.\n    tracker: The tracker the seeding is owed to.\n    title: What the engine names it.\n    since: When its obligation was marked broken, epoch seconds.\n    files_back: Whether the files are on the disk again while the client seeds nothing yet.",
         "properties": {
+          "filesBack": {
+            "title": "Filesback",
+            "type": "boolean"
+          },
           "infoHash": {
             "title": "Infohash",
             "type": "string"
@@ -4692,7 +4696,8 @@
           "infoHash",
           "tracker",
           "title",
-          "since"
+          "since",
+          "filesBack"
         ],
         "title": "LostSeedModel",
         "type": "object"

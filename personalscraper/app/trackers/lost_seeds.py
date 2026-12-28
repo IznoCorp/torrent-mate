@@ -1,7 +1,7 @@
 """The torrents whose files left the disk while their seeding was owed, for « À traiter ».
 
-The obligation sweep stamps such a row broken and keeps its mark while the files are gone
-(``acquire.obligations``): the store alone answers, no call to the download client.
+The obligation sweep stamps such a row broken and keeps its marks until the client seeds the files again
+(``acquire.lost_files``): the store alone answers, no call to the download client.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.obligations import FILES_GONE_MARK
+from personalscraper.acquire.lost_files import Loss, LossMarks
 from personalscraper.app.trackers.media import composed_title, wanted_by_hash
 from personalscraper.app.tunnels.read_model import LostSeed
 
@@ -36,15 +36,13 @@ class AcquireLostSeeds:
             Them, oldest obligation first.
         """
         with closing(self._open_store()) as store:
-            marked = store.watch.get_marks(FILES_GONE_MARK)
-            if not marked:
-                return []
+            marks = LossMarks(store)
             rows = [
-                (row, row.breached_at)
+                (row, row.breached_at, stage is Loss.BACK)
                 for row in store.seed.list_unreleased()
-                if row.breached_at is not None and str(row.id) in marked
+                if (stage := marks.stage_of(row)) in (Loss.BROKEN, Loss.BACK) and row.breached_at is not None
             ]
-            wanted = wanted_by_hash(store, [row.info_hash for row, _ in rows])
+            wanted = wanted_by_hash(store, [row.info_hash for row, _, _ in rows])
             return [
                 LostSeed(
                     info_hash=row.info_hash.lower(),
@@ -52,6 +50,7 @@ class AcquireLostSeeds:
                     title=composed_title(store, wanted.get(row.info_hash.lower()), row.dispatched_path)
                     or row.info_hash.lower(),
                     since=broken_at,
+                    files_back=files_back,
                 )
-                for row, broken_at in rows
+                for row, broken_at, files_back in rows
             ]

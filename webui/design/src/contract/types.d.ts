@@ -3997,7 +3997,7 @@ export interface components {
             /** @description since when it is off by failure, Unix-epoch seconds, or null when the operator switched it off */
             since: number | null;
         };
-        /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the files are back or the torrent leaves the client; the application removes nothing on its own */
+        /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own */
         LostSeed: {
             /** @description the torrent, lower-case: with `tracker`, what its panel is opened by */
             infoHash: string;
@@ -4007,6 +4007,8 @@ export interface components {
             title: string;
             /** @description when the obligation was marked broken, epoch seconds */
             since: number;
+            /** @description whether the files are on the disk again while the download client seeds nothing yet: the torrent must be checked again there, and the card stays until it seeds */
+            filesBack: boolean;
         };
         /** @description a tracker that does not answer, said once: its outage's card in « À traiter », whatever the acquisitions it holds (ruling A, 2026-12-10) */
         TrackerOutage: {

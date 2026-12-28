@@ -5,6 +5,8 @@
 // the expected ones, so an identity sort fails every case; the groups and the
 // times disagree on purpose (the newest card is a closure, last by urgency).
 import { describe, expect, it } from "vitest";
+import i18next from "../../lib/unit-words";
+import { lostSeedCardMarkup } from "./card-markup";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { TrackerOutage } from "../../lib/arrival-slots";
 import { causeOf, orderTodo, orderTodoItems, todoCounts, type TodoItem } from "./todo-order";
@@ -103,7 +105,7 @@ describe("a tracker's outage among the cards", () => {
 });
 
 // A TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: his to settle, first among the urgent by its time.
-const lost = { infoHash: "a".repeat(40), tracker: "c411", title: "Ronin", since: 350 };
+const lost = { infoHash: "a".repeat(40), tracker: "c411", title: "Ronin", since: 350, filesBack: false };
 
 describe("a lost seed among the cards", () => {
   const drawn = (filter: "all" | "disks", search = "") => orderTodoItems(ALL, [outage], filter, "urgency", search, [], [lost])
@@ -119,5 +121,14 @@ describe("a lost seed among the cards", () => {
   it("counts once in the whole, under no cause", () => {
     const counts = todoCounts(ALL, "", [], [], [lost]);
     expect(counts).toEqual({ ...todoCounts(ALL), all: ALL.length + 1 });
+  });
+  it("asks for a recheck once its files are back, and for the files until then", () => {
+    const words = (key: string) => i18next.t(`screens.acquisition.lostSeed.${key}`);
+    const [gone, back] = [lostSeedCardMarkup(lost), lostSeedCardMarkup({ ...lost, filesBack: true })];
+    expect(words("backChip")).not.toBe(words("chip"));
+    expect(gone).toContain(words("chip"));
+    expect(gone).not.toContain(words("backChip"));
+    expect(back).toContain(words("backChip"));
+    expect(back).not.toContain(words("chip"));
   });
 });

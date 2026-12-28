@@ -1726,6 +1726,7 @@
         "written_absent": "obligations reconstituées, torrent absent",
         "backfill_skipped": "torrents sans obligation possible",
         "backfill_error": "reconstitution en échec",
+        "files_unknown": "torrents aux fichiers illisibles",
         "refreshed": "rafraîchis",
         "failed": "en échec",
         "remaining": "restants",
@@ -2218,6 +2219,9 @@
         "cause": "Les fichiers ne sont plus sur le disque alors que qBittorrent a toujours le torrent : le partage dû à {{tracker}} est en infraction depuis {{time}}.",
         "lift": "Remettez les fichiers à leur place, ou retirez le torrent. Rien n'est retiré tout seul.",
         "chip": "fichiers absents",
+        "backCause": "Les fichiers sont revenus sur le disque, mais qBittorrent ne les partage pas encore : le partage dû à {{tracker}} est en infraction depuis {{time}}.",
+        "backLift": "Lancez une vérification du torrent dans qBittorrent. L'infraction sera levée dès que le partage reprend.",
+        "backChip": "à vérifier",
         "door": "Voir le torrent"
       },
       "triggerHold": {

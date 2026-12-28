@@ -486,12 +486,14 @@ class LostSeed:
         tracker: The tracker the seeding is owed to.
         title: What the engine names it.
         since: When its obligation was marked broken.
+        files_back: Whether the files are on the disk again while the client seeds nothing yet.
     """
 
     info_hash: str
     tracker: str
     title: str
     since: int
+    files_back: bool
 
 
 class LostSeedFacts(Protocol):

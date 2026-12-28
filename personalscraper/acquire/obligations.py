@@ -24,10 +24,9 @@ One pass asks the torrent client ONCE about every unreleased obligation
 * a running pair whose entry has no unreleased obligation is looked up in the same call
   and confirmed gone the same way, on its own ``absent_since``. An entry with an
   obligation is timed by the obligation alone;
-* a torrent the client holds with its files gone (state ``missingFiles``, the files not listed in its save folder,
-  that folder's volume mounted) sends nothing any more: read so for ``confirm_absent_after_s`` while its
-  obligation was owed, the row is stamped broken and announced, and stays unreleased, its torrent and its place
-  in the client untouched. The files back, the stamp is withdrawn and the obligation runs again;
+* a torrent the client lists while its files left the disk is judged by the table of
+  :mod:`personalscraper.acquire.lost_files`: its row is broken once the loss is confirmed, and runs again once
+  the client seeds the files put back. The row stays unreleased, the torrent and the files untouched;
 * a client error ends the pass with no write (fail-soft, logged).
 
 Pure of any clock: the caller passes ``now``. After each write that changed a row
@@ -40,15 +39,17 @@ Import direction: acquire/ only; the client arrives through the narrow
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, replace
-from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
-from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, SeedObligationSatisfied
-from personalscraper.api.torrent._base import TorrentErrorCode, lookup_scoped
-from personalscraper.core.listed_absent import listed_absent
-from personalscraper.core.sqlite import is_mounted, names_a_volume
+from personalscraper.acquire.events import (
+    LostSeedMoved,
+    SeedObligationBreached,
+    SeedObligationReleased,
+    SeedObligationSatisfied,
+)
+from personalscraper.acquire.lost_files import Disk, Loss, LossMarks, client_says, disk_says, judge_loss
+from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -66,10 +67,6 @@ log = get_logger("acquire.obligations")
 #: How long a torrent must stay absent from the client before it is read gone: its obligation released, its pair
 #: stopped, and its wanted row requeued (row 705: one rule for both sides).
 DEFAULT_CONFIRM_ABSENT_AFTER_S = 1800
-
-#: ``watch_state`` namespace of the lost files: obligation id → when a sweep first read its torrent's files gone.
-#: The mark stays while they are, so a breach it led to is told from any other when they come back.
-FILES_GONE_MARK = "files_gone_since:"
 
 
 class _SweepClient(Protocol):
@@ -619,71 +616,57 @@ def owed_now(
     return True
 
 
-def files_gone(item: TorrentItem) -> bool | None:
-    """Read whether the files of a torrent the client still holds left the disk.
-
-    The client's word alone is not proof: qBittorrent keeps ``missingFiles`` after a volume came back, until it
-    looks again. The disk is read too, and a volume that is not mounted is unknown, never a deletion.
-
-    Args:
-        item: The torrent as the client reports it.
-
-    Returns:
-        ``True`` when the client misses them and its save folder lists without them; ``False`` when the client
-        does not miss them, or they are there; ``None`` when nothing is known (no path stated, a folder absent
-        or unreadable, a volume not mounted).
-    """
-    if item.error_code is not TorrentErrorCode.MISSING_FILES:
-        return False
-    if item.content_path is None or not item.save_path or not os.path.isdir(item.save_path):
-        return None
-    if names_a_volume(item.save_path) and not is_mounted(item.save_path):
-        return None
-    return listed_absent(item.content_path, Path(item.save_path))
-
-
-def _judge_lost_files(
+def _follow_loss(
     store: AcquireStore,
+    marks: LossMarks,
     obligation: SeedObligation,
     item: TorrentItem,
     economies: Mapping[str, TrackerEconomyConfig],
-    since: int | None,
     *,
+    met: bool,
     now: int,
     confirm_after_s: int,
     event_bus: EventBus,
-) -> int | None:
-    """Stamp a row broken once its torrent's files are confirmed gone, and withdraw it once they are back.
+) -> bool:
+    """Write what :data:`~personalscraper.acquire.lost_files.JUDGEMENT` says of one listed torrent's files.
+
+    A row met, or not known owed, has nothing to lose: its files are not read, and a doubt it had is dropped. A
+    row this loss broke is judged whatever its figures say, so it is never met while it is broken.
 
     Args:
         store: The acquire store.
-        obligation: The unreleased row, its torrent held by the client.
-        item: That torrent.
+        marks: The stages of the rows, as this pass found them.
+        obligation: The unreleased row.
+        item: Its torrent, as the client lists it.
         economies: Each tracker's economy now.
-        since: When an earlier pass first read the files gone; ``None`` when none did.
+        met: Whether the row is met, now or before.
         now: Unix epoch seconds of the pass.
-        confirm_after_s: How long the files must stay gone before the row is judged.
-        event_bus: Where the breach is said.
+        confirm_after_s: How long the files must stay absent before the row is broken.
+        event_bus: Where what changed is said.
 
     Returns:
-        When the files were first read gone, kept as the row's mark; ``None`` when they are not.
+        Whether the disk could not say.
     """
     assert obligation.id is not None  # a row read back from the store always has one
-    if obligation.breached_at is not None and (since is None or obligation.breached_at - since < confirm_after_s):
-        # Broken another way (a dispatch that replaced its copy): not this reading's to say, nor to withdraw.
-        return None
-    gone = files_gone(item)
-    if gone is None:
-        # Nothing is known now: a row already judged keeps its mark, the delay of another starts again.
-        return since if obligation.breached_at is not None else None
-    if not gone:
-        if since is not None and obligation.breached_at is not None:
-            store.seed.clear_breach(obligation.id)
-            log.info("acquire.obligations.files_back", info_hash=obligation.info_hash)
-        return None
-    if since is None:
-        return now
-    if now - since >= confirm_after_s and owed_now(obligation, economies, since, leaving=leaving_of(item)):
+    stage, since = marks.stage_of(obligation), marks.doubted_since(obligation)
+    if stage in (Loss.NONE, Loss.DOUBTED) and (
+        met or not owed_now(obligation, economies, now if since is None else since, leaving=leaving_of(item))
+    ):
+        marks.write(obligation, Loss.NONE, now)
+        return False
+    disk = disk_says(item)
+    if disk is Disk.UNKNOWN:
+        log.info("acquire.obligations.files_unknown", info_hash=obligation.info_hash, stage=stage.value)
+        return True
+    confirmed = since is not None and now - since >= confirm_after_s
+    after = judge_loss(stage, client_says(item), disk, confirmed=confirmed)
+    if after is stage:
+        return False
+    if stage in (Loss.BROKEN, Loss.BACK) and after is Loss.NONE:
+        store.seed.clear_breach(obligation.id)
+    marks.write(obligation, after, now)
+    log.info("acquire.obligations.files_read", info_hash=obligation.info_hash, stage=after.value, previous=stage.value)
+    if stage is Loss.DOUBTED and after is Loss.BROKEN:
         store.seed.mark_breached(obligation.id, now)
         event_bus.emit(
             SeedObligationBreached(
@@ -692,7 +675,19 @@ def _judge_lost_files(
                 dispatched_path=obligation.dispatched_path,
             )
         )
-    return since
+    elif stage in (Loss.BROKEN, Loss.BACK):
+        event_bus.emit(
+            LostSeedMoved(info_hash=obligation.info_hash, source_tracker=obligation.source_tracker, files=_FILES[after])
+        )
+    return False
+
+
+#: What :class:`LostSeedMoved` says of each stage a broken row moves to.
+_FILES: Final[Mapping[Loss, Literal["gone", "back", "seeding"]]] = {
+    Loss.BROKEN: "gone",
+    Loss.BACK: "back",
+    Loss.NONE: "seeding",
+}
 
 
 @dataclass(frozen=True)
@@ -711,6 +706,8 @@ class ObligationSweepReport:
         backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
         backfill_error: ``True`` when the back-fill failed (a store read raised): it wrote what it
             had written, and the pass judged the rows as before.
+        files_unknown: Obligations whose files could not be told there or gone (a volume not mounted, a save
+            folder gone, a listing refused, a lost seed the client did not list): left as they were.
     """
 
     open: int
@@ -722,6 +719,7 @@ class ObligationSweepReport:
     written_absent: int = 0
     backfill_skipped: int = 0
     backfill_error: bool = False
+    files_unknown: int = 0
 
 
 def _running_pairs(store: AcquireStore) -> list[CrossSeedPair]:
@@ -877,6 +875,8 @@ def sweep_obligations(
         backfill_skipped=backfill.skipped,
         backfill_error=backfill_error,
     )
+    marks = LossMarks(store)
+    marks.forget_closed([row.id for row in open_rows if row.id is not None])
     if not wanted:
         return tally
 
@@ -887,13 +887,14 @@ def sweep_obligations(
         return replace(tally, open=len(open_rows), client_error=True)
     by_hash = {i.hash.lower(): i for i in items}
 
-    lost_since = store.watch.get_marks(FILES_GONE_MARK)
-    lost: dict[str, float] = {}
-
-    satisfied = marked_absent = released = 0
+    satisfied = marked_absent = released = files_unknown = 0
     for obligation in open_rows:
         if obligation.id is None:  # a row read back from the store always has one
             continue
+        if marks.stage_of(obligation) is not Loss.NONE and obligation.info_hash.lower() not in by_hash:
+            # Not listed by this pass, or under another category: nothing is known of its files.
+            log.info("acquire.obligations.files_unknown", info_hash=obligation.info_hash, stage="unlisted")
+            files_unknown += 1
         if obligation.info_hash.lower() in foreign:
             continue
         item = by_hash.get(obligation.info_hash.lower())
@@ -921,6 +922,18 @@ def sweep_obligations(
                 )
                 if since is not None:
                     store.seed.set_seeding_since(obligation.id, since)
+            # The files first: a row they broke is met only once they are back and seeded, so no row is both.
+            files_unknown += _follow_loss(
+                store,
+                marks,
+                obligation,
+                item,
+                economies,
+                met=by is not None or obligation.satisfied_at is not None,
+                now=now,
+                confirm_after_s=confirm_absent_after_s,
+                event_bus=event_bus,
+            )
             if by is not None and store.seed.mark_satisfied(obligation.id, now, by):
                 satisfied += 1
                 event_bus.emit(
@@ -928,21 +941,8 @@ def sweep_obligations(
                         info_hash=obligation.info_hash, source_tracker=obligation.source_tracker, satisfied_by=by
                     )
                 )
-            else:
-                mark = lost_since.get(str(obligation.id))
-                gone_since = _judge_lost_files(
-                    store,
-                    obligation,
-                    item,
-                    economies,
-                    None if mark is None else int(mark),
-                    now=now,
-                    confirm_after_s=confirm_absent_after_s,
-                    event_bus=event_bus,
-                )
-                if gone_since is not None:
-                    lost[str(obligation.id)] = gone_since
-        elif obligation.absent_since is None:
+            continue
+        if obligation.absent_since is None:
             marked_absent += store.seed.mark_absent(obligation.id, now)
         elif now - obligation.absent_since >= confirm_absent_after_s:
             # The torrent is confirmed gone. Owed at the moment it left (the wall clock read up to the first
@@ -971,7 +971,6 @@ def sweep_obligations(
                     )
                 )
 
-    store.watch.set_marks(FILES_GONE_MARK, lost, delete=lost_since.keys() - lost.keys())
     _time_pairs(
         store,
         pairs,
@@ -991,5 +990,13 @@ def sweep_obligations(
         written_absent=tally.written_absent,
         backfill_skipped=tally.backfill_skipped,
         backfill_error=tally.backfill_error,
+        files_unknown=files_unknown,
     )
-    return replace(tally, open=len(open_rows), satisfied=satisfied, marked_absent=marked_absent, released=released)
+    return replace(
+        tally,
+        open=len(open_rows),
+        satisfied=satisfied,
+        marked_absent=marked_absent,
+        released=released,
+        files_unknown=files_unknown,
+    )

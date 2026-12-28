@@ -1725,6 +1725,7 @@
         "written_absent": "obligations rebuilt, torrent missing",
         "backfill_skipped": "torrents with no possible obligation",
         "backfill_error": "rebuild failed",
+        "files_unknown": "torrents whose files cannot be read",
         "refreshed": "refreshed",
         "failed": "failed",
         "remaining": "remaining",
@@ -2218,6 +2219,9 @@
         "cause": "The files are no longer on the disk while qBittorrent still has the torrent: the seeding owed to {{tracker}} has been in breach since {{time}}.",
         "lift": "Put the files back, or remove the torrent. Nothing is removed on its own.",
         "chip": "files missing",
+        "backCause": "The files are back on the disk, but qBittorrent does not share them yet: the seeding owed to {{tracker}} has been in breach since {{time}}.",
+        "backLift": "Run a recheck of the torrent in qBittorrent. The breach is lifted as soon as it seeds again.",
+        "backChip": "to recheck",
         "door": "See the torrent"
       },
       "triggerHold": {

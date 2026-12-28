@@ -48,12 +48,14 @@ class LostSeedModel(ContractModel):
         tracker: The tracker the seeding is owed to.
         title: What the engine names it.
         since: When its obligation was marked broken, epoch seconds.
+        files_back: Whether the files are on the disk again while the client seeds nothing yet.
     """
 
     info_hash: str
     tracker: str
     title: str
     since: float
+    files_back: bool
 
     @classmethod
     def from_lost(cls, lost: LostSeed) -> LostSeedModel:
@@ -65,7 +67,13 @@ class LostSeedModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(info_hash=lost.info_hash, tracker=lost.tracker, title=lost.title, since=lost.since)
+        return cls(
+            info_hash=lost.info_hash,
+            tracker=lost.tracker,
+            title=lost.title,
+            since=lost.since,
+            files_back=lost.files_back,
+        )
 
 
 class AcquisitionQueueModel(ContractModel):

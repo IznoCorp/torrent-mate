@@ -28,6 +28,8 @@ from personalscraper.core.event_bus import Event, EventBus
 _FLOOR_S = 259_200  # 72 h, C411's seed-time floor
 _NOW = 1_800_000_000
 _CONFIRM_S = 1800
+#: A torrent wholly downloaded that names no path: the sweep of its files says nothing of it.
+_WHOLE = {"state": "uploading", "progress": 1.0, "completion_on": _NOW, "content_path": None, "save_path": ""}
 _RULE = DEFAULT_SEED_RULE
 #: The economy of the tracker every row here is owed to: met by seed time OR ratio, as before migration 041.
 _ECONOMIES = {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=_FLOOR_S)}
@@ -67,7 +69,7 @@ class FakeClient:
 
 def _item(info_hash: str, *, seeding_time_s: int | None, ratio: float = 0.0) -> SimpleNamespace:
     """Build a TorrentItem-shaped object with the fields the sweep reads."""
-    return SimpleNamespace(hash=info_hash, seeding_time_s=seeding_time_s, ratio=ratio, error_code=None)
+    return SimpleNamespace(hash=info_hash, seeding_time_s=seeding_time_s, ratio=ratio, error_code=None, **_WHOLE)
 
 
 def _add(store: ConcreteAcquireStore, info_hash: str = "aaaa", *, path: str | None = None, added_at: int = _NOW) -> int:

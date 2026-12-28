@@ -15198,7 +15198,7 @@
       },
       "LostSeed": {
         "type": "object",
-        "description": "a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the files are back or the torrent leaves the client; the application removes nothing on its own",
+        "description": "a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the client seeds the files again or the torrent leaves it; the application removes nothing on its own",
         "properties": {
           "infoHash": {
             "type": "string",
@@ -15215,9 +15215,14 @@
           "since": {
             "type": "number",
             "description": "when the obligation was marked broken, epoch seconds"
+          },
+          "filesBack": {
+            "type": "boolean",
+            "description": "whether the files are on the disk again while the download client seeds nothing yet: the torrent must be checked again there, and the card stays until it seeds"
           }
         },
         "required": [
+          "filesBack",
           "infoHash",
           "since",
           "title",

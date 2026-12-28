@@ -53,12 +53,13 @@ export const trackersLiveRules: readonly LiveRule[] = [
       + "wears, and nothing the tracker's summary carries",
   },
   {
-    types: ["SeedObligationBreached"],
+    types: ["SeedObligationBreached", "LostSeedMoved"],
     keys: [OBLIGATIONS_KEY, TRACKERS_KEY],
     because:
       "a broken obligation is marked on its row while the torrent is still "
       + "active, and kept on its tracker's summary once the torrent is gone — "
-      + "both are the alert, so both are refreshed",
+      + "both are the alert, so both are refreshed; a breach withdrawn once the "
+      + "lost files are seeded again leaves both",
   },
   {
     types: ["DownloadStarted", "DownloadProgressed", "DownloadCompleted"],

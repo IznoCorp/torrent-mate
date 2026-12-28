@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 82 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 82`), together with a factory for each class in
+The catalogue defines exactly 83 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 83`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
@@ -141,6 +141,7 @@ The payload fields of every class, generated from the code:
 | `GrabReswitched` | `personalscraper.acquire.events` | `media_ref: MediaRef`, `old_hash: str`, `reason: str` |
 | `SeedObligationRecorded` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `min_seed_time_s: int`, `dispatched_path: str \| None` |
 | `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None` |
+| `LostSeedMoved` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `files: Literal['gone', 'back', 'seeding']` |
 | `SeedObligationSatisfied` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `satisfied_by: str \| None` |
 | `SeedObligationReleased` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `released_by: str \| None` |
 | `PreprodPurgeCompleted` | `personalscraper.acquire.events` | `purged: int`, `kept: int`, `dry_run: bool` |

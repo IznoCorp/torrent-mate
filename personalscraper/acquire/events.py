@@ -334,6 +334,26 @@ class SeedObligationBreached(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
+class LostSeedMoved(Event):
+    """What is known of the files of a torrent whose loss broke its obligation changed.
+
+    Emitted by the obligation sweep (``acquire.obligations``) after the write, for a row
+    :class:`SeedObligationBreached` announced for lost files: an open screen keeps no card, badge or breach the
+    store no longer holds.
+
+    Attributes:
+        info_hash: Torrent info-hash (hex string).
+        source_tracker: Tracker name (e.g. ``"c411"``).
+        files: ``"back"``: on the disk again, the client seeds nothing yet; ``"gone"``: absent again;
+            ``"seeding"``: seeded again, the breach is withdrawn and the obligation runs.
+    """
+
+    info_hash: str
+    source_tracker: str
+    files: Literal["gone", "back", "seeding"]
+
+
+@dataclass(frozen=True, kw_only=True)
 class SeedObligationSatisfied(Event):
     """A seed obligation was satisfied (seeding completed successfully).
 
@@ -787,6 +807,7 @@ __all__ = [
     "FilmAcquired",
     "GrabFailed",
     "GrabSucceeded",
+    "LostSeedMoved",
     "PreprodPurgeCompleted",
     "RatioAlertRaised",
     "RatioMeasured",

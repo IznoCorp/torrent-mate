@@ -310,6 +310,7 @@ def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_
             "written_absent": 0,
             "backfill_skipped": 0,
             "backfill_error": False,
+            "files_unknown": 0,
         }
         assert store.seed.list_open() == []
         assert [type(e) for e in events] == [SeedObligationSatisfied]
@@ -381,6 +382,7 @@ def test_seed_sweep_client_error_prints_the_report_and_exits_one(tmp_path, test_
             "written_absent": 0,
             "backfill_skipped": 0,
             "backfill_error": False,
+            "files_unknown": 0,
         }
         assert events == []
     finally:

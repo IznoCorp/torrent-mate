@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
-from personalscraper.acquire.obligations import FILES_GONE_MARK
+from personalscraper.acquire.lost_files import BACK_MARK, BROKEN_MARK, DOUBTED_MARK
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
@@ -177,13 +177,13 @@ class TestReadAcquisitionQueue:
     ) -> None:
         """A row the sweep broke for its lost files is served under ``trackers.view``, and to nobody else.
 
-        A row broken any other way, unmarked, is no card.
+        No card for a row whose files are doubted and not yet judged, nor for one broken any other way.
         """
         with closing(build_acquire_store(test_config.acquire)) as store:
-            ids = [
+            lost, back, doubted, other = (
                 store.seed.add(
                     SeedObligation(
-                        info_hash=info_hash,
+                        info_hash=letter * 40,
                         source_tracker="c411",
                         min_seed_time_s=259_200,
                         min_ratio=1.0,
@@ -191,16 +191,22 @@ class TestReadAcquisitionQueue:
                         dispatched_path="/library/Ronin (1998)/Ronin.mkv",
                     )
                 )
-                for info_hash in ("A" * 40, "b" * 40)
-            ]
-            for obligation_id in ids:
+                for letter in "Abcd"
+            )
+            for obligation_id in (lost, back, other):
                 store.seed.mark_breached(obligation_id, 500)
-            store.watch.set_marks(FILES_GONE_MARK, {str(ids[0]): 400.0})
+            store.watch.set_marks(DOUBTED_MARK, {str(doubted): 400.0})
+            store.watch.set_marks(BROKEN_MARK, {str(lost): 500.0, str(back): 500.0, str(other): 300.0})
+            store.watch.set_marks(BACK_MARK, {str(back): 600.0})
 
         seen = v1_client(rights=_READER | {Right.TRACKERS_VIEW}).get("/acquisition/to-handle").json()["lostSeeds"]
         unseen = v1_client(role="household").get("/acquisition/to-handle").json()["lostSeeds"]
 
-        assert seen == [{"infoHash": "a" * 40, "tracker": "c411", "title": "Ronin", "since": 500}]
+        card = {"tracker": "c411", "title": "Ronin", "since": 500}
+        assert seen == [
+            {**card, "infoHash": "a" * 40, "filesBack": False},
+            {**card, "infoHash": "b" * 40, "filesBack": True},
+        ]
         assert unseen == []
 
     def test_a_direct_add_names_no_acquisition_and_an_engine_grab_names_its_own(

@@ -713,8 +713,9 @@ const NON_MEDIUM_TORRENT = "torrent";
 /**
  * ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: the client still holds it, sends
  * nothing, and its tracker counts the obligation broken. Its reason says the two ways out, his alone — put the
- * files back, or remove the torrent; its foot opens the torrent's panel, where both are read. The server serves
- * it only to an account that sees the trackers.
+ * files back, or remove the torrent; its foot opens the torrent's panel, where both are read. FILES PUT BACK SEED
+ * NOTHING until the client checks them: the card stays, and asks for that check. The server serves it only to an
+ * account that sees the trackers.
  *
  * @param lost The torrent, as the queue serves it.
  * @returns The card's markup.
@@ -728,8 +729,12 @@ export function lostSeedCardMarkup(lost: LostSeed): string {
     side: { picture: posterArtworkMarkup({ source: undefined, icon: icons.transfer, label: name }) },
     body: {},
     subtitle: i18next.t("screens.acquisition.lostSeed.subtitle", values),
-    reason: escapeMarkup(`${i18next.t("screens.acquisition.lostSeed.cause", values)} ${i18next.t("screens.acquisition.lostSeed.lift")}`),
-    chip: { tone: "danger", label: i18next.t("screens.acquisition.lostSeed.chip") },
+    reason: escapeMarkup(lost.filesBack
+      ? `${i18next.t("screens.acquisition.lostSeed.backCause", values)} ${i18next.t("screens.acquisition.lostSeed.backLift")}`
+      : `${i18next.t("screens.acquisition.lostSeed.cause", values)} ${i18next.t("screens.acquisition.lostSeed.lift")}`),
+    chip: lost.filesBack
+      ? { tone: "warning", label: i18next.t("screens.acquisition.lostSeed.backChip") }
+      : { tone: "danger", label: i18next.t("screens.acquisition.lostSeed.chip") },
     foot: [{
       label: i18next.t("screens.acquisition.lostSeed.door"),
       attributes: { "data-panel": `torrent:${lost.infoHash}:${lost.tracker}` },
