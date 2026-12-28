@@ -470,7 +470,10 @@ def _scopes_of(config: Config, destinations: dict[str, set[Path]]) -> list[_Scop
     Returns:
         One scope per destination of a disk the index knows.
     """
+    from personalscraper.indexer.db import _apply_pragmas
+
     with closing(sqlite3.connect(str(config.indexer.db_path))) as conn:
+        _apply_pragmas(conn)
         rows = conn.execute("SELECT id, label, mount_path FROM disk WHERE mount_path IS NOT NULL").fetchall()
     return [
         _Scope(disk_id, mount, frozenset(_rel_path_variants(str(dest.relative_to(mount)))))
