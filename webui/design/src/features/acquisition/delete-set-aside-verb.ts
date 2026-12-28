@@ -21,7 +21,7 @@ import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { goneWords, heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
+import { absentWords, heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };
@@ -52,9 +52,9 @@ async function deleteStaged(mediaId: string, { label: title, videos }: StagedFol
   // HELD: the outbox keeps the deletion, the folder is still on the disk, and nothing is read again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
-    const gone = goneWords(outcome.failure, title);
-    if (gone !== undefined) await readAgain();
-    return void toast?.show({ message: gone ?? refusalWords(outcome.failure, "verbs.acquisition.deleteStaged.refused") });
+    const absent = absentWords(outcome.failure, title);
+    if (absent !== undefined) await readAgain();
+    return void toast?.show({ message: absent ?? refusalWords(outcome.failure, "verbs.acquisition.deleteStaged.refused") });
   }
   if (outcome.kind === "failed") {
     // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so what the reader
@@ -95,7 +95,7 @@ async function openDeleteConfirm(title: string, mediaId: string | null, control?
   const sayAlone = (text: string) => nothing([{ type: "paragraph", runs: [{ text }] }]);
   const answer = mediaId === null ? null : await readStagedFolder(mediaId);
   if (mediaId === null || answer === null || "failed" in answer) return sayAlone(say("unread"));
-  if ("refusal" in answer) return sayAlone(goneWords(answer.refusal, title) ?? refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
+  if ("refusal" in answer) return sayAlone(absentWords(answer.refusal, title) ?? refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
   const { folder } = answer;
   if (folder.holdsOthers) return nothing([heldForOthers()]);
   if (folder.videos === null) return sayAlone(say("unread"));

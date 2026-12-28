@@ -405,6 +405,9 @@ def name_film_subtitles(
         if marks is None:
             log.info("film_subtitle_left", filename=files[0].name, directory=folder.name)
             continue
+        # A NAME GIVEN HERE IS KEPT, its words and its number with it: counted again, it is taken by itself.
+        if folder == movie_dir and any(_key(marks.stem(video.stem, rank)) == _key(stem) for rank in range(1, 100)):
+            continue
         number = 1
         while _key(marks.stem(video.stem, number)) in taken:
             number += 1

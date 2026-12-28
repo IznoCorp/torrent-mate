@@ -23,6 +23,7 @@
 import i18next from "i18next";
 import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
+import { onReplayed } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome, type Subject } from "../../lib/queue";
 import { isSetAside } from "../../lib/set-aside";
@@ -118,8 +119,16 @@ export function sayResolved(outcome: ResolveOutcome | undefined, target: string,
   if (outcome === "refused") return void say("identifyRefused");
   // KEPT BY THE OUTBOX: the queue's own act has said so ([850]), and nothing is identified yet.
   if (outcome === "held") return;
-  say(outcome === "continued" ? "continuedNotIdentified" : "identified");
+  say(outcome === "continued" ? "continuedNotIdentified" : outcome === "unread" ? "decisionsUnread" : "identified");
 }
+
+// WHAT WAS KEPT OFFLINE SENDS THE FOLDER ON, AND NAMES NO MEDIUM: the decision it answers could not be read then. Said
+// once it has left, or the card came back with its question and nothing told why.
+onReplayed(({ path, body, answer }) => {
+  const { outcome, choice } = (body ?? {}) as { outcome?: string; choice?: string };
+  if (answer === undefined || outcome !== "resolved" || choice === undefined || !/\/staging\/media\/[^/]+\/continue$/.test(path)) return;
+  toast?.show({ message: i18next.t("verbs.acquisition.keptNotIdentified", { title: choice }) });
+});
 
 /**
  * The staged medium the arbitration answers: the tapped card's, if a card opened it, else the one

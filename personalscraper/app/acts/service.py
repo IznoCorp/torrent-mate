@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.errors import AppConflict, AppRefusal, RefusalCode
+from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.library.deleting import ConfirmedDeletion
 from personalscraper.app.library.deletion import KeptReason, MediaDeletion, PlexOutcome
 from personalscraper.app.library.episode_correction import EpisodeTarget
@@ -665,6 +665,8 @@ class HandActs:
         try:
             return self._perform(actor, act, begin)
         except AppRefusal as exc:
+            if exc.code is RefusalCode.STAGING_FOLDER_GONE:  # judged as any medium that is gone
+                exc = AppNotFound("The folder left the staging.", code=RefusalCode.MEDIA_NOT_FOUND)
             if exc.code in _HELD:
                 self._stop_at_its_turn(actor, request)
                 raise ActHeld from exc

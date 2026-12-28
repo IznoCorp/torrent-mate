@@ -125,6 +125,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.STAGING_NOT_ENQUEUEABLE: "This staged medium is not one a decision resolves.",
     RefusalCode.STAGING_IN_TUNNEL: "A tunnel on its way carries this staged medium.",
     RefusalCode.STAGING_QUARANTINE_UNREADABLE: "The quarantine cannot be read.",
+    RefusalCode.STAGING_FOLDER_GONE: "The folder left the staging.",
+    RefusalCode.STAGING_UNREADABLE: "The staging cannot be read.",
     RefusalCode.PLEX_CORRECTION_NO_MATCH: "Plex shows no item to correct.",
     RefusalCode.PLEX_CORRECTION_PLEX_UNREACHABLE: "Plex does not answer the correction.",
     RefusalCode.PLEX_CORRECTION_IDENTITY_NOT_HELD: "The correction names another identity than the one held.",

@@ -36,7 +36,7 @@ import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { DECISIONS_KEY, decisionHeldWaits, filedAnswer, NotAssociable, resolutionOf, type Identity, type Resolution, type Subject } from "./decision-resolution";
+import { DECISIONS_KEY, decisionHeldWaits, filedAnswer, NotAssociable, resolutionOf, type Delivered, type Identity, type Resolution, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
 
@@ -546,7 +546,7 @@ export type TakeTarget = { followKey: string; acquisitionId: string | null };
 export type { Identity, Subject };
 
 /** What a resolve act came to: identified, only continued (no decision waited), kept, or refused — with its reason when one was given. */
-export type ResolveOutcome = "identified" | "continued" | "held" | "refused" | { refused: string };
+export type ResolveOutcome = "identified" | "unread" | "continued" | "held" | "refused" | { refused: string };
 
 /** What « Laisser tel quel » came to: the server set the folder aside, the outbox keeps the act, or it was refused. */
 export type LeaveOutcome = "left" | "held" | "refused";
@@ -636,7 +636,7 @@ export const REPLAY_REFRESHES: readonly {
  * @param sending The send.
  * @returns The outcome; a refusal carries its reason's words where the server gave one.
  */
-function resolveOutcome(sending: Promise<"resolved" | "continued" | "held">): Promise<ResolveOutcome> {
+function resolveOutcome(sending: Promise<Delivered>): Promise<ResolveOutcome> {
   return sending.then(
     (applied): ResolveOutcome => (applied === "resolved" ? "identified" : applied),
     (refusal): ResolveOutcome => {
@@ -690,9 +690,9 @@ export function installQueueActions(queryClient: QueryClient): void {
     restore: () => void,
     choice?: string,
     identity?: Identity,
-  ): Promise<"resolved" | "continued" | "held"> => {
+  ): Promise<Delivered> => {
     let answer: unknown;
-    let resolution: Resolution | undefined;
+    let resolution: Resolution | "unread" | undefined;
     try {
       // ADDRESSED BY THE STAGED MEDIUM its card served (row 106): a card no staged folder backs
       // has nothing to continue, and is put back as a refusal is. A FILED MEDIUM'S IS ADDRESSED BY ITS DECISION:
@@ -705,7 +705,7 @@ export function installQueueActions(queryClient: QueryClient): void {
       resolution = typeof subject !== "string" ? filedAnswer(queryClient, subject, identity)
         : outcome === "resolved" ? await resolutionOf(queryClient, subject, identity) : undefined;
       answer =
-        resolution === undefined
+        resolution === undefined || resolution === "unread"
           ? await send("POST", stagedMediaAddress(subject as string, "continue"), {
               outcome,
               ...(choice === undefined ? {} : { choice }),
@@ -717,7 +717,7 @@ export function installQueueActions(queryClient: QueryClient): void {
       void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
       throw refusal;
     }
-    const applied = resolution === undefined ? "continued" : "resolved";
+    const applied = resolution === undefined ? "continued" : resolution === "unread" ? "unread" : "resolved";
     // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
     // take the mutation: the optimistic write is the truth the operator is
     // looking at, and refreshing over it replaces it with server state that

@@ -171,6 +171,11 @@ not listed yet. A backlog over the cap is cleared by
 `library-retire-ghost-items`, which applies every other guard with no cap.
 `media_release` rows are never deleted on their own.
 
+An item whose folder was moved to another medium's does not wait for the strikes: at its start the supervisor retires
+the items whose folder is gone and whose every video is another item's live file, same `oshash` and size, still on the
+disk (`retire_moved_items`, tombstone `videos_moved`). An item that holds no video row at all goes too. The mount and
+open-repair guards are the same; there is no cap, since a failing disk never gives a file to another item.
+
 ### Gone folders
 
 A deletion retires a folder's files and leaves their rows, and with them the folder's own `path` row, which no walk

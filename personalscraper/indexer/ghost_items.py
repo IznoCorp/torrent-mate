@@ -31,6 +31,9 @@ The full scan applies it with a safety cap: when more than
 likely wrong with the disk than with the library, and nothing is retired there.
 The ``library-retire-ghost-items`` command applies it with no cap, as an
 explicit operator action.
+
+An item whose folder is gone because it was MOVED does not wait for that:
+:func:`retire_moved_items` retires it once the index holds its videos elsewhere.
 """
 
 from __future__ import annotations
@@ -44,6 +47,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.repos.item_repo import dispatch_path_key
 from personalscraper.indexer.schema import DiskRow
@@ -56,6 +60,9 @@ log = get_logger("indexer.ghost_items")
 
 #: ``deleted_item.reason`` of an item retired because its folder is gone.
 GHOST_REASON = "dispatch_path_gone"
+
+#: ``deleted_item.reason`` of an item retired because its videos are another's now.
+MOVED_REASON = "videos_moved"
 
 #: Largest share of a disk's items one full scan may retire; above it, none go.
 MAX_RETIRE_SHARE = 0.10
@@ -272,13 +279,14 @@ def _has_open_repair(conn: sqlite3.Connection, item_id: int) -> bool:
     return conn.execute(_OPEN_REPAIR_SQL, {"item": item_id}).fetchone() is not None
 
 
-def _retire(conn: sqlite3.Connection, ghost: GhostItem, now_s: int) -> None:
+def _retire(conn: sqlite3.Connection, ghost: GhostItem, now_s: int, reason: str = GHOST_REASON) -> None:
     """Tombstone *ghost* with a snapshot of its row, then delete it.
 
     Args:
         conn: Open SQLite connection, inside the caller's transaction.
         ghost: The item to retire.
         now_s: Epoch seconds stamped on the tombstone.
+        reason: The tombstone's reason.
     """
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT * FROM media_item WHERE id = ?", (ghost.item_id,)).fetchone()
@@ -287,7 +295,7 @@ def _retire(conn: sqlite3.Connection, ghost: GhostItem, now_s: int) -> None:
     snapshot["dispatch_path"] = ghost.dispatch_path
     conn.execute(
         "INSERT INTO deleted_item (kind, original_id, deleted_at, reason, payload_json) VALUES ('item', ?, ?, ?, ?)",
-        (ghost.item_id, now_s, GHOST_REASON, json.dumps(snapshot, default=str)),
+        (ghost.item_id, now_s, reason, json.dumps(snapshot, default=str)),
     )
     conn.execute("DELETE FROM media_item WHERE id = ?", (ghost.item_id,))
 
@@ -444,3 +452,112 @@ def retire_ghost_items(
     report.retired = len(retired)
     log.info("indexer.ghost_items.retired", disk=disk.label, retired=report.retired)
     return report
+
+
+#: The files an item holds, live or tombstoned: by its releases, or its seasons' episodes.
+_HELD_FILES_SQL = """
+SELECT mf.id, mf.filename, mf.size_bytes, mf.oshash FROM media_file mf
+JOIN media_release mr ON mr.id = mf.release_id
+LEFT JOIN episode e ON e.id = mr.episode_id
+LEFT JOIN season s ON s.id = e.season_id
+WHERE mr.item_id = :item OR s.item_id = :item
+"""
+
+#: The live files of another item with the same content.
+_TWINS_SQL = """
+SELECT d.mount_path || '/' || p.rel_path || '/' || mf.filename FROM media_file mf
+JOIN media_release mr ON mr.id = mf.release_id
+LEFT JOIN episode e ON e.id = mr.episode_id
+LEFT JOIN season s ON s.id = e.season_id
+JOIN path p ON p.id = mf.path_id JOIN disk d ON d.id = p.disk_id
+WHERE mf.deleted_at IS NULL AND mf.oshash = :oshash AND mf.size_bytes = :size
+AND COALESCE(mr.item_id, s.item_id) != :item
+"""
+
+
+def _videos_are_elsewhere(conn: sqlite3.Connection, item_id: int) -> bool:
+    """Tell whether every video an item holds is another item's now, on the disk.
+
+    Args:
+        conn: Open SQLite connection.
+        item_id: The item.
+
+    Returns:
+        ``True`` too for an item that holds no video at all: a move took their rows with it.
+    """
+    for _file_id, filename, size, oshash in conn.execute(_HELD_FILES_SQL, {"item": item_id}).fetchall():
+        if Path(filename).suffix.lower() not in VIDEO_EXTENSIONS:
+            continue
+        twins = conn.execute(_TWINS_SQL, {"oshash": oshash, "size": size, "item": item_id}).fetchall()
+        if not any(os.path.isfile(path) for (path,) in twins):
+            return False
+    return True
+
+
+def _is_moved(conn: sqlite3.Connection, disk: DiskRow, dispatch_path: str, item_id: int) -> bool:
+    """Tell whether an item's folder is gone and its videos are elsewhere.
+
+    Args:
+        conn: Open SQLite connection.
+        disk: The disk of its folder (``mount_path`` set).
+        dispatch_path: Its folder.
+        item_id: The item.
+
+    Returns:
+        ``False`` too for an item a repair waits on, or with a file under its folder no release holds yet.
+
+    Raises:
+        OSError: When the folder cannot be examined.
+    """
+    mount = str(disk.mount_path)
+    return (
+        folder_gone(dispatch_path, mount)
+        and not unlinked_live_files_under(conn, disk.id, mount, dispatch_path)
+        and _videos_are_elsewhere(conn, item_id)
+        and not _has_open_repair(conn, item_id)
+    )
+
+
+def retire_moved_items(conn: sqlite3.Connection, disk: DiskRow, mount_status: DiskMountStatus) -> int | None:
+    """Retire the items a folder's new identity left with nothing: the folder is gone, its videos another item's.
+
+    A correction the index was not told of left them, the library offering a season of a medium it does not hold.
+    No cap: a disk that goes wrong hides its files, it never gives them to another item.
+
+    Args:
+        conn: Open SQLite connection in autocommit, the indexer's lock held.
+        disk: A configured disk.
+        mount_status: A live :func:`~personalscraper.indexer.merkle.verify_disk_mounted`.
+
+    Returns:
+        How many went; ``None`` when the disk could not be judged, and nothing went.
+
+    Raises:
+        sqlite3.Error: When a write fails; the transaction is rolled back.
+    """
+    if disk.mount_path is None or mount_status is not DiskMountStatus.MOUNTED_AND_VERIFIED:
+        return None
+    try:
+        # Every folder is asked of the disk before the write lock, which other writers wait for; then those found again.
+        found = [one for one in _items_on_disk(conn, disk.mount_path) if _is_moved(conn, disk, one[3], one[0])]
+    except OSError as exc:
+        log.warning("indexer.ghost_items.moved_unread", disk=disk.label, error=str(exc))
+        return None
+    if not found:
+        return 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        moved = [one for one in found if _is_moved(conn, disk, one[3], one[0])]
+        for item_id, title, kind, dispatch_path in moved:
+            _retire(conn, GhostItem(item_id, title, kind, dispatch_path, MOVED_REASON), int(time.time()), MOVED_REASON)
+        conn.commit()
+    except OSError as exc:
+        conn.rollback()
+        log.warning("indexer.ghost_items.moved_unread", disk=disk.label, error=str(exc))
+        return None
+    except Exception:
+        conn.rollback()
+        raise
+    if moved:
+        log.info("indexer.ghost_items.moved_retired", disk=disk.label, retired=[one[0] for one in moved])
+    return len(moved)

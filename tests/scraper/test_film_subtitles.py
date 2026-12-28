@@ -17,6 +17,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.scraper._film_subtitles import name_film_subtitles
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.orchestrator import Scraper
 from tests._destruction_journal import RecordingJournal
@@ -282,6 +283,47 @@ def test_a_subtitle_of_a_video_in_its_release_folder_goes_up_with_it(scrape: Scr
     folder, _result = scrape([f"{_RELEASE}/{_RELEASE}.mkv", f"{_RELEASE}/{_RELEASE}.fr.srt"])
 
     assert set(_subtitles(folder)) == {f"{_NAME}.fr.srt"}
+
+
+_SAID = [
+    *("", ".fr", ".fr.forced", ".forced.fr", ".en.sdh", ".en.hi", ".hi", ".pt-BR", "_French", ".VOSTFR", ".2", ".2.en"),
+    *(".Commentary", ".Commentary.en", ".Commentary.en.forced", ".Commentary_English", ".English.Commentary"),
+    *(".Director's.Commentary.en", ".2.Commentary.en", ".Commentary.2.en", ".Commentary.3.Track.pt-BR.sdh"),
+]
+
+
+@pytest.mark.parametrize("said", _SAID)
+@pytest.mark.parametrize("title", [f"{_NAME} (1950)", _NAME], ids=["with its year", "bare"])
+def test_a_name_given_once_is_never_changed_again(tmp_path: Path, title: str, said: str) -> None:
+    """« Film.Commentary.en » became « Film.Commentary.2.en » and back, « repaired » at each scrape."""
+    folder = tmp_path / "Copper Meridian (1950)"
+    folder.mkdir()
+    # Two of one kind, then the same beside a video named already: every number is given.
+    files = [f"{_RELEASE}{said}.srt", f"{_RELEASE}{said}.ass.srt", f"{title}{said}.srt", f"{_RELEASE}{said}.vtt"]
+    for name in files:
+        (folder / name).write_bytes(name.encode())
+    video = folder / f"{title}.mkv"
+    video.write_bytes(b"x")
+
+    def scraped(former: str) -> dict[str, str]:
+        result = ScrapeResult(media_path=folder, media_type="movie")
+        name_film_subtitles(
+            folder,
+            video,
+            result,
+            former=folder / former,
+            titles=(_NAME, "Copper Meridian"),
+            years=(1950,),
+            dry_run=False,
+        )
+        assert result.reasons == []
+        return _subtitles(folder)
+
+    first = scraped(f"{_RELEASE}.mkv")
+    again = [scraped(video.name) for _ in range(3)]
+
+    assert sorted(first.values()) == sorted(files)
+    assert again == [first, first, first]
 
 
 def test_a_film_scraped_already_has_its_subtitles_named(

@@ -19,7 +19,7 @@ import { refusalWords } from "../../lib/refusal";
 import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
-import { goneWords, heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
+import { absentWords, heldForOthers, isGone, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -77,12 +77,12 @@ async function quarantine(mediaId: string, { label: title, videos }: StagedFolde
   // HELD: the outbox keeps the quarantine, the folder has not moved, and the reads are not asked again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
-    const gone = goneWords(outcome.failure, title);
-    if (gone !== undefined) {
-      // NOTHING IS LEFT TO ABANDON: the server ended what waited on the folder, and its card goes with it.
+    const absent = absentWords(outcome.failure, title);
+    if (absent !== undefined) {
       await readAgain();
-      closePanelOf(tappedIn);
-      return void toast?.show({ message: gone });
+      // NOTHING IS LEFT TO ABANDON: the server ended what waited on the folder, and its card goes with it.
+      if (isGone(outcome.failure)) closePanelOf(tappedIn);
+      return void toast?.show({ message: absent });
     }
     return void toast?.show({ message: refusalWords(outcome.failure, "verbs.acquisition.abandon.refused") });
   }
@@ -125,9 +125,9 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
   const answer = await readStagedFolder(mediaId);
   if ("failed" in answer) return void toast?.show({ message: say("failed") });
   if ("refusal" in answer) {
-    const gone = goneWords(answer.refusal, title);
-    if (gone !== undefined) await readAgain();
-    return void toast?.show({ message: gone ?? refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
+    const absent = absentWords(answer.refusal, title);
+    if (absent !== undefined) await readAgain();
+    return void toast?.show({ message: absent ?? refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
   }
   const { folder } = answer;
   const cancel = { text: say("cancel"), tone: "ghost" as const, dismiss: true };

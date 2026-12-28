@@ -61,6 +61,8 @@ subtitle of another cut, year, title or video keeps its name. A film already in 
 
 The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
 the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
+The medium the folder no longer is leaves the index with it. One an earlier version left there goes too, once for each
+start of the supervisor (`docs/reference/indexer.md` « Ghost items »).
 
 Which medium a folder holds has one answer, `ProvenanceRow.folder_ref`: the medium a correction or a chosen candidate
 recorded (`dispatch.record_folder_medium`), else the one its download was grabbed for. The full run, `scrape-resolve` and

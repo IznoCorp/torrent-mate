@@ -4,7 +4,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
-import { read } from "./query-client";
+import { isRequestFailure, read } from "./query-client";
 
 /** How an identity was reached: one the decision offered, or one a search found (`resolveDecision`'s `via`). */
 type IdentityRoute = Schemas["DecisionRoute"];
@@ -42,6 +42,9 @@ const LEFT: Schemas["DecisionState"] = "dismissed";
 /** The one send that answers a decision: its address, and the identity a resolve carries. */
 export type Resolution = { address: string; body?: Identity };
 
+/** What a send came to: « unread » is a folder sent on without its identity, the decisions not read. */
+export type Delivered = "resolved" | "continued" | "held" | "unread";
+
 /** What is read of a decision that waits. */
 type Waiting = { id: string; kind?: Schemas["PendingDecision"]["kind"] };
 
@@ -56,7 +59,7 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
  *
  * THE CACHE IS ASKED FIRST, THEN THE SERVER: the decisions read is cached for good and refreshed by
  * events, so a cache that is empty, not loaded yet or behind holds no proof that none waits. Only the
- * server's answer says so; one that fails fails the act, which never says « none was waiting » for it.
+ * server's answer says so; one that fails never says that none was waiting.
  *
  * @param queryClient The cache.
  * @param mediaId The staged medium.
@@ -122,15 +125,23 @@ export function decisionHeldWaits(queryClient: QueryClient, subject: Subject): b
  * @param mediaId The staged medium.
  * @param identity The identity the tap carried, if any.
  * @returns The resolve to send; undefined where no identity was carried or no decision waits, and the
- *   folder is then only continued.
+ *   folder is then only continued. « unread » where no server answered: the folder is sent on too, which the
+ *   outbox keeps while the network is down, and what is said is that the identity was not applied.
+ * @throws The server's own refusal of the read: nothing is sent, and its reason is said.
  */
 export async function resolutionOf(
   queryClient: QueryClient,
   mediaId: string,
   identity: Identity | undefined,
-): Promise<Resolution | undefined> {
+): Promise<Resolution | "unread" | undefined> {
   if (identity === undefined) return undefined;
-  const waiting = await decisionWaitingOn(queryClient, mediaId);
+  let waiting: Waiting | undefined;
+  try {
+    waiting = await decisionWaitingOn(queryClient, mediaId);
+  } catch (failure) {
+    if (isRequestFailure(failure)) throw failure;
+    return "unread";
+  }
   if (waiting === undefined) return undefined;
   return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: answerOf(identity, waiting) };
 }

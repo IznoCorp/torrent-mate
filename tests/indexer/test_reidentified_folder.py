@@ -8,13 +8,17 @@ from unittest.mock import patch
 
 import pytest
 
-from personalscraper.app.tunnels.corrected_index import refresh_corrected, tell_owed
+from personalscraper.app.tunnels.corrected_index import OwedIndex, refresh_corrected, tell_owed
 from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.duplicates import find_provider_id_duplicates
+from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
+from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
+from personalscraper.indexer.schema import DiskRow
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, seed_disk
 
 
@@ -231,9 +235,7 @@ def test_a_folder_corrected_twice_during_a_scan_ends_under_its_last_name(config:
 
     assert tell_owed(config) == 2
 
-    assert {tvdb: files for tvdb, files in _held(config).items() if files} == {
-        "70001": {"Episodes (2011)/S01E01", "Episodes (2011)/S01E02"}
-    }
+    assert _held(config) == {"70001": {"Episodes (2011)/S01E01", "Episodes (2011)/S01E02"}}
     assert _records(config) == []
 
 
@@ -265,3 +267,87 @@ def test_a_refresh_that_keeps_failing_is_given_up_after_ten(config: Config, moun
         tell_owed(config)
 
     assert _records(config) == []
+
+
+def _scan(config: Config, mode: ScanMode) -> None:
+    """Pass over the whole library, as the index run that held the lock does.
+
+    Args:
+        config: The configuration.
+        mode: The pass.
+    """
+    conn = sqlite3.connect(str(config.indexer.db_path), isolation_level=None)
+    conn.execute("PRAGMA foreign_keys=ON")
+    columns = "id, uuid, label, mount_path, last_seen_at, merkle_root, is_mounted, unreachable_strikes"
+    row = conn.execute(f"SELECT {columns} FROM disk").fetchone()
+    disk = DiskRow(**dict(zip(columns.split(", "), row, strict=True)))
+    with patch("personalscraper.indexer.scanner.guard_disk_mounted", return_value=None):
+        scan([disk], mode, 5, conn, event_bus=EventBus(), config=config)
+    conn.close()
+
+
+@pytest.mark.parametrize("mode", [ScanMode.full, ScanMode.incremental, ScanMode.quick])
+@pytest.mark.parametrize("renamed", [None, "Gracepoint (2014)"])
+def test_the_former_medium_leaves_the_library_though_the_scan_saw_the_new_folder_first(
+    config: Config, mounted: list[bool], mode: ScanMode, renamed: str | None
+) -> None:
+    """The dev replay of 2026-12-28: the pass moved the videos, and the former show stayed with no file.
+
+    What is owed is on the disk alone: whoever tells it next, a supervisor started since included, ends it.
+    """
+    folder = _show(config, "Vina (2008)", "79168", (1, 2))
+    _index(config, folder)
+    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
+    _nfo(scraped, "70000")
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    with indexer_lock(db_path):
+        refresh_corrected(config, folder, scraped, "tvshow")
+        _scan(config, mode)
+
+    OwedIndex(config).tell()
+
+    assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
+
+
+@pytest.fixture
+def verified(monkeypatch: pytest.MonkeyPatch) -> list[DiskMountStatus]:
+    """Say whether the temporary disk is proven to be the one the index knows.
+
+    Args:
+        monkeypatch: The test's patches.
+
+    Returns:
+        A list whose last value is the answer, proven at first.
+    """
+    said = [DiskMountStatus.MOUNTED_AND_VERIFIED]
+    monkeypatch.setattr("personalscraper.indexer.merkle.verify_disk_mounted", lambda _disk: said[-1])
+    return said
+
+
+def test_a_medium_an_earlier_version_left_leaves_the_library(
+    config: Config, mounted: list[bool], verified: list[DiskMountStatus]
+) -> None:
+    """Nothing was written down then: its folder is gone and its videos are another medium's, which says it."""
+    folder = _show(config, "Vina (2008)", "79168", (1, 2))
+    other = _show(config, "Friends (1994)", "79169", (1,))
+    _index(config, folder, other)
+    _nfo(folder.rename(folder.with_name("Gracepoint (2014)")), "70000")
+    _scan(config, ScanMode.full)
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    index = OwedIndex(config)
+
+    with indexer_lock(db_path):
+        index.tell()
+    assert "79168" in _held(config)
+    verified.append(DiskMountStatus.UNMOUNTED)
+    index.tell()
+    assert "79168" in _held(config)
+    verified.append(DiskMountStatus.MOUNTED_AND_VERIFIED)
+    index.tell()
+
+    assert _held(config) == {
+        "70000": {"Gracepoint (2014)/S01E01", "Gracepoint (2014)/S01E02"},
+        "79169": {"Friends (1994)/S01E01"},
+    }

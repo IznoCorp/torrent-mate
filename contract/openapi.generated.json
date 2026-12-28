@@ -9644,6 +9644,8 @@
           "staging.not_enqueueable",
           "staging.in_tunnel",
           "staging.quarantine_unreadable",
+          "staging.folder_gone",
+          "staging.unreadable",
           "plex_correction.no_match",
           "plex_correction.plex_unreachable",
           "plex_correction.identity_not_held",

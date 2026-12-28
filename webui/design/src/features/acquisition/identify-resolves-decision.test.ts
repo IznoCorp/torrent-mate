@@ -14,8 +14,10 @@ const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLEle
 const sent = vi.hoisted(() => [] as { method: string; address: string; body: unknown }[]);
 const answer = vi.hoisted(() => ({ refuse: false as boolean | object }));
 // What the SERVER answers the decisions read with.
-const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unknown[], fails: false }));
+const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unknown[], fails: false as boolean | object }));
 const said = vi.hoisted(() => [] as string[]);
+// Whether the network takes no write: the outbox keeps it. And who hears what it kept leave.
+const outbox = vi.hoisted(() => ({ keeps: false, heard: [] as ((left: Record<string, unknown>) => unknown)[] }));
 const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 // THE SENTENCE IS ITS KEY: what is asserted is which sentence is said, not how fr.json words it.
@@ -27,14 +29,16 @@ vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   read: async () => {
-    if (server.fails) throw new TypeError("network down");
+    if (server.fails) throw server.fails === true ? new TypeError("network down") : server.fails;
     return { pending: server.pending, settled: server.settled };
   },
   send: async (method: string, address: string, body: unknown) => {
     sent.push({ method, address, body });
+    if (outbox.keeps) return Symbol.for("test-held");
     if (answer.refuse) throw answer.refuse === true ? new Error("refused") : answer.refuse;
     return { ok: true };
   },
+  onReplayed: (listener: (left: Record<string, unknown>) => unknown) => void outbox.heard.push(listener),
 }));
 vi.mock("../../lib/follow-key", () => ({ followKeyOfTitle: async () => "tvdb:1", followSegment: encodeURIComponent }));
 vi.mock("../../lib/store-access", () => ({
@@ -129,6 +133,7 @@ function arrangeFiled(): QueryClient {
 beforeEach(() => {
   found.results = [SHOW];
   server.fails = false;
+  outbox.keeps = false;
   sent.length = 0;
   said.length = 0;
   answer.refuse = false;
@@ -243,15 +248,45 @@ describe("a result of the other kind than the folder's medium", () => {
     expect(client.getQueryData<{ stuck: unknown[] }>(stagingKey(""))?.stuck).toEqual([CARD]);
   });
 
-  it("never says that no decision waited when the decisions could not be read", async () => {
+  // Offline, « Associer » said that the server had refused, and nothing was kept.
+  it.each([
+    ["the network takes no write: it is kept, and said kept", true, "verbs.acquisition.held"],
+    ["the network came back in between", false, "verbs.acquisition.decisionsUnread"],
+  ])("sends the folder on when the decisions could not be read: %s", async (_what, keeps, sentence) => {
     const client = arrange("unloaded");
     client.setDefaultOptions({ queries: { retry: false } });
     server.fails = true;
+    outbox.keeps = keeps;
 
     verbs.get("add")?.("0");
     await settled();
 
-    expect([sent, said]).toEqual([[], ["verbs.acquisition.identifyRefused"]]);
+    expect(sent).toEqual([{
+      method: "POST", address: `/api/v1/staging/media/${MEDIUM}/continue`, body: { outcome: "resolved", choice: "Chernobyl" },
+    }]);
+    expect(said).toEqual([sentence]);
+  });
+
+  it("says, once what was kept has left, that the choice is to be made again", () => {
+    const left = { path: `/api/v1/staging/media/${MEDIUM}/continue`, body: { outcome: "resolved", choice: "Chernobyl" }, answer: { ok: true } };
+    outbox.heard.forEach((hear) => hear(left));
+    expect(said).toEqual(["verbs.acquisition.keptNotIdentified"]);
+    outbox.heard.forEach((hear) => hear({ ...left, body: { outcome: "left" } }));
+    outbox.heard.forEach((hear) => hear({ ...left, path: "/api/v1/decisions/7/resolve" }));
+    outbox.heard.forEach((hear) => hear({ ...left, answer: undefined, failure: { status: 404 } }));
+    expect(said).toHaveLength(1);
+  });
+
+  it("says the server's own refusal of the decisions read, and sends nothing", async () => {
+    const client = arrange("unloaded");
+    client.setDefaultOptions({ queries: { retry: false } });
+    server.fails = { status: 500, title: "x", code: "internal", params: {} };
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent).toEqual([]);
+    expect(said).toHaveLength(1);
   });
 });
 
