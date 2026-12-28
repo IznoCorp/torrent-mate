@@ -20,6 +20,8 @@ const removedRefs: string[][] = [];
 const ROWS: Record<string, number> = { "tvdb:78804": 2, "tvdb:gone": 0 };
 const stopped: string[] = [];
 let followed: string[] = [];
+// Those of them that are films filed since they were asked.
+let brought: string[] = [];
 // Whether the scheduler says a search is scheduled; undefined while its answer is unread.
 let scheduled: boolean | undefined;
 // WHAT THE LAYER KEEPS, by `provider:providerId`, and why — every other medium goes.
@@ -69,6 +71,7 @@ vi.mock("../../lib/shell-doors", () => ({
   get followedTitles() {
     return () => followed;
   },
+  broughtTitles: () => brought,
   stopFollow: (title: string) => stopped.push(title),
   get searchScheduled() {
     return () => scheduled;
@@ -112,6 +115,7 @@ describe("the library's delete flow", () => {
     removedRefs.length = 0;
     stopped.length = 0;
     followed = [];
+    brought = [];
     scheduled = undefined;
     kept = {};
     held = false;
@@ -172,6 +176,32 @@ describe("the library's delete flow", () => {
       expect(words, String(answer)).toContain(i18next.t(`verbs.library.delete.${expected}`));
       expect(words, String(answer)).not.toContain(i18next.t(`verbs.library.delete.${refused}`));
     }
+  });
+
+  // A film the application filed is not asked again once deleted: its follow ends (`test_film_ending.py`).
+  it("promises no return of a film filed since it was asked, and offers to keep no follow that ends", async () => {
+    followed = ["Heat"];
+    brought = ["Heat"];
+    for (const search of [true, false]) {
+      opened.length = 0;
+      scheduled = search;
+      await openDeleteDialog(rows("Heat (1995)"));
+      const words = wordsOf(opened[0]);
+      expect(words).toContain(i18next.t("verbs.library.delete.followedBrought", { count: 1 }));
+      expect(words).not.toContain(i18next.t("verbs.library.delete.deleteAndKeep"));
+      expect(words.join(" ")).not.toContain(i18next.t("verbs.library.delete.followedText"));
+      expect(words.join(" ")).not.toContain(i18next.t("verbs.library.delete.followedTextStopped"));
+    }
+  });
+
+  it("names the film that will not return beside the show that will", async () => {
+    followed = ["Heat", "Silo"];
+    brought = ["Heat"];
+    await openDeleteDialog(rows("Heat (1995)", "Silo"));
+    const words = wordsOf(opened[0]);
+    const except = i18next.t("verbs.library.delete.followedBroughtNamed", { count: 1, titles: "Heat (1995)" });
+    expect(words).toContain(`${i18next.t("verbs.library.delete.followedText")} ${except}`);
+    expect(words).toContain(i18next.t("verbs.library.delete.deleteAndKeep"));
   });
 
   it("stops every follow of a selection, and nothing that is not followed", async () => {

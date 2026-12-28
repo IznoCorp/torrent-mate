@@ -1405,6 +1405,7 @@ def _build_acquisition_services(
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415 — idem
@@ -1499,6 +1500,7 @@ def _build_acquisition_services(
         search_fire=SearchFires(schedules).first_from,
         held_films=held_films,
         titles=titles,
+        journeys=FilmJourneys(config.app_db_path),
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
         never_taken=NeverTaken(
             SharedTorrentClient(config.torrent).read_downloads,

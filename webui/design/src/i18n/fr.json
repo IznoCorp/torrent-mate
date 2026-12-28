@@ -4472,6 +4472,10 @@
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
         "followedText": "Sans action de votre part, ce qui est suivi sera re-téléchargé à la prochaine recherche.",
+        "followedBrought_one": "Il a été rangé depuis sa demande : une fois supprimé, il ne sera plus cherché, et son suivi prendra fin.",
+        "followedBrought_other": "Ils ont été rangés depuis leur demande : une fois supprimés, ils ne seront plus cherchés, et leur suivi prendra fin.",
+        "followedBroughtNamed_one": "Sauf « {{titles}} », rangé depuis sa demande : il ne sera plus cherché.",
+        "followedBroughtNamed_other": "Sauf {{titles}}, rangés depuis leur demande : ils ne seront plus cherchés.",
         "onItsWay": {
           "lead_one": "Une nouvelle version de « {{title}} » est en route.",
           "lead_other": "De nouvelles versions de {{count}} de ces médias sont en route.",

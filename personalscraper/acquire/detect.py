@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from datetime import date
 
-    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._ports import AcquireStore, RequesterSubStore
     from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.metadata.tmdb import TMDBClient
@@ -101,7 +101,7 @@ def _attempt_rank(follow: FollowedSeries) -> tuple[bool, int]:
 _DEDUP_STATUSES = frozenset(
     {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
 )
-_MOVIE_DEDUP_STATUSES = _DEDUP_STATUSES
+MOVIE_DEDUP_STATUSES = _DEDUP_STATUSES
 #: How long a reading shorter than the aired cache is refused: past it, the provider's shorter catalogue
 #: is a correction and not a truncated answer.
 _SHORTER_READING_GRACE_S = 7 * 86_400
@@ -268,6 +268,30 @@ class FilmJourneys(Protocol):
             Epoch seconds; ``None`` when none did.
         """
         ...
+
+
+def filed_since_asked(journeys: FilmJourneys, requesters: RequesterSubStore, film: FollowedSeries) -> bool:
+    """Whether a journey filed a film since its follow was asked: what it asked was done.
+
+    THE ONE RULE of a film that is not asked again once deleted: the detection obeys it, and a follow says it
+    before the deletion. A follow removed then taken again is asked from that day.
+
+    Args:
+        journeys: What the journeys say of a film.
+        requesters: Who asked for a follow, and since when.
+        film: The film's follow.
+
+    Returns:
+        Whether one did.
+
+    Raises:
+        Exception: The journeys cannot be read.
+    """
+    if film.id is None or (filed_at := journeys.filed_at(film)) is None:
+        return False
+    # The first of its requesters: a follow taken again has only those of its return.
+    asks = requesters.list_for(film.id)
+    return filed_at >= max([film.added_at, *(ask.since for ask in asks[:1])])
 
 
 class DetectService:
@@ -1122,18 +1146,13 @@ class DetectService:
             Whether one did; ``True`` too when the journeys cannot be read: a film is not downloaded a second
             time on a guess, and the next detection asks again.
         """
-        if self._journeys is None or film.id is None:
+        if self._journeys is None:
             return False
         try:
-            filed_at = self._journeys.filed_at(film)
+            return filed_since_asked(self._journeys, self._store.requesters, film)
         except Exception as exc:  # noqa: BLE001 — fail-soft: one unread journey never stops the pass
             log.warning("acquire.detect.film_journey_unread", series=film.title, error=str(exc))
             return True
-        if filed_at is None:
-            return False
-        # The first of its requesters: a follow taken again has only those of its return.
-        asks = self._store.requesters.list_for(film.id)
-        return filed_at >= max([film.added_at, *(ask.since for ask in asks[:1])])
 
     def _detect_movie(
         self, mf: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts, *, dry_run: bool, now: int
@@ -1199,7 +1218,7 @@ class DetectService:
             kind="movie",
             season=None,
             episode=None,
-            statuses=tuple(sorted(_MOVIE_DEDUP_STATUSES)),
+            statuses=tuple(sorted(MOVIE_DEDUP_STATUSES)),
         )
         # A followed film is wanted until it is acquired (§5): a row the cadence
         # cutoff abandoned (typically followed while only CAMs existed) is
