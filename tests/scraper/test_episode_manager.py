@@ -22,6 +22,8 @@ from personalscraper.scraper.episode_manager import (
     rename_episodes,
     title_after_episode,
 )
+from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 
 
 @pytest.fixture
@@ -797,7 +799,10 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
         stale = tmp_path / "Show.S01E01.nfo"
         stale.write_text("<episodedetails><uniqueid/></episodedetails>")
 
-        rename_episodes({video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns)
+        remove = AllOurs().remover(RecordingJournal(), actor="scrape", detail="renamed")
+        rename_episodes(
+            {video: {"season": 1, "episode": 1, "api_title": "Pilot"}}, tmp_path, patterns, remove_sibling=remove
+        )
 
         assert not stale.exists()
 

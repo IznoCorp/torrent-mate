@@ -1124,25 +1124,18 @@ def _make_scrape_mocks(
 class TestScrapeTvshowDriftAndFastPath:
     """Drift detection, fast-path branches in scrape_tvshow."""
 
-    def test_drift_unlink_failure_returns_error(self, tmp_path: Path) -> None:
-        """Drift detected, NFO unlink fails → result.error and early return."""
+    def test_a_drifted_sheet_stays_when_the_scrape_finds_nothing(self, tmp_path: Path) -> None:
+        """A show whose sheet drifted is scraped again: with no match, the sheet it had is still there."""
         show = tmp_path / "Show (2020)"
         show.mkdir()
         (show / "tvshow.nfo").write_text("<x/>")
         mixin = _make_scrape_mocks()
         mixin._verify_existing_scrape = MagicMock(return_value=(False, "drifted"))  # type: ignore[assignment]
-        with (
-            patch(
-                "personalscraper.scraper.tv_service._is_nfo_complete",
-                return_value=True,
-            ),
-            patch(
-                "pathlib.Path.unlink",
-                side_effect=OSError("perm"),
-            ),
-        ):
-            res = mixin.scrape_tvshow(show)
-        assert res.error is not None and "Cannot delete drifted NFO" in res.error
+        mixin._lookup_series = MagicMock(return_value=None)  # type: ignore[method-assign]
+        with patch("personalscraper.scraper.tv_service._is_nfo_complete", return_value=True):
+            mixin.scrape_tvshow(show)
+        mixin._lookup_series.assert_called_once()
+        assert (show / "tvshow.nfo").read_text() == "<x/>"
 
     def test_fast_path_artwork_recovered(self, tmp_path: Path) -> None:
         """Valid NFO + missing artwork → ``artwork_recovered`` action."""

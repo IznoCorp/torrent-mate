@@ -13,6 +13,7 @@ from pathlib import Path
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.config import Settings
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce._items import require_media_item
 from personalscraper.enforce.coherence_checker import check_coherence
@@ -72,6 +73,7 @@ def run_enforce(
     *,
     event_bus: EventBus,
     item: Path | None = None,
+    destruction: DestructionPort | None = None,
 ) -> StepReport:
     """Run the enforce pipeline step.
 
@@ -95,6 +97,7 @@ def run_enforce(
         item: One medium folder (directly under the movie or TV category) that
             each sub-component works on alone — a tunnel's enforce rung. ``None``
             (default) enforces the whole staging, as the batch always did.
+        destruction: The destructive journal, from the composition root; ``None`` removes no sheet nor image.
 
     Returns:
         StepReport with enforce counts and details.
@@ -117,7 +120,13 @@ def run_enforce(
     sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus, item=item)
     # Both sides of a sanitized-name collision were kept on purpose: no later step of this pass removes one.
     structure_results = validate_structure(
-        settings, config, dry_run, bus=event_bus, item=item, kept=_kept_by_collisions(sanitize_results)
+        settings,
+        config,
+        dry_run,
+        bus=event_bus,
+        item=item,
+        kept=_kept_by_collisions(sanitize_results),
+        destruction=destruction,
     )
     coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus, item=item)
 

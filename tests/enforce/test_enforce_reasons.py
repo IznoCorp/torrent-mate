@@ -18,6 +18,7 @@ from personalscraper.enforce.run import run_enforce
 from personalscraper.models import StepReport
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
+from tests._destruction_journal import RecordingJournal
 from tests.enforce.test_run_enforce import enforce_config, settings  # noqa: F401 — fixtures
 
 _COMPLETE_NFO = '<movie><uniqueid type="tmdb">1</uniqueid></movie>'
@@ -65,7 +66,7 @@ def _run(config: Any) -> StepReport:
     Returns:
         The step's report.
     """
-    return run_enforce(None, config, only=frozenset(), event_bus=EventBus())  # type: ignore[arg-type]
+    return run_enforce(None, config, only=frozenset(), event_bus=EventBus(), destruction=RecordingJournal())  # type: ignore[arg-type]
 
 
 def _of(report: StepReport, code: StepReasonCode) -> list[StepReason]:
@@ -149,7 +150,7 @@ def test_a_name_collision_is_counted_skipped_told_by_its_event_and_a_problem(
     events: list[ItemProgressed] = []
     bus.subscribe(ItemProgressed, events.append)
 
-    report = run_enforce(None, enforce_config, only=frozenset(), event_bus=bus)  # type: ignore[arg-type]
+    report = run_enforce(None, enforce_config, only=frozenset(), event_bus=bus, destruction=RecordingJournal())  # type: ignore[arg-type]
 
     validated = 1  # the movie folder's structure pass, the one other skip of this tree
     assert (report.success_count, report.skip_count) == (0, validated + 1)
@@ -192,6 +193,7 @@ def test_a_renamed_nfo_names_both(tmp_path: Path, enforce_config: Any) -> None:
         ("other-poster.jpg", StepReasonCode.ENFORCE_DUPLICATE_ARTWORK_REMOVED, {"kept": "Film-poster.jpg"}),
     ],
 )
+@pytest.mark.usefixtures("all_ours")
 def test_a_removed_residual_names_the_file(
     tmp_path: Path,
     enforce_config: Any,
@@ -267,6 +269,7 @@ def test_a_removed_empty_folder_is_named(tmp_path: Path, enforce_config: Any) ->
     ]
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_a_removed_season_poster_is_named(tmp_path: Path, enforce_config: Any) -> None:
     """A poster of a season the show does not hold."""
     show = _show(tmp_path)
@@ -297,7 +300,7 @@ def test_an_incoherence_names_its_check(tmp_path: Path, enforce_config: Any) -> 
     (movie / "Film.nfo").write_text("<movie><title>Film</title></movie>")
     (movie / "Film.mkv").write_bytes(b"\x00")
 
-    report = run_enforce(None, enforce_config, event_bus=EventBus())  # type: ignore[arg-type]
+    report = run_enforce(None, enforce_config, event_bus=EventBus(), destruction=RecordingJournal())  # type: ignore[arg-type]
 
     incoherent = _of(report, StepReasonCode.ENFORCE_INCOHERENT)
     assert incoherent == [StepReason(StepReasonCode.ENFORCE_INCOHERENT, {"name": movie.name, "check": "nfo_ids"})]

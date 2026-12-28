@@ -23,6 +23,7 @@ from personalscraper.scraper.rename_service import (
     _rename_dir_case_safe,
 )
 from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 
 # ── _merge_dirs ──────────────────────────────────────────────────────────────
 
@@ -245,7 +246,9 @@ class TestCleanupStaleFiles:
     def test_no_op_when_old_equals_new(self, tmp_path: Path) -> None:
         """Identical prefixes short-circuit and return 0 without scanning."""
         (tmp_path / "Title 2024-fanart.jpg").write_bytes(b"x")
-        removed = _cleanup_stale_files(tmp_path, old_prefix="Title 2024", new_prefix="Title 2024")
+        removed = _cleanup_stale_files(
+            tmp_path, old_prefix="Title 2024", new_prefix="Title 2024", written=AllOurs(), journal=RecordingJournal()
+        )
         assert removed == 0
         # File is untouched.
         assert (tmp_path / "Title 2024-fanart.jpg").exists()
@@ -258,6 +261,8 @@ class TestCleanupStaleFiles:
             tmp_path,
             old_prefix="Title : Subtitle",
             new_prefix="Title Subtitle",
+            written=AllOurs(),
+            journal=RecordingJournal(),
         )
         assert removed == 1
         assert not (tmp_path / "Title : Subtitle-fanart.jpg").exists()
@@ -283,7 +288,9 @@ class TestCleanupStaleFiles:
         video = tmp_path / "Wargames.1983.MULTi.1080p.BluRay.x264-RiFiFi.mkv"
         video.write_bytes(b"the only copy")
 
-        removed = _cleanup_stale_files(tmp_path, old_prefix="Wargames", new_prefix="WarGames")
+        removed = _cleanup_stale_files(
+            tmp_path, old_prefix="Wargames", new_prefix="WarGames", written=AllOurs(), journal=RecordingJournal()
+        )
 
         assert removed == 0
         assert video.exists(), "the only copy of the video was deleted"
@@ -305,7 +312,9 @@ class TestCleanupStaleFiles:
             pytest.skip("case-insensitive filesystem: the two names are one file")
         fresh.write_bytes(b"new")
 
-        removed = _cleanup_stale_files(tmp_path, old_prefix="Wargames", new_prefix="WarGames")
+        removed = _cleanup_stale_files(
+            tmp_path, old_prefix="Wargames", new_prefix="WarGames", written=AllOurs(), journal=RecordingJournal()
+        )
 
         assert removed == 1
         assert not stale.exists()
@@ -324,6 +333,8 @@ class TestCleanupStaleFiles:
                     tmp_path,
                     old_prefix="Title : Sub",
                     new_prefix="Title Sub",
+                    written=AllOurs(),
+                    journal=RecordingJournal(),
                 )
 
         assert removed == 0
@@ -342,7 +353,7 @@ class TestCleanupEmptyReleaseDirs:
         (tmp_path / "Saison 01").mkdir()
         (tmp_path / "release-group").mkdir()  # empty, removable
 
-        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
         assert removed == 1
         assert (tmp_path / ".actors").exists()
@@ -355,7 +366,7 @@ class TestCleanupEmptyReleaseDirs:
         sub.mkdir()
         (sub / "ep.mkv").write_bytes(b"x")
 
-        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
         assert removed == 0
         assert sub.exists()
@@ -367,7 +378,9 @@ class TestCleanupEmptyReleaseDirs:
         (sub / "info.nfo").write_text("x", encoding="utf-8")
 
         with patch("personalscraper.scraper.rename_service.log") as mock_log:
-            removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+            removed = _cleanup_empty_release_dirs(
+                tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs()
+            )
 
         assert removed == 1
         # The residual-files warning was emitted with the file list.
@@ -381,7 +394,9 @@ class TestCleanupEmptyReleaseDirs:
 
         with patch("shutil.rmtree", side_effect=OSError(errno.EACCES, "denied")):
             with caplog.at_level("WARNING"):
-                removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+                removed = _cleanup_empty_release_dirs(
+                    tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs()
+                )
 
         assert removed == 0
         assert "release_dir_remove_failed" in caplog.text
@@ -392,7 +407,7 @@ class TestCleanupEmptyReleaseDirs:
         sub = tmp_path / "release-group"
         sub.mkdir()
 
-        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
         assert removed == 1
         assert (tmp_path / "stray.txt").exists()
@@ -407,7 +422,7 @@ class TestCleanupReleaseDirsArchiveAndSample:
         (sub / "Sample").mkdir(parents=True)
         (sub / "Sample" / "show.s01e01-sample.mkv").write_bytes(b"x")
 
-        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
         assert removed == 1
         assert not sub.exists()
@@ -419,7 +434,7 @@ class TestCleanupReleaseDirsArchiveAndSample:
         (sub / "release.rar").write_bytes(b"RAR")
         (sub / "release.r00").write_bytes(b"VOL")
 
-        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(tmp_path, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
         assert removed == 0
         assert sub.exists()

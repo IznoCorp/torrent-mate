@@ -27,6 +27,7 @@ from personalscraper.scraper._tvdb_convert import (
 from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.episode_manager import (
+    LEFT_BY_A_RENAME,
     _file_season,
     create_season_dirs,
     match_episode_files,
@@ -39,6 +40,8 @@ from personalscraper.scraper.tv_service_episodes import (
 )
 
 if TYPE_CHECKING:
+    from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.written_files import WrittenFiles
     from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -231,6 +234,8 @@ class TvServiceMixin:
     _verify_existing_scrape: Callable[..., tuple[bool, str]]
     _check_missing_tvshow_artwork: Callable[..., list[str]]
     _repair_tvshow_dir: Callable[..., bool]
+    _written: WrittenFiles
+    _journal: DestructionPort
     _generate_episode_nfos: Callable[..., list[str]]  # from TvServiceNfoMixin (Phase 27.2 extraction)
     _write_confirmed_show: Callable[..., ScrapeResult]  # from TvServiceWriteMixin
 
@@ -286,8 +291,8 @@ class TvServiceMixin:
         if _is_nfo_complete(nfo_path):
             # Fast path only when the previous scrape is still coherent with
             # the current scraper output (folder name, episode naming, NFO
-            # content, artwork). Any drift → delete the NFO so the normal
-            # scrape flow below rebuilds from a clean slate.
+            # content, artwork). Any drift → the normal scrape flow below
+            # writes the sheet again.
             is_valid, drift_reason = self._verify_existing_scrape(show_dir, nfo_path)
             if not is_valid:
                 log.info(
@@ -310,15 +315,8 @@ class TvServiceMixin:
                     )
                 ):
                     drift_rescrape_episode_nfo = True
-                if not self.dry_run:
-                    try:
-                        nfo_path.unlink()
-                    except OSError as exc:
-                        result.error = f"Cannot delete drifted NFO: {exc}"
-                        result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
-                        log.error("nfo_drift_delete_failed", path=str(nfo_path), error=str(exc))
-                        return result
-                # Fall through to the full rescrape path below.
+                # Fall through to the full rescrape path below, the sheet left in place: a confident
+                # re-scrape writes over it, and one that finds nothing must not leave the show with none.
             else:
                 # Existing fast path: artwork recovery + dir repair.
                 missing_art = self._check_missing_tvshow_artwork(show_dir)
@@ -831,7 +829,14 @@ class TvServiceMixin:
         ep_list = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
         create_season_dirs(show_dir, ep_list, self.patterns, self.dry_run)
         collisions: list[tuple[Path, Path]] = []
-        total = rename_episodes(matched, show_dir, self.patterns, self.dry_run, skipped=collisions)
+        total = rename_episodes(
+            matched,
+            show_dir,
+            self.patterns,
+            self.dry_run,
+            skipped=collisions,
+            remove_sibling=self._written.remover(self._journal, actor="scrape", detail=LEFT_BY_A_RENAME),
+        )
         warnings = unknown_warnings + self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
         warnings.extend(_collision_warnings(collisions, show_dir))
         reasons.extend(_collision_reasons(collisions, show_dir))

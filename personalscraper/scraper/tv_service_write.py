@@ -168,7 +168,7 @@ class TvServiceWriteMixin:
             # artwork uses fixed names (poster.jpg, tvshow.nfo), so this is a
             # no-op for standard shows — kept as a safety net.
             try:
-                _cleanup_stale_files(show_dir, old_dir_name, canonical)
+                _cleanup_stale_files(show_dir, old_dir_name, canonical, written=self._written, journal=self._journal)
             except OSError as exc:
                 log.warning("stale_cleanup_failed", directory=show_dir.name, error=str(exc))
 
@@ -317,6 +317,7 @@ class TvServiceWriteMixin:
                         show_dir,
                         staging_dir=self.config.paths.staging_dir if self.config is not None else None,
                         journal=self._journal,
+                        written=self._written,
                     )
                 except OSError as exc:
                     log.warning("show_clean_release_dirs_failed", show=show_dir.name, error=str(exc))

@@ -45,6 +45,7 @@ from personalscraper.scraper.existing_validator import (
     verify_tvshow_scrape_drift,
 )
 from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -65,6 +66,7 @@ def _make_validator(
     """
     instance = ExistingValidatorMixin.__new__(ExistingValidatorMixin)
     instance._journal = RecordingJournal()
+    instance._written = AllOurs()
     instance.patterns = NamingPatterns()
     instance.dry_run = dry_run
 

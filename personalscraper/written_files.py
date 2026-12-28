@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -177,6 +177,57 @@ class WrittenFiles:
             log.info("written_files.former_removed", path=str(path), written_for=sorted(media), now=sorted(now))
             removed.append(path)
         return removed
+
+    def wrote(self, path: Path) -> bool:
+        """Whether a file is the application's own: its exact content was recorded when the application wrote it.
+
+        Args:
+            path: The file.
+
+        Returns:
+            ``False`` for a file a person put there or edited, whatever its name.
+
+        Raises:
+            OSError: The file or the record cannot be read: nothing is proven, and the file is not to be removed.
+        """
+        return _may_be_ours(path) and bool(self._written_for(path))
+
+    def remove_own(self, path: Path, journal: DestructionPort, *, actor: str, detail: str) -> bool:
+        """Remove a file that no longer serves, only when it is the application's own, journaled first.
+
+        Args:
+            path: The file.
+            journal: The destructive journal.
+            actor: The step removing it, for the journal.
+            detail: Why it no longer serves, for the journal.
+
+        Returns:
+            Whether it was removed; ``False`` when nothing records it as the application's: it stays.
+
+        Raises:
+            OSError: The file or the record cannot be read, the journal does not answer, or the removal failed.
+        """
+        if not self.wrote(path):
+            log.info("written_files.not_ours_kept", path=str(path), reason=detail)
+            return False
+        from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+        journaled(journal, op=OP_DELETE, path=path, actor=actor, detail=detail, act=path.unlink)
+        log.info("written_files.own_removed", path=str(path), reason=detail)
+        return True
+
+    def remover(self, journal: DestructionPort, *, actor: str, detail: str) -> Callable[[Path], bool]:
+        """Bind :meth:`remove_own` to its journal and its words, for a step that is handed the removal.
+
+        Args:
+            journal: The destructive journal.
+            actor: The step removing, for the journal.
+            detail: Why the files no longer serve, for the journal.
+
+        Returns:
+            The removal of one file.
+        """
+        return lambda path: self.remove_own(path, journal, actor=actor, detail=detail)
 
     def _written_for(self, path: Path) -> frozenset[str]:
         """The media a file's content was written for.

@@ -53,7 +53,7 @@ function named(request: MockRequest): { show: Show; file: File } | null {
 }
 
 /** The refusal of a file that waits no more. */
-const gone = () => refused(404, "no such file waits", "media.not_found");
+const gone = () => refused(404, "no such file waits", "library.file_not_waiting");
 
 /** The refusal of a correction undone or closed on another page. */
 const over = () => refused(404, "no such correction stands", "library.correction_gone");

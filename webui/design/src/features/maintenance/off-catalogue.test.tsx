@@ -291,6 +291,15 @@ describe("the correction of an episode", () => {
     await vi.waitFor(() => expect(client.getQueryState(offCatalogueQuery.queryKey)?.isInvalidated).toBe(true));
   });
 
+  it("says that a file renamed or accepted elsewhere waits no more, never an unknown medium", async () => {
+    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], uncompared: 0, unplaced: [], corrections: [] });
+    answer = Object.assign(new Error("refused"), { status: 404, code: "library.file_not_waiting" });
+    await correct(client, show(file(12)), file(12), { season: 1, episode: 5, lastEpisode: 5 }, "seen");
+    expect(toasts.at(-1)?.message).toBe(i18next.t("refusals.library.file_not_waiting"));
+    expect(toasts.at(-1)?.message).not.toBe(i18next.t("refusals.media.not_found"));
+    expect(client.getQueryState(offCatalogueQuery.queryKey)?.isInvalidated).toBe(true);
+  });
+
   it("words every reason a correction is refused", () => {
     const reasons = Object.keys(i18next.getResource("fr", "translation", "screens.maintenance.offCatalogue.block") as object);
     const asked = contract.components.schemas.EpisodeCorrection.properties.block.enum.filter((one) => one !== null);

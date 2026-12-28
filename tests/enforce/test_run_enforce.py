@@ -12,6 +12,7 @@ import pytest
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce.run import run_enforce
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -48,7 +49,7 @@ def enforce_config(tmp_path, test_config):
 
 def test_empty_staging_returns_empty_report(tmp_path, settings, enforce_config):
     """No media dirs → StepReport with 0 counts."""
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
     assert report.name == "enforce"
     assert report.success_count == 0
     assert report.error_count == 0
@@ -64,11 +65,12 @@ def test_clean_items_produces_skip_report(tmp_path, settings, enforce_config):
     (movie / "Film.mkv").write_bytes(b"\x00")
     (movie / "Film-poster.jpg").write_bytes(b"\x00")
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
     assert report.name == "enforce"
     assert report.error_count == 0
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_items_with_issues_produces_success(tmp_path, settings, enforce_config):
     """Items needing fixes → success_count > 0."""
     movie = tmp_path / "001-MOVIES" / "Film (2025)"
@@ -78,7 +80,7 @@ def test_items_with_issues_produces_success(tmp_path, settings, enforce_config):
     (movie / ".DS_Store").write_bytes(b"\x00")  # Will be cleaned by sanitizer
     (movie / "Film.MULTI.nfo").write_text("<movie/>")  # Will be cleaned by structure
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
     assert report.name == "enforce"
     assert report.success_count > 0
     assert not (movie / ".DS_Store").exists()
@@ -91,7 +93,7 @@ def test_warnings_collected_from_coherence(tmp_path, settings, enforce_config):
     movie.mkdir(parents=True)
     (movie / "Bad.nfo").write_text("<movie><title>Bad</title></movie>")  # No IDs
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
     assert StepReasonCode.ENFORCE_INCOHERENT in [r.code for r in report.reasons]
     assert report.warnings == []
 
@@ -109,7 +111,7 @@ def test_no_later_step_removes_a_file_a_name_collision_kept(
     (movie / "Film-poster.jpg").write_bytes(b"canonical")
     (movie / "Film?-poster.jpg").write_bytes(b"the other release's poster")
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     assert (movie / "Film-poster.jpg").read_bytes() == b"canonical"
     assert (movie / "Film?-poster.jpg").read_bytes() == b"the other release's poster"
@@ -132,7 +134,7 @@ def test_a_poster_a_collision_kept_stays_when_its_folder_is_renamed_in_the_same_
     (movie / "Film-poster.jpg").write_bytes(b"canonical")
     (movie / "Film?-poster.jpg").write_bytes(b"the other release's poster")
 
-    run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     renamed = tmp_path / "001-MOVIES" / "Film (2025)"
     assert sorted(p.name for p in renamed.iterdir()) == ["Film-poster.jpg", "Film?-poster.jpg"]
@@ -153,7 +155,7 @@ def test_the_collision_target_a_collision_kept_stays_when_it_is_not_the_canonica
     (movie / "Film-poster.jpg").write_bytes(b"target")
     (movie / "Film?-poster.jpg").write_bytes(b"source")
 
-    run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     assert (movie / "Film-poster.jpg").read_bytes() == b"target"
     assert (movie / "Film?-poster.jpg").read_bytes() == b"source"
@@ -169,7 +171,7 @@ def test_an_extra_nfo_a_collision_kept_stays(tmp_path: Path, settings: MagicMock
     (movie / "Film.nfo").write_text("<movie><title>Film</title></movie>")
     (movie / "Film?.nfo").write_text("<movie><title>Other</title></movie>")
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     assert (movie / "Film?.nfo").read_text() == "<movie><title>Other</title></movie>"
     assert StepReason(StepReasonCode.ENFORCE_COLLISION_KEPT, {"name": "Film (2025)", "file": "Film?.nfo"}) in (
@@ -189,7 +191,7 @@ def test_a_season_poster_a_collision_kept_stays_without_its_season(
     (show / "season03-poster.jpg").write_bytes(b"target")
     (show / "season03?-poster.jpg").write_bytes(b"source")
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     assert (show / "season03-poster.jpg").read_bytes() == b"target"
     assert (show / "season03?-poster.jpg").read_bytes() == b"source"
@@ -198,6 +200,7 @@ def test_a_season_poster_a_collision_kept_stays_without_its_season(
     ) in (report.reasons)
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_a_duplicate_artwork_removal_says_what_it_removes_and_keeps(
     tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
 ) -> None:
@@ -207,7 +210,7 @@ def test_a_duplicate_artwork_removal_says_what_it_removes_and_keeps(
     (movie / "Film-poster.jpg").write_bytes(b"canonical")
     (movie / "Film-poster (1).jpg").write_bytes(b"copy")
 
-    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     assert not (movie / "Film-poster (1).jpg").exists()
     assert StepReason(
