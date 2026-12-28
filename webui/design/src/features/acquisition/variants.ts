@@ -290,7 +290,7 @@ export const decisionHeadingPlace = cva("mb-3");
 export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");
 
 /** The label and the field of a film's year, in its journey's panel. */
-export const filmYearForm = cva("flex flex-col gap-2 mt-6 text-3 text-muted-foreground");
+export const filmYearForm = cva("flex flex-col gap-2 mt-6 mb-4 text-3 text-muted-foreground");
 
 /** The field a film's year is typed in. */
 export const filmYearField = cva(
