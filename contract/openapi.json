@@ -1152,6 +1152,98 @@
         ]
       }
     },
+    "/library/index": {
+      "get": {
+        "operationId": "readLibraryIndex",
+        "x-rights": "library.read",
+        "summary": "Where each letter, or month, starts in the library listing",
+        "tags": [
+          "library"
+        ],
+        "responses": {
+          "200": {
+            "description": "the marks of the listing the same question pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryIndex"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "the engine LEAF category ids to keep, repeated (`category=movies_animation&category=tv_shows_animation`) — the interface sends its lens' leaves; absent, every category"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "az",
+                "missing"
+              ]
+            },
+            "description": "the order: `az` alphabetical, `missing` the most incomplete first; ABSENT, the most recently added first"
+          },
+          {
+            "name": "reversed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "whether the sort runs the other way — present and « 1 », or absent. Declared `boolean` at first, while both ends spoke the string « 1 »: a query parameter is a string on the wire, and a contract that says otherwise describes an encoding nobody implements."
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the search text"
+          }
+        ],
+        "x-unseeded": "derived from the seeded library, in the order the listing itself is asked in: never a fixture of its own.",
+        "description": "The scroll index of `readLibraryItems`: the same rows in the same order, so a mark's position is a rank in its pages, and a reader is taken to a letter without the pages before it. `az` marks letters, one leading French article and the accents ignored as the order ignores them; the most recent first marks months; `missing` marks nothing (`by` null). 503 `library.unavailable` when the library index cannot be read."
+      }
+    },
     "/acts": {
       "get": {
         "operationId": "readQueuedActs",
@@ -10754,6 +10846,61 @@
           "poster",
           "title",
           "year"
+        ]
+      },
+      "LibraryIndex": {
+        "type": "object",
+        "description": "The landmarks of an ordered listing.",
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "letter",
+              "month",
+              null
+            ],
+            "description": "what the marks are; null for an order no landmark serves"
+          },
+          "matching": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many media the question matches, which the positions are ranks in; null when nothing is marked"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryIndexMark"
+            },
+            "description": "the marks, in the listing's own order"
+          }
+        },
+        "required": [
+          "by",
+          "marks",
+          "matching"
+        ]
+      },
+      "LibraryIndexMark": {
+        "type": "object",
+        "description": "Where one letter or one month starts.",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "`A` to `Z`, `#` for a title no Latin letter opens (it may open and close the listing), or a month `YYYY-MM`"
+          },
+          "position": {
+            "type": "integer",
+            "description": "the rank of its first medium in the listing, zero based"
+          }
+        },
+        "required": [
+          "position",
+          "value"
         ]
       },
       "LibraryCategory": {

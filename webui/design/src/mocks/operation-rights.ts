@@ -98,6 +98,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   correctEpisode: "library.rescrape",
   undoEpisodeCorrection: "library.rescrape",
   readLibraryItems: "library.read",
+  readLibraryIndex: "library.read",
   readLibraryCategories: "library.read",
   readLibraryRecent: "library.read",
   readLibraryIncomplete: "library.read",
