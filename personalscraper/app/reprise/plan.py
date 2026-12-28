@@ -45,7 +45,7 @@ from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER, EnvironmentIsolationError, read_marker
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
-from personalscraper.indexer.destructive_journal import OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_OVERWRITE
+from personalscraper.indexer.destructive_journal import OP_CLOSED, OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_OVERWRITE
 from personalscraper.lock import any_tunnel_active, is_lock_held, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
@@ -86,7 +86,7 @@ _FILED_STATUSES: Final = frozenset({"dispatched", "reconciled"})
 _IN_FLIGHT_STATUSES: Final = frozenset({"grabbed", "ingested", "scraped"})
 
 #: The operations the destructive journal holds.
-_JOURNAL_OPERATIONS: Final = frozenset({OP_OVERWRITE, OP_DELETE, OP_METADATA_REFRESH, OP_MOVE})
+_JOURNAL_OPERATIONS: Final = frozenset({OP_OVERWRITE, OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_CLOSED})
 
 #: The fields of an ingest tracker's entry.
 _INGESTED_FIELDS: Final = ("name", "action", "date", "dest_path")

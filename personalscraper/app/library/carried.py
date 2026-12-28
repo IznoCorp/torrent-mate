@@ -15,6 +15,7 @@ from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.destructive_journal import (
+    OP_CLOSED,
     OP_DELETE,
     OP_METADATA_REFRESH,
     OP_MOVE,
@@ -26,7 +27,7 @@ from personalscraper.indexer.entry_date import TitleAmbiguous, TitleNotFound, ca
 __all__ = ["carry_destruction", "carry_entry_date"]
 
 #: The operations the journal holds.
-_OPERATIONS = (OP_OVERWRITE, OP_DELETE, OP_METADATA_REFRESH, OP_MOVE)
+_OPERATIONS = (OP_OVERWRITE, OP_DELETE, OP_METADATA_REFRESH, OP_MOVE, OP_CLOSED)
 
 
 def carry_destruction(

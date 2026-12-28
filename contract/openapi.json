@@ -10542,7 +10542,7 @@
         "operationId": "undoEpisodeCorrection",
         "x-rights": "library.rescrape",
         "summary": "Put a corrected file back",
-        "description": "The video, its companions and what its NFO said go back where they were; of a correction that stopped, what was renamed does. An NFO that came after the correction stays (`leaves`). Refused 409 `library.correction_refused` with `params.reason` (the correction's `block`), 404 `media.not_found` when no such correction stands, thirty days after it too. 500 `internal` when it stopped on the way: it is listed as `stopped`, and taken up again. `status: queued` as `correctEpisode`.",
+        "description": "The video, its companions and what its NFO said go back where they were; of a correction that stopped, what was renamed does. An NFO that came after the correction stays (`leaves`). Refused 409 `library.correction_refused` with `params.reason` (the correction's `block`), 409 `library.folders_changed` when it is not the one `seen` names, 404 `media.not_found` when no such correction stands, thirty days after it too. 500 `internal` when it stopped on the way: it is listed as `stopped`, and taken up again. `status: queued` as `correctEpisode`.",
         "tags": [
           "library"
         ],
@@ -10560,6 +10560,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "what was put back",
@@ -10601,7 +10611,7 @@
         "operationId": "dismissEpisodeCorrection",
         "x-rights": "library.rescrape",
         "summary": "Close a correction that cannot be undone",
-        "description": "For one that is `closable`: every file stays where it is, and can be corrected again; the text of the former NFO is dropped. No file is touched. Refused 409 `library.folders_changed` when it can be undone, or may be later, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands. `status: queued` while a scan or a correction writes the index.",
+        "description": "For one that is `closable`: every file stays where it is; the text of the former NFO is dropped. No file is touched. Refused 409 `library.folders_changed` when it can be undone, or may be later, or is not the one `seen` names, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands. `status: queued` while a scan or a correction writes the index.",
         "tags": [
           "library"
         ],
@@ -10619,6 +10629,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "what became of it",
@@ -12929,9 +12949,10 @@
               "overwrite",
               "delete",
               "metadata-refresh",
-              "move"
+              "move",
+              "correction-closed"
             ],
-            "description": "what was done, as a code"
+            "description": "what was done, as a code; `correction-closed`: the correction of an episode file closed by a person, no file touched"
           },
           "path": {
             "type": "string"
@@ -13020,6 +13041,13 @@
           "unconfirmed": {
             "type": "boolean",
             "description": "how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded"
+          },
+          "renamedTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the name a `move` gave; null for another operation, or when the row does not say"
           }
         },
         "required": [
@@ -18787,6 +18815,7 @@
               "other_medium",
               "name_too_long",
               "number_unreadable",
+              "other_span",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -20637,6 +20666,7 @@
               "other_medium",
               "name_too_long",
               "number_unreadable",
+              "other_span",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -20651,7 +20681,7 @@
               "string",
               "null"
             ],
-            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots"
+            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots"
           },
           "takenBy": {
             "type": [
@@ -20712,6 +20742,10 @@
           "title": {
             "type": "string",
             "description": "the show"
+          },
+          "seen": {
+            "type": "string",
+            "description": "which act it is: an undo or a closing gives it back with the id"
           }
         },
         "required": [
@@ -20727,7 +20761,8 @@
           "state",
           "stays",
           "title",
-          "takenBy"
+          "takenBy",
+          "seen"
         ]
       },
       "EpisodeCorrectionPreview": {
@@ -20744,6 +20779,7 @@
               "other_medium",
               "name_too_long",
               "number_unreadable",
+              "other_span",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -20758,7 +20794,7 @@
               "string",
               "null"
             ],
-            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots"
+            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots"
           },
           "takenBy": {
             "type": [
@@ -20900,6 +20936,19 @@
           "name",
           "status",
           "title"
+        ]
+      },
+      "CorrectionBody": {
+        "type": "object",
+        "description": "which correction an undo or a closing is about",
+        "properties": {
+          "seen": {
+            "type": "string",
+            "description": "the correction's `seen`, as it was shown: its number alone does not say of what file it is"
+          }
+        },
+        "required": [
+          "seen"
         ]
       }
     },

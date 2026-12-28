@@ -309,10 +309,11 @@ class JournalRow(ContractModel):
         partial: Whether the act stopped part-way: some of it was done, the rest stayed.
         unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
             or its process stopped in the middle of it), or its call raised after it was made.
+        renamed_to: The name a ``move`` gave; ``None`` for another operation, or when the row does not say.
     """
 
     at: float
-    op: Literal["overwrite", "delete", "metadata-refresh", "move"]
+    op: Literal["overwrite", "delete", "metadata-refresh", "move", "correction-closed"]
     path: str
     title: str | None
     kind: Literal["movie", "show", None] = None
@@ -337,6 +338,7 @@ class JournalRow(ContractModel):
     ] = None
     partial: bool = False
     unconfirmed: bool = False
+    renamed_to: str | None = None
 
 
 class DeletionJournal(ContractModel):
@@ -376,6 +378,7 @@ class DeletionJournal(ContractModel):
                         "removed": row.removed,
                         "partial": row.partial,
                         "unconfirmed": row.unconfirmed,
+                        "renamed_to": row.renamed_to,
                     }
                 )
                 for row in page.rows

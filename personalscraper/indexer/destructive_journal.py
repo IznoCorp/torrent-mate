@@ -56,6 +56,10 @@ OP_METADATA_REFRESH = "metadata-refresh"
 #: A file or folder renamed or moved. ``path`` is where it was, ``detail`` ends ``old -> new``.
 OP_MOVE = "move"
 
+#: A correction of an episode file closed by a person: no file was touched, its undo is given up. ``path`` is the
+#: video's place once corrected.
+OP_CLOSED = "correction-closed"
+
 #: Detail prefix of the row written BEFORE a destructive call: what is about to be done. A later row on
 #: the same op, path and actor closes it: the act's own row once done, else a :data:`FAILED_PREFIX`, a
 #: :data:`PARTIAL_PREFIX`, a :data:`NOTHING_DESTROYED_PREFIX` or an :data:`UNKNOWN_PREFIX` row.
@@ -140,6 +144,25 @@ def rewritten_of(op: str, path: str, detail: str | None) -> tuple[RewrittenKind,
         return tuple(kind for kind in _REWRITTEN_KINDS if kind in named) or None
     # ONLY A FILE'S OWN ROW IS READ FROM ITS PATH: a folder's name may hold a dot.
     return ("nfo",) if path.lower().endswith(".nfo") else None
+
+
+def renamed_to(op: str, path: str, detail: str | None) -> str | None:
+    """Read the name a move gave, from its row, whose detail ends ``old -> new``.
+
+    Args:
+        op: The row's operation.
+        path: What was moved.
+        detail: Its stored sentence.
+
+    Returns:
+        The new name; ``None`` for another operation, a row that does not say it, and a move that kept the name.
+    """
+    if op != OP_MOVE:
+        return None
+    name = PurePath(path).name
+    _before, found, after = (detail or "").partition(f"{name} -> ")
+    new = PurePath(after.partition(" [wrote ")[0]).name
+    return new if found and new and new != name else None
 
 
 #: What a deletion's line removed, when the row says it by itself: a download with its torrent, the index's record
@@ -423,6 +446,7 @@ class JournalEntry:
         partial: Whether the act stopped part-way: some of the content went, the rest stayed.
         unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
             or its process stopped in the middle of it), or its call raised after it was made.
+        renamed_to: The name a move gave (:func:`renamed_to`).
     """
 
     ts: float
@@ -434,6 +458,7 @@ class JournalEntry:
     removed: RemovedKind | None = None
     partial: bool = False
     unconfirmed: bool = False
+    renamed_to: str | None = None
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
@@ -507,6 +532,7 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
             removed_of(op, path, actor, detail),
             (detail or "").startswith(PARTIAL_PREFIX),
             (detail or "").startswith((INTENT_PREFIX, UNKNOWN_PREFIX)),
+            renamed_to(op, path, detail),
         )
         for ts, op, path, actor, run_uid, detail in rows
     )
@@ -664,6 +690,7 @@ __all__ = [
     "OP_OVERWRITE",
     "OP_DELETE",
     "OP_METADATA_REFRESH",
+    "OP_CLOSED",
     "OP_MOVE",
     "FAILED_PREFIX",
     "INTENT_PREFIX",
