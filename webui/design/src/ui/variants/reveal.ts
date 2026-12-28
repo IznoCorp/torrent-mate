@@ -21,7 +21,7 @@ export const passwordRevealHost = cva("relative flex [&>input]:flex-1 [&>input]:
 export const passwordRevealField = cva("pr-[calc(32px+var(--spacing-4))]!");
 
 /**
- * The show/hide button, in its two named states.
+ * The show/hide button, in its two states.
  *
  * AT REST the drawing is muted; PRESSED (`aria-pressed="true"`) it takes the foreground. The state is
  * read from the attribute assistive technology is told, never from a second class. Tokens only.

@@ -35,9 +35,7 @@ WHAT IT HOLDS. Three things, and none of them is a rewritable baseline:
     AND NOTHING IS READ THROUGH A COMMENT. Every site below is found by
     searching text, so a sentence explaining a compositor declaration counted
     as one until 2026 — five of thirteen `touch-action` sites were prose, two
-    of them the sentence naming this guard. Comments are blanked first, and
-    `styles/harness.css` is out of the corpus: the instrument may not satisfy
-    a floor the product no longer meets.
+    of them the sentence naming this guard. Comments are blanked first.
 
 Exit code is the verdict: 0 when every hold passes, 1 naming what went missing.
 """
@@ -105,9 +103,7 @@ def sources() -> list[pathlib.Path]:
 
     Returns:
         The shell document, the
-        stylesheets of D3 once they do, and the whole component tree — minus
-        the harness's own sheet, which is the instrument rather than the
-        product. A path that does not exist is skipped rather than raising:
+        stylesheets of D3 once they do, and the whole component tree. A path that does not exist is skipped rather than raising:
         this list spans the wave, and half of it does not exist when the wave
         opens.
     """
@@ -121,16 +117,8 @@ def sources() -> list[pathlib.Path]:
             continue
         for pattern in patterns:
             found.extend(sorted(directory.rglob(pattern)))
-    # THE INSTRUMENT IS NOT THE PRODUCT. `styles/harness.css` is the phone
-    # frame and the measuring hides; a `touch-action` written there could
-    # satisfy a floor the product no longer meets, which is the harness
-    # certifying the thing it exists to measure. `common.py` draws the same
-    # line around the harness's named-state table for the same reason.
-    return [path for path in found if path.name not in _NOT_THE_PRODUCT]
+    return found
 
-
-# The instrument's own sources, excluded from the product's floors.
-_NOT_THE_PRODUCT = {"harness.css"}
 
 # A block comment, in CSS and in JS/TS alike.
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)

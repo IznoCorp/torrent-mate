@@ -94,7 +94,7 @@ personalscraper/            the Python package
 ├── pipeline_history.py, run_journal.py, run_reaper.py       the run history writer, journal and reaper
 ├── lock.py, pause.py       the writer lock files and the cooperative pause
 ├── config.py, logger.py, models.py, scheduler.py (next_fire), naming_patterns.py, text_utils.py, nfo_utils.py …
-webui/                      the interface: design/ (the app and its maquette), harness/, serve.py (tm-design)
+webui/                      the interface: design/ (the app and its mocks), serve.py (tm-design)
 contract/                   openapi.json, the contract between the interface and the server
 config.example/             the configuration template (init-config copies it to config/)
 scripts/                    deploys, promotion, guards, probes

@@ -190,8 +190,7 @@ runs = [run for page in json.load(sys.stdin) for run in page.get("check_runs", [
 # it at the same head). The label written at a merge also starts suites that end
 # cancelled after the green ones: a cancelled suite in which nothing failed is no
 # verdict and is left out whole. A name it held last then needs a success from a
-# suite that did its work, its `changes` job passed: a draft run skips that job, and
-# `harness-full` reports success there with nothing run.
+# suite that did its work, its `changes` job passed: a draft run skips that job.
 # filter=all: a failure re-run then cancelled is still listed. A suite cancelled
 # then re-run to its end is not cancelled.
 passing = {"success", "skipped", "neutral"}

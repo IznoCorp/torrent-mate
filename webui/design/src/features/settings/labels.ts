@@ -268,9 +268,7 @@ function entryWords(notes: Record<string, string>, key: string): string | undefi
 
 declare global {
   interface Window {
-    // The seam the settings panel's title and the rule that reads the
-    // detector both go through. The module that owns the naming exports it,
-    // and the harness publishes it for the rule.
+    // The seam the settings panel's title goes through.
     __settingLabels: {
       label: (setting: Setting) => string;
       subject: (setting: Setting) => string;

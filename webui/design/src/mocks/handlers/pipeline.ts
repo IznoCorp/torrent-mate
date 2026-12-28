@@ -11,7 +11,6 @@
 // state AND by the locks' `pause` sentinel. The layer holds one field for each
 // and both reads derive from it, so the two can never disagree — two fields
 // that could is the defect, not something an interface should reconcile.
-import PIPELINE_RUNS from "../seeds/pipeline-runs.json";
 import { GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { DETECTION_MILLISECONDS, scenario } from "../scenario";
@@ -36,9 +35,6 @@ const IDLE: PipelineState = "idle";
 // How a run ended, or that it has not.
 const SUCCEEDED: Schemas["RunOutcome"] = "success";
 const STILL_RUNNING: Schemas["RunOutcome"] = "running";
-
-// The two states of the bounded sweep.
-const SWEEP_PENDING: Schemas["TmpOrphanSweep"]["status"] = "pending";
 const SWEEP_READY: Schemas["TmpOrphanSweep"]["status"] = "ready";
 
 // The history's defaults, which are the backend's own: every kind, newest
@@ -59,8 +55,7 @@ const DETECTION_COMMAND = "follow-detect";
 const DETECTION_RUN_PREFIX = "detection-";
 
 // WHAT ENDS A DETECTION RUN: the event the backend sends when a run ends. The
-// layer sends it itself once the run has lasted its time, and a named state
-// that wants the figures at once sends it sooner. A read never ends a run —
+// layer sends it itself once the run has lasted its time. A read never ends a run —
 // reading a run is not a reason for it to be over.
 const RUN_ENDED = "PipelineEnded";
 // WHAT SAYS A CHECK'S FIGURES MOVED while it still goes, and the kind of the run that says it.
@@ -161,7 +156,7 @@ function summaryOf(run: RunDetail): RunSummary {
 /**
  * Ends every detection run in flight once a run-ending event nobody answered has been sent.
  *
- * COUNTED, NOT POSITIONED. A named state asks for a veille and sends the event
+ * COUNTED, NOT POSITIONED. A test asks for a veille and sends the event
  * in the same breath, and the launch may reach the layer after the event does;
  * an event is therefore answered by whatever runs are in flight when it is
  * first noticed, and never twice.
@@ -312,9 +307,9 @@ export function pipelineRoutes(): MockRoute[] {
         ...state.pipeline,
         state: state.pipelineState,
         // THE CONFIGURATION'S OFF WINS over the lever, as the supervisor reads them.
-        watcherEnabled: state.watcherConfigured && state.watcherEnabled,
-        watcherConfigured: state.watcherConfigured,
-        watcherDown: state.watcherDown,
+        watcherEnabled: state.watcherEnabled,
+        watcherConfigured: true,
+        watcherDown: false,
       };
     }),
     // THE BACKEND'S OWN ANSWER. A second pipeline pass asked while one is
@@ -363,7 +358,7 @@ export function pipelineRoutes(): MockRoute[] {
         state.watcherPausedSince = enabled ? null : scenario().now;
       }
       state.watcherEnabled = enabled;
-      return { watcherEnabled: state.watcherConfigured && state.watcherEnabled };
+      return { watcherEnabled: state.watcherEnabled };
     }),
     route("readPipelineHistory", GET, "/pipeline/history", (request: MockRequest) => {
       const state = mockState();
@@ -381,7 +376,7 @@ export function pipelineRoutes(): MockRoute[] {
       return {
         runs: ordered.slice(offset, offset + limit).map(summaryOf),
         total: matching.length,
-        degraded: state.historyDegraded,
+        degraded: false,
       };
     }),
     // AN UNKNOWN RUN IS REFUSED, as the backend refuses it: a 404 is the
@@ -417,12 +412,7 @@ export function pipelineRoutes(): MockRoute[] {
           watcherPaused: !state.watcherEnabled,
           watcherPausedAgeS: ageSince(state.watcherPausedSince),
         },
-        // THE ENTRIES ARE NOT AN ANSWER UNTIL THE SWEEP HAS FINISHED (§13):
-        // an unfinished sweep answers `pending` and NO list, because « none
-        // found so far » and « none » are different facts.
-        sweep: state.sweepFinished
-          ? { status: SWEEP_READY, ageS: ageSince(scenario().now), orphans: state.tmpOrphans }
-          : { status: SWEEP_PENDING, ageS: null, orphans: [] },
+        sweep: { status: SWEEP_READY, ageS: ageSince(scenario().now), orphans: state.tmpOrphans },
       };
     }),
   ];

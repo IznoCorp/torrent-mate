@@ -555,7 +555,7 @@ export function departOnReconnection(
 }
 
 /**
- * Empties the outbox. For the harness, which drives one scenario after another.
+ * Empties the outbox: a sign-out leaves nothing of the account that queued it.
  */
 export async function forgetOutbox(): Promise<void> {
   // Also what `signOut` calls: a MUTATION that outlives a cookie is the same
@@ -566,59 +566,4 @@ export async function forgetOutbox(): Promise<void> {
   refusedOnReplay.length = 0;
   unsentOnReplay.length = 0;
   announce();
-}
-
-// DECLARED AND FILLED HERE, NOT BY THE BOOT, for the reason `shell.tsx` states about
-// itself: it owns WHEN a thing is installed, and the module owns WHAT. The
-// engine's seams and the mock layer's already work this way, each declaring its
-// own surface beside the functions it exposes.
-//
-// A rule that had to reach inside this module to ask what is waiting would be a
-// rule coupled to how the module is built.
-declare global {
-  interface Window {
-    /** What is waiting to depart — P8's own seam. */
-    __outbox?: {
-      depth: typeof outboxDepth;
-      subscribe: typeof subscribeToOutbox;
-      forget: typeof forgetOutbox;
-      /** What is on DISK, which is not always what the count says. */
-      waiting: () => Promise<Envelope[]>;
-      /** Issues one mutation through the real path a surface uses. */
-      issue: (method: string, path: string, body?: unknown) => Promise<unknown>;
-      /** Sends what is waiting, without waiting for an `online` event. */
-      depart: () => Promise<void>;
-    };
-  }
-}
-
-/** The outbox's driving surface — filled by `publishOutboxSeam`, published by the harness as `window.__outbox`. */
-export let outboxSeam: Window["__outbox"];
-
-/**
- * Publishes the outbox's driving surface. Called by the boot.
- *
- * THE ISSUER IS PASSED IN rather than imported, and it is the same reason
- * `setDeparture` exists: `lib/query-client.ts` imports THIS module to enqueue,
- * so importing it back would be a cycle.
- *
- * WHY A RULE MAY ISSUE A MUTATION AT ALL. P8 is a property of the path a
- * surface really takes — issue, fail, hold, depart — and a rule that rebuilt
- * that path out of `fetch` calls would be proving its own reconstruction. This
- * is a DRIVING seam, exactly like `__mocks` and `__go`: read by rules, never by
- * a component, and it dies at switchover with the rest of them.
- *
- * @param issue The real `send()`, which is the path every surface uses.
- */
-export function publishOutboxSeam(
-  issue: (method: string, path: string, body?: unknown) => Promise<unknown>,
-): void {
-  outboxSeam = {
-    depth: outboxDepth,
-    subscribe: subscribeToOutbox,
-    forget: forgetOutbox,
-    waiting,
-    issue,
-    depart: departAll,
-  };
 }

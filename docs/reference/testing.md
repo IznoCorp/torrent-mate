@@ -136,7 +136,6 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   all: a required check reads the latest check suite of the workflow at the head, and a skipped job
   counts as passed, so a label's run skipped on the event alone would turn a red head green. Any doubt
   (no proof, a red or cancelled run, a re-run) leaves `relied` empty or stale and every job runs.
-  `harness-full.yml` does the same with `scripts/harness-label-proof.py`, for every label.
 
 `python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole
@@ -144,8 +143,8 @@ run's junit artefacts.
 
 ## The screen lane's list
 
-`.github/screen-lane.txt` lists, one glob per line, every file of `webui/design/src` (tests, mocks,
-harness states and the generated contract types left out) that calls an operation that can delete,
+`.github/screen-lane.txt` lists, one glob per line, every file of `webui/design/src` (tests, mocks
+and the generated contract types left out) that calls an operation that can delete,
 move, replace or publish files or data, start a download, lock an account out, or cut running work.
 `tests/scripts/test_screen_lane.py` classifies every mutating operation of `contract/openapi.json` (a
 new one fails until its author classifies it), and fails on a caller missing from the list or on a

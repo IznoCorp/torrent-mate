@@ -41,7 +41,7 @@ declare global {
 }
 
 // A thrown component used to fail into a bare `null` — the exact failure
-// shape this whole architecture exists to kill: a blank phone frame with
+// shape this whole architecture exists to kill: a blank frame with
 // nothing on screen saying why, and nothing in the console pointing at it
 // either, since React only reports past an error boundary. This one is a
 // VISIBLE failure instead, styled with the document's own tokens rather
@@ -102,8 +102,7 @@ export const router = createRouter({
     ...(DEV_PAGES_BUILT_IN ? [devLotsRoute] : []),
   ]),
   history,
-  // The document is also read under other paths than `/` — the rule harness
-  // serves it as `wrapped.html`. The router's built-in not-found fallback
+  // The document is also read under other paths than `/`. The router's built-in not-found fallback
   // would print « Not Found » into the mount node; the fallback DOCUMENT
   // already serves any unknown path (see serve.py), so a second one here
   // would only duplicate it — silenced rather than left to a default. A

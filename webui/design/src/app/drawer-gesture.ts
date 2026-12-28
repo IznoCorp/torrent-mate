@@ -132,7 +132,7 @@ export function installDrawerDismissGesture(): () => void {
     // class makes Tailwind generate that class name as a utility, and
     // `check-tailwind-confinement.py` refuses that: `DECLARED_COLLISIONS` is
     // empty on purpose, because a colliding name does not override one property,
-    // it brings its WHOLE rule — the `grid` incident, 250 oracle divergences.
+    // it brings its WHOLE rule — the `grid` incident.
     //
     // So it is written where the transform is already written: on the element,
     // in the same task as the gesture's first event, which is what the timing

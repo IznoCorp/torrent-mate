@@ -4,7 +4,7 @@ An operation of `contract/openapi.json` is destroying when it deletes, moves, re
 publishes files or data, starts a download, locks an account out, or cuts running work
 (the header of the list says so). Every mutating operation of the contract is classified
 here, in `DESTROYING` or in `HARMLESS`: a new one fails this test until its author
-classifies it. A file of `webui/design/src` (tests, mocks, harness states and the
+classifies it. A file of `webui/design/src` (tests, mocks and the
 generated contract types left out) calls an operation when it names its `operationId`,
 or names its HTTP method and every literal segment of its path, each as a word. Each such file must be
 covered by a glob of the list, and each glob must still cover a file.
@@ -134,7 +134,7 @@ def mutating_operations() -> dict[str, tuple[str, str]]:
 
 
 def _sources() -> list[Path]:
-    """The maquette's own source files, tests, mocks, harness states and generated types left out.
+    """The maquette's own source files, tests, mocks and generated types left out.
 
     Returns:
         The files, sorted.
@@ -144,7 +144,7 @@ def _sources() -> list[Path]:
         relative = path.relative_to(SOURCE).as_posix()
         if path.suffix not in (".ts", ".tsx") or not path.is_file():
             continue
-        if ".test." in path.name or relative.startswith(("mocks/", "harness/states/", "contract/")):
+        if ".test." in path.name or relative.startswith(("mocks/", "contract/")):
             continue
         files.append(path)
     return files

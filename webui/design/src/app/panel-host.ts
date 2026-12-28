@@ -11,7 +11,6 @@ import {
   needsFor,
   producerFor,
   producerNeeds,
-  refuseBlock,
   refuseProducer,
   registeredProducers,
   type PanelDescriptor,
@@ -21,28 +20,14 @@ import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { panelLeft, panelOpened } from "../lib/panel-opening";
-import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
 import { followStaleReads } from "./panel-stale-read";
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
 import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
 
-declare global {
-  interface Window {
-    // The probe R56 calls to prove the panel REFUSES a block nobody declared.
-    // Filled here because the constructor it exercises is a component now.
-    __unknownPanel: () => void;
-    // The same probe one level up: a panel KIND nobody produces must raise.
-    __unknownProducer: () => void;
-  }
-}
-
 /** Re-asks for what the moved producers read — filled at install. */
 export let refillProducers: (() => void) | undefined;
-/** R56's probe — filled at install, published by the harness as `window.__unknownPanel`. */
-export let unknownPanel: (() => void) | undefined;
-/** The same probe one level up, published as `window.__unknownProducer`. */
-export let unknownProducer: (() => void) | undefined;
+
 
 /* The bottom panel, as the shell's verbs — what every legacy producer calls
    instead of the dead `openSheet(html)`. The descriptor of FACTS crosses
@@ -175,7 +160,6 @@ function openPanel(
     // ENGLISH, and not in `fr.json`: a console message is a tool message,
     // read by a developer, never by a reader of the interface.
     console.error("openPanel: navigation write failed", error);
-    window.__navEchec = true;
   }
 }
 
@@ -232,16 +216,12 @@ function producePanel(kind: string, subject = ""): void {
   /* NOTHING IN THE CACHE YET — so it is asked for, and the panel opens when the
      answer lands. This is not a retry loop dressed up: it is the one case a
      producer reading a cache has that a producer reading a FIXTURE never had,
-     and it was measured rather than foreseen. `window.__go(id)` clears the
-     cache so no measurement inherits a previous one's pages, and a named state
-     that opens a panel then produces it in the SAME tick — `sheet-user` does,
-     and so will every panel state after it. The engine's producer had its
-     fixture in hand and always opened; this one would have opened nothing, on
-     the very path three rules walk.
+     and it was measured rather than foreseen. A panel asked for on a cold cache
+     — an address typed, a tap before the read — is produced in the SAME tick. The engine's producer had its
+     fixture in hand and always opened; this one would have opened nothing.
 
      WHAT IT DOES NOT DO is draw anything new. Same descriptor, same rendering,
-     one beat later on a cold cache and not at all different on a warm one — the
-     oracle measures at rest and has nothing to report. A subject the layer
+     one beat later on a cold cache and not at all different on a warm one. A subject the layer
      genuinely does not have still opens nothing, which is where this stops. */
   /* AND THE SUPPRESSION TRAVELS WITH THE DEFERRED OPEN, which is the whole of
      the paragraph above read once more. `openPanelOnCurrentEntry` clears its
@@ -286,8 +266,7 @@ function producePanel(kind: string, subject = ""): void {
     }
     /* RECORDED HERE AS WELL AS ON THE SYNCHRONOUS PATH, and leaving it out
        made `redraw` silently do nothing on the path it matters most. This
-       branch is not the rare one: a named state CLEARS the cache, and any kind
-       whose `needs` depends on its subject is excluded from the boot's prefill
+       branch is not the rare one: any kind whose `needs` depends on its subject is excluded from the boot's prefill
        by construction — the paragraph above says so — so THE FIRST ASK FOR ANY
        SUBJECT IS ALWAYS COLD and always arrives here. Measured: producing the
        same panel by hand redrew it, and `redraw` did not, because the panel on
@@ -313,12 +292,9 @@ function held<Result>(key: readonly unknown[]): Result | undefined {
   return queryClient.getQueryData<Result>(key);
 }
 
-/* WHAT THE PRODUCERS NEED, ASKED FOR — and published rather than called once,
-   for the reason `__refillSuggestions` is: a named state CLEARS the cache so no
-   measurement inherits a previous one's pages, and a query with an OBSERVER is
-   re-asked by that observer while one without is not. A producer has none: it
-   is called from a click, not rendered. This is the door the reset re-asks
-   through, and the boot's first asking.
+/* WHAT THE PRODUCERS NEED, ASKED FOR: a query with an OBSERVER is asked by that
+   observer, and a producer has none — it is called from a click, not rendered.
+   This is the boot's asking.
 
    FILLED HERE AND FIRST CALLED BY THE SHELL, which is an ordering and was
    measured: this module is installed BEFORE `installMockNetwork()`, so a fetch
@@ -404,16 +380,4 @@ fillPanelDoor({
 // ON THE LADDER, as a rung: Back asks this registration whether the sheet is
 // up and closes it through the same verb the door does.
 registerLayer("sheet", { isOpen: isPanelOpen, close: closePanel });
-
-/* Lets the contract check prove the refusal rather than trust the comment on
-   it: a block type nobody declared must raise, not draw nothing. Called as a
-   plain function, not rendered — the dispatcher refuses before it reads
-   anything else, which is what makes the refusal provable from outside. */
-unknownPanel = () => refuseBlock({ type: "ceci-n-existe-pas" });
-
-/* And the same proof for the producer registry: a kind nobody registered must
-   raise rather than open an empty panel. Called as a plain function, so the
-   refusal is provable from outside without a tap, which would measure the
-   delegation at the same time and leave two candidates for one failure. */
-unknownProducer = () => producePanel("ceci-n-existe-pas");
 }

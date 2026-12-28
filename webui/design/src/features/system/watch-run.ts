@@ -96,8 +96,7 @@ function checkGoes(): boolean {
 }
 
 // THE ACT ANSWERS WHERE THE FINGER PRESSED (DOIT-4). The message is the
-// verb's, so it says the same from either emitter — a refusal too. A named
-// state launching a veille goes through `watchNow` and raises none.
+// verb's, so it says the same from either emitter — a refusal too.
 registerVerb("watch-now", () => {
   // ONE ASK AT A TIME, drawn busy by the block while it is out: a second press launched a second veille.
   // AND NONE WHILE ITS CHECK GOES: each press of the button given back at the answer sent the ask again.
@@ -109,18 +108,6 @@ registerVerb("watch-now", () => {
     toast?.show({ message: i18next.t(detectsOnly ? "verbs.system.watchLaunchedDetects" : "verbs.system.watchLaunched") });
   });
 });
-
-declare global {
-  interface Window {
-    /** Asks for a veille. Registered here, called by a named state. */
-    __watchNow?: () => void;
-  }
-}
-
-/** Asks for a veille — the door a named state goes through. */
-export const watchNow = () => {
-  void launchTheWatch();
-};
 
 /** What the interface holds about the run the veille last launched. */
 export function useLaunchedWatch(): Launched | undefined {

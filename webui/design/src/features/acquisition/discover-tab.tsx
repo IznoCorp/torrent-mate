@@ -125,7 +125,7 @@ export function DiscoverTab(): ReactElement {
   ] as const;
 
   const selector = (
-    <div className={filterZone()} data-region="acquisition/filters">
+    <div className={filterZone()}>
       <div className={pillBar()}>
         {/* THE HEADER'S MESSAGE, in the row's free place beside the view switch —
             wrapping where the room is short, never cut; a tap opens it in a
@@ -173,8 +173,7 @@ export function DiscoverTab(): ReactElement {
         {deckSource}
         {/* A NODE OF ITS OWN (`key`), never the general body's: the fragment rewrites this one whole, and what React
             drew in the other — the loading face, the error — must never be under its hand, nor its pile under React's. */}
-        <div key="pile" id="deckpile" className={`${body()} ${deckBody()}`} data-part="surface/body"
-          data-region="discover/body"></div>
+        <div key="pile" id="deckpile" className={`${body()} ${deckBody()}`} data-part="surface/body"></div>
       </>
     );
   }
@@ -188,12 +187,7 @@ export function DiscoverTab(): ReactElement {
         key="feed"
         className={`${body()}${state.sugMode === "deck" ? ` ${deckBody()}` : ""}`}
         data-part="surface/body"
-        data-region="discover/body"
       >
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.discoverNoteLead")}</b>
-          {t("screens.acquisition.discoverNoteRest")}
-        </div>
         {state.tmdb ? null : (
           // A NOTICE, NOT A FAILURE: the warning tone, and no alert — only a
           // failure interrupts a listener.
@@ -212,19 +206,7 @@ export function DiscoverTab(): ReactElement {
             </button>
           </SurfaceError></div>
         )}
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.callsNoteLead")}</b>
-          {t("screens.acquisition.callsNoteBefore")}
-          <b>{t("screens.acquisition.callsNoteInner")}</b>
-          {t("screens.acquisition.callsNoteAfter")}
-        </div>
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.gesturesNoteLead")}</b>
-          {t("screens.acquisition.gesturesNoteBefore")}
-          <em>{t("screens.acquisition.gesturesNoteInner")}</em>
-          {t("screens.acquisition.gesturesNoteAfter")}
-        </div>
-        {/* A REFUSED READ IS SAID WHATEVER THE PHASE: only the harness sets "error", and the loading face
+        {/* A REFUSED READ IS SAID WHATEVER THE PHASE: nothing served sets "error", and the loading face
             would otherwise stand over a server that answered. */}
         {state.phase === "error" || refused ? (
           <SurfaceError subject={t("screens.acquisition.errorSuggestions")} failure={read.error ?? undefined} />
@@ -236,12 +218,7 @@ export function DiscoverTab(): ReactElement {
         <div
           id="sugload"
           className={loadFooter()}
-          hidden={state.phase !== "ready" || loading || state.sugMode === "deck"}
-        ></div>
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.tmdbMissingNoteLead")}</b>
-          {t("screens.acquisition.tmdbMissingNoteRest")}
-        </div>
+          hidden={state.phase !== "ready" || loading || state.sugMode === "deck"}></div>
       </div>
     </>
   );

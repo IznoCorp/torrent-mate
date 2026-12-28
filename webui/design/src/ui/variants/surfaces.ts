@@ -56,9 +56,8 @@ export type StatusTone = NonNullable<NonNullable<Parameters<typeof statusDot>[0]
  * base reads them with the neutral colours as the fallback — so the base alone
  * is the neutral chip, and a tone always wins.
  *
- * EVERY TONE IS ONE STRING LITERAL, however long: `harness/factories.py` reads
- * a factory's base through its literals, and its branches one per literal, so a
- * tone split in two is read as two branches.
+ * EVERY TONE IS ONE STRING LITERAL, however long: Tailwind's scanner reads
+ * whole literals.
  */
 export const chip = cva(
   "chip inline-flex items-center gap-2 whitespace-nowrap rounded-full py-1 px-3 text-2 font-semibold " +
@@ -174,7 +173,7 @@ export const skeletonLine = cva("block h-8 rounded-2", {
  * The SHIMMER is a designed motion, so it runs under `motion-safe:` (invariant
  * 14): a gradient four boxes wide, walked across the box. The SHAPE is the box
  * — a list card, a gallery cell, a row of a list, or the line `skeletonLine`
- * sizes — and each shape keeps the name the grids and the harness read.
+ * sizes — and each shape keeps the name the grids read.
  */
 export const skeleton = cva(
   "sk [background-image:linear-gradient(90deg,var(--color-card)_25%,var(--color-muted)_50%,var(--color-card)_75%)] " +

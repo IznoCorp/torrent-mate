@@ -1,5 +1,5 @@
 // The mock's settings catalogue follows the server's: the four orders of providers no code reads (row 808) are not
-// served as settings, so no named state of Réglages draws a dead setting as a live one.
+// served as settings, so Réglages never draws a dead setting as a live one.
 import { describe, expect, it } from "vitest";
 import SETTINGS from "./seeds/settings.json";
 

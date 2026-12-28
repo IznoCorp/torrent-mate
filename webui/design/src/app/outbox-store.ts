@@ -163,7 +163,7 @@ export async function forget(key: string): Promise<void> {
 }
 
 /**
- * Empties the store. For the harness, which drives one scenario after another.
+ * Empties the store.
  */
 export async function forgetEverything(): Promise<void> {
   await transact("readwrite", (store) => store.clear());

@@ -112,7 +112,7 @@ function openLayers(): Element[] {
 /**
  * Marks everything except the open layer as `inert`, or clears it.
  *
- * The siblings walked are the phone frame's children — the shell's header, the
+ * The siblings walked are `.device`'s children — the shell's header, the
  * main region, the tab bar and the other layers. An ancestor can never be
  * inert: it contains the layer.
  *
@@ -288,10 +288,8 @@ export function installFocusManager(): void {
     attributeFilter: ["data-open"],
   });
   // THE MENU CHANGES NATURE AT THE DESKTOP THRESHOLD — a layer below it, pinned chrome above —
-  // so crossing it, by the window or by the harness's way out of the frame (a `change`), asks
-  // the marks again.
+  // so crossing it asks the marks again.
   matchMedia("(min-width: 64rem)").addEventListener("change", reconcile);
-  document.addEventListener("change", reconcile);
   // THE SKIP LINK IS DRIVEN HERE, not left to the browser. `<a href="#port">`
   // should move focus to a target carrying `tabindex="-1"`, and measured, it
   // does not in this prototype: the router owns the URL and the hash never

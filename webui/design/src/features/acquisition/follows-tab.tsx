@@ -247,7 +247,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   // IS that element rather than a wrapper around it.
   let content: ReactElement;
   if (state.phase === "error" || followsRefused) {
-    // BEFORE THE LOADING FACE: a real refused read leaves the phase as it was, since only the harness sets "error".
+    // BEFORE THE LOADING FACE: a real refused read leaves the phase as it was, since nothing served sets "error".
     content = (
       <SurfaceError subject={t("screens.acquisition.errorFollows")} failure={followsError ?? undefined} />
     );
@@ -338,17 +338,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       {/* NO COUNT BEFORE THE LIST IS READ: « Tout 0 » over the loading face says that nothing is followed. */}
       <FollowsFilters shown={followsRead === undefined || state.phase === "loading" ? undefined : visible.length} />
       <p className={cadence()} data-part="cadence">{cadenceLine}</p>
-      <div className={body()} data-part="surface/body" data-region="acquisition/body">
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.followsNoteLead")}</b>
-          {t("screens.acquisition.followsNoteRest")}
-        </div>
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.cadenceNoteLead")}</b>
-          {t("screens.acquisition.cadenceNoteBefore")}
-          <code>{t("screens.acquisition.cadenceNoteInner")}</code>
-          {t("screens.acquisition.cadenceNoteAfter")}
-        </div>
+      <div className={body()} data-part="surface/body">
         {lead}
         {content}
         {paused.length === 0 || state.phase !== "ready" ? null : (

@@ -85,8 +85,7 @@ DISCRETE_TIMING = re.compile(r"(?<![\w-])(steps\s*\([^)]*\)|step-start(?![\w-])|
 # operator arbitrated bare milliseconds (D-L07-3), and this arm is the half
 # that makes the scale still a scale.
 #
-# NOTHING ELSE MEASURES THIS. `transition-duration` is not among the oracle's
-# nineteen properties, and the scale arm in `check-css-tokens.py` reads CSS
+# NOTHING ELSE MEASURES THIS: the scale arm in `check-css-tokens.py` reads CSS
 # DECLARATIONS — a value
 # living inside a class name is invisible to it. `duration-137` would compile
 # happily and no gate would say a word.

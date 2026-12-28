@@ -58,7 +58,7 @@ export function followAccountLanguage(client: QueryClient): void {
     // A `/auth/me` ASKED BEFORE THE SESSION ENDED and answered after it is the
     // old account's: it must not put its language back over the gate.
     if (nobodySignedIn) return;
-    // AN ENTRY EMPTIED (the sign-in's reset, the harness's) speaks as nobody
+    // AN ENTRY EMPTIED (the sign-in's reset) speaks as nobody
     // does: the browser's language.
     speak(account?.language ?? browserLanguage());
   });

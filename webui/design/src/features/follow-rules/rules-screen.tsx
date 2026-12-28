@@ -35,7 +35,7 @@ export function RulesScreen(): ReactElement {
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-rules/body">
+        <div className={body()} data-part="surface/body">
           <h1 className={factName()}>{t("screens.rules.title")}</h1>
           <p className={guidance()}>{t("screens.rules.lead")}</p>
           {rights.holds("acquisition.follow") ? (

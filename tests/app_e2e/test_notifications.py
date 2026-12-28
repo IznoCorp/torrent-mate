@@ -14,7 +14,7 @@ import pytest
 from personalscraper.app.store.store import build_app_store
 from personalscraper.conf.models.api_config import FcmConfig, FcmWebConfig, PushConfig
 from personalscraper.conf.models.config import Config
-from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_PASSWORD, AppServer, assert_the_app_document
+from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_PASSWORD, AppServer
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -150,7 +150,6 @@ def test_a_switch_written_is_read_back_after_a_reload(app_server: AppServer, sig
     assert held[_SWITCHED] is False
     assert [kind for kind, enabled in held.items() if not enabled] == [_SWITCHED]
     page.locator(f'[data-notification-type="{_SWITCHED}"] [role="switch"][aria-checked="false"]').wait_for()
-    assert_the_app_document(page)
 
 
 def test_a_device_registered_is_removed_and_then_unknown(app_server: AppServer, signed_in_page: Page) -> None:
@@ -173,7 +172,6 @@ def test_a_device_registered_is_removed_and_then_unknown(app_server: AppServer, 
     # The page draws no removal yet: the browser asks v1 itself.
     assert page.evaluate(_REMOVE_DEVICE, token) == [200, None]
     assert page.evaluate(_REMOVE_DEVICE, token) == [404, "device.unknown"]
-    assert_the_app_document(page)
 
 
 def test_a_failed_registration_keeps_the_press_offered(app_server: AppServer, signed_in_page: Page) -> None:
@@ -357,7 +355,6 @@ def test_without_a_web_configuration_the_device_line_says_unavailable(
     page.goto(app_server.origin + "/account")
     page.locator('[data-part="profile/push-device"][data-support="unavailable"]').wait_for()
     assert page.locator('[data-part="profile/push-enable"]').count() == 0
-    assert_the_app_document(page)
 
 
 def test_the_worker_precaches_no_firebase_chunk(built_client: Path) -> None:

@@ -4,9 +4,6 @@
 // EVERY FACTORY KEEPS ITS IDENTITY CLASS AT THE FRONT. The swipe gesture finds
 // its row by `.swipe` and measures a drawer through `.side.right` and
 // `.side.left`; the selection is read off `.selrow`.
-//
-// EVERY BRANCH IS ONE STRING LITERAL: `harness/factories.py` reads a factory's
-// base through its literals, and its branches one per literal.
 import { cva } from "../cva";
 
 /**

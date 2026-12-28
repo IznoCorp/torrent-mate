@@ -242,7 +242,6 @@ The development entry points (`make help` lists them):
 | `make check` | The lot-close gate: lint, the guards, the OpenAPI drift check and the frontend checks. |
 | `make format` | Formats with ruff. |
 | `make openapi` | Exports the OpenAPI schemas (`contract/openapi.generated.json`). |
-| `make harness` | Runs every maquette rule by hand (CI runs them on a pull request that touches the maquette). |
-| `make update-ytdlp`, `perf-rebaseline`, `fixture`, `version`, `clean` | Maintenance of the tooling. |
+| `make update-ytdlp`, `perf-rebaseline`, `version`, `clean` | Maintenance of the tooling. |
 
 A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget ([`testing.md`](testing.md)).

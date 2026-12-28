@@ -49,7 +49,7 @@ export function RuleScreen(): ReactElement {
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-rule/body">
+        <div className={body()} data-part="surface/body">
           {data !== undefined ? <Rule read={data} />
             : isError ? <SurfaceError subject={t("screens.rules.subjectOne")} failure={error} onRetry={() => void refetch()} />
               : <Reading count={3} />}

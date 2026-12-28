@@ -257,21 +257,11 @@ panel's descriptor, selection mode, phase. The relay's condition drawn once, out
 `drawerOpen`, `dialogDescriptor` — and the engine reads them through the seam rather than the
 DOM, as `panel.isOpen()` already does.
 
-### Part 11 — The measuring seams
+### Part 11 — The `window.__*` seams
 
-*What it is.* The `window.__*` names (43 distinct across `design/src`), `states.js` (the
-harness's table, registered with the engine), `styles/harness.css` (the phone frame), the harness
-bar and panel.
-*Where it lives.* Wherever it is; it ships nowhere — `harness.css` is imported once and by
-nothing that ships; the seams die with the engine.
-*What it owns.* Deterministic driving: `__go(id)` reaches a named state without a click.
-*What it never knows.* Nothing the product depends on may depend on it: a seam is read by a rule,
-never by a component.
-*Today → target.* The seams that exist because the ENGINE needs them (`__address`, `__bridge`,
-`__panel`, `__screens`, `__store`) die with it at **L13** — **measured on 2026-09-13 (L13's design § 4.2): all five are DEFINED by the shell and READ by the engine, so what dies at L13 is the engine's reads, which become imports, and 28 product seams stay published for the rules**; the ones the HARNESS needs (`__go`,
-`__states`, `__queries`, `__relay`, `__mocks`) die at switchover with `harness.css`, and L13's
-« nothing reads a `window.__` seam » is re-read accordingly in the plan — a harness driving seam
-is not the engine's residue.
+*What it is.* The names the shell publishes on `window` for the modules mounted apart from it
+(`__address`, `__bridge`, `__panel`, `__screens`, `__store`…).
+*What it never knows.* No seam exists to drive or measure the interface from outside.
 
 ### Part 12 — What is NOT the frame and the engine still owns: the producers and the verbs
 
@@ -340,6 +330,10 @@ reads it** (exists · to build · device-only), whether it holds today, and the 
 **A property with no conceivable instrument is not on the list** — it was restated until one was,
 or dropped and named in § 3.1.
 
+**The instruments named `R…` are not in the repository** (they are read at `02c7ad05a`): those
+properties are read by hand on tm-design. The scripts named in the column still run in CI, and
+`tests/app_e2e/test_main_screens.py` reads every main screen at 390 px.
+
 **Seven rows were refreshed by L15 and five by L11, each in the wave that made them move** — § 7.1's duty, not an
 amendment: what the phase DECIDED is untouched and only the measurement under it changed. P1, P2,
 P3, P14, P21, P28 and P31 read `true` with the rule that says so; P10 says it survived the two bars
@@ -390,8 +384,8 @@ come out the other way. A sentinel on `window` and the `load` event are what sep
   the oracle's certification — and it is not a gate. Kept in L12's Done-when as written.
 - **« The app remembers where I was across a restart »** (per-page stacks). Considered and rejected
   in D1b; not a property.
-- **Orientation** and **font scaling**. The harness measures 390 × 844 only, and R83 holds the
-  16 px floor, not the layout under a 200 % text scale (WCAG 1.4.4's other half). Both are
+- **Orientation** and **font scaling**. `tests/app_e2e` measures 390 × 844 only, and nothing
+  reads the layout under a 200 % text scale (WCAG 1.4.4's other half). Both are
   measurable and neither is a property of « a mobile application » specifically; they are the
   accessibility tier's to extend, recorded here so the omission is a choice.
 
