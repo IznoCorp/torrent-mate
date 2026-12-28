@@ -2714,13 +2714,13 @@
           "failed": "Une étape a échoué : tout a été remis comme avant.",
           "outside_sandbox": "Ce dossier n'appartient pas à cet environnement.",
           "replaced": "Le fichier corrigé n'est plus là, ou un autre l'a remplacé : il n'y a rien à remettre en place.",
-          "stopped": "Une correction de ce fichier s'est arrêtée en cours de route : annulez-la d'abord, dans « Corrections récentes ».",
+          "stopped": "Une correction de ce fichier s'est arrêtée en cours de route : dans « Corrections récentes », annulez-la, ou fermez-la si elle ne peut plus l'être.",
           "other_medium": "La fiche (NFO) du dossier de cette série désigne une autre série : rien n'y est écrit.",
           "name_too_long": "Le nouveau nom est trop long pour un disque."
         },
         "catalogueReadAt": "Catalogue relu le {{date}} : un épisode ajouté depuis n'y est pas encore.",
-        "left_one": "Reste sous son nom, car on ne sait pas à quelle vidéo il est : {{names}}.",
-        "left_other": "Restent sous leur nom, car on ne sait pas à quelle vidéo ils sont : {{names}}.",
+        "left_one": "Reste sous son nom, car rien ne dit qu'il va avec cette vidéo : {{names}}.",
+        "left_other": "Restent sous leur nom, car rien ne dit qu'ils vont avec cette vidéo : {{names}}.",
         "watched": "Dans Plex, l'état « vu » peut rester à l'ancien numéro.",
         "uncompared_one": "{{count}} série n'est pas comparée : son catalogue n'a pas encore été lu.",
         "uncompared_other": "{{count}} séries ne sont pas comparées : leur catalogue n'a pas encore été lu.",
@@ -2731,7 +2731,20 @@
         "takeBack": "Remettre à vérifier",
         "takeBackShow": "Remettre toute la série à vérifier ({{count}})",
         "moreCorrections_one": "Voir {{count}} correction de plus",
-        "moreCorrections_other": "Voir les {{count}} corrections restantes"
+        "moreCorrections_other": "Voir les {{count}} corrections restantes",
+        "dismissing": "Fermeture de la correction…",
+        "dismissed": "Correction fermée : aucun fichier n'a bougé.",
+        "dismiss": {
+          "act": "Laisser les fichiers ainsi",
+          "heading": "Laisser les fichiers où ils sont ?",
+          "effect": "La correction ne pourra plus être annulée. Aucun fichier n'est renommé ni supprimé, et celui-ci pourra de nouveau être corrigé.",
+          "stays": "Ses fichiers sont ici :",
+          "unseen": "Aucun de ses fichiers n'est visible en ce moment."
+        },
+        "doubt": {
+          "other_title": "Attention : la fiche (NFO) du dossier de cette série porte un autre titre, « {{title}} ». Vérifiez que c'est la bonne série.",
+          "unreadable": "Attention : la fiche (NFO) du dossier de cette série ne peut pas être lue. Vérifiez que c'est la bonne série."
+        }
       }
     },
     "settings": {

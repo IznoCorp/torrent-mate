@@ -135,6 +135,10 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     method: "POST", template: "/library/off-catalogue/corrections/{correctionId}/undo", holding: "never",
     gesture: "screens.maintenance.offCatalogue.undo",
   },
+  dismissEpisodeCorrection: {
+    method: "POST", template: "/library/off-catalogue/corrections/{correctionId}/dismiss", holding: "never",
+    gesture: "screens.maintenance.offCatalogue.dismiss.act",
+  },
   acceptOffCatalogue: {
     method: "POST", template: "/library/off-catalogue/accept", holding: "never", gesture: "screens.maintenance.offCatalogue.right",
   },

@@ -74,6 +74,7 @@ HARMLESS = frozenset(
         "createRole",
         "dismissClosure",
         "dismissDecision",
+        "dismissEpisodeCorrection",
         "enqueueForResolution",
         "markBrokenObligationSeen",
         "markNoticesRead",

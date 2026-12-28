@@ -18,7 +18,8 @@ WHAT PROTECTS A FILE, in the order it is judged, all of it under the locks of th
 
 AN ACT CUT IN THE MIDDLE is finished by the undo: ``app.db`` says it began before its first rename, and the undo
 reads on the disk which files are back. What names the files (index, seeding records, NFO) follows for all of
-them, since the cut may have come before it did.
+them, since the cut may have come before it did. When the undo itself refuses for good (the video was replaced since),
+:meth:`EpisodeCorrections.dismiss` closes the act: the files stay where they are, which was said, and are free again.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ from personalscraper.app.library.episode_moves import (
     Rename,
     carry_out,
     companions_of,
-    is_video,
+    may_be_video,
     nfo_for,
     nfo_of,
     same_name,
@@ -64,13 +65,14 @@ from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text, is_same_or_under
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.db import indexer_lock
+from personalscraper.indexer.destructive_journal import OP_MOVE, PARTIAL_PREFIX
 from personalscraper.indexer.episode_files import EpisodeFile, FileMove, follow_moves
 from personalscraper.indexer.events import LibraryEpisodesCorrected
-from personalscraper.indexer.folder_identity import names_another_medium
+from personalscraper.indexer.folder_identity import NfoDoubt, names_another_medium, nfo_doubt
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
-from personalscraper.scraper.episode_manager import episode_file_stem, episode_name_span
+from personalscraper.scraper.episode_manager import episode_file_stem, episode_name_span, may_hold_episodes
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent import TorrentItem
@@ -177,6 +179,9 @@ class CorrectionPreview:
         renames: Each file's name before and after, the video first; empty when it cannot be done.
         left: The files of its episode whose video cannot be told: they stay under their name.
         rewrites_nfo: Whether its NFO is written again for the episode it becomes.
+        folder_doubt: Why the NFO of the show's folder does not confirm which show it is; ``None`` when nothing
+            leaves a doubt.
+        folder_nfo_title: The title that NFO names, when it is another.
         block: Why it cannot be done; ``None`` when it can.
         seen: What the act gives back; empty when it cannot be done.
     """
@@ -187,6 +192,8 @@ class CorrectionPreview:
     renames: tuple[tuple[str, str], ...] = ()
     left: tuple[str, ...] = ()
     rewrites_nfo: bool = False
+    folder_doubt: NfoDoubt | None = None
+    folder_nfo_title: str | None = None
     block: CorrectionBlock | None = None
     seen: str = ""
 
@@ -222,6 +229,8 @@ class CorrectionView:
         whole: Whether it ended; ``False`` when the process stopped in the middle, and an undo puts back the rest.
         block: Why it cannot be undone now; ``None`` when it can.
         show: The provider and the id the file's show is known by now; ``None`` when that is not known.
+        stays: Of one that stopped in the middle, where each of its files is now, below the disk's root; empty for a
+            whole one, or when none can be seen.
     """
 
     id: int
@@ -233,6 +242,7 @@ class CorrectionView:
     whole: bool
     block: CorrectionBlock | None
     show: tuple[str, str] | None
+    stays: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +282,7 @@ class _Plan:
         old_title: The show it leaves.
         title: The show it enters.
         show_folders: The show folders touched, as the index spells them.
+        doubt: What the NFO of the folder it enters leaves in doubt, and the title it names.
         seen: The fingerprint of all of it.
     """
 
@@ -281,6 +292,7 @@ class _Plan:
     old_title: str
     title: str
     show_folders: tuple[str, ...]
+    doubt: tuple[NfoDoubt | None, str | None]
     seen: str
 
 
@@ -431,6 +443,8 @@ class EpisodeCorrections:
             renames=tuple((move.old.name, move.new.name) for move in plan.rename.moves),
             left=plan.left,
             rewrites_nfo=plan.rename.nfo is not None,
+            folder_doubt=plan.doubt[0],
+            folder_nfo_title=plan.doubt[1],
             seen=plan.seen,
         )
 
@@ -544,6 +558,58 @@ class EpisodeCorrections:
         self._told(back)
         return CorrectionDone(correction_id, correction.title, back.video.new.name, len(back.moves))
 
+    @requires("dismissEpisodeCorrection")
+    def dismiss(self, actor: Actor, correction_id: int, *, wait_s: float = LIBRARY_FOLDER_WAIT_S) -> None:
+        """Close an act that stopped in the middle: its files stay where they are, and can be corrected again.
+
+        No file is touched, so no folder is locked: the index's lock, which every correction and undo holds from
+        before its first rename to its end, says that this one is over.
+
+        Args:
+            actor: Who asks; authorised by ``@requires``.
+            correction_id: The act.
+            wait_s: How long it waits for the index, before ``library.locked``.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when no such correction stands.
+            AppConflict: ``library.locked``; ``library.folders_changed`` when it is whole;
+                ``library.correction_refused`` when the seeding records could not follow. It stands then.
+        """
+        with ExitStack() as locks:
+            self._hold_index(locks, wait_s)
+            one = self._standing(correction_id)
+            if one.whole:
+                raise _changed()
+            self._records_say_where(one)
+            video, stays = one.moves[0], _where(one)
+            detail = f"{PARTIAL_PREFIX}closed as it is: {', '.join(stays)}"
+            self._journal.record(op=OP_MOVE, path=one.root / video.old, actor=f"web:{actor.account_id}", detail=detail)
+            self._store.off_catalogue.forget(correction_id)
+        log.info("app.library.episode_correction_dismissed", correction=correction_id, files=len(stays))
+        self._bus.emit(LibraryEpisodesCorrected(files=1))
+
+    def _records_say_where(self, one: Correction) -> None:
+        """Make the seeding records name the files where a stopped act left them.
+
+        They follow at the end of an act: one that was cut left them naming the place before.
+
+        Args:
+            one: The act.
+
+        Raises:
+            AppConflict: ``library.correction_refused`` when they cannot be written.
+        """
+        ways = one.moves if one.done_at is None else tuple(move.reversed() for move in one.moves)
+        try:
+            with self._records() as records, ExitStack() as following:
+                for move in ways:
+                    was, now = one.root / move.old, one.root / move.new
+                    if os.path.isfile(now) and not os.path.lexists(was):
+                        following.enter_context(records.moving_filed(was, now))
+        except Exception as exc:  # nothing was written, and the act stands
+            log.warning("app.library.correction_records_unwritten", error=type(exc).__name__, exc_info=True)
+            raise _refused(CorrectionBlock.FAILED) from exc
+
     def _hold_index(self, locks: ExitStack, wait_s: float) -> None:
         """Be the index's one writer for as long as the files are renamed.
 
@@ -598,6 +664,7 @@ class EpisodeCorrections:
                     whole=one.whole,
                     block=block,
                     show=catalogue_key(filed[0].ids, filed[0].canonical_provider) if len(filed) == 1 else None,
+                    stays=() if one.whole else _where(one),
                 )
             )
         return tuple(found)
@@ -835,6 +902,7 @@ class EpisodeCorrections:
         if nfo_at is not None:
             nfo_before = (root / nfo_at.old).read_bytes().decode("utf-8")
             nfo = nfo_for(root / nfo_at.old, [_facts(show, target.season, number) for number in target.numbers])
+        doubt = nfo_doubt(root / folder, show.row.ids, (show.row.title, show.row.original_title, show.row.stored_title))
         state = [
             file.file_id,
             str(root),
@@ -842,6 +910,7 @@ class EpisodeCorrections:
             [show.provider, show.provider_id, target.season, target.first, target.last],
             nfo_before,
             sorted(left),
+            doubt,
         ]
         return _Plan(
             file=file,
@@ -850,6 +919,7 @@ class EpisodeCorrections:
             old_title=own.row.title,
             title=show.row.title,
             show_folders=tuple(dict.fromkeys((file.media_folder, folder))),
+            doubt=doubt,
             seen=hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32],
         )
 
@@ -1070,6 +1140,19 @@ class EpisodeCorrections:
         log.info("app.library.correction_plex", refreshed=entered)
 
 
+def _where(correction: Correction) -> tuple[str, ...]:
+    """Where the files of a correction are now.
+
+    Args:
+        correction: The correction.
+
+    Returns:
+        Each one seen under its new name or its old one, below the disk's root, the video first.
+    """
+    places = dict.fromkeys(str(place) for move in correction.moves for place in (move.new, move.old))
+    return tuple(place for place in places if os.path.isfile(correction.root / place))
+
+
 def _folders_of(correction: Correction) -> tuple[str, ...]:
     """The show folders a correction touched.
 
@@ -1178,7 +1261,10 @@ def _former_nfo(correction: Correction, there: Sequence[FileMove]) -> tuple[str 
 
 
 def _free_on_disk(season_dir: Path, season: int, numbers: range, *, but: Path) -> None:
-    """Refuse episodes a video of a season's folder already holds, read by a scan or not.
+    """Refuse episodes a video of a season's folder already holds, or may hold, read by a scan or not.
+
+    A name nobody can read for sure (``S01E05-S01E06``), or an extension the pipeline does not handle, is no proof
+    that the episode is free.
 
     Args:
         season_dir: The folder; one that does not exist holds nothing.
@@ -1193,8 +1279,9 @@ def _free_on_disk(season_dir: Path, season: int, numbers: range, *, but: Path) -
     if not season_dir.is_dir():
         return
     for name in os.listdir(season_dir):
-        span = episode_name_span(name) if is_video(name) and not same_name(season_dir / name, but) else None
-        if span is not None and span[0] == season and set(range(span[1], span[2] + 1)) & set(numbers):
+        if not may_be_video(name) or same_name(season_dir / name, but) or (season_dir / name).is_dir():
+            continue
+        if may_hold_episodes(name, season, numbers):
             raise _Blocked(CorrectionBlock.EPISODE_HELD)
 
 

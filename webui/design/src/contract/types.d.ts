@@ -2374,7 +2374,7 @@ export interface paths {
         put?: never;
         /**
          * These episodes are right: never ask again
-         * @description No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. An episode no longer in the queue is left out of the count; 404 `media.not_found` when none is there.
+         * @description No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. Every file shown under the numbers answered is named as it was shown: 409 `library.folders_changed`, and none is taken, when one is not what is there now, waits no more, or was not named.
          */
         post: operations["acceptOffCatalogue"];
         delete?: never;
@@ -2457,6 +2457,26 @@ export interface paths {
          * @description The video, its companions and what its NFO said go back where they were; of a correction that stopped in the middle, what was renamed does. Refused 409 `library.correction_refused` with `params.reason` when a file changed since or its old name was taken, 404 `media.not_found` when no such correction stands. `status: queued` as `correctEpisode`.
          */
         post: operations["undoEpisodeCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/off-catalogue/corrections/{correctionId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a correction that stopped in the middle
+         * @description For one whose undo is refused for good: every file stays where it is (`stays`), and can be corrected again. No file is touched. Refused 409 `library.folders_changed` when it is whole, `library.locked` while a scan or a correction runs, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands.
+         */
+        post: operations["dismissEpisodeCorrection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5011,8 +5031,10 @@ export interface components {
             whole: boolean;
             /** @description the show the file is filed under now; null when it is not known */
             ref: components["schemas"]["MediaRef"] | null;
+            /** @description of one that stopped in the middle, where each of its files is now, below the disk's root; empty for a whole one, or when none can be seen */
+            stays: string[];
         };
-        /** @description an episode of the queue, named by its show and its numbers */
+        /** @description a file of the queue as it was shown: its show, its numbers, its name and its size */
         OffCatalogueEpisode: {
             /** @description its first number */
             episode: number;
@@ -5021,6 +5043,10 @@ export interface components {
             ref: components["schemas"]["MediaRef"];
             /** @description its season */
             season: number;
+            /** @description its name, as the queue gave it */
+            name: string;
+            /** @description its size, as the queue gave it */
+            sizeBytes: number;
         };
         /** @description what a correction would do */
         EpisodeCorrectionPreview: {
@@ -5038,7 +5064,7 @@ export interface components {
                 after: string;
                 before: string;
             }[];
-            /** @description the files of its episode that keep their name, since whose they are cannot be told; empty when it cannot be done */
+            /** @description the files of its episode that keep their name: whose they are cannot be told, they name another title, or they are of no kind that goes with a video; empty when it cannot be done */
             left: string[];
             /** @description whether its NFO is written again for the episode it becomes */
             rewritesNfo: boolean;
@@ -5046,6 +5072,13 @@ export interface components {
             seen: string;
             /** @description the show the file goes to */
             title: string;
+            /**
+             * @description why the NFO of the show's folder does not confirm which show it is, null without a doubt; nothing is refused for it. `other_title`: it names another title and no id that decides; `unreadable`: it cannot be read
+             * @enum {string|null}
+             */
+            folderDoubt: "other_title" | "unreadable" | null;
+            /** @description the title that NFO names, on `other_title`; null otherwise */
+            folderNfoTitle: string | null;
         };
         /** @description what became of a correction, or of its undo */
         EpisodeCorrected: {
@@ -10192,7 +10225,7 @@ export interface operations {
                 "application/json": {
                     /** @description true when they are right as they are; false takes that back */
                     accepted: boolean;
-                    /** @description the episodes answered */
+                    /** @description the files answered */
                     episodes: components["schemas"]["OffCatalogueEpisode"][];
                 };
             };
@@ -10363,6 +10396,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpisodeCorrected"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    dismissEpisodeCorrection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the correction */
+                correctionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description what was closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description the correction */
+                        correction: number;
+                    };
                 };
             };
             400: components["responses"]["Problem"];

@@ -21,6 +21,7 @@ from personalscraper.http_v1.models.off_catalogue import (
     AcceptedOffCatalogue,
     AcceptOffCatalogueBody,
     CorrectEpisodeBody,
+    CorrectionDismissed,
     CorrectionShow,
     EpisodeCorrected,
     EpisodeCorrectionPreview,
@@ -84,11 +85,11 @@ def accept_off_catalogue(
         How many were taken.
 
     Raises:
-        AppNotFound: ``media.not_found`` when none of them waits any more.
+        AppConflict: ``library.folders_changed`` when a file is not the one shown, or waits no more; none is taken.
         AppUnavailable: ``library.unavailable``.
     """
-    episodes = {one.key() for one in body.episodes}
-    taken = app_services.off_catalogue.accept(signed_in, episodes, accepted=body.accepted)
+    shown = {one.shown() for one in body.episodes}
+    taken = app_services.off_catalogue.accept(signed_in, shown, accepted=body.accepted)
     return AcceptedOffCatalogue(episodes=taken)
 
 
@@ -230,3 +231,34 @@ def undo_episode_correction(
     """
     answer = app_services.acts.undo_correction(signed_in, correction_id)
     return EpisodeCorrected.of(answer.uid if isinstance(answer, QueuedAct) else answer)
+
+
+@router.post(
+    "/library/off-catalogue/corrections/{correctionId}/dismiss",
+    operation_id="dismissEpisodeCorrection",
+    response_model=CorrectionDismissed,
+    status_code=200,
+    responses=_RESPONSES,
+)
+def dismiss_episode_correction(
+    correction_id: Annotated[int, Path(alias="correctionId", description="the correction")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> CorrectionDismissed:
+    """Close an act that stopped in the middle: every file stays where it is, and can be corrected again.
+
+    Args:
+        correction_id: The correction.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        What was closed.
+
+    Raises:
+        AppNotFound: ``media.not_found`` when no such correction stands.
+        AppConflict: ``library.folders_changed`` when it is whole, ``library.locked`` while a scan or a correction
+            runs, ``library.correction_refused`` when the seeding records could not follow; it stands then.
+    """
+    app_services.corrections.dismiss(signed_in, correction_id)
+    return CorrectionDismissed(correction=correction_id)

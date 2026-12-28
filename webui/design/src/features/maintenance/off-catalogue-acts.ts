@@ -143,6 +143,22 @@ async function readAgain(client: QueryClient): Promise<void> {
 }
 
 /**
+ * Every file of a show under the numbers some of them bear.
+ *
+ * AN ANSWER IS KEPT BY THE NUMBERS: two files of one episode are answered together, and the server refuses an answer
+ * that names one of them only.
+ *
+ * @param show The show.
+ * @param files The files answered.
+ * @returns Them, and those of the same numbers.
+ */
+function ofTheirNumbers(show: OffCatalogueShow, files: readonly OffCatalogueFile[]): OffCatalogueFile[] {
+  const key = (one: OffCatalogueFile) => `${one.season}:${one.episode}:${one.lastEpisode}`;
+  const keys = new Set(files.map(key));
+  return show.files.filter((one) => keys.has(key(one)));
+}
+
+/**
  * Says files are right as they are, or takes that back.
  *
  * @param client The cache.
@@ -155,7 +171,9 @@ async function answerRight(
 ): Promise<void> {
   const end = takeAct(ANSWERING, say(accepted ? "accepting" : "takingBack"));
   if (end === null) return;
-  const episodes = files.map(({ season, episode, lastEpisode }) => ({ ref: show.ref, season, episode, lastEpisode }));
+  const episodes = ofTheirNumbers(show, files).map(({ season, episode, lastEpisode, name, sizeBytes }) => (
+    { ref: show.ref, season, episode, lastEpisode, name, sizeBytes }
+  ));
   try {
     const answer = await send<{ episodes: number }>("POST", `${ADDRESS}/accept`, { episodes, accepted });
     if (answer === HELD || answer === undefined) return;
@@ -189,10 +207,11 @@ export function takeBack(client: QueryClient, show: OffCatalogueShow, files: rea
  *
  * @param client The cache.
  * @param show The show.
- * @param files The files.
+ * @param answered The files.
  * @param where What the confirmation names: a season, or the whole show.
  */
-export function accept(client: QueryClient, show: OffCatalogueShow, files: readonly OffCatalogueFile[], where: string): void {
+export function accept(client: QueryClient, show: OffCatalogueShow, answered: readonly OffCatalogueFile[], where: string): void {
+  const files = ofTheirNumbers(show, answered);
   const go = () => void fly(ANSWERING, where, () => answerRight(client, show, files, true));
   if (files.length === 1) return go();
   dialog?.open({
@@ -263,5 +282,40 @@ export async function undo(client: QueryClient, one: EpisodeCorrection): Promise
       await readAgain(client);
       end();
     }
+  });
+}
+
+/**
+ * Closes a correction that stopped in the middle, once the person has read where each file stays.
+ *
+ * @param client The cache.
+ * @param one The correction.
+ */
+export function dismiss(client: QueryClient, one: EpisodeCorrection): void {
+  const go = () => void fly(ANSWERING, `correction-${one.id}`, async () => {
+    const end = takeAct(ANSWERING, say("dismissing"));
+    if (end === null) return;
+    try {
+      const answer = await send<{ correction: number }>("POST", `${ADDRESS}/corrections/${one.id}/dismiss`);
+      if (answer === HELD || answer === undefined) return;
+      toast?.show({ message: say("dismissed") });
+    } catch (failure) {
+      sayFailed(failure);
+    } finally {
+      await readAgain(client);
+      end();
+    }
+  });
+  const stays = one.stays.length === 0 ? [say("dismiss.unseen")] : [say("dismiss.stays"), ...one.stays];
+  dialog?.open({
+    heading: say("dismiss.heading"),
+    body: [
+      { type: "paragraph", runs: [{ text: say("dismiss.effect") }] },
+      ...stays.map((text) => ({ type: "paragraph" as const, runs: [{ text }] })),
+    ],
+    actions: [
+      { text: say("dismiss.act"), tone: "primary", run: go },
+      { text: say("confirm.cancel"), tone: "ghost", dismiss: true },
+    ],
   });
 }

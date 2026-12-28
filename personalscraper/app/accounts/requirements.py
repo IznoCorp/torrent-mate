@@ -108,6 +108,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchCorrectionShows": holds(Right.LIBRARY_RESCRAPE),
         "correctEpisode": holds(Right.LIBRARY_RESCRAPE),
         "undoEpisodeCorrection": holds(Right.LIBRARY_RESCRAPE),
+        "dismissEpisodeCorrection": holds(Right.LIBRARY_RESCRAPE),
         # The acquisition reads are scopes, never doors: the service filters by right.
         "readFollows": SignedIn(),
         "readFollowCompleteness": SignedIn(),

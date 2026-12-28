@@ -14,10 +14,14 @@ type Show = Schemas["OffCatalogueShow"];
 type File = Schemas["OffCatalogueFile"];
 type Preview = Schemas["EpisodeCorrectionPreview"];
 type Named = Pick<Schemas["OffCatalogueEpisode"], "ref" | "season" | "episode" | "lastEpisode">;
+type Shown = Schemas["OffCatalogueEpisode"];
 
 /** What tells an episode of the queue, whatever its file. */
 const keyOf = ({ ref, season, episode, lastEpisode }: Named) =>
   [ref.provider, ref.providerId, season, episode, lastEpisode].join(":");
+
+/** What tells a file shown from another under the same numbers. */
+const shownAs = (one: Shown) => [keyOf(one), one.name, one.sizeBytes].join(":");
 
 /** Two digits, as a file name writes a number. */
 const two = (value: number) => String(value).padStart(2, "0");
@@ -63,7 +67,7 @@ const gone = () => refused(404, "no such file waits", "media.not_found");
  */
 function previewed(file: File, show: Show, season: number, episode: number, lastEpisode: number): Preview {
   const known = show.seasons.find((one) => one.season === season);
-  const empty = { title: show.title, episodes: [null], folder: "", renames: [], left: [], rewritesNfo: false, seen: "" };
+  const empty = { title: show.title, episodes: [null], folder: "", renames: [], left: [], rewritesNfo: false, seen: "", folderDoubt: null, folderNfoTitle: null };
   if (!file.reachable) return { ...empty, block: "disk_unreachable" };
   if (known === undefined || episode < 1 || lastEpisode > known.last) return { ...empty, block: "unknown_episode" };
   const span = lastEpisode > episode ? `-E${two(lastEpisode)}` : "";
@@ -75,7 +79,7 @@ function previewed(file: File, show: Show, season: number, episode: number, last
   return {
     title: show.title, episodes: [title], folder: `${file.folder.split("/").slice(0, -1).join("/")}/Saison ${two(season)}`,
     renames: tails.map((tail) => ({ before: `${old}${tail}`, after: `${stem}${tail}` })),
-    left: [], rewritesNfo: true, block: null, seen: `${file.id}:${season}:${episode}:${lastEpisode}`,
+    left: [], rewritesNfo: true, block: null, folderDoubt: null, folderNfoTitle: null, seen: `${file.id}:${season}:${episode}:${lastEpisode}`,
   };
 }
 
@@ -87,7 +91,7 @@ function keep(show: Show, file: File, preview: Preview): number {
     file: file.id,
     view: {
       id, title: show.title, newTitle: preview.title, before: file.name, after: preview.renames[0].after,
-      at: pageNow().getTime() / 1000, whole: true, block: null,
+      at: pageNow().getTime() / 1000, whole: true, block: null, stays: [],
       ref: state.shows.find((one) => one.title === preview.title)?.ref ?? show.ref,
     },
   });
@@ -139,12 +143,14 @@ export function offCatalogueRoutes(): MockRoute[] {
     route("acceptOffCatalogue", POST, "/library/off-catalogue/accept", (request) => {
       const state = mockState().offCatalogue;
       const right = field(request.body, "accepted") === true;
-      const asked = ((field(request.body, "episodes") ?? []) as Named[]).map(keyOf);
-      const known = right ? waiting().flatMap((show) => show.files.map((file) => keyOf({ ref: show.ref, ...file }))) : state.accepted;
-      const taken = asked.filter((one) => known.includes(one));
-      if (taken.length === 0) return refused(404, "none of these episodes waits", "media.not_found");
-      state.accepted = right ? [...state.accepted, ...taken] : state.accepted.filter((one) => !taken.includes(one));
-      return { episodes: taken.length };
+      const asked = (field(request.body, "episodes") ?? []) as Shown[];
+      const keys = [...new Set(asked.map(keyOf))];
+      const there = (right ? waiting() : saidRight()).flatMap((show) => show.files.map((file) => ({ ref: show.ref, ...file })))
+        .filter((one) => keys.includes(keyOf(one))).map(shownAs);
+      if (asked.length === 0 || there.sort().join() !== asked.map(shownAs).sort().join())
+        return refused(409, "the list changed", "library.folders_changed");
+      state.accepted = right ? [...state.accepted, ...keys] : state.accepted.filter((one) => !keys.includes(one));
+      return { episodes: asked.length };
     }),
     route("searchCorrectionShows", GET, "/library/off-catalogue/{fileId}/shows", (request) => {
       if (named(request) === null) return gone();
@@ -167,6 +173,14 @@ export function offCatalogueRoutes(): MockRoute[] {
       if (one === undefined) return gone();
       state.corrected = state.corrected.filter((other) => other !== one);
       return { ...DONE, correction: one.view.id, title: one.view.title, name: one.view.before, files: 4 };
+    }),
+    route("dismissEpisodeCorrection", POST, "/library/off-catalogue/corrections/{correctionId}/dismiss", (request) => {
+      const state = mockState().offCatalogue;
+      const one = state.corrected.find((held_) => held_.view.id === Number(request.parameters.correctionId));
+      if (one === undefined) return gone();
+      if (one.view.whole) return refused(409, "it is whole", "library.folders_changed");
+      state.corrected = state.corrected.filter((other) => other !== one);
+      return { correction: one.view.id };
     }),
   ];
 }

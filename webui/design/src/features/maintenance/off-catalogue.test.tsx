@@ -34,7 +34,7 @@ vi.mock("../../lib/shell-doors", () => ({
 /** A text as the markup writes it. */
 const written = (text: string) => text.replaceAll("'", "&#x27;");
 
-const { accept, correct, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
+const { accept, correct, dismiss, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
 const { OffCatalogue } = await import("./off-catalogue");
 const { PreviewLines, targetOf } = await import("./off-catalogue-form");
 const { refusalWords } = await import("../../lib/refusal");
@@ -59,7 +59,7 @@ function show(...files: OffCatalogueFile[]): OffCatalogueShow {
 }
 
 const CORRECTION: EpisodeCorrection = {
-  id: 4, title: "Demo", newTitle: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, whole: true, block: null,
+  id: 4, title: "Demo", newTitle: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, whole: true, block: null, stays: [],
   ref: { provider: "tvdb", providerId: "502" },
 };
 let client: QueryClient;
@@ -104,7 +104,7 @@ describe("the episodes the catalogue does not know", () => {
   it("answers for one file at once, and takes it back from the message", async () => {
     accept(client, show(file(12)), [file(12)], "one");
     await vi.waitFor(() => expect(toasts.some((one) => one.undo !== undefined)).toBe(true));
-    const episodes = [{ ref: { provider: "tvdb", providerId: "501" }, season: 1, episode: 12, lastEpisode: 12 }];
+    const episodes = [{ ref: { provider: "tvdb", providerId: "501" }, season: 1, episode: 12, lastEpisode: 12, name: "S01E12 - Demo.mkv", sizeBytes: 1024 ** 3 }];
     expect(sent).toEqual([{ address: "/api/v1/library/off-catalogue/accept", body: { episodes, accepted: true } }]);
     await vi.waitFor(() => {
       toasts.find((one) => one.undo !== undefined)?.undo?.();
@@ -143,11 +143,11 @@ describe("the episodes the catalogue does not know", () => {
 
   it("shows every new name, or why there is none", () => {
     const preview = {
-      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, left: ["a.nfo"],
+      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, left: ["a.nfo"], folderDoubt: "other_title" as const, folderNfoTitle: "Lantern",
       renames: [{ before: "a.mkv", after: "b.mkv" }, { before: "a.srt", after: "b.srt" }],
     };
     const html = renderToStaticMarkup(createElement(PreviewLines, { preview }));
-    for (const name of ["a.mkv", "→ b.mkv", "a.srt", "→ b.srt", written(say("left", { count: 1, names: "a.nfo" })), written(say("watched"))]) expect(html).toContain(name);
+    for (const name of ["a.mkv", "→ b.mkv", "a.srt", "→ b.srt", written(say("left", { count: 1, names: "a.nfo" })), written(say("watched")), written(say("doubt.other_title", { title: "Lantern" }))]) expect(html).toContain(name);
     const held = renderToStaticMarkup(createElement(PreviewLines, { preview: { ...preview, renames: [], block: "episode_held" } }));
     expect(held).toContain("role=\"alert\"");
     expect(held).not.toContain("b.mkv");
@@ -226,6 +226,29 @@ describe("the episodes the catalogue does not know", () => {
   it("takes back what was said right", async () => {
     takeBack(client, show(file(12)), [file(12)]);
     await vi.waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ accepted: false, episodes: [{ season: 1, episode: 12 }] }));
+  });
+
+  it("answers for the two files of one episode together, and counts both before", async () => {
+    const twins = [file(12), file(12, { id: 99, name: "S01E12 - Twin.mkv" })];
+    accept(client, show(...twins, file(13)), [twins[0]], "one");
+    expect(opened[0].heading).toBe(say("confirm.heading", { count: 2 }));
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ episodes: [{ name: "S01E12 - Demo.mkv" }, { name: "S01E12 - Twin.mkv" }] }));
+  });
+
+  it("closes a stopped correction once it has said where each file stays", async () => {
+    const stopped = { ...CORRECTION, whole: false, block: "replaced" as const, stays: ["tv/Demo/S01E05 - Five.mkv", "tv/Demo/S01E12 - Demo.srt"] };
+    expect(drawn([], [CORRECTION])).not.toContain(say("dismiss.act"));
+    const html = drawn([], [stopped]);
+    expect(html).toContain(say("dismiss.act"));
+    for (const place of stopped.stays) expect(html).toContain(place);
+    dismiss(client, stopped);
+    expect(sent).toHaveLength(0);
+    for (const place of stopped.stays) expect(JSON.stringify(opened[0].body)).toContain(place);
+    answer = { correction: 4 };
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(say("dismissed")));
+    expect(sent.at(-1)?.address).toBe("/api/v1/library/off-catalogue/corrections/4/dismiss");
   });
 
   it("offers the undo of a correction, and says why there is none", () => {

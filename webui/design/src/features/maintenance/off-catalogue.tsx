@@ -17,7 +17,7 @@ import {
   actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading,
 } from "../../ui/variants";
 import {
-  accept, ANSWERING, episodesNamed, say, seasonNamed, takeBack, undo, useOffCatalogue, type EpisodeCorrection, type OffCatalogueFile,
+  accept, ANSWERING, dismiss, episodesNamed, say, seasonNamed, takeBack, undo, useOffCatalogue, type EpisodeCorrection, type OffCatalogueFile,
   type OffCatalogueShow,
 } from "./off-catalogue-acts";
 import { CorrectionForm } from "./off-catalogue-form";
@@ -174,12 +174,18 @@ function CorrectionRow({ one }: { one: EpisodeCorrection }): ReactElement {
         <span className={factName({ wraps: true })}>{one.after}</span>
         <span className={factDetail()}>{say("was", { title: one.title, name: one.before })}</span>
         {one.whole ? null : <span className={factDetail()}>{say("stopped")}</span>}
+        {one.stays.length === 0 ? null : (
+          <span className={factDetail()} data-part="off-catalogue/stays">{say("dismiss.stays")} {one.stays.join(", ")}</span>
+        )}
         {one.block === null ? null : <span className={factDetail()}>{say("noUndo", { reason: say(`block.${one.block}`) })}</span>}
         <div className={factDetail()}>
           <div className={factActions()}>
             <button type="button" className={ANSWER} disabled={held || one.block !== null} onClick={() => void undo(client, one)}>
               {say("undo")}
             </button>
+            {one.whole ? null : (
+              <button type="button" className={ANSWER} disabled={held} onClick={() => dismiss(client, one)}>{say("dismiss.act")}</button>
+            )}
             {one.ref === null ? null : <SheetLink title={one.newTitle} of={one.ref} />}
           </div>
         </div>

@@ -10072,7 +10072,7 @@
         "operationId": "acceptOffCatalogue",
         "x-rights": "library.rescrape",
         "summary": "These episodes are right: never ask again",
-        "description": "No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. An episode no longer in the queue is left out of the count; 404 `media.not_found` when none is there.",
+        "description": "No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. Every file shown under the numbers answered is named as it was shown: 409 `library.folders_changed`, and none is taken, when one is not what is there now, waits no more, or was not named.",
         "tags": [
           "library"
         ],
@@ -10099,7 +10099,7 @@
                     "maxItems": 2000,
                     "minItems": 1,
                     "type": "array",
-                    "description": "the episodes answered"
+                    "description": "the files answered"
                   }
                 },
                 "required": [
@@ -10505,6 +10505,74 @@
           }
         },
         "x-unseeded": "invented: the layer puts the file back in its queue"
+      }
+    },
+    "/library/off-catalogue/corrections/{correctionId}/dismiss": {
+      "post": {
+        "operationId": "dismissEpisodeCorrection",
+        "x-rights": "library.rescrape",
+        "summary": "Close a correction that stopped in the middle",
+        "description": "For one whose undo is refused for good: every file stays where it is (`stays`), and can be corrected again. No file is touched. Refused 409 `library.folders_changed` when it is whole, `library.locked` while a scan or a correction runs, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "description": "the correction",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "what was closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "correction": {
+                      "type": "integer",
+                      "description": "the correction"
+                    }
+                  },
+                  "required": [
+                    "correction"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer drops the correction, and its file waits again"
       }
     }
   },
@@ -18793,6 +18861,13 @@
               }
             ],
             "description": "the show the file is filed under now; null when it is not known"
+          },
+          "stays": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "of one that stopped in the middle, where each of its files is now, below the disk's root; empty for a whole one, or when none can be seen"
           }
         },
         "required": [
@@ -18804,12 +18879,13 @@
           "newTitle",
           "title",
           "whole",
-          "ref"
+          "ref",
+          "stays"
         ]
       },
       "OffCatalogueEpisode": {
         "type": "object",
-        "description": "an episode of the queue, named by its show and its numbers",
+        "description": "a file of the queue as it was shown: its show, its numbers, its name and its size",
         "properties": {
           "episode": {
             "maximum": 9999.0,
@@ -18831,13 +18907,25 @@
             "minimum": 0.0,
             "type": "integer",
             "description": "its season"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "its name, as the queue gave it"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "its size, as the queue gave it"
           }
         },
         "required": [
           "episode",
           "lastEpisode",
           "ref",
-          "season"
+          "season",
+          "name",
+          "sizeBytes"
         ]
       },
       "EpisodeCorrectionPreview": {
@@ -18908,7 +18996,7 @@
             "items": {
               "type": "string"
             },
-            "description": "the files of its episode that keep their name, since whose they are cannot be told; empty when it cannot be done"
+            "description": "the files of its episode that keep their name: whose they are cannot be told, they name another title, or they are of no kind that goes with a video; empty when it cannot be done"
           },
           "rewritesNfo": {
             "type": "boolean",
@@ -18921,6 +19009,25 @@
           "title": {
             "type": "string",
             "description": "the show the file goes to"
+          },
+          "folderDoubt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "other_title",
+              "unreadable",
+              null
+            ],
+            "description": "why the NFO of the show's folder does not confirm which show it is, null without a doubt; nothing is refused for it. `other_title`: it names another title and no id that decides; `unreadable`: it cannot be read"
+          },
+          "folderNfoTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the title that NFO names, on `other_title`; null otherwise"
           }
         },
         "required": [
@@ -18931,7 +19038,9 @@
           "left",
           "rewritesNfo",
           "seen",
-          "title"
+          "title",
+          "folderDoubt",
+          "folderNfoTitle"
         ]
       },
       "EpisodeCorrected": {

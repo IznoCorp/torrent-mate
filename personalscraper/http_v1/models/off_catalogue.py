@@ -21,13 +21,19 @@ from personalscraper.app.library.off_catalogue import (
     OffCatalogueFile,
     OffCatalogueQueue,
     OffCatalogueShow,
+    ShownFile,
 )
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
+from personalscraper.indexer.folder_identity import NfoDoubt
 
 BlockOrNone = Annotated[
     CorrectionBlock | None,
     WithJsonSchema({"type": ["string", "null"], "enum": [*(block.value for block in CorrectionBlock), None]}),
+]
+_DoubtOrNone = Annotated[
+    NfoDoubt | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*(doubt.value for doubt in NfoDoubt), None]}),
 ]
 _Epoch = Annotated[float, Field(description="epoch seconds")]
 _Number = Annotated[int, Field(ge=0, le=9999)]
@@ -216,6 +222,7 @@ class EpisodeCorrectionModel(ContractModel):
         whole: ``false`` when it, or its undo, stopped in the middle: the undo takes it to its end.
         block: Why it cannot be undone now, ``None`` when it can.
         ref: The show the file is filed under now, by its catalogue; ``None`` when it has none, or is not known.
+        stays: Of one that stopped in the middle, where each of its files is now, below the disk's root.
     """
 
     id: int
@@ -227,6 +234,7 @@ class EpisodeCorrectionModel(ContractModel):
     whole: bool
     block: BlockOrNone
     ref: MediaRefModel | None
+    stays: list[str]
 
     @classmethod
     def of(cls, one: CorrectionView) -> EpisodeCorrectionModel:
@@ -249,6 +257,7 @@ class EpisodeCorrectionModel(ContractModel):
             whole=one.whole,
             block=one.block,
             ref=ref,
+            stays=list(one.stays),
         )
 
 
@@ -287,36 +296,40 @@ class OffCatalogueAnswer(ContractModel):
 
 
 class OffCatalogueEpisode(ContractModel):
-    """An episode of the queue, named by its show and its numbers.
+    """A file of the queue as it was shown: its show, its numbers, its name and its size.
 
     Attributes:
         ref: Whose catalogue it is, and the show's id there.
         season: Its season.
         episode: Its first number.
         last_episode: Its last one.
+        name: Its name.
+        size_bytes: Its size.
     """
 
     ref: MediaRefModel
     season: _Number
     episode: _Number
     last_episode: _Number
+    name: Annotated[str, Field(max_length=1000)]
+    size_bytes: Annotated[int, Field(ge=0)]
 
-    def key(self) -> AcceptedEpisode:
+    def shown(self) -> ShownFile:
         """The service's name for it.
 
         Returns:
-            The key.
+            The file, as it was shown.
         """
-        return AcceptedEpisode(
-            self.ref.provider.value, self.ref.provider_id, self.season, self.episode, self.last_episode
-        )
+        ref = self.ref
+        episodes = AcceptedEpisode(ref.provider.value, ref.provider_id, self.season, self.episode, self.last_episode)
+        return ShownFile(episodes, self.name, self.size_bytes)
 
 
 class AcceptOffCatalogueBody(ContractModel):
     """``acceptOffCatalogue``'s request.
 
     Attributes:
-        episodes: The episodes answered.
+        episodes: The files answered, every one shown under their numbers.
         accepted: ``true`` when they are right as they are; ``false`` takes that back.
     """
 
@@ -328,7 +341,7 @@ class AcceptedOffCatalogue(ContractModel):
     """``acceptOffCatalogue``'s answer.
 
     Attributes:
-        episodes: How many were taken: those no longer in the queue are left out.
+        episodes: How many files were taken: all of those named.
     """
 
     episodes: int
@@ -356,6 +369,8 @@ class EpisodeCorrectionPreview(ContractModel):
         renames: Every file renamed, the video first; empty when it cannot be done.
         left: The files of its episode that keep their name, since whose they are cannot be told.
         rewrites_nfo: Whether its NFO is written again.
+        folder_doubt: Why the NFO of the show's folder does not confirm which show it is, ``None`` without a doubt.
+        folder_nfo_title: The title that NFO names, when it is another.
         block: Why it cannot be done, ``None`` when it can.
         seen: What ``correctEpisode`` gives back; empty when it cannot be done.
     """
@@ -366,6 +381,8 @@ class EpisodeCorrectionPreview(ContractModel):
     renames: list[EpisodeRename]
     left: list[str]
     rewrites_nfo: bool
+    folder_doubt: _DoubtOrNone
+    folder_nfo_title: str | None
     block: BlockOrNone
     seen: str
 
@@ -386,6 +403,8 @@ class EpisodeCorrectionPreview(ContractModel):
             renames=[EpisodeRename(before=before, after=after) for before, after in preview.renames],
             left=list(preview.left),
             rewrites_nfo=preview.rewrites_nfo,
+            folder_doubt=preview.folder_doubt,
+            folder_nfo_title=preview.folder_nfo_title,
             block=preview.block,
             seen=preview.seen,
         )
@@ -457,6 +476,16 @@ class EpisodeCorrected(ContractModel):
             name=answer.name,
             files=answer.files,
         )
+
+
+class CorrectionDismissed(ContractModel):
+    """``dismissEpisodeCorrection``'s answer.
+
+    Attributes:
+        correction: What was closed.
+    """
+
+    correction: int
 
 
 def _fields(one: object) -> dict[str, object]:

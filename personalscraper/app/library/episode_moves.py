@@ -31,7 +31,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import Final, Protocol, cast
 
 from personalscraper.core.filing_port import FiledRecords
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.media_types import SIDE_FILE_EXTENSIONS, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
@@ -44,7 +44,7 @@ from personalscraper.indexer.episode_files import FileMove, RowTaken
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import read_nfo_roots
-from personalscraper.scraper.episode_manager import episode_name_span
+from personalscraper.scraper.episode_manager import episode_name_span, may_hold_episodes, title_after_episode
 from personalscraper.scraper.nfo_generator import NFOGenerator, render_nfo
 
 __all__ = [
@@ -55,6 +55,7 @@ __all__ = [
     "carry_out",
     "companions_of",
     "is_video",
+    "may_be_video",
     "nfo_for",
     "nfo_of",
     "same_name",
@@ -67,6 +68,15 @@ log = get_logger("app.library.episode_moves")
 #: What a companion's name says after the video's own: an extension, a language, « -thumb ».
 _AFTER_STEM: Final = (".", "-")
 
+
+#: The kinds of file that go with a video: its subtitles, its NFO, its images. Nothing else is ever renamed with it.
+_COMPANIONS: Final = SUBTITLE_EXTENSIONS | {"nfo", "jpg", "jpeg", "png", "webp", "gif", "bmp", "tbn"}
+
+#: What sits beside a video and is none, besides what the library knows as such.
+_NO_VIDEO: Final = SIDE_FILE_EXTENSIONS | {"edl", "nzb", "torrent"}
+
+#: What a file under way is called on top of its name.
+_UNFINISHED: Final = frozenset({"part", "partial", "tmp", "crdownload", "!qb"})
 
 #: What a companion under a name of its own says after the title: « -thumb », its languages and flags, its extension.
 _OWN_TAIL: Final = re.compile(
@@ -212,11 +222,107 @@ def is_video(name: str) -> bool:
     return PurePosixPath(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
 
 
+def _extension(name: str) -> str:
+    """A name's extension.
+
+    Args:
+        name: The name.
+
+    Returns:
+        It, in small letters and without its dot.
+    """
+    return PurePosixPath(name).suffix.lstrip(".").lower()
+
+
+def _finished(name: str) -> str:
+    """A file's name without what says it is still being written.
+
+    Args:
+        name: The name.
+
+    Returns:
+        « a.mkv » of « a.mkv.part ».
+    """
+    return PurePosixPath(name).stem if _extension(name) in _UNFINISHED else name
+
+
+def may_be_video(name: str) -> bool:
+    """Whether a file may be a video, under an extension the pipeline handles or not (« .iso », « .mkv.part »).
+
+    What is known to be no video is left out, never the reverse: a list of video extensions misses some, and the file
+    would be taken for a companion. A hidden file (macOS's « ._ » attributes, a copy under way) is none.
+
+    Args:
+        name: The name.
+
+    Returns:
+        Whether it may be.
+    """
+    return not name.startswith(".") and _extension(_finished(name)) not in _NO_VIDEO
+
+
+def _is_companion(name: str) -> bool:
+    """Whether a file is of a kind that goes with a video.
+
+    Args:
+        name: The name.
+
+    Returns:
+        Whether it is.
+    """
+    return not name.startswith(".") and _extension(name) in _COMPANIONS
+
+
+def _continues(name: str, stem: str) -> bool:
+    """Whether a name is a video's, then an extension, a language or a suffix.
+
+    Args:
+        name: The name.
+        stem: The video's, without its extension, folded.
+
+    Returns:
+        Whether it is.
+    """
+    folded = fold_text(name)
+    return folded.startswith(stem) and folded[len(stem) : len(stem) + 1] in _AFTER_STEM
+
+
+def _files_in(directory: Path) -> list[str]:
+    """The files of a directory that are not hidden.
+
+    Args:
+        directory: The directory.
+
+    Returns:
+        Their names, in order.
+
+    Raises:
+        OSError: It cannot be read.
+    """
+    with os.scandir(directory) as entries:
+        return sorted(
+            one.name for one in entries if not one.name.startswith(".") and one.is_file(follow_symlinks=False)
+        )
+
+
+def _video_stem(name: str) -> str:
+    """The name a video's companions continue.
+
+    Args:
+        name: The video's name.
+
+    Returns:
+        It, without its extension, folded.
+    """
+    return fold_text(PurePosixPath(_finished(name)).stem)
+
+
 def companions_of(video: Path) -> list[str] | None:
     """The files beside a video that are its own: its NFO, its subtitles, its thumbnail.
 
-    A file is its own when its name continues the video's by an extension, a language or a suffix, and no other
-    video's name says more of it (``S01E01.srt`` beside ``S01E01.mkv`` and ``S01E01-E02.mkv``).
+    A file is its own when it is of a known kind (:data:`_COMPANIONS`), its name continues the video's by an
+    extension, a language or a suffix, and no other video's name says more of it (``S01E01.srt`` beside
+    ``S01E01.mkv`` and ``S01E01-E02.mkv``).
 
     Args:
         video: The video.
@@ -229,22 +335,16 @@ def companions_of(video: Path) -> list[str] | None:
         OSError: The directory cannot be read.
     """
     stem = fold_text(video.stem)
-    names = [one.name for one in os.scandir(video.parent) if one.is_file(follow_symlinks=False)]
-    others = [
-        fold_text(PurePosixPath(name).stem) for name in names if is_video(name) and not same_name(name, video.name)
-    ]
+    names = _files_in(video.parent)
+    others = [_video_stem(name) for name in names if may_be_video(name) and not same_name(name, video.name)]
     if stem in others:
         return None
     longer = [other for other in others if other.startswith(stem)]
-    found = []
-    for name in names:
-        folded = fold_text(name)
-        if is_video(name) or not folded.startswith(stem) or folded[len(stem) : len(stem) + 1] not in _AFTER_STEM:
-            continue
-        if any(folded.startswith(other) and folded[len(other) : len(other) + 1] in _AFTER_STEM for other in longer):
-            continue
-        found.append(name)
-    return sorted(found)
+    return [
+        name
+        for name in names
+        if _is_companion(name) and _continues(name, stem) and not any(_continues(name, other) for other in longer)
+    ]
 
 
 def strays_of(video: Path, companions: Collection[str]) -> tuple[dict[str, str], list[str]]:
@@ -255,38 +355,58 @@ def strays_of(video: Path, companions: Collection[str]) -> tuple[dict[str, str],
         companions: Its companions of its own name.
 
     Returns:
-        The tail of each that is its own for sure; then those whose video cannot be told (another video holds one of
-        the episodes, or the file names only some of them), which stay where they are and are said.
+        The tail of each that is its own for sure: of a known kind, naming the very episodes and no other title. Then
+        those that stay where they are and are said: whose video cannot be told (another video holds one of the
+        episodes, or may; the file names only some of them, or another title), and what is of no known kind.
 
     Raises:
         OSError: The directory cannot be read.
     """
     span = episode_name_span(video.name)
-    if span is None:
-        return {}, []
+    stem = fold_text(video.stem)
     known = {fold_text(name) for name in (video.name, *companions)}
+    files = [name for name in _files_in(video.parent) if fold_text(name) not in known]
+
+    def claims(name: str) -> bool:
+        """Whether a file bears the video's name, or may be of one of its episodes."""
+        return _continues(name, stem) or (
+            span is not None and may_hold_episodes(name, span[0], range(span[1], span[2] + 1))
+        )
+
+    claiming = [name for name in files if claims(name)]
+    rivals = [name for name in claiming if may_be_video(name)]
+    # A video under an extension the pipeline does not handle is seen nowhere else: it is said to stay.
+    left = [name for name in rivals if not is_video(name)]
     own: dict[str, str] = {}
-    left: list[str] = []
-    rivals: list[str] = []
-    named: list[tuple[str, tuple[int, int, int]]] = []
-    for name in sorted(one.name for one in os.scandir(video.parent) if one.is_file(follow_symlinks=False)):
-        other = episode_name_span(name) if fold_text(name) not in known else None
-        if other is None or other[0] != span[0] or other[2] < span[1] or other[1] > span[2]:
-            continue
-        if is_video(name):
-            rivals.append(fold_text(PurePosixPath(name).stem))
-        else:
-            named.append((name, other))
-    for name, other in named:
-        folded = fold_text(name)
-        if any(folded.startswith(rival) and folded[len(rival) : len(rival) + 1] in _AFTER_STEM for rival in rivals):
+    for name in claiming:
+        if name in rivals or any(_continues(name, _video_stem(rival)) for rival in rivals):
             continue
         tail = _OWN_TAIL.search(name)
-        if rivals or other != span or tail is None:
+        if (
+            rivals
+            or tail is None
+            or not _is_companion(name)
+            or episode_name_span(name) != span
+            or not _same_title(name[: tail.start()], video.stem)
+        ):
             left.append(name)
         else:
             own[name] = tail.group()
-    return own, left
+    return own, sorted(left)
+
+
+def _same_title(name: str, video: str) -> bool:
+    """Whether a companion's name says no other title than its video's after the number.
+
+    Args:
+        name: The companion's name, without its tail.
+        video: The video's, without its extension.
+
+    Returns:
+        Whether it says none, or the same.
+    """
+    said, own = (re.findall(r"\w+", fold_text(title_after_episode(one) or "")) for one in (name, video))
+    return not said or said == own
 
 
 def tail_of(name: str, stem: str) -> str:

@@ -32,7 +32,7 @@ from personalscraper.app.library.episode_correction import (
     EpisodeCorrections,
     EpisodeTarget,
 )
-from personalscraper.app.library.off_catalogue import OffCatalogue
+from personalscraper.app.library.off_catalogue import OffCatalogue, ShownFile
 from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -245,6 +245,15 @@ def _harbour(desk: Desk) -> int:
     return item
 
 
+def _shown() -> ShownFile:
+    """Episode 12 of « Orbit » as the queue shows it.
+
+    Returns:
+        Its numbers, its name and its size.
+    """
+    return ShownFile(AcceptedEpisode("tvdb", "501", 1, 12, 12), "S01E12 - Wrong.mkv", 1)
+
+
 def _refusal(act: Callable[[], object]) -> tuple[RefusalCode | None, object]:
     """Run an act that is refused.
 
@@ -290,7 +299,7 @@ def test_a_file_of_several_episodes_waits_when_one_of_them_is_unknown(desk: Desk
 
 def test_what_is_right_leaves_for_good_even_once_the_index_is_rebuilt(desk: Desk, orbit: int) -> None:
     """The answer is kept by the show's id and the numbers, never by the index row, and can be taken back."""
-    said = {AcceptedEpisode("tvdb", "501", 1, 12, 12)}
+    said = {_shown()}
 
     assert desk.queue.accept(desk.shelf.actor, said, accepted=True) == 1
     assert desk.waiting() == []
@@ -302,14 +311,33 @@ def test_what_is_right_leaves_for_good_even_once_the_index_is_rebuilt(desk: Desk
     assert desk.said == [1, 1]
 
 
-def test_only_what_waits_is_said_right(desk: Desk, orbit: int) -> None:
-    """An episode nobody asks about is not written, and an answer about nothing is refused."""
-    unknown = AcceptedEpisode("tvdb", "501", 1, 44, 44)
-    waits = AcceptedEpisode("tvdb", "501", 1, 12, 12)
+def test_only_what_was_shown_is_said_right(desk: Desk, orbit: int) -> None:
+    """Another file under the number, one shown twice over, or one gone: the list changed, and nothing is written."""
+    [item] = desk.shelf.index.conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
+    desk.file(item, 1, 13, "S01E13 - Next.mkv", folder=f"{_SHOW}/Saison 01")
+    changed = (RefusalCode.LIBRARY_FOLDERS_CHANGED, None)
+    next_one = ShownFile(AcceptedEpisode("tvdb", "501", 1, 13, 13), "S01E13 - Next.mkv", _shown().size_bytes)
+    gone = ShownFile(AcceptedEpisode("tvdb", "501", 1, 44, 44), "S01E44.mkv", 1)
 
-    assert desk.queue.accept(desk.shelf.actor, {unknown, waits}, accepted=True) == 1
-    with pytest.raises(AppNotFound):
-        desk.queue.accept(desk.shelf.actor, {unknown}, accepted=True)
+    def answered(*shown: ShownFile) -> tuple[RefusalCode | None, object]:
+        """Say these files are right, which is refused."""
+        return _refusal(lambda: desk.queue.accept(desk.shelf.actor, set(shown), accepted=True))
+
+    assert answered(replace(_shown(), name="S01E12 - Never shown.mkv")) == changed
+    assert answered(replace(_shown(), size_bytes=2)) == changed
+    assert answered(_shown(), gone) == changed, "one of several waits no more: none is taken"
+    twin = desk.file(item, 1, 14, "S01E12 - Twin.mkv", folder=f"{_SHOW}/Saison 01")
+    desk.shelf.index.conn.execute(
+        "UPDATE media_release SET episode_id = (SELECT r.episode_id FROM media_release r JOIN media_file f"
+        " ON f.release_id = r.id WHERE f.id = ?) WHERE id = (SELECT release_id FROM media_file WHERE id = ?)",
+        (orbit, twin),
+    )
+    assert answered(_shown()) == changed, "a second file came under the number, and was not shown"
+    desk.shelf.index.conn.execute("UPDATE media_file SET deleted_at = 1 WHERE id = ?", (twin,))
+    assert desk.store.off_catalogue.accepted() == set()
+
+    assert desk.queue.accept(desk.shelf.actor, {_shown(), next_one}, accepted=True) == 2
+    assert desk.waiting() == []
 
 
 # --- a correction
@@ -971,17 +999,18 @@ def test_an_nfo_in_capitals_is_rewritten_too(desk: Desk, orbit: int) -> None:
 
 
 def test_companions_under_another_name_go_with_their_episode(desk: Desk, orbit: int) -> None:
-    """Named after the episode alone, or with another title: taken along, and put back under their own names."""
+    """Named after the episode alone, or after its title: taken along, and put back under their own names."""
     season = desk.shelf.root / _SHOW / "Saison 01"
     (season / "S01E12.srt").write_text("plain")
-    (season / "S01E12 - Autre.en.srt").write_text("english")
+    (season / "Orbit S01E12 Wrong.en.srt").write_text("english")
+    (season / "S01E12 - Other.de.srt").write_text("of another title")
     (season / "S01E12.nfo").write_text(_NFO, encoding="utf-8")
     before = desk.tree()
 
     preview = desk.preview(orbit, EpisodeTarget(1, 5, 5))
     assert ("S01E12.srt", "S01E05 - S1E5.srt") in preview.renames
-    assert ("S01E12 - Autre.en.srt", "S01E05 - S1E5.en.srt") in preview.renames
-    assert preview.left == ("S01E12.nfo",), "the episode has its NFO: a second one is said, and stays"
+    assert ("Orbit S01E12 Wrong.en.srt", "S01E05 - S1E5.en.srt") in preview.renames
+    assert preview.left == ("S01E12 - Other.de.srt", "S01E12.nfo"), "another title, or a second NFO: said, and stays"
     done = _corrected(desk, orbit)
     assert (season / "S01E12.nfo").is_file()
     desk.corrections.undo(desk.shelf.actor, done.id)
@@ -1240,13 +1269,202 @@ def test_what_was_said_right_is_listed_and_so_is_how_many_are_not_compared(desk:
     """A show with no catalogue read is counted, never passed over in silence; an accepted file can be found again."""
     unfetched = desk.shelf.index.item("Unfetched", kind="show", tvdb="777")
     desk.file(unfetched, 9, 99, "S09E99 - A.mkv", folder="series/Unfetched/Saison 09")
-    desk.queue.accept(desk.shelf.actor, {AcceptedEpisode("tvdb", "501", 1, 12, 12)}, accepted=True)
+    desk.queue.accept(desk.shelf.actor, {_shown()}, accepted=True)
 
     queue = desk.queue.read(desk.shelf.actor)
 
     assert (queue.shows, queue.uncompared) == ((), 1)
     [show] = queue.accepted
     assert (show.title, [one.file.file_id for one in show.files]) == ("Orbit", [orbit])
+
+
+# --- whose a file is
+
+
+@pytest.mark.parametrize("suffix", ["divx", "ogm", "iso", "mk3d", "asf", "f4v", "rm", "mxf", "strm", "mkv.part", "txt"])
+def test_only_a_known_kind_of_companion_goes_along(desk: Desk, orbit: int, suffix: str) -> None:
+    """Another video of the number, whatever its extension, and a file of no known kind: named, and left alone."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    other = f"S01E12 - True.{suffix}"
+    (season / other).write_bytes(b"another video")
+
+    preview = desk.preview(orbit, EpisodeTarget(1, 5, 5))
+    assert other not in {before for before, _ in preview.renames}
+    assert preview.left == (other,)
+    _corrected(desk, orbit)
+
+    assert (season / other).read_bytes() == b"another video"
+
+
+@pytest.mark.parametrize("suffix", ["divx", "iso", "mkv.part"])
+def test_a_video_of_the_very_name_under_any_extension_refuses(desk: Desk, orbit: int, suffix: str) -> None:
+    """Whose the subtitles are cannot be told."""
+    (desk.shelf.root / _SHOW / "Saison 01" / f"S01E12 - Wrong.{suffix}").write_bytes(b"another")
+
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).block == "shared_name"
+
+
+def test_a_file_of_no_known_kind_under_the_very_name_is_said(desk: Desk, orbit: int) -> None:
+    """« .txt » is no companion: it stays, and the preview says so."""
+    (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.txt").write_text("notes")
+
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).left == ("S01E12 - Wrong.txt",)
+
+
+@pytest.mark.parametrize("name", ["S01E12-S01E13 - True.mkv", "S01E12E14 - True.mkv", "S01E11 & E13 - True.mkv"])
+def test_a_video_whose_episodes_cannot_be_read_claims_its_number(desk: Desk, orbit: int, name: str) -> None:
+    """It may be the one « S01E12.srt » goes with, and it may hold the episode a file is said to be."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    (season / name).write_bytes(b"several")
+    (season / "S01E12.srt").write_text("plain")
+
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).left == ("S01E12.srt",)
+    (season / name).rename(season / name.replace("E12", "E05").replace("E11", "E04"))
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).block == "episode_held"
+
+
+def test_a_video_of_an_extension_the_pipeline_ignores_holds_its_episode(desk: Desk, orbit: int) -> None:
+    """« S01E05.iso » is episode 5, whether a scan reads it or not."""
+    (desk.shelf.root / _SHOW / "Saison 01" / "S01E05 - Five.iso").write_bytes(b"disc")
+
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).block == "episode_held"
+
+
+def test_what_macos_writes_beside_a_file_is_no_video(desk: Desk, orbit: int) -> None:
+    """« ._ » files hold attributes: they claim no subtitle, hold no episode, and are not renamed."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    for name in ("._S01E12 - Wrong.mkv", "._S01E12 - True.mkv", "._S01E05 - S1E5.mkv", "._S01E12 - Wrong.fr.srt"):
+        (season / name).write_bytes(b"attributes")
+    (season / "S01E12.srt").write_text("plain")
+
+    preview = desk.preview(orbit, EpisodeTarget(1, 5, 5))
+
+    assert (preview.block, preview.left) == (None, ())
+    assert ("S01E12.srt", "S01E05 - S1E5.srt") in preview.renames
+    assert not any(before.startswith("._") for before, _ in preview.renames)
+
+
+@pytest.mark.parametrize(
+    ("nfo", "doubt"),
+    [
+        ("<tvshow><title>Lantern</title></tvshow>", ("other_title", "Lantern")),
+        ("<tvshow><title>Lantern</title><uniqueid type='imdb'>tt1</uniqueid></tvshow>", ("other_title", "Lantern")),
+        ("<tvshow><title>Lantern</title><uniqueid type='tvdb' default='true'>502</uniqueid></tvshow>", (None, None)),
+        ("<tvshow><title>HARBOUR</title></tvshow>", (None, None)),
+        ("<tvshow><title>Harb", ("unreadable", None)),
+        (None, (None, None)),
+    ],
+)
+def test_a_folder_whose_nfo_leaves_a_doubt_is_said_and_not_refused(
+    desk: Desk, orbit: int, nfo: str | None, doubt: tuple[str | None, str | None]
+) -> None:
+    """Its NFO names another title and no id that decides, or cannot be read: the preview says so."""
+    _harbour(desk)
+    if nfo is not None:
+        (desk.shelf.root / _OTHER / "tvshow.nfo").write_text(nfo)
+
+    preview = desk.preview(orbit, EpisodeTarget(2, 3, 3, ("tvdb", "502")))
+
+    assert (preview.block, (preview.folder_doubt, preview.folder_nfo_title)) == (None, doubt)
+
+
+# --- a stopped act nothing can put back
+
+
+def _stopped(desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Stop a correction after its first rename, as a machine that goes down does.
+
+    Args:
+        desk: The desk.
+        orbit: The file.
+        monkeypatch: Pytest's patcher.
+
+    Returns:
+        The correction.
+    """
+    real = episode_moves._rename
+    calls: list[int] = []
+
+    def rename(source: Path, dest: Path) -> None:
+        """One rename, then nothing works."""
+        calls.append(1)
+        if len(calls) > 1:
+            raise OSError("I/O error")
+        real(source, dest)
+
+    with monkeypatch.context() as down:
+        down.setattr(episode_moves, "_rename", rename)
+        with pytest.raises(AppInternalError):
+            _corrected(desk, orbit)
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+    return stopped.id
+
+
+def test_a_stopped_act_whose_video_was_replaced_can_be_closed(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undo refuses for ever: the person is told where each file is, closes it, and the name is free again."""
+    stopped = _stopped(desk, orbit, monkeypatch)
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    (season / "S01E05 - S1E5.mkv").unlink()
+    (season / "S01E12 - Wrong.mkv").write_bytes(b"x")
+    assert desk.preview(orbit, EpisodeTarget(1, 6, 6)).block == "stopped"
+    (season / "S01E12 - Wrong.mkv").rename(season / "S01E05 - S1E5.mkv")
+    os.utime(season / "S01E05 - S1E5.mkv", (1, 1))
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert (view.whole, view.block) == (False, "replaced")
+    folder = f"{_SHOW}/Saison 01"
+    assert view.stays == (
+        f"{folder}/S01E05 - S1E5.mkv",
+        f"{folder}/S01E12 - Wrong-thumb.jpg",
+        f"{folder}/S01E12 - Wrong.fr.srt",
+        f"{folder}/S01E12 - Wrong.nfo",
+    )
+    before = desk.tree()
+
+    desk.corrections.dismiss(desk.shelf.actor, stopped)
+
+    assert (desk.tree(), desk.corrections.lately(desk.shelf.actor)) == (before, ())
+    (season / "S01E05 - S1E5.mkv").rename(season / "S01E12 - Wrong.mkv")
+    assert desk.preview(orbit, EpisodeTarget(1, 6, 6)).block is None
+    with pytest.raises(AppNotFound):
+        desk.corrections.dismiss(desk.shelf.actor, stopped)
+
+
+def test_the_seeding_records_say_where_a_closed_act_left_the_files(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cut came before they followed: closing tells them, so that the protection names the file that is there."""
+    old = desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv"
+    moved: list[tuple[Path, Path]] = []
+    stopped = _stopped(desk, orbit, monkeypatch)
+
+    @contextmanager
+    def moving(_seed: object, was: Path, now: Path) -> Iterator[None]:
+        """Note what is pointed elsewhere."""
+        moved.append((was, now))
+        yield
+
+    monkeypatch.setattr("personalscraper.acquire.store._SeedSubStore.moving_filed", moving)
+    desk.corrections.dismiss(desk.shelf.actor, stopped)
+
+    assert moved == [(old, old.with_name("S01E05 - S1E5.mkv"))]
+
+
+def test_a_whole_correction_or_one_under_way_is_not_closed(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A whole one has nothing to close; one whose files are being renamed holds the index's lock."""
+    whole = _corrected(desk, orbit)
+    assert _refusal(lambda: desk.corrections.dismiss(desk.shelf.actor, whole.id))[0] is (
+        RefusalCode.LIBRARY_FOLDERS_CHANGED
+    )
+    desk.corrections.undo(desk.shelf.actor, whole.id)
+    stopped = _stopped(desk, orbit, monkeypatch)
+    with indexer_lock(desk.shelf.index.path):
+        refused = _refusal(lambda: desk.corrections.dismiss(desk.shelf.actor, stopped, wait_s=0))
+    assert refused[0] is RefusalCode.LIBRARY_LOCKED
+    assert [one.id for one in desk.corrections.lately(desk.shelf.actor)] == [stopped]
 
 
 # --- the protections, each held to refuse

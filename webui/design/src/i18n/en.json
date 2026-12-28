@@ -2714,13 +2714,13 @@
           "failed": "A step failed: everything was put back as before.",
           "outside_sandbox": "This folder does not belong to this environment.",
           "replaced": "The corrected file is no longer there, or another one replaced it: there is nothing to put back.",
-          "stopped": "A correction of this file stopped on the way: undo it first, under “Recent corrections”.",
+          "stopped": "A correction of this file stopped in the middle: under “Recent corrections”, undo it, or close it when it no longer can be.",
           "other_medium": "The sheet (NFO) of this show's folder names another show: nothing is written there.",
           "name_too_long": "The new name is too long for a disk."
         },
         "catalogueReadAt": "Catalogue read on {{date}}: an episode added since is not in it yet.",
-        "left_one": "Keeps its name, since which video it belongs to cannot be told: {{names}}.",
-        "left_other": "Keep their name, since which video they belong to cannot be told: {{names}}.",
+        "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
+        "left_other": "Keep their names, since nothing says they go with this video: {{names}}.",
         "watched": "In Plex, the “watched” state may stay with the old number.",
         "uncompared_one": "{{count}} show is not compared: its catalogue has not been read yet.",
         "uncompared_other": "{{count}} shows are not compared: their catalogue has not been read yet.",
@@ -2731,7 +2731,20 @@
         "takeBack": "Check it again",
         "takeBackShow": "Check the whole show again ({{count}})",
         "moreCorrections_one": "See {{count}} more correction",
-        "moreCorrections_other": "See the {{count}} remaining corrections"
+        "moreCorrections_other": "See the {{count}} remaining corrections",
+        "dismissing": "Closing the correction…",
+        "dismissed": "Correction closed: no file moved.",
+        "dismiss": {
+          "act": "Leave the files as they are",
+          "heading": "Leave the files where they are?",
+          "effect": "The correction can no longer be undone. No file is renamed nor deleted, and this one can be corrected again.",
+          "stays": "Its files are here:",
+          "unseen": "None of its files can be seen right now."
+        },
+        "doubt": {
+          "other_title": "Careful: the NFO of this show's folder bears another title, “{{title}}”. Check that it is the right show.",
+          "unreadable": "Careful: the NFO of this show's folder cannot be read. Check that it is the right show."
+        }
       }
     },
     "settings": {

@@ -11,16 +11,27 @@ indexing, whatever its other ids say. Refused here, it would be refused for good
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+import re
+import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Iterator, Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.scanner._modes._canonical import derive_canonical_provider
 from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates, is_nfo_complete, parse_title_year
+from personalscraper.nfo_utils import (
+    extract_nfo_metadata,
+    glob_nfo_candidates,
+    is_nfo_complete,
+    nfo_metadata_from_root,
+    parse_title_year,
+    read_nfo_roots,
+)
 
-__all__ = ["names_another_medium"]
+__all__ = ["NfoDoubt", "names_another_medium", "nfo_doubt"]
 
 log = get_logger("indexer.folder_identity")
 
@@ -28,6 +39,15 @@ _PROVIDERS: Final = ("tvdb", "tmdb", "imdb")
 
 #: Placeholder ids historical scrapes leaked into NFOs; they name no medium ("0" is written without its zeros).
 _PLACEHOLDER_IDS: Final = frozenset({"", "none"})
+
+
+class NfoDoubt(StrEnum):
+    """Why a show folder's NFO does not confirm which show it is, though it contradicts no id."""
+
+    OTHER_TITLE = "other_title"
+    """It names another title, and no id that decides."""
+    UNREADABLE = "unreadable"
+    """It cannot be read."""
 
 
 def _usable(value: object) -> str | None:
@@ -104,3 +124,53 @@ def names_another_medium(folder: Path, kind: str, held: Mapping[str, int | str])
         return False
     log.warning("indexer.folder_identity.another_medium", folder=str(folder), held=mine, named=contradicted)
     return True
+
+
+def _words(title: str) -> list[str]:
+    """The words of a title, whatever its spelling, its punctuation and the year after it.
+
+    Args:
+        title: The title.
+
+    Returns:
+        Them.
+    """
+    return re.findall(r"\w+", fold_text(parse_title_year(title)[0]))
+
+
+def nfo_doubt(
+    folder: Path, held: Mapping[str, int | str], titles: Iterable[str | None]
+) -> tuple[NfoDoubt | None, str | None]:
+    """Say what leaves a doubt on a show's folder that :func:`names_another_medium` does not refuse.
+
+    Args:
+        folder: The show's folder, on the disk.
+        held: The show's ids, by provider.
+        titles: The titles the show is known by.
+
+    Returns:
+        The doubt, ``None`` when there is none: the folder has no NFO, or its NFO bears one of the show's ids or
+        titles, or names none. Then the title it names, when that is the doubt.
+
+    Raises:
+        OSError: The folder cannot be read.
+    """
+    nfo = next((one for one in folder.iterdir() if one.name.lower() == "tvshow.nfo"), None)
+    if nfo is None:
+        return None, None
+    try:
+        roots = read_nfo_roots(nfo)
+    except (ET.ParseError, OSError):
+        roots = []
+    if not roots:
+        return NfoDoubt.UNREADABLE, None
+    ids = nfo_metadata_from_root(roots[0])
+    for provider in _PROVIDERS:
+        named = _usable(ids.get(f"{provider}_id"))
+        if named is not None and named == _usable(held.get(provider)):
+            return None, None
+    said = [text.strip() for tag in ("title", "originaltitle") if (text := roots[0].findtext(tag)) and text.strip()]
+    known = [_words(title) for title in (*titles, folder.name) if title]
+    if not said or any(_words(title) in known for title in said):
+        return None, None
+    return NfoDoubt.OTHER_TITLE, said[0]

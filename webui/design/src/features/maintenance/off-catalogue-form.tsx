@@ -67,6 +67,8 @@ export function PreviewLines({ preview }: { preview: CorrectionPreview }): React
       </ul>
       {preview.left.length > 0
         ? <p className="mt-3">{say("left", { count: preview.left.length, names: preview.left.join(", ") })}</p> : null}
+      {preview.folderDoubt === null
+        ? null : <p className="mt-3" data-part="off-catalogue/doubt">{say(`doubt.${preview.folderDoubt}`, { title: preview.folderNfoTitle ?? "" })}</p>}
       {preview.rewritesNfo ? <p className="mt-3">{say("rewritesNfo")}</p> : null}
       <p className="mt-3">{say("watched")}</p>
     </div>

@@ -13,15 +13,16 @@ catalogue was never fetched, or is empty, has nothing to be compared with: none 
 from __future__ import annotations
 
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.errors import AppConflict, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
@@ -49,6 +50,7 @@ __all__ = [
     "OffCatalogueQueue",
     "OffCatalogueShow",
     "ShowOfFile",
+    "ShownFile",
 ]
 
 #: How many catalogued episodes are shown near a file.
@@ -84,6 +86,21 @@ class OffCatalogueFile:
 
     file: EpisodeFile
     nearby: tuple[CatalogueEpisode, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ShownFile:
+    """A file as the person who answers for it saw it.
+
+    Attributes:
+        episodes: The numbers it bears, which the answer is kept by.
+        name: Its name.
+        size_bytes: Its size.
+    """
+
+    episodes: AcceptedEpisode
+    name: str
+    size_bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +198,17 @@ class ShowOfFile:
             Their key.
         """
         return AcceptedEpisode(self.provider, self.provider_id, file.season, file.first, file.last)
+
+    def shown(self, file: EpisodeFile) -> ShownFile:
+        """What tells a file from another that would come under the same numbers.
+
+        Args:
+            file: The file.
+
+        Returns:
+            It, its name in the one spelling answers are compared in.
+        """
+        return ShownFile(self.key_of(file), unicodedata.normalize("NFC", file.name), file.size_bytes)
 
     def seasons(self) -> tuple[CatalogueSeason, ...]:
         """What the catalogue holds, by season.
@@ -300,37 +328,41 @@ class OffCatalogue:
         )
 
     @requires("acceptOffCatalogue")
-    def accept(self, actor: Actor, episodes: Collection[AcceptedEpisode], *, accepted: bool) -> int:
-        """Say episodes are right as they are, or take that back.
+    def accept(self, actor: Actor, shown: Collection[ShownFile], *, accepted: bool) -> int:
+        """Say files are right as they are, or take that back; all of them, or none.
 
-        Only what waits in the queue can be said right: an episode the catalogue has learnt meanwhile, or whose file
-        was renamed, is left out, and the count says so.
+        The answer is kept by the numbers, for good: it is taken only of the very files that were shown. One that
+        changed, that waits no more, or that came under the same numbers meanwhile refuses the whole.
 
         Args:
             actor: Who says it; authorised by ``@requires``.
-            episodes: The episodes.
+            shown: Every file shown under the numbers answered.
             accepted: Whether they are right; ``False`` puts them back in the queue.
 
         Returns:
-            How many were taken.
+            How many files were taken.
 
         Raises:
-            AppNotFound: ``media.not_found`` when none of them waits.
+            AppConflict: ``library.folders_changed`` when they are not what is there; nothing is written.
             AppUnavailable: ``library.unavailable``.
         """
+        said = {replace(one, name=unicodedata.normalize("NFC", one.name)) for one in shown}
+        episodes = {one.episodes for one in said}
+        with open_reader(self._index) as reader:
+            unknown, _ = self._unknown(reader)
+        there = {
+            show.shown(file)
+            for show, files in _kept(unknown, self._store.off_catalogue.accepted(), said=not accepted)
+            for file in files
+            if show.key_of(file) in episodes
+        }
+        if not said or there != said:
+            raise AppConflict("The list changed since it was shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
         if accepted:
-            with open_reader(self._index) as reader:
-                known = {show.key_of(file) for show, files in self._waiting(reader) for file in files}
+            self._store.off_catalogue.accept(episodes, by=actor.account_id, now=self._clock())
         else:
-            known = self._store.off_catalogue.accepted()
-        said = known.intersection(episodes)
-        if not said:
-            raise AppNotFound("None of these episodes waits.", code=RefusalCode.MEDIA_NOT_FOUND)
-        if accepted:
-            self._store.off_catalogue.accept(said, by=actor.account_id, now=self._clock())
-        else:
-            self._store.off_catalogue.withdraw(said)
-        log.info("app.library.off_catalogue_answered", episodes=len(said), accepted=accepted, by=actor.account_id)
+            self._store.off_catalogue.withdraw(episodes)
+        log.info("app.library.off_catalogue_answered", files=len(said), accepted=accepted, by=actor.account_id)
         self._bus.emit(LibraryEpisodesCorrected(files=len(said)))
         return len(said)
 

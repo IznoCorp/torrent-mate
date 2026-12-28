@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, closing
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -149,6 +150,9 @@ def test_a_file_said_right_leaves_the_queue_and_comes_back(v1_client: Callable[.
     assert (show["ref"], file["id"], file["name"], file["episode"]) == (_REF, orbit.file_id, "S01E12 - Wrong.mkv", 12)
 
     episode = {"ref": _REF, "season": 1, "episode": 12, "lastEpisode": 12}
+    episode |= {"name": file["name"], "sizeBytes": file["sizeBytes"]}
+    other = client.post(f"{_QUEUE}/accept", json={"episodes": [episode | {"name": "S01E12.mkv"}], "accepted": True})
+    assert (other.status_code, other.json()["code"]) == (409, "library.folders_changed")
     said = client.post(f"{_QUEUE}/accept", json={"episodes": [episode], "accepted": True})
     assert said.json() == {"episodes": 1}
     answered = client.get(_QUEUE).json()
@@ -235,6 +239,28 @@ def test_an_act_refused_at_its_turn_says_why(
         "library.correction_refused",
         "name_taken",
     )
+
+
+def test_a_stopped_correction_is_closed_where_it_stands(
+    v1_client: Callable[..., TestClient], test_config: Config, orbit: _Orbit
+) -> None:
+    """It says where its files are; a whole one is refused, an unknown one is not found."""
+    client = v1_client(rights=_RIGHTS)
+    done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
+    address = f"{_QUEUE}/corrections/{done}/dismiss"
+    refused = client.post(address)
+    assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+    with closing(sqlite3.connect(test_config.paths.data_dir / "app.db")) as app, app:
+        app.execute("UPDATE episode_correction SET done_at = NULL")
+    [stopped] = client.get(_QUEUE).json()["corrections"]
+    assert [Path(one).name for one in stopped["stays"]] == orbit.names()[::-1]
+    before = orbit.names()
+
+    assert client.post(address).json() == {"correction": done}
+
+    assert client.get(_QUEUE).json()["corrections"] == []
+    assert orbit.names() == before
+    assert client.post(address).status_code == 404
 
 
 def test_a_name_taken_is_refused_with_its_reason(v1_client: Callable[..., TestClient], orbit: _Orbit) -> None:
