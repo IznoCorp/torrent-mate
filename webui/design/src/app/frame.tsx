@@ -29,6 +29,7 @@ import { MessageLayer } from "./message-layer";
 import { installPopoverHost } from "./popover-host";
 import { PopoverLayer } from "./popover-layer";
 import { installToastHost } from "./toast-host";
+import { PushOffer } from "../features/account/push-offer";
 import { TabBar } from "./tab-bar";
 
 /**
@@ -55,6 +56,7 @@ export function Frame(): ReactElement {
       <MenuBadge />
       <ActionButton />
       <BottomSlot />
+      <PushOffer />
       <TabBar />
       <NavigationDrawer />
       <DialogLayer />

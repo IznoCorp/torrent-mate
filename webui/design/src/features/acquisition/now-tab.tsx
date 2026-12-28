@@ -14,9 +14,10 @@ import { splitOnTrigger } from "./trigger-wait";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { body, emptyNote, section as sectionClass } from "../../ui/variants";
+import { IndexedRows } from "../../ui/indexed-rows";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { NOW_SEARCH_KEY, NowFilters, nowFilterInForce, nowSortInForce } from "./now-filters";
-import { orderNow } from "./now-order";
+import { nowMarks, orderNow } from "./now-order";
 
 // « En cours » — what moves, « En vol », then the films asked for that are not released yet, and
 // « rien en cours » when there is neither. What waits to be taken is taken from the
@@ -113,13 +114,15 @@ export function NowTab(): ReactElement {
           />
         ) : null}
         {flying.length > 0 ? (
-          <Markup
-            tag="section"
-            className={sectionClass()}
-            data-part="section"
-            html={sectionInnerMarkup("info", t("screens.acquisition.inflight"), String(flying.length),
-              flying.map((card) => cardOf(card)).join(""))}
-          />
+          <IndexedRows index={nowMarks(flying, nowSortInForce(state))} total={flying.length} head={1}>
+            <Markup
+              tag="section"
+              className={sectionClass()}
+              data-part="section"
+              html={sectionInnerMarkup("info", t("screens.acquisition.inflight"), String(flying.length),
+                flying.map((card) => cardOf(card)).join(""))}
+            />
+          </IndexedRows>
         ) : null}
         {/* NOTHING WILL TAKE THEM while the trigger is off: not « En vol », each card says why it waits. */}
         {waiting.length > 0 && off !== null ? (

@@ -67,14 +67,13 @@ one row per DOIT/NE-DOIT-PAS clause, a verdict, a proof or an owning lot. The ar
 specified in `docs/reference/frame-model.md` § 4 and built by L15. Story:
 `docs/reference/frontend-architecture.md@6a47304a4` § 1.
 
-**Also named here and deliberately unscheduled — the SEMANTIC SCROLL INDEX** (operator,
-2026-08-26): a list index shaped by its own sort (letters, month markers), not a scrollbar (D11
-settles that), the shape a phone's fast-scroller has. **Not a lot** — nothing schedules it. Three
-things keep the door open at no cost now: the sort key must be exposed in an INDEXABLE form in the
-data contract (L09's decision), the scroll container stays one identified element (`#port`), and
-programmatic scrolling has one path (**B-140**, not fully paid — `app/focus.ts` and `ui/sheet.tsx`
-still bypass it). A control that both scrolls and jumps teaches two things in one object, so it
-stays two objects: the bar, and the index that appears when it serves.
+**The SEMANTIC SCROLL INDEX** (operator, 2026-08-26): a list index shaped by its own sort (letters,
+month markers), not a scrollbar (D11 settles that), the shape a phone's fast-scroller has. One
+component, `ui/scroll-index.tsx`, told the marks and the row on screen. A paged list asks the server
+where each mark starts (`readLibraryIndex`) and reads only the pages on screen
+(`features/library/listing-reach.ts`); a list held whole derives its marks from its rows
+(`lib/scroll-marks.ts`, `ui/indexed-rows.tsx`). A control that both scrolls and jumps teaches two
+things in one object, so it stays two objects: the bar, and the index that appears when it serves.
 
 **Item 1 is a lot since 2026-08-29 — L20, the control station.** `/control` (8 panels) and
 `/pipeline` (10 panels), kept outside this file as pageless, could not stay there once the clause

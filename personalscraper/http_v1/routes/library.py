@@ -26,6 +26,7 @@ from personalscraper.http_v1.models.library import (
     LibraryCategory,
     LibraryDeletion,
     LibraryDeletionPreviewResult,
+    LibraryIndex,
     LibraryItemsPage,
     LibraryMembership,
     LibraryRow,
@@ -89,6 +90,46 @@ def read_library_items(
         ),
         # On no listing, so beside every page of it: the library shows them apart, read-only.
         app_services.library.read_unidentified(signed_in),
+    )
+
+
+@router.get(
+    "/library/index",
+    operation_id="readLibraryIndex",
+    response_model=LibraryIndex,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_library_index(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+    category: Annotated[list[str] | None, Query(description="the engine leaf category ids to keep")] = None,
+    sort: Annotated[_WireSort | None, Query(description="the order; absent, the most recent first")] = None,
+    reversed_: Annotated[Literal["1"] | None, Query(alias="reversed", description="the other way round")] = None,
+    query: Annotated[str | None, Query(description="the search text")] = None,
+) -> LibraryIndex:
+    """Where each letter or month starts in the listing the same question pages.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+        category: The leaf categories to keep, repeated; absent, every one.
+        sort: ``az`` or ``missing``; absent, the most recently added first.
+        reversed_: ``"1"`` to run the order the other way.
+        query: The search text.
+
+    Returns:
+        The marks, in the listing's order; none for ``missing``.
+
+    Raises:
+        AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+    """
+    order = LibrarySort(sort) if sort is not None else LibrarySort.RECENT
+    return LibraryIndex.from_index(
+        app_services.library.read_index(
+            signed_in, category=category, sort=order, reversed_=reversed_ is not None, query=query
+        ),
+        order,
     )
 
 

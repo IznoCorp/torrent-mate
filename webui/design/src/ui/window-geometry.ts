@@ -82,8 +82,10 @@ export function useWindowGeometry(
       // THE RECTANGLE, and not `offsetHeight`, which ROUNDS to an integer. The
       // line height here is 203.34375; rounding it shortened every windowed page
       // by four tenths of a pixel.
+      //
+      // NOR A PLACE KEPT FOR A ROW STILL BEING READ: its height is a guess, and the pitch flipped with it.
       const rows = [...node.querySelectorAll(
-        ":scope > *:not([data-part='window/spacer']):not([data-pressing])")];
+        ":scope > *:not([data-part='window/spacer']):not([data-pressing]):not([data-skeleton])")];
       let height = 0;
       for (const row of rows) {
         const drawn = row.getBoundingClientRect().height;

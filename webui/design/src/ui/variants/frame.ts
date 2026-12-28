@@ -31,7 +31,7 @@ import { CURRENT_PLACE } from "./controls";
      51  the bottom slot's bar   `selectionBar` (ui/variants/frame.ts)
      52  the bottom sheet        `bottomSheet` (ui/variants/layout.ts)
      53  the scrim under the menu `drawerScrim` (ui/variants/layout.ts)
-     54  the drawer `drawer` (ui/variants/frame.ts) · the install proposal `.installbar` (index.html)
+     54  the drawer `drawer` (ui/variants/frame.ts) · the install proposal `.installbar` (index.html) · the offer of notifications `offerBar` (ui/variants/notice.ts)
      55  the scrim under a confirmation `dialogScrim` (ui/variants/layout.ts)
      56  the confirmation        `dialog` (ui/variants/frame.ts)
      57  the message             `messageHost` (ui/variants/frame.ts)

@@ -22,6 +22,11 @@ vi.mock("./queries", () => ({
   useLibraryCategories: () => ({ data: [] }),
   useLibraryListing: () => listing.current,
 }));
+vi.mock("./listing-reach", () => ({
+  useLibraryIndex: () => ({ index: { by: null, marks: [] }, total: 0, awaited: false }),
+  useReached: () => false,
+  useFarRows: () => ({ rowAt: () => undefined, failed: false, retry: () => undefined }),
+}));
 vi.mock("../../ui/virtual-rows", () => ({ VirtualRows: () => createElement("div", { id: "libitems" }) }));
 
 /** The list's markup, French, over one state of its listing. */

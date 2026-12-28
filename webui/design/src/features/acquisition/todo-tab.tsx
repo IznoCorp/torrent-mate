@@ -22,11 +22,12 @@ import { useRights } from "../../lib/account";
 import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
-import { causeOf, opensProfile, orderTodoItems } from "./todo-order";
+import { causeOf, opensProfile, orderTodoItems, todoMarks } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
 import { useGrabNextSearch, useTriggerOff } from "./queries";
 import { triggerHolds } from "./trigger-wait";
+import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
@@ -192,15 +193,17 @@ export function TodoTab(): ReactElement {
             html={emptyNoteMarkup(t("screens.acquisition.todoFilterEmpty"), "")}
           />
         ) : (
-          <Markup
-            tag="section"
-            className={sectionClass()}
-            data-part="section"
-            html={drawn
-              .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), feet(item.card))
-                : item.outage ? outageCardMarkup(item.outage, rights) : triggerHoldCardMarkup(item.hold, rights)))
-              .join("")}
-          />
+          <IndexedRows index={todoMarks(drawn, todoSortInForce(state))} total={drawn.length}>
+            <Markup
+              tag="section"
+              className={sectionClass()}
+              data-part="section"
+              html={drawn
+                .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), feet(item.card))
+                  : item.outage ? outageCardMarkup(item.outage, rights) : triggerHoldCardMarkup(item.hold, rights)))
+                .join("")}
+            />
+          </IndexedRows>
         )}
         {setAside.length === 0 ? null : (
           <section className={sectionClass()} data-part="section/set-aside">
