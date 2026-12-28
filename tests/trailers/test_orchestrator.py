@@ -232,7 +232,7 @@ class TestTrailersOrchestratorFallback:
         fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
         success_result = DownloadResult(
             status=DownloadStatus.SUCCESS,
-            output_path=MagicMock(),
+            output_path=Path("/fake/Movie-trailer.mp4"),
             error_message=None,
         )
         download_mock = MagicMock(side_effect=[fail_result, success_result])
@@ -432,7 +432,9 @@ class TestTrailersOrchestratorFallback:
         alt_url = "https://youtube.com/watch?v=ALT_GOOD"
 
         http_fail = DownloadResult(status=DownloadStatus.HTTP_ERROR, output_path=None, error_message="403")
-        success_result = DownloadResult(status=DownloadStatus.SUCCESS, output_path=MagicMock(), error_message=None)
+        success_result = DownloadResult(
+            status=DownloadStatus.SUCCESS, output_path=Path("/fake/Movie-trailer.mp4"), error_message=None
+        )
         download_mock = MagicMock(side_effect=[http_fail, success_result])
 
         with (

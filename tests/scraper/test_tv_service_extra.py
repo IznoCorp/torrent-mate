@@ -46,6 +46,7 @@ from personalscraper.scraper.tv_service import (
 )
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
 from personalscraper.scraper.tv_service_write import TvServiceWriteMixin
+from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
 
 # ---------------------------------------------------------------------------
@@ -84,6 +85,7 @@ def _make_mixin(
         A ready-to-use _TestTvMixin instance.
     """
     mixin = _TestTvMixin.__new__(_TestTvMixin)
+    mixin._written = WrittenFiles(None)
     mixin._journal = RecordingJournal()
     mixin.dry_run = dry_run
 

@@ -21,6 +21,7 @@ from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.tv_service import TvServiceMixin
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
 from personalscraper.scraper.tv_service_write import TvServiceWriteMixin
+from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
 
 
@@ -31,6 +32,7 @@ class _ScrapeTvMixin(TvServiceMixin, TvServiceNfoMixin, TvServiceWriteMixin):
 def _make_mixin(**kwargs: Any) -> TvServiceMixin:
     """Build a ``TvServiceMixin`` with the minimum attributes the methods touch."""
     mixin = _ScrapeTvMixin.__new__(_ScrapeTvMixin)
+    mixin._written = WrittenFiles(None)
     mixin._journal = RecordingJournal()
     mixin.dry_run = kwargs.get("dry_run", False)
     mixin._registry = kwargs.get("registry", MagicMock())
