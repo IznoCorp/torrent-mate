@@ -56,7 +56,7 @@ const id = (n: number) => `movie:tmdb:${n}`;
 /** Twelve proposals, the last of a size nothing tells. */
 const matches = () => Array.from({ length: 12 }, (_, n) => ({
   id: id(n), title: `Film ${n}`, kind: "movie", year: 2020, releaseDate: null, poster: null, ids: { tmdb: n }, episodes: null,
-  state: "proposed", automatic: false, waiting: false, estimatedBytes: n === 11 ? null : 1_000,
+  state: "proposed", automatic: false, waiting: false, seasonsBeyond: null, estimatedBytes: n === 11 ? null : 1_000,
 }));
 const held = () => net.client!.getQueryData(ruleMatchesQuery(7).queryKey)!;
 const stateOf = (n: number) => held().matches.find((one) => one.id === id(n))!.state;

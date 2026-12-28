@@ -10,10 +10,13 @@
 --
 -- `follow_rule_match` holds what the provider gave: the facts of a title, never a state derived elsewhere. The state
 -- a screen shows is read from the library, the follows and the account's rejections; `held_at` alone is kept, so a
--- title the library once held is never proposed again after a deletion.
+-- title the library once held is never proposed again after a deletion. `seasons` is how many seasons of a show were
+-- out when the rule last read them, `failed_at` when it last failed to ask for the title by itself: the titles
+-- not tried since come before it.
 --
 -- `follow_rule_request` outlives the rule: a deleted rule keeps its row (`deleted_at`) and its name, and what it
--- asked for still says which rule asked.
+-- asked for still says which rule asked. `places` is what the title took of the week when it was asked for: one for a
+-- film, one for each season out for a show.
 --
 -- Additive, no backfill.
 
@@ -55,9 +58,11 @@ CREATE TABLE follow_rule_match (
     release_date TEXT,
     poster       TEXT,
     episodes     INTEGER,
+    seasons      INTEGER,
     popularity   REAL    NOT NULL DEFAULT 0,
     found_at     INTEGER NOT NULL,
     held_at      INTEGER,
+    failed_at    INTEGER,
     PRIMARY KEY (rule_id, kind, tmdb_id)
 ) WITHOUT ROWID;
 
@@ -68,6 +73,7 @@ CREATE TABLE follow_rule_request (
     followed_id  INTEGER REFERENCES followed_series(id) ON DELETE SET NULL,
     automatic    INTEGER NOT NULL CHECK (automatic IN (0, 1)),
     requested_at INTEGER NOT NULL,
+    places       INTEGER NOT NULL DEFAULT 1 CHECK (places > 0),
     PRIMARY KEY (rule_id, kind, tmdb_id)
 ) WITHOUT ROWID;
 

@@ -8903,7 +8903,7 @@
       },
       "RuleMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    waiting: The rule may ask for it by itself once the week's number allows.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
+        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    waiting: The rule may ask for it by itself, and it waits for a place in the week.\n    seasons_beyond: The seasons out of a show, when they are more than the week's number: the rule never asks for\n        it by itself. ``None`` otherwise.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
         "properties": {
           "automatic": {
             "title": "Automatic",
@@ -8986,6 +8986,17 @@
             ],
             "title": "Releasedate"
           },
+          "seasonsBeyond": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seasonsbeyond"
+          },
           "state": {
             "enum": [
               "proposed",
@@ -9028,6 +9039,7 @@
           "state",
           "automatic",
           "waiting",
+          "seasonsBeyond",
           "estimatedBytes"
         ],
         "title": "RuleMatchModel",

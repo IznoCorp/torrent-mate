@@ -12,13 +12,15 @@ import time
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.follow_rules import RuleMatch
+from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.follow_rules import RuleKinds, RuleMatch, RuleRequest
 from personalscraper.api._contracts import ApiError, CircuitOpenError
-from personalscraper.api.metadata._tmdb_catalogue import CatalogueTitles, ShowFacts
+from personalscraper.api.metadata._tmdb_catalogue import CatalogueTitle, CatalogueTitles, ShowFacts
 from personalscraper.app.acquisition.follow_rules import RuleChange, RuleDraft
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
@@ -230,6 +232,132 @@ class TestTheWeek:
             conn.execute("UPDATE wanted SET enqueued_at = ?", (int(world.clock),))
         assert _used(world, rule_id) == 1
 
+    def test_a_show_counts_the_seasons_out_before_it_is_asked_for(self, world: RulesWorld) -> None:
+        """Two of two leave no place for the film out after it; both places are freed together."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(2)), film(2, released=_iso(3)), facts=_facts(1))
+        world.seasons[1] = 2
+        rule_id = _shows(world, auto_per_week=2, kinds="both")
+        assert _run(world, 2) == 1
+        assert _used(world, rule_id) == 2
+        assert _run(world, 6) == 0
+        assert _waiting(world, rule_id) == [2]
+        assert _run(world, 2) == 1
+
+    def test_a_show_that_does_not_fit_keeps_its_turn(self, world: RulesWorld) -> None:
+        """A film out after it does not take the place it waits for; what is taken never passes the number."""
+        world.catalogue = PosedCatalogue(
+            film(1, released=_iso(1)), show(2, released=_iso(2)), *_films_out(3, 9, day=3), facts=_facts(2)
+        )
+        world.seasons[2] = 2
+        rule_id = _shows(world, auto_per_week=2, kinds="both")
+        used = []
+        for _ in range(12):
+            _run(world)
+            used.append(_used(world, rule_id))
+            if _titles(world) == ["Film 1"] and len(used) > 3:
+                assert _waiting(world, rule_id) == [2, *range(3, 9)]
+        assert _titles(world)[:2] == ["Film 1", "Show 2"]
+        assert max(used) == 2
+
+    def test_a_show_of_more_seasons_than_the_number_is_left_to_the_person(self, world: RulesWorld) -> None:
+        """It is never asked for by itself, says why, holds nothing back, and costs one read."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), film(2, released=_iso(2)), facts=_facts(1))
+        read: list[int] = []
+        real = world.rules._seasons_out
+
+        def counted(ref: MediaRef, title: str, today: date) -> int | None:
+            """Record the read."""
+            read.append(ref.tmdb_id or 0)
+            return real(ref, title, today)
+
+        world.rules._seasons_out = counted  # type: ignore[method-assign]
+        world.seasons[1] = 6
+        rule_id = _shows(world, auto_per_week=2, kinds="both")
+        assert _run(world, 5) == 1
+        assert (world.followed(), read) == ([2], [1])
+        by_id = {one.match.tmdb_id: one for one in world.rules.matches(actor(ALICE), rule_id).matches}
+        assert (by_id[1].state, by_id[1].waiting, by_id[1].seasons_beyond) == ("proposed", False, 6)
+        (outcome,) = world.rules.request(actor(ALICE), rule_id, ["show:tmdb:1"])
+        assert (outcome.result, _used(world, rule_id)) == ("requested", 1)
+        assert world.rules.matches(actor(ALICE), rule_id).matches[0].seasons_beyond is None
+
+    def test_a_season_out_since_the_last_read_is_counted(self, world: RulesWorld) -> None:
+        """A show that waited is read again when its turn comes."""
+        world.catalogue = PosedCatalogue(
+            *_films_out(1, 2, day=1), show(2, released=_iso(2)), film(3, released=_iso(3)), facts=_facts(2)
+        )
+        world.seasons[2] = 2
+        rule_id = _shows(world, auto_per_week=2, kinds="both")
+        assert _run(world, 4) == 1
+        world.seasons[2] = 3
+        assert _run(world, 5) == 1
+        assert world.followed() == [1, 3]
+        assert {one.seasons_beyond for one in world.rules.matches(actor(ALICE), rule_id).matches} == {None, 3}
+
+    def test_a_show_whose_seasons_cannot_be_read_is_not_asked_for(self, world: RulesWorld) -> None:
+        """How much it would take is unknown; the film after it goes first."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), film(2, released=_iso(2)), facts=_facts(1))
+        world.seasons[1] = None
+        _shows(world, auto_per_week=2, kinds="both")
+        assert _run(world, 4) == 1
+        assert world.followed() == [2]
+        world.seasons[1] = 1
+        assert _run(world) == 1
+
+    def test_seasons_out_and_those_that_start_are_not_counted_twice(self, world: RulesWorld) -> None:
+        """What the follow then asks for is what was counted; a later season adds one and never waits."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), *_films_out(5, 7, day=4), facts=_facts(1))
+        world.seasons[1] = 2
+        rule_id = _shows(world, auto_per_week=3, kinds="both")
+        assert _run(world, 1) == 1
+        (followed_id,) = _follow_ids(world)
+        for season in (1, 2):
+            world.episode(followed_id, season, 1, "pending")
+        _enqueued(world, int(world.clock) + 60)
+        world.clock += 120
+        assert _used(world, rule_id) == 2
+        world.episode(followed_id, 3, 1, "pending")
+        _enqueued(world, int(world.clock), season=3)
+        assert _used(world, rule_id) == 3
+        assert _run(world, 4) == 0
+        assert _waiting(world, rule_id) == [5, 6]
+
+    def test_a_clock_set_forward_then_back_neither_adds_nor_silences(self, world: RulesWorld) -> None:
+        """What was asked under it counts from the day it was put back, then leaves the week as anything does."""
+        world.catalogue = PosedCatalogue(*_films_out(1, 9, day=1))
+        rule_id = world.made(auto_per_week=2)
+        assert _run(world) == 2
+        world.clock += 40 * _DAY
+        assert world.rules.refresh().requested == 2
+        world.clock -= 40 * _DAY
+        for _ in range(7):
+            assert _run(world) == 0
+        assert _used(world, rule_id) == 2
+        assert _run(world) == 2
+
+    def test_a_season_started_under_a_clock_set_forward_holds_no_place_until_then(self, world: RulesWorld) -> None:
+        """It counts with the request of its show, which leaves the week seven days after."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), facts=_facts(1))
+        rule_id = _shows(world, auto_per_week=2)
+        assert _run(world) == 1
+        (followed_id,) = _follow_ids(world)
+        world.episode(followed_id, 1, 1, "pending")
+        _enqueued(world, int(world.clock) + 300 * _DAY)
+        assert _used(world, rule_id) == 1
+        world.clock += 8 * _DAY
+        assert _used(world, rule_id) == 0
+
+    def test_titles_that_always_fail_block_none_of_the_newer(self, world: RulesWorld) -> None:
+        """Forty that cannot be told held or not are tried in one run; the next begins with the others."""
+        failing = [show(n, released=_iso(1)) for n in range(1, 46)]
+        facts = _facts(*range(1, 46), 99)
+        world.catalogue = PosedCatalogue(*failing, show(99, released=_iso(2)), facts=facts)
+        world.seasons.update(dict.fromkeys(range(1, 46)))
+        _shows(world, auto_per_week=2)
+        assert _run(world) == 0
+        assert _run(world) == 1
+        assert _titles(world) == ["Show 99"]
+
     def test_two_runs_at_once_keep_the_week(self, world: RulesWorld) -> None:
         """The scheduled one and one by hand: the week is counted where the follow is made."""
         world.catalogue = PosedCatalogue(*(film(n, released=_iso(3)) for n in range(1, 9)))
@@ -249,6 +377,24 @@ class TestTheWeek:
         world.follows._film_release = other_run  # type: ignore[method-assign, assignment]
         world.rules.refresh()
         assert len(world.followed()) == 2
+
+    def test_a_show_s_places_are_counted_where_its_follow_is_made(self, world: RulesWorld) -> None:
+        """A place taken by another run meanwhile leaves too few for its two seasons: it is not asked for."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), film(2, released=_iso(1)), facts=_facts(1))
+        world.seasons[1] = 2
+        rule_id = _shows(world, auto_per_week=2, kinds="both")
+        real = world.follows.create
+
+        def other_run(*args: object, **more: object) -> object:
+            """Take a place just before the show's own transaction."""
+            with closing(world.open_store()) as store:
+                store.rules.record_request(RuleRequest(rule_id, "movie", 2, True, int(world.clock)), _any_follow(world))
+            return real(*args, **more)  # type: ignore[arg-type]
+
+        world.follows.create = other_run  # type: ignore[method-assign, assignment]
+        assert _run(world) == 0
+        assert _used(world, rule_id) == 1
+        assert world.states(rule_id)[1] == "proposed"
 
     def test_a_rule_taken_by_one_run_is_left_by_the_other(self, world: RulesWorld) -> None:
         """The provider is read once for it."""
@@ -535,11 +681,42 @@ def _facts(*tmdb_ids: int) -> dict[int, ShowFacts]:
     return {one: ShowFacts({"tvdb": str(one * 100)}, 3) for one in tmdb_ids}
 
 
+def _films_out(first: int, last: int, *, day: int) -> list[CatalogueTitle]:
+    """Make the films numbered from ``first``, ``last`` left out, out the same day."""
+    return [film(n, released=_iso(day)) for n in range(first, last)]
+
+
+def _shows(world: RulesWorld, *, auto_per_week: int, kinds: RuleKinds = "show") -> int:
+    """State a studio's rule of Alice's that asks for shows by itself."""
+    draft = RuleDraft("studio", "1", kinds=kinds, auto_per_week=auto_per_week)
+    return _id(world.rules.create(actor(ALICE), draft))
+
+
+def _enqueued(world: RulesWorld, at: int, *, season: int | None = None) -> None:
+    """Date the episodes awaited, of one season or of all."""
+    with closing(sqlite3.connect(world.acquire_db)) as conn, conn:
+        conn.execute("UPDATE wanted SET enqueued_at = ? WHERE season = COALESCE(?, season)", (at, season))
+
+
 def _used(world: RulesWorld, rule_id: int) -> int:
     """How many places of the week are taken."""
     view = world.rules.matches(actor(ALICE), rule_id).view
     assert view is not None
     return view.automatic_this_week
+
+
+def _titles(world: RulesWorld) -> list[str]:
+    """The standing follows' titles, in the order made."""
+    with closing(sqlite3.connect(world.acquire_db)) as conn:
+        return [row[0] for row in conn.execute("SELECT title FROM followed_series WHERE removed_at IS NULL")]
+
+
+def _any_follow(world: RulesWorld) -> int:
+    """Make a follow of nobody's, for a request to name."""
+    with closing(world.open_store()) as store:
+        return store.follow.add(
+            FollowedSeries(media_ref=MediaRef(tmdb_id=900), title="Other", added_at=1, active=False, kind="movie")
+        )
 
 
 def _follow_ids(world: RulesWorld) -> list[int]:

@@ -18,15 +18,23 @@ _RULE = (
     "account_id, criterion, value, label, kinds, created_at, since_year, paused, auto_per_week, auto_since,"
     " tried_at, matched_at, failure, movie_total, movie_read, show_total, show_read, deleted_at, id"
 )
-_MATCH = "kind, tmdb_id, title, release_date, poster, tvdb_id, imdb_id, episodes, popularity, held_at, original_title"
+_MATCH = (
+    "kind, tmdb_id, title, release_date, poster, tvdb_id, imdb_id, episodes, popularity, held_at, original_title,"
+    " seasons, failed_at"
+)
+_REQUEST = "rule_id, kind, tmdb_id, automatic, requested_at, places"
 
-#: The week's places taken: a film each, a show one for each of its seasons that started, its first at the request.
+#: How far ahead of now a rule's last try may be read as another run's; further, the clock was set back since.
+_CLOCK_SLACK_S = 3600
+
+#: The week's places taken: what each title took when it was asked for, or, when they are more, the seasons of a show
+#: that started since. A season dated ahead of now was dated under a clock set back since: it counts with its request.
 _USED_SQL = """
 SELECT COALESCE(SUM(CASE q.kind
     WHEN 'movie' THEN q.requested_at > :since
-    ELSE MAX(q.requested_at > :since, (
+    ELSE MAX(q.places * (q.requested_at > :since), (
         SELECT COUNT(*) FROM (
-            SELECT MIN(w.enqueued_at) AS started FROM wanted w
+            SELECT IIF(MIN(w.enqueued_at) > :now, q.requested_at, MIN(w.enqueued_at)) AS started FROM wanted w
             WHERE w.followed_id = q.followed_id AND w.season IS NOT NULL GROUP BY w.season
         ) WHERE started > :since AND started >= q.requested_at))
     END), 0)
@@ -47,6 +55,20 @@ def _to_rule(row: Sequence[object]) -> FollowRule:
     values = list(row)
     values[7] = bool(values[7])
     return FollowRule(*values)  # type: ignore[arg-type]  # the columns' CHECKs are the types' own values
+
+
+def _to_request(row: Sequence[object]) -> RuleRequest:
+    """Map a row onto its request.
+
+    Args:
+        row: The columns of :data:`_REQUEST`, in order.
+
+    Returns:
+        The request.
+    """
+    values = list(row)
+    values[3] = bool(values[3])
+    return RuleRequest(*values)  # type: ignore[arg-type]  # the columns' CHECKs are the types' own values
 
 
 class _RuleSubStore:
@@ -130,33 +152,37 @@ class _RuleSubStore:
         ).fetchall()
         return [_to_rule(tuple(row)) for row in rows]
 
-    def due(self, tried_before: int, limit: int) -> list[FollowRule]:
+    def due(self, tried_before: int, limit: int, *, now: int) -> list[FollowRule]:
         """Read the rules to match again: standing, not paused, not tried lately, the longest untried first.
+
+        A rule last tried well ahead of ``now`` was tried under a clock set back since: it is due.
 
         Args:
             tried_before: Only rules last tried before this unix time, or never.
             limit: The most rules returned.
+            now: Epoch seconds.
 
         Returns:
             The rules.
         """
         rows = self._conn.execute(
             f"SELECT {_RULE} FROM follow_rule WHERE deleted_at IS NULL AND paused = 0"  # noqa: S608 — idem
-            " AND (tried_at IS NULL OR tried_at < ?) ORDER BY COALESCE(tried_at, 0), id LIMIT ?",
-            (tried_before, limit),
+            " AND (tried_at IS NULL OR tried_at < ? OR tried_at > ?) ORDER BY COALESCE(tried_at, 0), id LIMIT ?",
+            (tried_before, now + _CLOCK_SLACK_S, limit),
         ).fetchall()
         return [_to_rule(tuple(row)) for row in rows]
 
-    def any_due(self, tried_before: int) -> bool:
+    def any_due(self, tried_before: int, *, now: int) -> bool:
         """Whether a rule waits to be matched again.
 
         Args:
             tried_before: As :meth:`due`'s.
+            now: As :meth:`due`'s.
 
         Returns:
             ``True`` when :meth:`due` would name one.
         """
-        return bool(self.due(tried_before, 1))
+        return bool(self.due(tried_before, 1, now=now))
 
     def claim(self, rule_id: int, tried_before: int, *, at: int) -> bool:
         """Take a rule for one run, so that another run at the same time leaves it.
@@ -172,10 +198,30 @@ class _RuleSubStore:
         with self._write_tx(self._conn):
             cursor = self._conn.execute(
                 "UPDATE follow_rule SET tried_at = ? WHERE id = ? AND deleted_at IS NULL AND paused = 0"
-                " AND (tried_at IS NULL OR tried_at < ?)",
-                (at, rule_id, tried_before),
+                " AND (tried_at IS NULL OR tried_at < ? OR tried_at > ?)",
+                (at, rule_id, tried_before, at + _CLOCK_SLACK_S),
             )
         return cursor.rowcount > 0
+
+    def bring_back(self, now: int) -> None:
+        """Date to now what is dated ahead of it: the clock was set forward, then back.
+
+        Left as they are, those dates would hold the week, or a title's turn, until the calendar reaches them.
+
+        Args:
+            now: Epoch seconds.
+        """
+        with self._write_tx(self._conn):
+            for table, column in (
+                ("follow_rule_request", "requested_at"),
+                ("follow_rule_match", "failed_at"),
+                ("follow_rule", "auto_since"),
+                ("follow_rule", "matched_at"),
+            ):
+                self._conn.execute(
+                    f"UPDATE {table} SET {column} = ? WHERE {column} > ?",  # noqa: S608 — the names above
+                    (now, now),
+                )
 
     def update(
         self,
@@ -335,7 +381,7 @@ class _RuleSubStore:
         return found
 
     def set_ids(self, rule_id: int, match: RuleMatch) -> None:
-        """Keep the ids and the number of episodes read of a match since it was found.
+        """Keep the ids and the numbers of episodes and seasons read of a match since it was found.
 
         Args:
             rule_id: The rule.
@@ -343,9 +389,23 @@ class _RuleSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute(
-                "UPDATE follow_rule_match SET tvdb_id = ?, imdb_id = ?, episodes = ?"
+                "UPDATE follow_rule_match SET tvdb_id = ?, imdb_id = ?, episodes = ?, seasons = ?"
                 " WHERE rule_id = ? AND kind = ? AND tmdb_id = ?",
-                (match.tvdb_id, match.imdb_id, match.episodes, rule_id, match.kind, match.tmdb_id),
+                (match.tvdb_id, match.imdb_id, match.episodes, match.seasons, rule_id, match.kind, match.tmdb_id),
+            )
+
+    def mark_failed(self, rule_id: int, key: tuple[FollowKind, int], *, at: int) -> None:
+        """Keep that a rule failed to ask for a title by itself: the titles not tried since come before it.
+
+        Args:
+            rule_id: The rule.
+            key: The match, by kind and TMDB id.
+            at: When, unix time.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE follow_rule_match SET failed_at = ? WHERE rule_id = ? AND kind = ? AND tmdb_id = ?",
+                (at, rule_id, *key),
             )
 
     def mark_held(self, rule_id: int, keys: Collection[tuple[FollowKind, int]], *, at: int) -> None:
@@ -374,8 +434,8 @@ class _RuleSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute(
-                "INSERT INTO follow_rule_request (rule_id, kind, tmdb_id, followed_id, automatic, requested_at)"
-                " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (rule_id, kind, tmdb_id) DO NOTHING",
+                "INSERT INTO follow_rule_request (rule_id, kind, tmdb_id, followed_id, automatic, requested_at,"
+                " places) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (rule_id, kind, tmdb_id) DO NOTHING",
                 (
                     request.rule_id,
                     request.kind,
@@ -383,6 +443,7 @@ class _RuleSubStore:
                     followed_id,
                     int(request.automatic),
                     request.requested_at,
+                    request.places,
                 ),
             )
 
@@ -396,26 +457,27 @@ class _RuleSubStore:
             The requests, the oldest first.
         """
         rows = self._conn.execute(
-            "SELECT q.rule_id, q.kind, q.tmdb_id, q.automatic, q.requested_at FROM follow_rule_request q"
+            "SELECT q.rule_id, q.kind, q.tmdb_id, q.automatic, q.requested_at, q.places FROM follow_rule_request q"
             " JOIN follow_rule r ON r.id = q.rule_id WHERE r.account_id = ? ORDER BY q.requested_at, q.tmdb_id",
             (account_id,),
         ).fetchall()
-        return [RuleRequest(int(r[0]), r[1], int(r[2]), bool(r[3]), int(r[4])) for r in rows]
+        return [_to_request(tuple(row)) for row in rows]
 
-    def used_since(self, account_id: str, since: int) -> int:
+    def used_since(self, account_id: str, since: int, *, now: int) -> int:
         """Count what an account's rules asked for by themselves since a time, its deleted rules' included.
 
-        A film counts one. A show counts one for each season that started: the one it was asked for with, then every
+        A film counts one. A show counts one for each season that started: those out when it was asked for, then every
         later one, which its follow takes as it comes.
 
         Args:
             account_id: The account.
             since: Epoch seconds.
+            now: Epoch seconds.
 
         Returns:
             The count.
         """
-        row = self._conn.execute(_USED_SQL, {"account": account_id, "since": since}).fetchone()
+        row = self._conn.execute(_USED_SQL, {"account": account_id, "since": since, "now": now}).fetchone()
         return int(row[0])
 
     def asker_of(self, followed_id: int) -> tuple[FollowRule, RuleRequest] | None:
@@ -428,7 +490,7 @@ class _RuleSubStore:
             The rule and its request; ``None`` when no rule asked for it.
         """
         row = self._conn.execute(
-            "SELECT rule_id, kind, tmdb_id, automatic, requested_at FROM follow_rule_request WHERE followed_id = ?"
+            f"SELECT {_REQUEST} FROM follow_rule_request WHERE followed_id = ?"  # noqa: S608 — constant columns
             " ORDER BY requested_at DESC, rule_id DESC LIMIT 1",
             (followed_id,),
         ).fetchone()
@@ -440,4 +502,4 @@ class _RuleSubStore:
         ).fetchone()
         if rule is None:
             return None
-        return _to_rule(tuple(rule)), RuleRequest(int(row[0]), row[1], int(row[2]), bool(row[3]), int(row[4]))
+        return _to_rule(tuple(rule)), _to_request(tuple(row))

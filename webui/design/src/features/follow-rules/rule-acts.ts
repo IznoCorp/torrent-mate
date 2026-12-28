@@ -54,7 +54,7 @@ function move(ruleId: number, ids: readonly string[], state: State): void {
   const moved = new Set(ids);
   sharedQueryClient?.setQueryData(ruleMatchesQuery(ruleId).queryKey, (held: RuleMatches | undefined) => {
     if (held === undefined) return held;
-    const matches = held.matches.map((one) => (moved.has(one.id) ? { ...one, state, waiting: false } : one));
+    const matches = held.matches.map((one) => (moved.has(one.id) ? { ...one, state, waiting: false, seasonsBeyond: null } : one));
     const proposed = matches.filter((one) => one.state === "proposed");
     const count = (of: State) => matches.filter((one) => one.state === of).length;
     return {

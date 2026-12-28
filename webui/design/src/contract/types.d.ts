@@ -5016,8 +5016,10 @@ export interface components {
             state: "proposed" | "requested" | "held" | "refused";
             /** @description a rule asked for it by itself */
             automatic: boolean;
-            /** @description released, and the rule may ask for it by itself: it waits, the week's number being reached */
+            /** @description released, and the rule may ask for it by itself: it waits for a place in the week, or behind a show that does */
             waiting: boolean;
+            /** @description the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise */
+            seasonsBeyond: number | null;
             /** @description about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed */
             estimatedBytes: number | null;
         };

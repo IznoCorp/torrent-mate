@@ -206,6 +206,9 @@ class RuleMatch:
         popularity: The provider's popularity.
         held_at: When the library was first seen holding it; ``None`` when it never was.
         original_title: Its original title, empty when the provider gives none.
+        seasons: A show's seasons out when the rule last read them, as its follow would ask for them; ``None`` until
+            then.
+        failed_at: When the rule last failed to ask for it by itself.
     """
 
     kind: FollowKind
@@ -219,11 +222,18 @@ class RuleMatch:
     popularity: float = 0.0
     held_at: int | None = None
     original_title: str = ""
+    seasons: int | None = None
+    failed_at: int | None = None
 
     @property
     def key(self) -> tuple[FollowKind, int]:
         """Its identity: its kind and its TMDB id."""
         return (self.kind, self.tmdb_id)
+
+    @property
+    def places(self) -> int:
+        """What asking for it takes of the week: one for a film, one for each season out for a show."""
+        return max(1, self.seasons or 1) if self.kind == "show" else 1
 
     @property
     def ref(self) -> MediaRef:
@@ -247,6 +257,7 @@ class RuleRequest:
         tmdb_id: Its TMDB id.
         automatic: The rule asked by itself; ``False`` when the account accepted the proposal.
         requested_at: When, epoch seconds.
+        places: What it took of the week.
     """
 
     rule_id: int
@@ -254,6 +265,7 @@ class RuleRequest:
     tmdb_id: int
     automatic: bool
     requested_at: int
+    places: int = 1
 
 
 @dataclass(frozen=True)

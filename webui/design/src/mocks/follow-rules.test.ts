@@ -33,7 +33,10 @@ describe("the follow rules", () => {
     Object.assign(rule, { autoPerWeek: 2, automaticThisWeek: 2 });
     const waiting = read(1).matches.filter((one) => one.waiting);
     expect(waiting.length).toBeGreaterThan(0);
-    expect(waiting.every((one) => one.state === "proposed")).toBe(true);
+    expect(waiting.every((one) => one.state === "proposed" && one.seasonsBeyond === null)).toBe(true);
+    const beyond = read(1).matches.filter((one) => one.seasonsBeyond !== null);
+    expect(beyond.length).toBeGreaterThan(0);
+    expect(beyond.every((one) => one.kind === "show" && Number(one.seasonsBeyond) > 2 && !one.waiting)).toBe(true);
   });
 
   it("refuses a second rule on the same thing, and names the first", () => {

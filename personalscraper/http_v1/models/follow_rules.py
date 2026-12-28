@@ -140,7 +140,9 @@ class RuleMatchModel(ContractModel):
         episodes: A show's number of episodes, ``None`` for a film or when unknown.
         state: Where it stands for the account.
         automatic: The rule asked for it by itself.
-        waiting: The rule may ask for it by itself once the week's number allows.
+        waiting: The rule may ask for it by itself, and it waits for a place in the week.
+        seasons_beyond: The seasons out of a show, when they are more than the week's number: the rule never asks for
+            it by itself. ``None`` otherwise.
         estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.
     """
 
@@ -155,6 +157,7 @@ class RuleMatchModel(ContractModel):
     state: Literal["proposed", "requested", "held", "refused"]
     automatic: bool
     waiting: bool
+    seasons_beyond: int | None
     estimated_bytes: int | None
 
     @classmethod
@@ -180,6 +183,7 @@ class RuleMatchModel(ContractModel):
             state=view.state,
             automatic=view.automatic,
             waiting=view.waiting,
+            seasons_beyond=view.seasons_beyond,
             estimated_bytes=view.estimate,
         )
 

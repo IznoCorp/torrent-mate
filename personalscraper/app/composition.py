@@ -66,6 +66,8 @@ ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
 _ENV_EXAMPLE: Final = Path(__file__).resolve().parents[2] / ".env.example"
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from personalscraper.acquire._ports import AcquireStore, TrackerHealthSubStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
@@ -531,7 +533,7 @@ class LazyProviders:
             UnknownProviderError,
         )
 
-        registry = self._resolve()
+        registry = self.registry()
         if registry is None:
             return None
         try:
@@ -548,7 +550,7 @@ class LazyProviders:
             if self._registry is not None:
                 self._registry.close()
 
-    def _resolve(self) -> ProviderRegistry | None:
+    def registry(self) -> ProviderRegistry | None:
         """Return the registry, building it once; ``None`` once it failed to build or is closed.
 
         Returns:
@@ -1301,7 +1303,7 @@ def _build_tracker_services(
 
 def _build_acquisition_services(
     config: Config,
-    providers: ProviderLookup,
+    providers: LazyProviders,
     app_store: AppStore,
     runs: RunService,
     credentials: CredentialService,
@@ -1330,6 +1332,7 @@ def _build_acquisition_services(
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.airing import seasons_out  # noqa: PLC0415 — idem
     from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE  # noqa: PLC0415 — idem
     from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — idem
         DeleteAuthority,
@@ -1470,6 +1473,12 @@ def _build_acquisition_services(
         else None,
     )
     follows.subscribe(event_bus)
+
+    def show_seasons_out(ref: MediaRef, title: str, today: date) -> int | None:
+        """Count the seasons a show's follow would ask for on a day; ``None`` when they cannot be read."""
+        registry = providers.registry()
+        return None if registry is None else seasons_out(ref, title, registry, today=today)
+
     ceiling = config.acquire.max_release_size_gb
     return AcquisitionServices(
         follows=follows,
@@ -1528,6 +1537,7 @@ def _build_acquisition_services(
             open_ownership=open_ownership,
             open_index=LibraryIndex(index_db).reader,
             catalogue=lambda: cast("Catalogue | None", providers.get("tmdb")),
+            seasons_out=show_seasons_out,
             follows=follows,
             rejections=AccountRejections(app_store),
             actor_of=sessions.current_actor,

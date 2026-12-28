@@ -150,8 +150,9 @@ def _match_rules(
         ``rules_matched``, ``rules_failed`` and ``rules_requested``; empty where no rule is due.
     """
     store = build_acquire_store(config.acquire)
+    now = int(time.time())
     try:
-        if not store.rules.any_due(int(time.time()) - MIN_INTERVAL_S):
+        if not store.rules.any_due(now - MIN_INTERVAL_S, now=now):
             return {}
     finally:
         store.close()

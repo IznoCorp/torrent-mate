@@ -57,6 +57,8 @@ class RulesWorld(FollowWorld):
         super().__init__(tmp_path)
         self.catalogue = PosedCatalogue(film(1), film(2), film(3))
         self.sizes = _Sizes()
+        #: The seasons out of a show, by TMDB id; one when it is absent, ``None`` when they cannot be read.
+        self.seasons: dict[int, int | None] = {}
         self.actors: dict[AccountId, Actor | None] = {ALICE: actor(ALICE), BOB: actor(BOB)}
         self.told: list[tuple[str, ...]] = []
         self.bus.subscribe(SuggestionsChanged, lambda event: self.told.append(event.account_ids))
@@ -65,6 +67,7 @@ class RulesWorld(FollowWorld):
             open_ownership=lambda: self.ownership,
             open_index=self._index,
             catalogue=lambda: self.catalogue,
+            seasons_out=lambda ref, _title, _today: self.seasons.get(ref.tmdb_id or 0, 1),
             follows=self.follows,
             rejections=AccountRejections(self.app_store),
             actor_of=lambda account: self.actors.get(account),

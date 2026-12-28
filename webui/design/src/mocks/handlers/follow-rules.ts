@@ -40,6 +40,8 @@ const SLICES = 3;
 const BEYOND = 40;
 // Of a rule whose week is taken, one title in this many came out two days ago and waits its turn.
 const WAITING_EVERY = 4;
+// A show has this many seasons more than the week's number allows, of a rule that asks by itself.
+const SEASONS_MORE = 3;
 const TWO_DAYS_AGO = 172_800_000;
 
 /** What the search of a name answers: invented studios, people and collections. */
@@ -92,10 +94,11 @@ function matches(title: (typeof SUGGESTIONS)[number], index: number, stated: Sta
  *
  * @param stated The rule.
  * @param requested What it asked for already.
- * @param full Whether it may ask by itself and its week is taken.
+ * @param week The number it may ask for by itself in a week, null when it may not.
+ * @param taken How many of them are taken.
  * @returns The titles, the proposals first.
  */
-function titlesOf(stated: Stated, requested: readonly string[], full = false): Match[] {
+function titlesOf(stated: Stated, requested: readonly string[], week: number | null = null, taken = 0): Match[] {
   const state = mockState();
   const rejected = state.rejectedSuggestions[signedInId()] ?? [];
   const order = ["proposed", "requested", "held", "refused"];
@@ -104,12 +107,14 @@ function titlesOf(stated: Stated, requested: readonly string[], full = false): M
     const known = (ids: object | null | undefined) => (ids as { tmdb?: number } | null)?.tmdb === (title.ids as { tmdb?: number }).tmdb;
     const stands: Match["state"] = requested.includes(title.id) || state.follows.some((one) => known(one.ids)) ? "requested"
       : state.library.some((one) => known(one.ids)) ? "held" : rejected.includes(title.id) ? "refused" : "proposed";
-    const waiting = full && stands === "proposed" && Math.floor(index / SLICES) % WAITING_EVERY === 1;
+    const byItself = week !== null && stands === "proposed" && Math.floor(index / SLICES) % WAITING_EVERY === 1;
+    const seasonsBeyond = byItself && title.kind === "show" ? week + SEASONS_MORE : null;
+    const waiting = byItself && seasonsBeyond === null && taken >= week;
     const episodes = title.kind === "show" ? EPISODES : null;
     return {
       id: title.id, title: title.title, kind: title.kind as Match["kind"], year: title.year,
-      releaseDate: waiting ? new Date(Date.parse(today()) - TWO_DAYS_AGO).toISOString().slice(0, 10) : index % AHEAD_EVERY === AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14` : title.year === null ? null : `${title.year}-05-02`,
-      poster: title.poster, ids: title.ids as Match["ids"], episodes, state: stands, automatic: false, waiting,
+      releaseDate: waiting || seasonsBeyond !== null ? new Date(Date.parse(today()) - TWO_DAYS_AGO).toISOString().slice(0, 10) : index % AHEAD_EVERY === AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14` : title.year === null ? null : `${title.year}-05-02`,
+      poster: title.poster, ids: title.ids as Match["ids"], episodes, state: stands, automatic: false, waiting, seasonsBeyond,
       estimatedBytes: stands !== "proposed" ? null : episodes === null ? FILM_BYTES : episodes * EPISODE_BYTES,
     };
   }).filter((one) => one !== null).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state));
@@ -139,7 +144,7 @@ function served(held: Held): Rule {
 
 /** A stored rule's titles. */
 const heldTitles = ({ rule, requested }: Held): Match[] =>
-  titlesOf(rule, requested, !rule.paused && rule.autoPerWeek !== null && rule.automaticThisWeek >= rule.autoPerWeek);
+  titlesOf(rule, requested, rule.paused ? null : rule.autoPerWeek, rule.automaticThisWeek);
 
 /** The signed-in account's rules, the newest first. */
 const own = (): Held[] =>

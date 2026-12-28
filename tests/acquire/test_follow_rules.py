@@ -277,9 +277,19 @@ class TestStore:
         late = store.rules.add(rule(value="4"))
         store.rules.record_failure(late, "refused", at=990)
         never = store.rules.add(rule(value="5"))
-        assert [one.id for one in store.rules.due(900, 9)] == [never, tried]
-        assert store.rules.any_due(900)
-        assert paused not in [one.id for one in store.rules.due(900, 9)]
+        assert [one.id for one in store.rules.due(900, 9, now=1_000)] == [never, tried]
+        assert store.rules.any_due(900, now=1_000)
+        assert paused not in [one.id for one in store.rules.due(900, 9, now=1_000)]
+
+    def test_a_rule_tried_under_a_clock_set_back_since_is_due(self, store: ConcreteAcquireStore) -> None:
+        """Far ahead of now it is due and may be taken; a moment ahead, another run has it."""
+        rule_id = store.rules.add(rule())
+        store.rules.record_failure(rule_id, "unreachable", at=90_000)
+        assert store.rules.any_due(900, now=1_000)
+        assert store.rules.claim(rule_id, 900, at=1_000)
+        store.rules.record_failure(rule_id, "unreachable", at=1_005)
+        assert not store.rules.any_due(900, now=1_000)
+        assert not store.rules.claim(rule_id, 900, at=1_000)
 
     def test_a_rule_is_taken_by_one_run_alone(self, store: ConcreteAcquireStore) -> None:
         """Taken again, paused or deleted, it is no longer due."""
@@ -299,9 +309,9 @@ class TestStore:
             for one in rules:
                 store.rules.record_request(RuleRequest(one, "movie", number, automatic, at), followed)
         store.rules.delete(rules[0], 110)
-        assert store.rules.used_since("alice", 50) == 1
-        assert store.rules.used_since("alice", 30) == 2
-        assert store.rules.used_since("alice", 100) == 0
+        assert store.rules.used_since("alice", 50, now=200) == 1
+        assert store.rules.used_since("alice", 30, now=200) == 2
+        assert store.rules.used_since("alice", 100, now=200) == 0
 
     def test_a_deleted_rule_still_names_what_it_asked_for(self, store: ConcreteAcquireStore) -> None:
         """The follow says which rule asked, after the rule is gone."""

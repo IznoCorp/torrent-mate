@@ -19014,7 +19014,14 @@
           },
           "waiting": {
             "type": "boolean",
-            "description": "released, and the rule may ask for it by itself: it waits, the week's number being reached"
+            "description": "released, and the rule may ask for it by itself: it waits for a place in the week, or behind a show that does"
+          },
+          "seasonsBeyond": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise"
           },
           "estimatedBytes": {
             "type": [
@@ -19033,6 +19040,7 @@
           "kind",
           "poster",
           "releaseDate",
+          "seasonsBeyond",
           "state",
           "title",
           "waiting",

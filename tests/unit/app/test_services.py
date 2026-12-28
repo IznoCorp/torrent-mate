@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import date
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -31,6 +33,7 @@ from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from tests.unit.app.library.world import FixtureIndex
 
 
@@ -313,6 +316,30 @@ def test_without_a_registry_the_services_build_their_own_lazily(test_config: Con
     services.close()
     assert closed == [True]
     original_close()
+
+
+def test_a_follow_rule_counts_a_show_s_seasons_through_the_process_registry(
+    test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By TVDB's own list, as the show's follow reads it; unknown when TVDB does not answer."""
+    services = build_app_services(test_config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    try:
+        tvdb = services.sheets._providers.get("tvdb")
+        seasons = [SimpleNamespace(season_number=number) for number in (1, 2)]
+        monkeypatch.setattr(tvdb, "get_tv", lambda _id: SimpleNamespace(seasons=seasons, series_status=None))
+        aired = SimpleNamespace(episode_number=1, air_date="2026-01-01", title="")
+        monkeypatch.setattr(tvdb, "get_episodes", lambda _id, _season: [aired])
+        count = services.acquisition.rules._seasons_out
+        assert count(MediaRef(tvdb_id=5, tmdb_id=6), "Show", date(2026, 2, 1)) == 2
+
+        def down(_id: int) -> None:
+            """Fail."""
+            raise RuntimeError("down")
+
+        monkeypatch.setattr(tvdb, "get_tv", down)
+        assert count(MediaRef(tvdb_id=5, tmdb_id=6), "Show", date(2026, 2, 1)) is None
+    finally:
+        services.close()
 
 
 def test_the_lazy_registry_and_the_plex_door_are_on_the_process_bus(test_config: Config) -> None:
