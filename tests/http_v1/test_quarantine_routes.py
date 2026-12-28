@@ -315,6 +315,7 @@ def test_behind_a_run_the_deletion_waits_then_is_judged_again(
     one, _ = _set_aside(client, staging, "Heat (1995)", 5000)
     other, _ = _set_aside(client, staging, "Dune (2021)", 10)
     shown = _entries(client)
+    assert [entry["deletionQueued"] for entry in shown] == [False, False]
     store = _services(client).app_store
     batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), 1000.0)
     batch.admit(os.getpid(), time.time())
@@ -328,6 +329,7 @@ def test_behind_a_run_the_deletion_waits_then_is_judged_again(
         "Dune (2021)": "delete_quarantined",
     }
     assert one.is_dir() and other.is_dir()
+    assert [entry["deletionQueued"] for entry in _entries(client)] == [True, True]
     batch.settle(acts_module.Settlement.SUCCESS, time.time())
     store.runs.save(batch)
     assert _run(client, staging, first["act"]) == 0
@@ -335,6 +337,7 @@ def test_behind_a_run_the_deletion_waits_then_is_judged_again(
     held = TorrentItem(hash="a" * 40, name="x", size_bytes=1, progress=1.0, state="uploading", content_path=other)
     _services(client).tunnels.quarantine._torrents = lambda: [held]
     _run(client, staging, second["act"])
+    assert [(entry["title"], entry["deletionQueued"]) for entry in _entries(client)] == [("Dune (2021)", False)]
     assert other.is_dir()
     ends = {act["title"]: (act["outcome"], act["reason"]) for act in _acts(client)}
     assert ends == {"Heat (1995)": ("done", None), "Dune (2021)": ("kept", "torrent_held")}

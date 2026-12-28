@@ -185,7 +185,7 @@ def undo_episode_correction(
         What was put back, or that it waits its turn.
 
     Raises:
-        AppNotFound: ``media.not_found`` when no such correction stands.
+        AppNotFound: ``library.correction_gone`` when no such correction stands.
         AppConflict: ``library.correction_refused``; everything is as it was.
     """
     answer = app_services.acts.undo_correction(signed_in, correction_id, seen=body.seen)
@@ -217,7 +217,7 @@ def dismiss_episode_correction(
         What was closed, or that it waits its turn.
 
     Raises:
-        AppNotFound: ``media.not_found`` when no such correction stands.
+        AppNotFound: ``library.correction_gone`` when no such correction stands.
         AppConflict: ``library.folders_changed`` when it can be undone, or may be later;
             ``library.correction_refused`` when the seeding records could not follow; it stands then.
     """

@@ -660,7 +660,7 @@ class EpisodeCorrections:
             What was put back.
 
         Raises:
-            AppNotFound: ``media.not_found`` when no such correction stands.
+            AppNotFound: ``library.correction_gone`` when no such correction stands.
             AppConflict: ``library.locked`` or ``library.correction_refused``: every file is where it was before the
                 undo.
             AppInternalError: ``internal`` when it stopped on the way: it is listed as stopped, and can be taken up
@@ -710,7 +710,7 @@ class EpisodeCorrections:
             wait_s: How long it waits for the index, before ``library.locked``.
 
         Raises:
-            AppNotFound: ``media.not_found`` when no such correction stands.
+            AppNotFound: ``library.correction_gone`` when no such correction stands.
             AppConflict: ``library.locked``; ``library.folders_changed`` when it can be undone, or may be later;
                 ``library.correction_refused`` when the seeding records could not follow. It stands then.
         """
@@ -935,7 +935,7 @@ class EpisodeCorrections:
             The show and its folder.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.correction_gone``.
             AppConflict: ``library.correction_refused`` when the folder is not reached.
         """
         one = self._standing(correction_id, seen)
@@ -952,7 +952,7 @@ class EpisodeCorrections:
             The show and its folder, which may be gone.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.correction_gone``.
         """
         one = self._standing(correction_id, seen)
         return GoingFile(one.title, (str(one.root / _folder_of(one)),))
@@ -985,12 +985,12 @@ class EpisodeCorrections:
             It.
 
         Raises:
-            AppNotFound: ``media.not_found``, thirty days after a whole one too.
+            AppNotFound: ``library.correction_gone``, thirty days after a whole one too.
             AppConflict: ``library.folders_changed`` when it is not the one that was shown.
         """
         found = self._store.corrections.correction(correction_id)
         if found is None or (found.whole and found.begun_at < self._clock() - SHOWN_S):
-            raise AppNotFound("No such correction stands.", code=RefusalCode.MEDIA_NOT_FOUND)
+            raise AppNotFound("No such correction stands.", code=RefusalCode.LIBRARY_CORRECTION_GONE)
         if found.seen != seen:
             raise _changed()
         return found
@@ -1162,7 +1162,7 @@ class EpisodeCorrections:
             Both.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.correction_gone``.
             AppConflict: ``library.correction_refused`` when it cannot be undone.
         """
         correction = self._standing(correction_id, seen)

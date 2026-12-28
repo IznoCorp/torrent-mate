@@ -55,6 +55,9 @@ function named(request: MockRequest): { show: Show; file: File } | null {
 /** The refusal of a file that waits no more. */
 const gone = () => refused(404, "no such file waits", "media.not_found");
 
+/** The refusal of a correction undone or closed on another page. */
+const over = () => refused(404, "no such correction stands", "library.correction_gone");
+
 /**
  * What renaming a file as another episode of its show does.
  *
@@ -162,7 +165,7 @@ export function offCatalogueRoutes(): MockRoute[] {
     route("undoEpisodeCorrection", POST, "/library/off-catalogue/corrections/{correctionId}/undo", (request) => {
       const state = mockState().offCatalogue;
       const one = state.corrected.find((held_) => held_.view.id === Number(request.parameters.correctionId));
-      if (one === undefined) return gone();
+      if (one === undefined) return over();
       if (one.view.seen !== field(request.body, "seen")) return refused(409, "another correction", "library.folders_changed");
       state.corrected = state.corrected.filter((other) => other !== one);
       return { ...DONE, correction: one.view.id, title: one.view.title, name: one.view.before, files: 4, leaves: one.view.leaves };
@@ -170,7 +173,7 @@ export function offCatalogueRoutes(): MockRoute[] {
     route("dismissEpisodeCorrection", POST, "/library/off-catalogue/corrections/{correctionId}/dismiss", (request) => {
       const state = mockState().offCatalogue;
       const one = state.corrected.find((held_) => held_.view.id === Number(request.parameters.correctionId));
-      if (one === undefined) return gone();
+      if (one === undefined) return over();
       if (one.view.seen !== field(request.body, "seen")) return refused(409, "another correction", "library.folders_changed");
       if (!one.view.closable) return refused(409, "it can be undone", "library.folders_changed");
       state.corrected = state.corrected.filter((other) => other !== one);

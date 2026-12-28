@@ -32,7 +32,7 @@ const { QuarantineSection } = await import("./quarantine");
 const { askToEmpty } = await import("./quarantine-act");
 
 const entry = (id: string, over: Partial<QuarantinedEntry> = {}): QuarantinedEntry => ({
-  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, ...over,
+  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, ...over,
 });
 
 /** The section as drawn over what the quarantine answered. */
@@ -72,6 +72,15 @@ describe("what the quarantine holds", () => {
     expect(html).toContain("Un torrent du client a ses fichiers dans ce dossier"); // french-ok: the words of the catalogue
     expect(html).toMatch(/data-part="quarantine\/entry"[^>]*disabled/);
     expect(html).not.toContain("quarantine/delete");
+  });
+
+  it("says a deletion that waits its turn, and does not let the entry be chosen again", () => {
+    const html = drawn([entry("Waiting", { deletionQueued: true }), entry("Heat (1995)")]);
+
+    expect(html).toContain("Sa suppression est en file"); // french-ok: the words of the catalogue
+    expect(html).toMatch(/data-fact="Waiting"[^>]*aria-checked="false"[^>]*disabled/);
+    expect(html).not.toMatch(/data-fact="Heat \(1995\)"[^>]*disabled/);
+    expect(drawn([entry("Waiting", { deletionQueued: true })])).not.toContain("quarantine/delete");
   });
 
   it("says it could not be read, never that it is empty", () => {

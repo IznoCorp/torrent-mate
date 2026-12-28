@@ -213,7 +213,9 @@ export const option = cva(
 export const optionMark = cva(
   "mark relative flex-none w-[20px] h-[20px] border-2 " +
     "transition-[border-color,background-color] duration-150 ease-standard " +
-    "group-aria-checked:border-primary group-aria-checked:bg-primary",
+    "group-aria-checked:border-primary group-aria-checked:bg-primary " +
+    // A box nobody can tick does not look like one that waits to be.
+    "group-disabled:opacity-30",
   {
     variants: {
       kind: {

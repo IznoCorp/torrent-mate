@@ -29,6 +29,7 @@ from personalscraper.dispatch.post_maintenance import (
     run_post_dispatch_maintenance,
     run_scoped_refresh,
 )
+from personalscraper.indexer.events import LibraryEpisodesCorrected
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, seed_disk
 
 _NTFS_QMARK = ""
@@ -1025,3 +1026,66 @@ def test_a_filing_gives_the_files_of_its_show_their_own_spans(library, monkeypat
     ).fetchall()
     conn.close()
     assert dict(ends) == {names[0]: 8, names[1]: 7}
+
+
+def _filed(cfg, label: str, show: Path, monkeypatch, *, mounted: bool = True) -> list[int]:
+    """Run what follows a filing into *show*, its own scan included; the files said to have left the index."""
+    monkeypatch.setattr("personalscraper.conf.loader.load_config", lambda *_a, **_k: cfg)
+    monkeypatch.setattr("personalscraper.conf.loader.resolve_config_path", lambda *_a, **_k: Path("config"))
+    # The test's disks are folders of the system disk, which the live reading refuses as a dropped mount.
+    monkeypatch.setattr(post_maintenance, "is_mounted", lambda _path: mounted)
+    monkeypatch.setattr("personalscraper.indexer.scanner.guard_disk_mounted", lambda _disk: None)
+    bus, said = EventBus(), []
+    bus.subscribe(LibraryEpisodesCorrected, lambda event: said.append(event.files))
+    run_post_dispatch_maintenance(cfg, {label}, event_bus=bus, destinations={label: {show}})
+    return said
+
+
+def test_a_file_a_filing_replaced_leaves_the_index_with_it(library, monkeypatch) -> None:
+    """« E06-E08 » took the place of « E06-E07 »: the old one is not owned until three full scans missed it."""
+    cfg, label, _disk_id, mount, db_path = library
+    kept, old, new = "S01E01 - Pilot.mkv", "S01E06-E07 - Double.mkv", "S01E06-E08 - Triple.mkv"
+    show = _distinct_show(mount, "Les Groos (2022)", [kept, old])
+    beside = _distinct_show(mount, "Another (2020)", ["S01E01 - One.mkv", "S01E02 - Two.mkv"], salt=40)
+    _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show, beside])
+    (show / "Season 01" / old).unlink()
+    (show / "Season 01" / new).write_bytes(b"n" * 90_000)
+    # Gone too, but not from where this filing went: only a full scan answers for it.
+    (beside / "Season 01" / "S01E02 - Two.mkv").unlink()
+
+    assert _filed(cfg, label, show, monkeypatch) == [1]
+
+    assert set(_releases(db_path)) == {kept, new, "S01E01 - One.mkv", "S01E02 - Two.mkv"}
+    assert _episode_of(db_path, new) == (1, 6)
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT reason FROM deleted_item").fetchall() == [("dispatch_replaced",)]
+    conn.close()
+    assert _filed(cfg, label, show, monkeypatch) == [], "nothing left: no page is told to read again"
+
+
+def test_a_disk_that_dropped_retires_nothing_after_a_filing(library, monkeypatch) -> None:
+    """Under the mount path of a dropped disk every file reads gone: none leaves the index."""
+    cfg, label, _disk_id, mount, db_path = library
+    names = ["S01E01 - Pilot.mkv", "S01E06-E07 - Double.mkv"]
+    show = _distinct_show(mount, "Les Groos (2022)", names)
+    run_scoped_refresh(cfg, label, [show])
+    (show / "Season 01" / names[1]).unlink()
+
+    assert _filed(cfg, label, show, monkeypatch, mounted=False) == []
+
+    assert set(_releases(db_path)) == set(names)
+
+
+def test_a_file_moved_by_hand_is_followed_not_retired_by_a_filing(library, monkeypatch) -> None:
+    """The scan follows it to where it is before anything is taken for gone: it keeps its row."""
+    cfg, label, _disk_id, mount, db_path = library
+    show = _distinct_show(mount, "Les Groos (2022)", ["S01E01 - Pilot.mkv", "S01E02 - Gala.mkv"])
+    run_scoped_refresh(cfg, label, [show])
+    before = {name.rsplit("/", 1)[1]: row for name, row in _file_ids(db_path, "series/%").items()}
+    (show / "Season 01" / "S01E02 - Gala.mkv").rename(show / "Season 01" / "S01E02 - Ball.mkv")
+
+    assert _filed(cfg, label, show, monkeypatch) == []
+
+    after = {name.rsplit("/", 1)[1]: row for name, row in _file_ids(db_path, "series/%").items()}
+    assert after["S01E02 - Ball.mkv"] == before["S01E02 - Gala.mkv"]

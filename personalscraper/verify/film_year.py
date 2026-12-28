@@ -11,19 +11,19 @@ from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.verify.checks.nfo import movie_nfo_of
 
-__all__ = ["date_film", "lacks_only_its_year"]
+__all__ = ["date_film", "dated_name", "film_year", "lacks_only_its_year"]
 
 log = get_logger("verify.film_year")
 
 
-def _undated_sheet(folder: Path) -> tuple[Path, ET.ElementTree[ET.Element]] | None:
-    """Read a film's sheet, when it names the film and gives it no year.
+def _titled_sheet(folder: Path) -> tuple[Path, ET.ElementTree[ET.Element]] | None:
+    """Read a film's sheet, when it names the film.
 
     Args:
         folder: The film's folder.
 
     Returns:
-        The sheet's path and its tree; ``None`` for no film's sheet, one unread, untitled or dated.
+        The sheet's path and its tree; ``None`` for no film's sheet, one unread or untitled.
     """
     nfo = movie_nfo_of(folder, PATTERNS)
     try:
@@ -32,8 +32,20 @@ def _undated_sheet(folder: Path) -> tuple[Path, ET.ElementTree[ET.Element]] | No
         return None
     root = tree.getroot()
     titled = (root.findtext("title") or "").strip()
-    dated = (root.findtext("year") or "").strip()
-    return (nfo, tree) if root.tag == "movie" and titled and not dated else None
+    return (nfo, tree) if root.tag == "movie" and titled else None
+
+
+def film_year(folder: Path) -> str | None:
+    """Read the year a film's sheet says.
+
+    Args:
+        folder: The film's folder.
+
+    Returns:
+        It, empty when the sheet names the film and says no year; ``None`` without a readable, titled sheet.
+    """
+    read = _titled_sheet(folder)
+    return None if read is None else (read[1].getroot().findtext("year") or "").strip()
 
 
 def lacks_only_its_year(folder: Path) -> bool:
@@ -45,15 +57,31 @@ def lacks_only_its_year(folder: Path) -> bool:
     Returns:
         ``True`` when typing the year completes the sheet.
     """
-    return _undated_sheet(folder) is not None
+    return film_year(folder) == ""
 
 
-def date_film(folder: Path, year: int) -> bool:
-    """Write a film's year into its sheet, when the sheet says none; the rest of the sheet is kept.
+def dated_name(folder: Path, year: int, instead_of: frozenset[int]) -> str:
+    """Name a film's folder by its right year, when it carries one that was typed wrong.
 
     Args:
         folder: The film's folder.
         year: The year.
+        instead_of: The years typed before it.
+
+    Returns:
+        The folder's name, its year replaced; its own when it carries none of those.
+    """
+    wrong = next((f" ({one})" for one in sorted(instead_of) if folder.name.endswith(f" ({one})")), None)
+    return folder.name if wrong is None else f"{folder.name.removesuffix(wrong)} ({year})"
+
+
+def date_film(folder: Path, year: int, *, instead_of: frozenset[int] = frozenset()) -> bool:
+    """Write a film's year into its sheet, when the sheet says none or one typed before; the rest is kept.
+
+    Args:
+        folder: The film's folder.
+        year: The year.
+        instead_of: The years typed before it, which it replaces: any other is a source's.
 
     Returns:
         Whether it was written.
@@ -61,8 +89,8 @@ def date_film(folder: Path, year: int) -> bool:
     Raises:
         OSError: The sheet could not be written; the one there is whole.
     """
-    read = _undated_sheet(folder)
-    if read is None:
+    read = _titled_sheet(folder)
+    if read is None or film_year(folder) not in {"", *map(str, instead_of)}:
         return False
     nfo, tree = read
     root = tree.getroot()

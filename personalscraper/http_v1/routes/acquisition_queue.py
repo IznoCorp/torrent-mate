@@ -384,7 +384,7 @@ def abandon_journey(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> Acknowledged | JSONResponse:
-    """Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).
+    """Abandon one journey whose medium is filed, or whose folder is not found: nothing on disk moves (DOIT-7).
 
     Args:
         journey_id: The journey.

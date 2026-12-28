@@ -92,6 +92,7 @@ class RefusalCode(StrEnum):
     PROVIDER_KEY_REFUSED = "provider.key_refused"
     LIBRARY_FOLDERS_CHANGED = "library.folders_changed"
     LIBRARY_CORRECTION_REFUSED = "library.correction_refused"
+    LIBRARY_CORRECTION_GONE = "library.correction_gone"
     LIBRARY_FOLDER_UNREADABLE = "library.folder_unreadable"
     LIBRARY_LOCKED = "library.locked"
     LIBRARY_OBLIGATIONS_UNREADABLE = "library.obligations_unreadable"

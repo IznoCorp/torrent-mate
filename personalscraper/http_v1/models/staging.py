@@ -181,6 +181,7 @@ class QuarantinedModel(ContractModel):
         files: How many they are.
         state: What it holds now: handed back with its deletion, which refuses anything else.
         kept: Why it would not be deleted; ``None`` when it would.
+        deletion_queued: Whether its deletion is asked already, and waits its turn or runs.
     """
 
     id: str
@@ -191,13 +192,15 @@ class QuarantinedModel(ContractModel):
     files: int
     state: str
     kept: _KeptOrNone
+    deletion_queued: bool
 
     @classmethod
-    def from_entry(cls, entry: Quarantined) -> QuarantinedModel:
+    def from_entry(cls, entry: Quarantined, *, deletion_queued: bool) -> QuarantinedModel:
         """Map one entry.
 
         Args:
             entry: The service's entry.
+            deletion_queued: Whether its deletion waits its turn.
 
         Returns:
             The body.
@@ -211,6 +214,7 @@ class QuarantinedModel(ContractModel):
             files=entry.files,
             state=entry.state,
             kept=entry.kept,
+            deletion_queued=deletion_queued,
         )
 
 

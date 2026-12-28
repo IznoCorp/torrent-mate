@@ -29,7 +29,7 @@ from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import held_keys
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
-from personalscraper.app.tunnels.typed_year import year_details
+from personalscraper.app.tunnels.typed_year import correct_year, typed_year, year_details
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -423,6 +423,50 @@ def test_a_film_corrected_after_its_year_was_typed_is_the_film_chosen_everywhere
     assert outcome is TunnelRunOutcome.DONE, film.tunnel.block_details
     assert film.folder.name == f"{chosen} ({2021 if dated else 1999})"
     assert held_keys(film.folder) == {f"tmdb:{_CHOSEN}"}
+    assert _ids_said(film.folder) == {str(_CHOSEN)}
+
+
+@pytest.mark.parametrize(("former", "chosen"), _ORDERS, ids=_ORDER_IDS)
+@pytest.mark.parametrize("verified", [True, False], ids=["dated-again", "not-yet"])
+def test_a_film_whose_typed_year_was_corrected_then_its_identity_is_the_film_chosen_everywhere(
+    chain: Callable[[str], _Chain], former: str, chosen: str, verified: bool
+) -> None:
+    """The year corrected is written in the former film's sheet, which goes with it; neither year dates the new one.
+
+    Args:
+        chain: What stages the film.
+        former: The title it was first taken for.
+        chosen: The title of the film it is.
+        verified: Whether the film was dated again before its identity was corrected.
+    """
+    film = chain("movie")
+    film.identify(_FORMER, former)
+    film.climb()
+    film.type_year(2091)
+    film.climb(stopped=True)
+    tunnel = film.tunnel
+    correct_year(tunnel, 2018, film._clock())
+    film.store.tunnels.save(tunnel)
+    if verified:
+        film.climb(stopped=True)
+        assert film.folder.name == f"{former} (2018)"
+
+    film.identify(_CHOSEN, chosen)
+    assert film.climb() is TunnelRunOutcome.BLOCKED, "it asks its own year"
+
+    assert film.tunnel.media_key == f"tmdb:{_CHOSEN}"
+    assert typed_year(film.tunnel) is None
+    assert film.folder.name == chosen
+    assert (_ids_said(film.folder), _drawn_for(film.folder)) == ({str(_CHOSEN)}, {str(_CHOSEN)})
+    film.type_year(1998)
+    film.climb(stopped=True)
+    tunnel = film.tunnel
+    correct_year(tunnel, 1999, film._clock())
+    film.store.tunnels.save(tunnel)
+    assert film.climb() is TunnelRunOutcome.DONE, film.tunnel.block_details
+    assert film.folder.name == f"{chosen} (1999)"
+    [sheet] = film.folder.glob("*.nfo")
+    assert ET.parse(sheet).getroot().findtext("year") == "1999"
     assert _ids_said(film.folder) == {str(_CHOSEN)}
 
 

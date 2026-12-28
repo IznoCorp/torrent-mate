@@ -471,7 +471,7 @@ def test_a_raw_name_that_starts_as_a_placed_one_takes_none_of_its_files(config: 
         pytest.param("Drift.S01E01.WEB", (), (), False, id="its-lone-episode-is-placed"),
         pytest.param("Drift.S01.WEB", ((1, 1), (1, 11)), (), False, id="a-pack-partly-placed"),
         pytest.param("Drift.S02.WEB", ((1, 11), (1, 12)), (), True, id="a-pack-wholly-left"),
-        pytest.param("Drift", (), (), True, id="unknown-episodes-and-an-unclaimed-file"),
+        pytest.param("Drift", (), (), True, id="a-torrent-s-unknown-episodes-and-an-unclaimed-file"),
         pytest.param("Drift", (), ("Drift.S01E11.WEB",), False, id="unknown-episodes-every-file-left-claimed"),
     ],
 )
@@ -484,6 +484,94 @@ def test_what_a_journey_brought_says_whether_it_is_left(
     others = [_journey(name, one, show) for name, one in zip("bc", beside, strict=False)]
 
     assert left_by_filing(tunnel, show, [tunnel, *others]) is left
+
+
+@pytest.mark.parametrize("raw", [f"{_RAW_11}.mkv", f"{_SEASON}/{_RAW_11}.mkv"], ids=["at-the-root", "in-its-season"])
+def test_a_folder_dropped_whole_in_the_show_s_place_files_the_episodes_known(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome], raw: str
+) -> None:
+    """« Maid (2021) » dropped with E01 and E14 (dev replay, 2026-12-28): nothing was filed, « Relancer » failed again.
+
+    Its journey bears the folder's name, which says no episode. What the filing leaves is a folder of its own, whose
+    next journey is refused with its file in place, and files nothing raw.
+    """
+    show = _staged(config, raw, str(Path(raw).with_suffix(".fr.srt")))
+    raw_sheet = (show / raw).with_suffix(".nfo")
+    raw_sheet.unlink(missing_ok=True)
+    dropped = _journey("a", show.name, show, info_hash=None)
+    dropped.advance(Rung.VERIFY, 952)
+    dropped.block(BlockReason.STEP_ERROR, {}, 953)
+    dropped.resume(954)
+    store.tunnels.save(dropped)
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    filed = _read(store, "a").filed_path
+    assert filed is not None
+    placed = [one.name for one in Path(filed).rglob("*") if one.suffix in {".mkv", ".srt"}]
+    assert placed == ["S01E01 - Pilot.mkv"]
+    assert (show / raw).read_bytes() == raw.encode()
+    assert [folder.path for folder in StagingTree(config).staged_folders()] == [str(show)]
+    assert store.tunnels.filed(FilingUnit(_KEY, 1, 11)) is None
+
+    # The arrivals watch opens a journey for what is left; it asks for an act, as often as it is sent on.
+    store.tunnels.save(_journey("b", show.name, show, info_hash=None, chosen_at=300))
+    for _ in range(2):
+        assert run("b") is TunnelRunOutcome.BLOCKED
+        assert (show / raw).read_bytes() == raw.encode()
+        left = _read(store, "b")
+        assert left.rung is Rung.VERIFY
+        left.resume(2000)
+        store.tunnels.save(left)
+    assert [one.name for one in Path(filed).rglob("*.mkv")] == ["S01E01 - Pilot.mkv"]
+
+
+@pytest.mark.parametrize(
+    ("beside", "left"),
+    [
+        pytest.param((), False, id="nobody-else-can-have-brought-it"),
+        pytest.param(("Drift.S01E01.WEB",), True, id="the-placed-one-is-another-s"),
+        pytest.param(("Drift.S01E02.WEB",), False, id="another-brought-something-else"),
+        pytest.param(("Drift.Pack.WEB",), True, id="another-s-episodes-are-unknown-too"),
+    ],
+)
+def test_a_dropped_folder_owns_the_placed_episode_no_other_can_have_brought(
+    config: Config, beside: tuple[str, ...], left: bool
+) -> None:
+    """In doubt, whoever is beside it, the folder is not taken as filed."""
+    show = _staged(config, f"{_RAW_11}/{_RAW_11}.mkv")
+    dropped = _journey("a", show.name, show, info_hash=None)
+    others = [_journey(name, one, show) for name, one in zip("bc", beside, strict=False)]
+
+    assert left_by_filing(dropped, show, [dropped, *others]) is left
+
+
+def test_a_torrent_left_whole_never_ends_on_the_episode_of_another(
+    config: Config, disk: Path, store: AppStore, run: Callable[..., TunnelRunOutcome], tmp_path: Path
+) -> None:
+    """Its name and its sort say no episode, and its only video is unplaced: in doubt, nothing is recorded filed."""
+    show = _staged(config, "Drift.Pack.WEB/drift-late.mkv")
+    store.tunnels.save(_journey("a", "Drift.Other.WEB", show))
+    store.tunnels.save(_journey("d", show.name, show, info_hash=None))
+    acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        acquire.seed.add(
+            SeedObligation(info_hash="a" * 40, source_tracker="c411", min_seed_time_s=60, min_ratio=0.0, added_at=7)
+        )
+        authority = DeleteAuthority(
+            store=acquire, torrent_client=None, economy={}, scope=SCOPE, event_bus=EventBus(), entry_tracker=None
+        )
+
+        outcomes = [run(name, SimpleNamespace(store=acquire, delete_authority=authority)) for name in "ad"]
+
+        owed = acquire.seed.find_active_by_hash("a" * 40)
+        assert outcomes == [TunnelRunOutcome.BLOCKED, TunnelRunOutcome.BLOCKED]
+        assert owed is not None and owed.dispatched_path is None
+        assert _read(store, "a").filed_path is None
+        assert (show / "Drift.Pack.WEB" / "drift-late.mkv").is_file()
+        assert (show / _SEASON / "S01E01 - Pilot.mkv").is_file()
+    finally:
+        acquire.close()
 
 
 _TAKEN = "Drift.S01E01.2160p.WEB-GRP"

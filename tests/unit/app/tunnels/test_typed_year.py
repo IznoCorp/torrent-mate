@@ -7,9 +7,17 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.app.supervisor.model import TunnelAction
 from personalscraper.app.tunnels.blocks import RungRefused
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
-from personalscraper.app.tunnels.typed_year import typed_year, year_details
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.steps import _start_rung
+from personalscraper.app.tunnels.typed_year import (
+    correct_year,
+    correctable_year,
+    former_years,
+    typed_year,
+    year_details,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.core.folder_renames import rename_folder
 from personalscraper.scraper._shared import ScrapeResult
@@ -288,3 +296,134 @@ def test_a_scrape_that_fails_after_its_rename_is_followed(config: Config, monkey
         _kernels(config).scrape(tunnel, medium)
 
     assert tunnel.staging_path == str(renamed)
+
+
+def _dated_wrong(config: Config, sheet: str, folder: str = "2091") -> Path:
+    """Stage a film whose folder was already named by a year, its files by its title as the scrape names them.
+
+    Args:
+        config: The test's config.
+        sheet: The year its sheet says.
+        folder: The year its folder carries.
+
+    Returns:
+        The folder.
+    """
+    medium = _film(config, "A Quiet Quarry", year=sheet, folder=f"A Quiet Quarry ({folder})")
+    for one in list(medium.iterdir()):
+        one.rename(medium / f"A Quiet Quarry{one.suffix}")
+    return medium
+
+
+def _corrected(tunnel: Tunnel, year: int) -> Tunnel:
+    """Block the tunnel where it stands, then correct its film's year.
+
+    Args:
+        tunnel: The tunnel, queued.
+        year: The right year.
+
+    Returns:
+        It, queued again.
+    """
+    tunnel.advance(Rung.DISPATCH, 1400)
+    tunnel.block(BlockReason.STEP_ERROR, {"error": "the disk is full"}, 1500)
+    assert correctable_year(tunnel) is not None
+    correct_year(tunnel, year, 1600)
+    return tunnel
+
+
+def test_a_year_corrected_dates_the_sheet_and_the_folder_again(config: Config) -> None:
+    """Twice wrong, then right: each verification leaves one folder, one sheet, and the files they held."""
+    medium = _film(config, "A Quiet Quarry")
+    tunnel = _tunnel(typed=2091)
+    _refused(config, tunnel, medium)
+    wrong = medium.with_name("A Quiet Quarry (2091)")
+    assert wrong.is_dir()
+
+    _corrected(tunnel, 2050)
+    assert (tunnel.rung, tunnel.state, typed_year(tunnel)) == (Rung.VERIFY, TunnelState.QUEUED, 2050)
+    _corrected(tunnel, 2019)
+    assert former_years(tunnel) == {2091, 2050}
+    facts = _refused(config, tunnel, wrong)
+
+    right = medium.with_name("A Quiet Quarry (2019)")
+    assert facts["name"] == right.name and tunnel.staging_path == str(right)
+    assert [one.name for one in medium.parent.iterdir()] == [right.name]
+    assert _year_said(right) == "2019" and (right / "A Quiet Quarry.mkv").stat().st_size == 1024
+
+
+def test_a_verification_stopped_between_the_sheet_and_the_folder_ends_the_correction(config: Config) -> None:
+    """The sheet is right already: the folder is renamed all the same."""
+    medium = _dated_wrong(config, "2019")
+
+    _refused(config, _corrected(_tunnel(typed=2091), 2019), medium)
+
+    assert medium.with_name("A Quiet Quarry (2019)").is_dir() and not medium.exists()
+
+
+def test_a_correction_never_replaces_a_year_a_source_gave(config: Config) -> None:
+    """The sheet says neither the year typed nor one typed before: it is the provider's, and the folder stays."""
+    medium = _dated_wrong(config, "2001")
+
+    _refused(config, _corrected(_tunnel(typed=2091), 2019), medium)
+
+    assert _year_said(medium) == "2001"
+
+
+def test_a_right_name_another_folder_bears_is_refused_and_nothing_is_merged(config: Config) -> None:
+    """Two folders of one film: the card says the name is what blocks it."""
+    medium = _dated_wrong(config, "2091")
+    other = _dated_wrong(config, "2019", "2019")
+
+    facts = _refused(config, _corrected(_tunnel(typed=2091), 2019), medium)
+
+    assert facts["checks"] == ["dir_naming"]
+    assert (medium / "A Quiet Quarry.mkv").exists() and (other / "A Quiet Quarry.mkv").exists()
+
+
+def test_the_scrape_is_told_the_wrong_year_the_folder_still_carries(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Corrected then identified again before its verification: neither year is a source's."""
+    medium = _dated_wrong(config, "2091")
+    told: list[int | None] = []
+
+    def _scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
+        """Record what the scraper was told."""
+        told.append(ctx.scraper.typed_year)
+        return ScrapeResult(media_path=path, media_type="movie", action="skipped_already_done")
+
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)
+
+    _kernels(config).scrape(_corrected(_tunnel(typed=2091), 2019), medium)
+
+    assert told == [2091]
+
+
+def test_a_year_is_corrected_only_at_rest_in_the_staging_and_for_the_same_film() -> None:
+    """Not while a worker is on it, not once filed, not when it is asked again nor for another film."""
+    assert correctable_year(_tunnel()) is None
+    assert correctable_year(_tunnel(typed=2091)) == 2091
+    running, filed, other = (_tunnel(typed=2091) for _one in range(3))
+    running.advance(Rung.VERIFY, 1400)
+    filed.filed_path = "/library/A Quiet Quarry (2091)"
+    other.media_key = "tmdb:900002"
+
+    assert [correctable_year(one) for one in (running, filed, other)] == [None, None, None]
+
+
+def test_a_corrected_film_that_had_passed_its_verification_passes_it_again() -> None:
+    """Whether it stands after it, or left it done with nothing entered since: never taken up at the trailers."""
+    after, between = _tunnel(typed=2091), _tunnel(typed=2091)
+    after.advance(Rung.TRAILERS, 1400)
+    after.wait(1450)
+    between.advance(Rung.VERIFY, 1400)
+    between.pass_rung(1450)
+    between.state = TunnelState.QUEUED
+
+    for one in (after, between):
+        correct_year(one, 2019, 1600)
+
+    ladder = list(Rung)
+    starts = [_start_rung(one, TunnelAction.RESUME) for one in (after, between)]
+    assert all(ladder.index(one) <= ladder.index(Rung.VERIFY) for one in starts)

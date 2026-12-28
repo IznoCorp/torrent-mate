@@ -10,9 +10,12 @@ import { filmYearField, filmYearForm } from "./variants";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
-    filmYear: { journeyId: string };
+    filmYear: { journeyId: string; typed?: number };
   }
 }
+
+/** The panel's act that sends the year. */
+const YEAR_ACT = "[data-journey-year]";
 
 /** The digits of a year. */
 const YEAR_DIGITS = 4;
@@ -20,7 +23,7 @@ const YEAR_DIGITS = 4;
 /**
  * The field the year is typed in.
  *
- * @param props The block: the journey the year is for.
+ * @param props The block: the journey the year is for, and the year typed before when it is being corrected.
  * @returns The labelled field.
  */
 function FilmYearBlock({ block }: { block: { type: "filmYear" } & PanelBlockMap["filmYear"] }) {
@@ -37,14 +40,28 @@ function FilmYearBlock({ block }: { block: { type: "filmYear" } & PanelBlockMap[
         data-film-year={block.journeyId}
         inputMode="numeric"
         maxLength={YEAR_DIGITS}
+        defaultValue={block.typed}
         placeholder={`${FIRST_FILM_YEAR} – ${lastFilmYear()}`}
         autoComplete="off"
+        enterKeyHint="send"
+        onKeyDown={(event) => {
+          if (event.key === "Enter") pressYearSend(block.journeyId);
+        }}
       />
     </label>
   );
 }
 
 registerBlock("filmYear", (block) => <FilmYearBlock block={block} />);
+
+/**
+ * Sends the year as a tap on the panel's own act does: held while it is out, so a second Enter sends nothing.
+ *
+ * @param journeyId The film's journey.
+ */
+export function pressYearSend(journeyId: string): void {
+  document.querySelector<HTMLElement>(`#sheetin ${YEAR_ACT}[data-journey-id="${CSS.escape(journeyId)}"]`)?.click();
+}
 
 /**
  * What the reader has typed as a film's year.

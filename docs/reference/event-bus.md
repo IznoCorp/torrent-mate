@@ -77,7 +77,7 @@ Producers, by module:
 - `personalscraper.indexer.events`: the scanner (`LibraryScanCompleted`, `LibraryScanSkipped`), the free-space guard
   (`DiskFullWarning`), the ids backfill (`Backfill*`), the library deletion (`LibraryItemsDeleted`),
   the answer given for files the catalogue does not know (`OffCatalogueAnswered`), and an episode file renamed as
-  another episode, put back, stopped on the way or its correction closed (`LibraryEpisodesCorrected`).
+  another episode, put back, stopped on the way or its correction closed, or replaced by a filing (`LibraryEpisodesCorrected`).
 - `personalscraper.core.circuit`: every circuit breaker, on its transitions (`CircuitBreakerOpened`, `Closed`,
   `HalfOpened`). The breaker is built with the bus and the event captures the run's correlation id.
 - `personalscraper.api.metadata.registry._events`: the provider registry (`ProviderFallbackTriggered`,
