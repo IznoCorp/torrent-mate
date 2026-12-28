@@ -6,7 +6,7 @@ claiming « en cours » while nothing moves (product-intent §2, a silent lie).
 This pass reacts to it:
 
   * classify every ``grabbed`` row against its live torrent-client state
-    (:func:`~personalscraper.acquire._stall.classify_stall`) and against the
+    (:func:`~personalscraper.acquire._stall.classify_stall_reason`) and against the
     first reading that saw it stalled (``stall_watch``, audit A2): a stalled or
     broken reading with no mark, or with progress gained since the mark, writes a
     fresh mark and switches nothing; a reading not stalled deletes the mark;

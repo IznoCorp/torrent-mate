@@ -13,7 +13,7 @@ from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
-from personalscraper.pipeline_protocol import PipelineStep, StepContext, is_pipeline_step
+from personalscraper.pipeline_protocol import StepContext
 
 
 def _make_app() -> AppContext:
@@ -38,25 +38,6 @@ def test_step_context_is_frozen() -> None:
     )
     with pytest.raises((AttributeError, TypeError)):
         ctx.dry_run = True  # type: ignore[misc]
-
-
-def test_protocol_runtime_check_accepts_compliant_class() -> None:
-    class FakeStep:
-        name = "fake"
-
-        def __call__(self, ctx: StepContext) -> StepReport:
-            return StepReport(name=self.name)
-
-    assert isinstance(FakeStep(), PipelineStep)
-    assert is_pipeline_step(FakeStep())
-
-
-def test_is_pipeline_step_rejects_missing_name() -> None:
-    class NoName:
-        def __call__(self, ctx: StepContext) -> StepReport:
-            return StepReport(name="anon")
-
-    assert not is_pipeline_step(NoName())
 
 
 def test_step_context_upstream_mapping() -> None:

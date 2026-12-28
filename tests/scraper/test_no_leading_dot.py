@@ -23,7 +23,6 @@ def test_the_canonical_folder_and_its_files_lose_the_leading_dot() -> None:
     assert PATTERNS.format("movie_dir", Title=".45", Year=2006) == "45 (2006)"
     assert PATTERNS.format("movie_nfo", Title=".45") == "45.nfo"
     assert PATTERNS.format("movie_poster", Title="...And Justice for All") == "And Justice for All-poster.jpg"
-    assert PATTERNS.format_base_filename(Title=".45") == "45"
 
 
 def test_a_dot_inside_a_name_is_kept() -> None:

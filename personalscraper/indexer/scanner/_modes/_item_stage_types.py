@@ -2,15 +2,10 @@
 
 These types describe the lightweight library scan result shape. They live
 with their producer (the item stage) rather than in a standalone models
-module, per DESIGN §4.6. ``NfoStatus`` and ``ArtworkStatus`` are
-cross-consumer (also read by :mod:`personalscraper.verify.library_checks`),
-so they live with the producer here and the verify module imports them
-from this sibling.
+module, per DESIGN §4.6.
 
 Kept in a sibling module (not inlined into ``_item_stage.py``) to keep that
 module under the 1000-LOC hard ceiling.
-
-Moved from the legacy library models module during lib-fold Phase 5.
 """
 
 from __future__ import annotations
@@ -73,85 +68,3 @@ class NfoStatus:
             self.tvdb_id = None
             self.canonical_provider = None
             self.ratings = []
-
-
-@dataclass
-class ArtworkStatus:
-    """Artwork presence for known types.
-
-    Named fields prevent typos (vs dict[str, bool]).
-    Matches artwork types from naming_patterns.py.
-
-    Attributes:
-        poster: Movie poster or tvshow poster.
-        fanart: Background fanart image.
-        landscape: Landscape/thumb image.
-        banner: Banner image.
-        clearlogo: Transparent logo.
-        clearart: Transparent character art.
-        discart: Disc artwork (movies only).
-        characterart: Character art (tvshows only).
-    """
-
-    poster: bool = False
-    fanart: bool = False
-    landscape: bool = False
-    banner: bool = False
-    clearlogo: bool = False
-    clearart: bool = False
-    discart: bool = False
-    characterart: bool = False
-
-
-@dataclass
-class SeasonInfo:
-    """TV show season metadata.
-
-    Attributes:
-        number: Season number (1-based).
-        path: Absolute path to season directory (str for JSON).
-        episode_count: Number of video files in season dir.
-        has_poster: Whether season poster exists.
-        episodes_with_nfo: Count of episodes that have .nfo files.
-    """
-
-    number: int
-    path: str
-    episode_count: int
-    has_poster: bool
-    episodes_with_nfo: int
-
-
-@dataclass
-class LibraryScanItem:
-    """Single library item from a lightweight scan.
-
-    Attributes:
-        path: Absolute path to media directory (str for JSON).
-        disk: Disk ID from config (e.g. "disk_1", "drive_a").
-        category: Category ID from config (e.g. "movies", "tv_shows").
-        media_type: "movie" or "tvshow".
-        title: Parsed title from directory name.
-        year: Parsed year from directory name, if present.
-        folder_size_gb: Total directory size in GB.
-        nfo: NFO file status.
-        artwork: Artwork presence per type.
-        actors_dir: Whether .actors/ directory exists.
-        issues: List of issue constants detected.
-        seasons: Season info list (None for movies).
-        scanned_at: ISO 8601 timestamp of this scan.
-    """
-
-    path: str
-    disk: str
-    category: str
-    media_type: str
-    title: str
-    year: int | None
-    folder_size_gb: float
-    nfo: NfoStatus
-    artwork: ArtworkStatus
-    actors_dir: bool
-    issues: list[str] = field(default_factory=list)
-    seasons: list[SeasonInfo] | None = None
-    scanned_at: str = ""

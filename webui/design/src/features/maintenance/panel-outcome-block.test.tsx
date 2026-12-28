@@ -2,7 +2,6 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The registered renderer is drawn over a query that answers the ask's uid and
 // then FAILS the run's read; the block must say so, never « asked » (which it said forever before).
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";

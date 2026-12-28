@@ -29,8 +29,6 @@ from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._contracts import (
     AccountStatsReadable,
     CategoryListable,
-    FreeleechAware,
-    TorrentDetailsProvider,
     TorrentSearchable,
 )
 from personalscraper.api.tracker._errors import TrackerAuthError
@@ -386,14 +384,6 @@ class TestDraupnirrCapabilities:
     def test_is_category_listable(self) -> None:
         """``DraupnirrClient`` satisfies the ``CategoryListable`` capability."""
         assert isinstance(_client(), CategoryListable)
-
-    def test_is_not_freeleech_aware(self) -> None:
-        """Torznab has no freeleech re-check endpoint — the capability is not advertised."""
-        assert not isinstance(_client(), FreeleechAware)
-
-    def test_is_not_details_provider(self) -> None:
-        """Torznab has no per-torrent detail endpoint."""
-        assert not isinstance(_client(), TorrentDetailsProvider)
 
     def test_claims_account_stats(self) -> None:
         """``/api/me`` is captured: the client reads the figures the tracker publishes (NE-DOIT-PAS-1)."""

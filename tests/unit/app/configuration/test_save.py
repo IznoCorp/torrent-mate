@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import threading
@@ -147,7 +148,7 @@ class Rig:
             Its SHA-256; empty when there is none.
         """
         path = self.config_dir / f"{name}.json5"
-        return save_module.digest_of(path) if path.is_file() else ""
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
     def values(self, name: str) -> dict[str, Any]:
         """Parse a file of the directory.

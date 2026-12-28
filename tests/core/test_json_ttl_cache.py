@@ -1,6 +1,6 @@
 """Unit tests for JsonTTLCache — generic file-backed JSON cache with TTL.
 
-Tests cover: get/set round-trip, TTL expiry, invalidate, compact,
+Tests cover: get/set round-trip, TTL expiry, invalidate,
 missing file, corrupt file, and atomic write guarantees.
 """
 
@@ -122,35 +122,6 @@ class TestInvalidate:
         assert cache.get("b") == 2
 
 
-# ── compact ──────────────────────────────────────────────────────────────────
-
-
-class TestCompact:
-    """Tests for the compact() method."""
-
-    def test_compact_removes_expired_entries(self, tmp_path: Path) -> None:
-        """compact() removes expired entries and retains fresh ones."""
-        backing = tmp_path / "compact.json"
-        old_ts = "2020-01-01T00:00:00"
-        backing.write_text(
-            json.dumps(
-                {
-                    "old": {"value": "stale", "cached_at": old_ts, "ttl_seconds": 1},
-                    "fresh": {"value": "keep", "cached_at": "2099-01-01T00:00:00", "ttl_seconds": 3600},
-                }
-            ),
-            encoding="utf-8",
-        )
-        cache = JsonTTLCache(backing)
-        cache.compact()
-        assert cache.get("old") is None
-        assert cache.get("fresh") == "keep"
-
-    def test_compact_on_empty_cache_is_noop(self, cache: JsonTTLCache) -> None:
-        """compact() on a non-existent backing file does not raise."""
-        cache.compact()  # must not raise
-
-
 # ── robustness ───────────────────────────────────────────────────────────────
 
 
@@ -208,27 +179,6 @@ class TestErrorPaths:
         )
         cache = JsonTTLCache(backing)
         assert cache.get("k") is None
-
-    def test_compact_drops_malformed_entries(self, tmp_path: Path) -> None:
-        """compact() drops entries that fail to parse cached_at/ttl_seconds."""
-        backing = tmp_path / "compact_malformed.json"
-        backing.write_text(
-            json.dumps(
-                {
-                    "broken": {"value": 1, "cached_at": "not-iso", "ttl_seconds": 60},
-                    "fresh": {
-                        "value": 2,
-                        "cached_at": "2099-01-01T00:00:00",
-                        "ttl_seconds": 3600,
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        cache = JsonTTLCache(backing)
-        cache.compact()
-        assert cache.get("broken") is None
-        assert cache.get("fresh") == 2
 
     def test_corrupt_json_creates_backup(self, tmp_path: Path) -> None:
         """A JSONDecodeError on _load triggers a .corrupt-<ts>.json sibling."""

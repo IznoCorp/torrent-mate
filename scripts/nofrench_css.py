@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The arms and helpers that read a STYLESHEET.
 
-SPLIT OUT OF `check-no-french.py`, which arm 14 pushed past the 1 000-line
+SPLIT OUT OF `check-no-french.py`, which this arm pushed past the 1 000-line
 block for the second time in two days. The seam is the source being read: a
 class name and a custom-property name are both names in CSS, and neither is found by
 reading Python or TypeScript.
@@ -23,6 +23,7 @@ from nofrench_lexicon import (
     FROZEN_IDENTIFIERS,
     ROOT,
     examined,
+    ask_together,
     french_only,
     french_tokens_in,
     has_accent,
@@ -51,7 +52,7 @@ def declared_css_classes(source: str) -> dict[str, int]:
     return found
 
 
-# ── arm 14: custom-property names ────────────────────────────────────────────
+# ── custom-property names ────────────────────────────────────────────
 #
 # A `--token` NAME is a name someone chose, so `CLAUDE.md` §Language covers it
 # word for word — « identifiers, function/type/class names (code AND CSS) ».
@@ -106,6 +107,7 @@ def check_custom_properties(violations: list[str]) -> None:
     sheets = [p for p in (DESIGN / "index.html",) if p.exists()]
     sheets += sorted(walk(DESIGN_SRC, "*.css"))
     sheets += [p for p in walk(DESIGN_SRC, "*.tsx")]
+    ask_together(sheets)
     for path in sheets:
         source = read(path)
         french = french_only(

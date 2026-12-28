@@ -4,11 +4,9 @@ The historical monolithic ``TrackerClient`` Protocol was retired in
 sub-phase 11.1 ; each concrete client now satisfies only the atomic
 capabilities it actually implements (DESIGN §4). These tests pin the
 ``isinstance`` contract for ``C411Client`` and
-the trackers-t1 clients. Since the login-style tracker was removed, NO client
-implements ``FreeleechAware`` or ``TorrentDetailsProvider`` — the negative
-assertions below are what keeps that honest. Likewise for
-``AccountStatsReadable`` (the ratio AS THE TRACKER RECOGNISES IT,
-NE-DOIT-PAS-1): a client claims it only on a documented endpoint — captured
+the trackers-t1 clients.
+``AccountStatsReadable`` is the ratio AS THE TRACKER RECOGNISES IT
+(NE-DOIT-PAS-1): a client claims it only on a documented endpoint — captured
 (draupnirr, v3x) or published with its example answer (C411). A stub would be a
 locally invented figure.
 """
@@ -24,8 +22,6 @@ from personalscraper.api.tracker._base import TrackerAccountStats
 from personalscraper.api.tracker._contracts import (
     AccountStatsReadable,
     CategoryListable,
-    FreeleechAware,
-    TorrentDetailsProvider,
     TorrentSearchable,
 )
 from personalscraper.api.tracker.c411 import C411Client
@@ -65,30 +61,6 @@ def test_c411_client_is_category_listable_isinstance() -> None:
     assert isinstance(_c411(), CategoryListable)
 
 
-def test_c411_client_not_freeleech_aware_isinstance() -> None:
-    """``C411Client`` deliberately does not implement ``FreeleechAware``.
-
-    The Torznab schema C411 exposes carries no freeleech flag, so the
-    client refuses to advertise the capability — DESIGN §4 expects an
-    accurate composition rather than a stub returning a constant.
-    """
-    assert not isinstance(_c411(), FreeleechAware)
-
-
-def test_monolithic_tracker_client_protocol_dropped() -> None:
-    """The legacy ``TrackerClient`` Protocol no longer exists.
-
-    Importing it from ``personalscraper.api.tracker._base`` must fail
-    so old call sites trip the loader rather than silently mis-typing
-    the registry.
-    """
-    import personalscraper.api.tracker._base as base_mod
-
-    assert not hasattr(base_mod, "TrackerClient"), (
-        "TrackerClient(Protocol) was supposed to be dropped in sub-phase 11.1"
-    )
-
-
 @pytest.mark.parametrize("make", [_digitalcore], ids=["digitalcore"])
 def test_a_client_without_a_captured_endpoint_does_not_claim_account_stats(make) -> None:
     """No captured account endpoint, no claim (NE-DOIT-PAS-1).
@@ -106,14 +78,12 @@ def test_a_client_with_a_documented_endpoint_claims_account_stats(make) -> None:
 
 
 @pytest.mark.parametrize("make", [_draupnirr, _v3x, _digitalcore], ids=["draupnirr", "v3x", "digitalcore"])
-def test_a_new_tracker_client_composes_search_and_categories_only(make) -> None:
-    """A tracker of the trackers-t1 brick composes the two search capabilities and nothing else."""
+def test_a_new_tracker_client_composes_search_and_categories(make) -> None:
+    """A tracker of the trackers-t1 brick composes the two search capabilities."""
     client = make()
 
     assert isinstance(client, TorrentSearchable)
     assert isinstance(client, CategoryListable)
-    assert not isinstance(client, FreeleechAware)
-    assert not isinstance(client, TorrentDetailsProvider)
 
 
 def test_a_client_with_account_stats_satisfies_the_capability() -> None:

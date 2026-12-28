@@ -228,36 +228,4 @@ def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: 
     return reenqueued
 
 
-def remint_absorbed_episodes(store: AcquireStore, item: WantedItem, *, now: int) -> int:
-    """Re-queue the episodes a season row absorbed, before it closes ``abandoned``.
-
-    A terminal verdict (a confirmed broken passkey on the search, a terminal
-    grab) closes a season row ``abandoned`` rather than through the R6 fallback.
-    Its absorbed episodes would then stay ``absorbed`` for good, under a season
-    that will never bring them: they are re-minted as R6 does (review-930
-    ruling). Called BEFORE the season row goes terminal, for R6's reason: a
-    crash in the gap leaves the episodes queued under a row still open, which
-    the next pass absorbs and re-mints again, rather than a terminal season
-    whose episodes were never queued.
-
-    Args:
-        store: The acquire store.
-        item: The season ``wanted`` row about to be abandoned.
-        now: Unix epoch seconds, stamped on the re-enqueued rows.
-
-    Returns:
-        How many episode rows were created (0 for a non-season row).
-    """
-    if item.kind != "season" or item.id is None or item.season is None:
-        return 0
-    absorbed = sorted(
-        {
-            int(row.episode)
-            for row in store.wanted.list_for_followed(item.followed_id, kind="episode")
-            if row.status == "absorbed" and row.absorbed_by == item.id and row.episode is not None
-        }
-    )
-    return _reenqueue_episodes(store, item, absorbed, now=now)
-
-
-__all__ = ["SeasonFallback", "fall_back_to_episodes", "remint_absorbed_episodes"]
+__all__ = ["SeasonFallback", "fall_back_to_episodes"]

@@ -339,7 +339,7 @@ class TestHermeticLibraryAwareIdempotence:
     def test_library_aware_recheck_skips_when_trailer_already_on_disk(self, tmp_path: Path) -> None:
         """Orchestrator does not re-download when trailer exists on a storage disk.
 
-        The library scan returns a LibraryScanItem for the same show with a valid
+        The library scan returns an item for the same show with a valid
         trailer. The staging item has no trailer file yet. The orchestrator must
         short-circuit to already_present_on_disk without any network call.
         """

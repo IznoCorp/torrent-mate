@@ -52,16 +52,6 @@ def test_search_candidates_skips_a_tracker_disabled_by_failure() -> None:
     assert outcomes == [("draupnirr", None)]
 
 
-def test_search_all_skips_a_tracker_disabled_by_failure() -> None:
-    """``search_all`` leaves the disabled tracker alone too."""
-    registry, trackers = _registry({"draupnirr"})
-
-    registry.search_all("query", MediaType.MOVIE)
-
-    trackers["draupnirr"].search.assert_not_called()
-    trackers["c411"].search.assert_called_once()
-
-
 def test_a_disable_after_the_build_is_seen_and_so_is_its_lift() -> None:
     """The health is asked per search: a tracker switched off later is skipped, lifted later is queried again."""
     disabled: set[str] = set()

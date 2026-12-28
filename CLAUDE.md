@@ -143,7 +143,7 @@ document; French inside an English one only quotes UI copy, media titles or the 
 - A literal that must stay French (rendered output a test asserts, i18n placeholders, form field
   names, settings config keys) carries `# french-ok: <reason>` / `// french-ok: <reason>`; a pragma
   with no reason is a violation.
-- Enforced in CI by `scripts/check-no-french.py` (fifteen arms, listed in its docstring).
+- Enforced in CI by `scripts/check-no-french.py` (its arms are listed in its docstring).
 
 ## Domain rules
 
@@ -201,8 +201,9 @@ read with `git show sha:path`; the v0 documents of the folder `docs/production/`
 | Config overlay, every config key and environment variable | `docs/reference/config-overlay-layout.md`, `docs/reference/CONFIGURATION.md` |
 | Environments, deploy, the way back, monitoring | `docs/reference/operations.md` |
 | Installation, user manual | `docs/reference/INSTALLATION.md`, `docs/reference/MANUAL.md` |
+| The operator's rulings lot by lot, his words | `docs/reference/rulings/` |
 | Constitution and its surface map | `docs/reference/product-intent.md`, `docs/reference/product-intent-map.md` |
 | Maquette (prototype reference) | `webui/README.md` |
 | Frontend target and lots | `docs/reference/frontend-architecture.md` |
-| Frame model and survey | `docs/reference/frame-model.md`, `docs/reference/frame-survey.md` |
+| Frame model | `docs/reference/frame-model.md` |
 | Backend demands (computed register, stream, architecture) and the backend brief | `docs/reference/frontend-backend-demands-v1.md`, `docs/reference/frontend-backend-demands-stream.md`, `docs/reference/backend-demands-architecture.md`, `docs/reference/backend-brief.md` |

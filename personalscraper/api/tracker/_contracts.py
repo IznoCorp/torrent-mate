@@ -1,7 +1,7 @@
 """Atomic capability protocols for the tracker family (DESIGN §4).
 
 Decomposes the historical monolithic ``TrackerClient`` Protocol
-(``api/tracker/_base.py``) into 4 single-purpose,
+(``api/tracker/_base.py``) into single-purpose,
 ``@runtime_checkable`` protocols. Each concrete tracker composes only
 the capabilities it actually implements (DESIGN §4 "Composition par
 client") :
@@ -9,32 +9,8 @@ client") :
 - ``C411Client(TorrentSearchable, CategoryListable, AccountStatsReadable)``
   — the first two being every Torznab config's, through ``TorznabClient``
 
-Two of the four capabilities derive from the existing ``TrackerClient``
-methods (``search`` → :class:`TorrentSearchable`, ``get_categories`` →
-:class:`CategoryListable`). The remaining two —
-:class:`FreeleechAware` and :class:`TorrentDetailsProvider` — are
-contracts for tracker-side features that today live as fields on
-:class:`TrackerResult` rather than as queries (``is_freeleech``) or
-are not implemented at all (per-torrent detail page fetch). **No client
-implements either one right now** (the only one that did was removed with
-its tracker); they remain declared so a tracker that grows the capability
-can advertise it explicitly without forcing the others to follow, and so
-the "accurate composition" tests can keep asserting that today's clients
-do NOT claim them. :class:`AccountStatsReadable` follows the same rule: a
-client claims it only on a documented statistics endpoint.
-
-The detail-provider returns the existing :class:`TrackerResult`
-dataclass rather than introducing a sibling ``TorrentDetails`` type :
-:class:`TrackerResult` already carries the rich fields a detail page
-would surface (codec, source, resolution, audio, …), so a parallel
-type would duplicate without value. If a future tracker needs to
-distinguish a search result from a detail-page payload, the split can
-happen at that point.
-
-Phase 1.3 shipped only the contracts; the concrete clients kept their
-then-current shape (extending the monolithic ``TrackerClient`` Protocol)
-until phase 11 refactored them to compose the atomic capabilities
-declared here.
+A client claims :class:`AccountStatsReadable` only on a documented
+statistics endpoint.
 """
 
 from __future__ import annotations
@@ -81,31 +57,6 @@ class CategoryListable(Protocol):
 
 
 @runtime_checkable
-class FreeleechAware(Protocol):
-    """Capability — query whether a torrent is currently freeleech.
-
-    Distinct from the ``is_freeleech`` field on :class:`TrackerResult`,
-    which captures the state at search time. This method allows a
-    pre-download re-check, surfacing trackers that flip the flag
-    asynchronously.
-    """
-
-    def is_freeleech(self, torrent_id: str) -> bool: ...
-
-
-@runtime_checkable
-class TorrentDetailsProvider(Protocol):
-    """Capability — fetch the per-torrent detail-page payload.
-
-    Returns a :class:`TrackerResult` representing the detail page
-    rather than a sibling ``TorrentDetails`` type — the existing
-    dataclass already covers the rich detail fields.
-    """
-
-    def get_details(self, torrent_id: str) -> TrackerResult: ...
-
-
-@runtime_checkable
 class AccountStatsReadable(Protocol):
     """Capability — read the account's standing from the tracker itself.
 
@@ -147,8 +98,6 @@ class TrackerConstructible(Protocol):
 __all__ = [
     "TorrentSearchable",
     "CategoryListable",
-    "FreeleechAware",
-    "TorrentDetailsProvider",
     "AccountStatsReadable",
     "TrackerAccountStats",
     "TrackerConstructible",

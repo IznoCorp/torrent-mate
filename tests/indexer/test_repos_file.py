@@ -1,10 +1,4 @@
-"""Repo-specific tests for file_repo: lookup, soft-delete, miss-strike increment.
-
-Focuses on behaviors not covered by the round-trip tests in test_schema.py:
-- find_by_path_and_filename lookup
-- soft_delete sets deleted_at timestamp
-- increment_miss_strike advances the counter (0 → 1 → 2)
-"""
+"""Repo-specific tests for file_repo: the lookup by path and filename."""
 
 from __future__ import annotations
 
@@ -15,12 +9,11 @@ from pathlib import Path
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.repos import disk_repo, file_repo, item_repo, release_repo
+from personalscraper.indexer.repos import disk_repo, file_repo, item_repo
 from personalscraper.indexer.schema import (
     DiskRow,
     MediaFileRow,
     MediaItemRow,
-    MediaReleaseRow,
     PathRow,
 )
 
@@ -102,17 +95,8 @@ def _seed_release(c: sqlite3.Connection) -> int:
             preferred_lang="en",
         ),
     )
-    release_id = release_repo.insert(
-        c,
-        MediaReleaseRow(
-            id=0,
-            item_id=item_id,
-            episode_id=None,
-            quality=None,
-            edition=None,
-            primary_lang=None,
-        ),
-    )
+    release_id = c.execute("INSERT INTO media_release (item_id) VALUES (?)", (item_id,)).lastrowid
+    assert release_id is not None
     return release_id
 
 
@@ -182,54 +166,3 @@ def test_find_by_path_and_filename_returns_none_for_wrong_filename(conn: sqlite3
 
     result = file_repo.find_by_path_and_filename(conn, path_id, "other.mkv")
     assert result is None
-
-
-def test_soft_delete_sets_deleted_at(conn: sqlite3.Connection) -> None:
-    """soft_delete writes the deleted_at timestamp; the row remains in the table."""
-    path_id = _seed_path(conn)
-    release_id = _seed_release(conn)
-    file_id = file_repo.insert(conn, _make_file(path_id, release_id))
-
-    ts = int(time.time())
-    updated = file_repo.soft_delete(conn, file_id, ts)
-    assert updated is True
-
-    row = file_repo.get_by_id(conn, file_id)
-    assert row is not None
-    assert row.deleted_at == ts
-
-
-def test_soft_delete_returns_false_for_nonexistent_id(conn: sqlite3.Connection) -> None:
-    """soft_delete returns False when the id does not exist."""
-    result = file_repo.soft_delete(conn, 9999, int(time.time()))
-    assert result is False
-
-
-def test_increment_miss_strike_advances_counter(conn: sqlite3.Connection) -> None:
-    """increment_miss_strike increments miss_strikes: 0 → 1 → 2."""
-    path_id = _seed_path(conn)
-    release_id = _seed_release(conn)
-    file_id = file_repo.insert(conn, _make_file(path_id, release_id))
-
-    # Initial value
-    row = file_repo.get_by_id(conn, file_id)
-    assert row is not None
-    assert row.miss_strikes == 0
-
-    # First increment
-    file_repo.increment_miss_strike(conn, file_id)
-    row = file_repo.get_by_id(conn, file_id)
-    assert row is not None
-    assert row.miss_strikes == 1
-
-    # Second increment
-    file_repo.increment_miss_strike(conn, file_id)
-    row = file_repo.get_by_id(conn, file_id)
-    assert row is not None
-    assert row.miss_strikes == 2
-
-
-def test_increment_miss_strike_returns_false_for_nonexistent_id(conn: sqlite3.Connection) -> None:
-    """increment_miss_strike returns False when the id does not exist."""
-    result = file_repo.increment_miss_strike(conn, 9999)
-    assert result is False

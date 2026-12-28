@@ -24,7 +24,7 @@ from __future__ import annotations
 import sqlite3
 import time
 
-from personalscraper.indexer.schema import IndexOutboxRow, PendingOpRow, RepairQueueRow
+from personalscraper.indexer.schema import IndexOutboxRow, PendingOpRow
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.outbox")
@@ -83,110 +83,9 @@ def _row_to_pending_op(row: sqlite3.Row) -> PendingOpRow:
     )
 
 
-def _row_to_repair_queue(row: sqlite3.Row) -> RepairQueueRow:
-    """Convert a ``sqlite3.Row`` from ``repair_queue`` to a :class:`RepairQueueRow`.
-
-    Args:
-        row: A row fetched with ``conn.row_factory = sqlite3.Row``.
-
-    Returns:
-        Populated :class:`RepairQueueRow` instance.
-    """
-    return RepairQueueRow(
-        id=row["id"],
-        scope=row["scope"],
-        scope_id=row["scope_id"],
-        reason=row["reason"],
-        payload_json=row["payload_json"],
-        enqueued_at=row["enqueued_at"],
-        status=row["status"],
-        attempted_at=row["attempted_at"],
-        attempts=row["attempts"],
-    )
-
-
 # ---------------------------------------------------------------------------
 # index_outbox table operations
 # ---------------------------------------------------------------------------
-
-
-def insert_outbox_event(conn: sqlite3.Connection, row: IndexOutboxRow) -> int:
-    """Insert a new outbox event row and return the assigned rowid.
-
-    Args:
-        conn: Open SQLite connection.
-        row: :class:`IndexOutboxRow` to insert.  The ``id`` field is ignored.
-
-    Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row.
-    """
-    cursor = conn.execute(
-        """
-        INSERT INTO index_outbox (source, op, payload_json, created_at, processed_at, status)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (row.source, row.op, row.payload_json, row.created_at, row.processed_at, row.status),
-    )
-    rowid: int = cursor.lastrowid  # type: ignore[assignment]
-    log.info("indexer.outbox.insert", source=row.source, op=row.op, rowid=rowid)
-    return rowid
-
-
-def claim_pending_op(conn: sqlite3.Connection, id: int) -> IndexOutboxRow | None:
-    """Fetch an outbox row and atomically mark it as ``'running'`` (optimistic claim).
-
-    This is a read-and-flag helper for drain loops.  The caller is expected to
-    complete the op and then call :func:`complete_pending_op`.
-
-    Note: the ``index_outbox`` table has no ``'running'`` status; in practice the
-    drain loop reads ``status='pending'`` rows and processes them one at a time
-    within a ``BEGIN IMMEDIATE`` transaction.  This function returns the row for
-    the caller to process; status update is deferred to :func:`complete_pending_op`.
-
-    Args:
-        conn: Open SQLite connection.
-        id: PK of the outbox row to claim.
-
-    Returns:
-        :class:`IndexOutboxRow` if found and status is ``'pending'``, ``None`` otherwise.
-    """
-    _set_row_factory(conn)
-    row = conn.execute(
-        "SELECT * FROM index_outbox WHERE id = ? AND status = 'pending'",
-        (id,),
-    ).fetchone()
-    if row is None:
-        return None
-    result = _row_to_outbox(row)
-    log.debug("indexer.outbox.claimed", id=id, source=result.source, op=result.op)
-    return result
-
-
-def complete_pending_op(
-    conn: sqlite3.Connection,
-    id: int,
-    status: str,
-    processed_at: int,
-) -> bool:
-    """Mark an outbox row as completed (``'done'``, ``'failed'``, or ``'deferred'``).
-
-    Args:
-        conn: Open SQLite connection.
-        id: PK of the outbox row to update.
-        status: Final status: ``'done'``, ``'failed'``, or ``'deferred'``.
-        processed_at: Unix epoch seconds when the op was processed.
-
-    Returns:
-        ``True`` if a row was updated, ``False`` if no row matched ``id``.
-    """
-    cursor = conn.execute(
-        "UPDATE index_outbox SET status = ?, processed_at = ? WHERE id = ?",
-        (status, processed_at, id),
-    )
-    updated = cursor.rowcount > 0
-    if updated:
-        log.info("indexer.outbox.complete", id=id, status=status, processed_at=processed_at)
-    return updated
 
 
 # ---------------------------------------------------------------------------
@@ -194,132 +93,9 @@ def complete_pending_op(
 # ---------------------------------------------------------------------------
 
 
-def insert_pending_op(conn: sqlite3.Connection, row: PendingOpRow) -> int:
-    """Insert a hinted-handoff pending op row and return the assigned rowid.
-
-    Args:
-        conn: Open SQLite connection.
-        row: :class:`PendingOpRow` to insert.  The ``id`` field is ignored.
-
-    Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row.
-    """
-    cursor = conn.execute(
-        """
-        INSERT INTO pending_op (disk_id, op, payload_json, created_at, replayed_at)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (row.disk_id, row.op, row.payload_json, row.created_at, row.replayed_at),
-    )
-    rowid: int = cursor.lastrowid  # type: ignore[assignment]
-    log.info("indexer.pending_op.insert", disk_id=row.disk_id, op=row.op, rowid=rowid)
-    return rowid
-
-
-def get_pending_op_by_id(conn: sqlite3.Connection, id: int) -> PendingOpRow | None:
-    """Fetch a pending op row by its primary key.
-
-    Args:
-        conn: Open SQLite connection.
-        id: Primary key value.
-
-    Returns:
-        :class:`PendingOpRow` if found, ``None`` otherwise.
-    """
-    _set_row_factory(conn)
-    row = conn.execute("SELECT * FROM pending_op WHERE id = ?", (id,)).fetchone()
-    if row is None:
-        return None
-    return _row_to_pending_op(row)
-
-
 # ---------------------------------------------------------------------------
 # repair_queue table operations
 # ---------------------------------------------------------------------------
-
-
-def insert_repair_queue(conn: sqlite3.Connection, row: RepairQueueRow) -> int:
-    """Insert a repair queue entry, deduplicating on ``(scope, scope_id)``.
-
-    Migration 003 added a partial UNIQUE index keyed on
-    ``(scope, scope_id) WHERE status='pending'`` so independent producers
-    (drift detection, library-verify, etc.) cannot accumulate multiple
-    pending rows targeting the same artefact.  ``INSERT OR IGNORE`` makes
-    the dedup invisible to callers — when an existing pending row already
-    covers the same target, the new call is a no-op and we return the
-    existing row's id so callers behave identically in both branches.
-
-    Terminal rows (``status='done'`` or ``status='failed'``) are *not*
-    covered by the unique index, so re-enqueuing after a repair has been
-    attempted continues to work correctly.
-
-    Args:
-        conn: Open SQLite connection.
-        row: :class:`RepairQueueRow` to insert.  The ``id`` field is ignored.
-
-    Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row, or the id of
-        the existing pending row that already covered the same target.
-    """
-    cursor = conn.execute(
-        """
-        INSERT OR IGNORE INTO repair_queue (
-            scope, scope_id, reason, payload_json,
-            enqueued_at, status, attempted_at, attempts
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            row.scope,
-            row.scope_id,
-            row.reason,
-            row.payload_json,
-            row.enqueued_at,
-            row.status,
-            row.attempted_at,
-            row.attempts,
-        ),
-    )
-    rowid: int | None = cursor.lastrowid
-    if rowid is None or cursor.rowcount == 0:
-        # Existing pending row covered the same (scope, scope_id) — look up
-        # its rowid so the caller can correlate.  scope_id may be NULL.
-        if row.scope_id is None:
-            existing = conn.execute(
-                "SELECT id FROM repair_queue WHERE scope = ? AND scope_id IS NULL AND status = 'pending'",
-                (row.scope,),
-            ).fetchone()
-        else:
-            existing = conn.execute(
-                "SELECT id FROM repair_queue WHERE scope = ? AND scope_id = ? AND status = 'pending'",
-                (row.scope, row.scope_id),
-            ).fetchone()
-        rowid = int(existing[0]) if existing is not None else 0
-        log.debug(
-            "indexer.repair.enqueue_deduped",
-            scope=row.scope,
-            scope_id=row.scope_id,
-            existing_rowid=rowid,
-        )
-        return rowid
-    log.info("indexer.repair.enqueued", scope=row.scope, scope_id=row.scope_id, reason=row.reason, rowid=rowid)
-    return rowid
-
-
-def get_repair_queue_by_id(conn: sqlite3.Connection, id: int) -> RepairQueueRow | None:
-    """Fetch a repair queue row by its primary key.
-
-    Args:
-        conn: Open SQLite connection.
-        id: Primary key value.
-
-    Returns:
-        :class:`RepairQueueRow` if found, ``None`` otherwise.
-    """
-    _set_row_factory(conn)
-    row = conn.execute("SELECT * FROM repair_queue WHERE id = ?", (id,)).fetchone()
-    if row is None:
-        return None
-    return _row_to_repair_queue(row)
 
 
 # ---------------------------------------------------------------------------

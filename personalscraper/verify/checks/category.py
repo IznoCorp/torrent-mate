@@ -1,7 +1,6 @@
 """Category-resolution check (DISPATCH stage, both media types).
 
-Ported verbatim from ``verify/checker.py`` (the inline ``category`` blocks in
-``check_movie`` and ``check_tvshow``). The check classifies the media from its
+The check classifies the media from its
 NFO genres and, as a side effect required by downstream consumers, stashes the
 resolved category on ``ctx.resolved_category`` (DESIGN; plan Step 3).
 Returns ``[]`` when the NFO is absent (mirrors ``check_*``: the block is guarded

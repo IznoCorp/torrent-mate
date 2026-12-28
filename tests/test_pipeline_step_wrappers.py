@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from personalscraper.pipeline_protocol import StepContext, is_pipeline_step
+from personalscraper.pipeline_protocol import PipelineStep, StepContext
 from personalscraper.pipeline_steps import (
     DEFAULT_STEPS,
     CleanStep,
@@ -30,7 +30,7 @@ from personalscraper.pipeline_steps import (
     [IngestStep, SortStep, CleanStep, ScrapeStep, CleanupStep, EnforceStep, VerifyStep, TrailersStep, DispatchStep],
 )
 def test_step_class_conforms_to_protocol(cls: type) -> None:
-    assert is_pipeline_step(cls())
+    assert isinstance(cls(), PipelineStep)
 
 
 def test_default_steps_registry_has_nine_entries() -> None:

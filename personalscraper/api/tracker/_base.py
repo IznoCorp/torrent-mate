@@ -219,7 +219,7 @@ class TrackerAccountStats:
 # The historical monolithic ``TrackerClient(Protocol)`` defined here
 # was dropped in favour of the atomic capability protocols hosted in
 # ``personalscraper.api.tracker._contracts`` (``TorrentSearchable``,
-# ``CategoryListable``, ``FreeleechAware``, ``TorrentDetailsProvider``).
+# ``CategoryListable``, ``AccountStatsReadable``).
 # Each concrete client now composes only the capabilities it actually
 # implements (DESIGN §4 — Composition par client). The
 # :class:`TrackerRegistry` is typed with the minimum needed capability

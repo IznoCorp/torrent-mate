@@ -50,8 +50,7 @@ log = get_logger("acquire.dedup")
 class SearchOutcome:
     """Raw result of a multi-tracker search before hard-filter/dedup/ranking.
 
-    Returned by :meth:`TrackerRegistry.search_candidates`. Unlike
-    ``search_all`` (which ranks), this carries the un-ranked merged list plus
+    Returned by :meth:`TrackerRegistry.search_candidates`. It carries the un-ranked merged list plus
     enough bookkeeping for the failure taxonomy: an all-errored outcome is
     RETRYABLE (``trackers_unavailable``) whereas a clean zero-hit outcome is
     TERMINAL (``no_candidates``) — see DESIGN §6.2.
@@ -167,26 +166,6 @@ _NOISE_TOKENS: frozenset[str] = frozenset(
         "1",
         "2",
         "0",
-    }
-)
-
-# Language / audio-track markers — NEVER stripped. A VF cut and a VOSTFR cut
-# share every other token yet must stay distinct, so these tokens are the
-# discriminator. Kept lowercase to match the tokenizer output.
-_LANGUAGE_TOKENS: frozenset[str] = frozenset(
-    {
-        "multi",
-        "vff",
-        "vfq",
-        "vfi",
-        "vf2",
-        "vof",
-        "vf",
-        "truefrench",
-        "french",
-        "vostfr",
-        "vost",
-        "vo",
     }
 )
 

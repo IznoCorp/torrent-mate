@@ -491,22 +491,6 @@ class RunHistoryReader:
         ).fetchall()
         return [(str(row["run_uid"]), None if row["pid"] is None else int(row["pid"])) for row in rows]
 
-    def running_run_of_pid(self, pid: int) -> RunRow | None:
-        """The newest run still ``running`` under a process id.
-
-        Args:
-            pid: The process.
-
-        Returns:
-            The run; ``None`` when no running row names it.
-        """
-        row = self._conn.execute(
-            f"SELECT {_RUN_COLUMNS} FROM pipeline_run WHERE outcome = 'running' AND pid = ?"  # noqa: S608 — fixed column names
-            " ORDER BY started_at DESC, id DESC LIMIT 1",
-            (pid,),
-        ).fetchone()
-        return None if row is None else _run_row(row)
-
     def last_run_of(self, command: str) -> RunRow | None:
         """The newest run of a command that wrote for real, over the whole of what it works on.
 
