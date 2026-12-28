@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -671,6 +671,66 @@ def test_a_dismiss_is_the_operator_s(service: DecisionService, db_path: Path, st
 
     row = _row(db_path, decision_id)
     assert (row["status"], row["settled_by"]) == ("dismissed", "operator")
+
+
+@pytest.mark.parametrize("act", ["resolve", "reopen", "take_up"])
+def test_a_folder_left_as_it_is_is_taken_up_by_its_own_tunnel_after_a_restart(
+    service: DecisionService, store: AppStore, db_path: Path, staging: Path, search: _Search, act: str
+) -> None:
+    """« Laisser tel quel », the process restarted, then the folder answered: its first tunnel carries it on.
+
+    A new tunnel would forget the request the folder was downloaded for; none could be sent on at all
+    before (409 on both acts of its card, the replay of 2026-12-28).
+    """
+    folder = staging / "Inception 2010"
+    folder.mkdir()
+    _awaiting(store, folder)
+    decision_id = _pending(db_path, folder)
+    service.dismiss(_SYSTEM, str(decision_id))
+    assert _tunnel(store, "tunnel-1").set_aside
+
+    with closing(AppStore(db_path)) as reopened:
+        restarted = DecisionService(
+            db_path=db_path,
+            store=reopened,
+            tunnels=TunnelService(store=reopened, event_bus=EventBus(), clock=lambda: 3000.0),
+            search=search,
+            staging_root=staging,
+            bus=EventBus(),
+            clock=lambda: 3000.0,
+        )
+        if act == "resolve":
+            restarted.resolve(_SYSTEM, str(decision_id), "tmdb", 27205, via="search_override")
+        elif act == "reopen":
+            restarted.reopen(_SYSTEM, str(decision_id))
+        else:
+            assert restarted.take_up_folder(folder)
+
+    [tunnel] = store.tunnels.listed()
+    if act == "resolve":
+        assert (tunnel.state, _row(db_path, decision_id)["status"]) == (TunnelState.QUEUED, "resolved")
+        assert _requests(store, "tunnel-1") == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
+    else:
+        assert (tunnel.state, tunnel.block_reason) == (TunnelState.BLOCKED, BlockReason.IDENTITY_PENDING)
+        assert _row(db_path, decision_id)["status"] == "pending"
+
+
+def test_a_dismissed_decision_whose_tunnel_went_on_is_not_resolved(
+    service: DecisionService, store: AppStore, db_path: Path, staging: Path
+) -> None:
+    """Dismissed with an identity to keep, the folder went on with it: nothing is set aside, nothing to answer."""
+    folder = staging / "Inception 2010"
+    folder.mkdir()
+    tunnel = _awaiting(store, folder)
+    tunnel.media_key = "tmdb:27205"
+    store.tunnels.save(tunnel)
+    decision_id = _pending(db_path, folder)
+    service.dismiss(_SYSTEM, str(decision_id))
+
+    with pytest.raises(DecisionNotPending):
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+    assert not service.take_up_folder(folder)
 
 
 def test_a_search_asks_the_providers_by_the_decision_s_kind(

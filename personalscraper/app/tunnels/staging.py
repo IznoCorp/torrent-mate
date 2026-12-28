@@ -462,12 +462,16 @@ class StagedMedia:
         self._clock = clock
 
     @requires("continueStagedMedia")
-    def continue_(self, actor: Actor, media_id: str) -> RunAsked:
+    def continue_(self, actor: Actor, media_id: str, take_up: Callable[[Path], bool] | None = None) -> RunAsked:
         """Resume the tunnel carrying a medium (« Continuer »).
+
+        A folder a person left as it is is taken up again first: no tunnel on its way carries it, and
+        its card offers the act.
 
         Args:
             actor: Who asks.
             media_id: The medium.
+            take_up: Takes up a folder set aside, its decision with it (``DecisionService.take_up_folder``).
 
         Returns:
             The request answering the ask; a join when the tunnel is already on its way.
@@ -479,6 +483,8 @@ class StagedMedia:
         """
         staged = self._find(media_id)
         tunnel = self._carrying(staged.folder)
+        if tunnel is None and take_up is not None and take_up(staged.folder):
+            tunnel = self._carrying(staged.folder)
         if tunnel is None:
             raise NotInTunnel(f"no tunnel carries staged medium {media_id}")
         return self._tunnels.resume(actor, tunnel.id, trigger=RunTrigger.WEB)
@@ -488,7 +494,8 @@ class StagedMedia:
         """Leave a medium as it is (« Laisser tel quel »): its waiting decision dismissed, and it holds.
 
         Resuming its tunnel would scrape it again and ask the same question. A folder no decision waits
-        on has no question to leave: its tunnel is resumed, with the result it has.
+        on has no question to leave: its tunnel is resumed, with the result it has. One already left as it
+        is stays so.
 
         Args:
             actor: Who asks.
@@ -496,7 +503,7 @@ class StagedMedia:
             dismiss: Dismisses the decision waiting on a folder; ``False`` when none waits.
 
         Returns:
-            The request answering the resume; ``None`` when a decision was dismissed.
+            The request answering the resume; ``None`` when a decision was dismissed, or had been.
 
         Raises:
             StagedMediumNotFound: No staged folder has that id.
@@ -504,7 +511,11 @@ class StagedMedia:
             AppConflict: ``decision.started``: a tunnel carrying it runs, nothing moved.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
-        if dismiss(actor, self._find(media_id).folder):
+        folder = self._find(media_id).folder
+        if dismiss(actor, folder):
+            return None
+        latest = self._store.tunnels.by_staging_path(str(folder))
+        if latest is not None and latest.set_aside and latest.folder_left_at is None:
             return None
         return self.continue_(actor, media_id)
 

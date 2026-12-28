@@ -209,7 +209,9 @@ def requeue_journey(
             an unknown one included.
     """
     with _answered():
-        asked = app_services.tunnels.tunnels.requeue(signed_in, TunnelId(journey_id))
+        asked = app_services.tunnels.tunnels.requeue(
+            signed_in, TunnelId(journey_id), app_services.tunnels.decisions.take_up
+        )
     return JourneyAsked.from_asked(asked)
 
 

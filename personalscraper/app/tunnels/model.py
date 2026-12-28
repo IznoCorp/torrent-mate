@@ -693,6 +693,24 @@ class Tunnel:
         self.folder_taken_by = None
         self.updated_at = now
 
+    def take_up(self, now: int) -> None:
+        """Take up again a tunnel whose folder a person left as it is: back under the block it ended on.
+
+        The inverse of its « Laisser tel quel »: it waits on its identity again, on its scrape, with the
+        request it was opened for, and whatever answers a waiting tunnel answers it.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: No person left its folder as it is, or that folder is gone or was moved away.
+        """
+        if not self.set_aside or self.folder_left_at is not None or self.folder_taken_by is not None:
+            raise IllegalMove(f"take_up of tunnel {self.id} refused: it holds no folder set aside")
+        self.state = TunnelState.BLOCKED
+        self.resumes = BlockReason.IDENTITY_PENDING.resumes
+        self.updated_at = now
+
     def done(self, now: int) -> None:
         """End the tunnel: its last rung passed, or its medium found filed by hand (DESIGN § 2.6).
 

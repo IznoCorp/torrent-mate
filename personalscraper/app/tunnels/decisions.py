@@ -620,6 +620,9 @@ class DecisionService:
         episodes of one show share it) — or, the folder staged and carried by no tunnel, one is opened
         on it. No process is spawned.
 
+        A folder left as it is (« Laisser tel quel ») is answered too: it is taken up again
+        (:meth:`take_up`), then resolved like any other.
+
         Args:
             actor: Who resolves.
             decision_id: The decision.
@@ -640,12 +643,15 @@ class DecisionService:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         row = self._row(decision_id)
-        if row.status != "pending":
+        aside = self._aside(row.staging_path) if row.status == "dismissed" else None
+        if row.status != "pending" and aside is None:
             raise DecisionNotPending(row.id)
         if provider not in _PROVIDERS or via not in ("pick", "search_override"):
             raise AppBadRequest(f"no provider {provider!r} or route {via!r}", code=RefusalCode.REQUEST_INVALID)
         if row.media_kind == "movie" and provider != _MOVIE_PROVIDER:
             raise AppBadRequest("a film is identified by TMDB", code=RefusalCode.REQUEST_INVALID)
+        if aside is not None:
+            self.take_up(aside)
         # The tunnels the choice reaches: every one on its way with the folder, its scrape still ahead
         # (a filed medium past its scrape is corrected by a tunnel of its own, O-11 A).
         carriers = [
@@ -773,6 +779,9 @@ class DecisionService:
         if not self._move_for_reopen(actor, filed, filing, held):
             self._undo_reopen(row)
             raise DecisionStarted(row.id)
+        aside = self._aside(row.staging_path)
+        if aside is not None:  # left as it is until now: its own tunnel waits on the decision again
+            self._tunnels.take_up(aside.id)
         self._announce(row.id)
         log.info(
             "app.tunnels.decisions.reopened",
@@ -837,6 +846,64 @@ class DecisionService:
             return False
         self.dismiss(actor, str(row.id))
         return True
+
+    def _aside(self, folder: str) -> Tunnel | None:
+        """The tunnel holding a staged folder a person left as it is (« Laisser tel quel »).
+
+        Args:
+            folder: The folder (NFC).
+
+        Returns:
+            The latest tunnel on it, when it holds it set aside and the folder is still there; else ``None``.
+        """
+        latest = next(iter(self._tunnels_of(folder)), None)
+        if latest is None or not latest.set_aside or latest.staging_path is None:
+            return None
+        gone = latest.folder_left_at is not None or latest.folder_taken_by is not None
+        return None if gone or not Path(latest.staging_path).is_dir() else latest
+
+    def take_up(self, tunnel: Tunnel) -> bool:
+        """Take up again a folder left as it is: its decision waits again, and so does its tunnel.
+
+        « Laisser tel quel » dismissed the decision, which the scrape never re-asks on its own: left
+        dismissed, a tunnel sent on would stop on an identity nobody is asked for. It waits again with the
+        candidates it offered; the scrape that follows, if one does, refreshes them.
+
+        Args:
+            tunnel: The tunnel holding the folder set aside.
+
+        Returns:
+            Whether it was taken up; ``False`` when it holds no such folder any more (nothing moved).
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        if tunnel.staging_path is None or self._aside(tunnel.staging_path) is None:
+            return False
+        folder = tunnel.staging_path
+        row = self._records_read(lambda records: records.of_folder(folder))
+        # The decision first: it is the write that can refuse, and then the folder is still set aside.
+        if row is not None and row.status == "dismissed":
+            self._write(lambda writer: writer.reopen(row.id, row.candidates_json))
+        taken = self._tunnels.take_up(tunnel.id)
+        if row is not None:
+            self._announce(row.id)
+        return taken
+
+    def take_up_folder(self, folder: Path) -> bool:
+        """Take up again a staged folder left as it is, if it is one (:meth:`take_up`).
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Whether it was.
+
+        Raises:
+            AppUnavailable: ``library.unavailable``.
+        """
+        aside = self._aside(_nfc(folder))
+        return aside is not None and self.take_up(aside)
 
     @requires("reidentifyLibraryFolder")
     def identify_anew(

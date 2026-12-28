@@ -369,13 +369,17 @@ class TunnelService:
         return answer
 
     @requires("requeueJourney")
-    def requeue(self, actor: Actor, tunnel_id: TunnelId) -> RunAsked:
+    def requeue(self, actor: Actor, tunnel_id: TunnelId, take_up: Callable[[Tunnel], bool] | None = None) -> RunAsked:
         """Relaunch a tunnel by hand, from the rung it stopped on.
+
+        One whose folder a person left as it is (« Laisser tel quel ») is taken up again first: its
+        card offers the act, and it is no ended journey until the folder leaves the staging.
 
         Args:
             actor: Who asks; the tunnel must be its own (a requester of its follow) or it holds
                 ``acquisition.pilot.any``.
             tunnel_id: The tunnel.
+            take_up: Takes up a folder set aside, its decision with it (``DecisionService.take_up``).
 
         Returns:
             The request answering the ask.
@@ -387,7 +391,33 @@ class TunnelService:
                 before anything moves.
         """
         self._authorise_target(actor, tunnel_id)
+        tunnel = self._read(tunnel_id)
+        if tunnel.set_aside and take_up is not None:
+            take_up(tunnel)
         return self._relaunch(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+
+    def take_up(self, tunnel_id: TunnelId) -> bool:
+        """Put a tunnel whose folder was left as it is back under the identity it waited on.
+
+        Args:
+            tunnel_id: The tunnel.
+
+        Returns:
+            Whether it waits again; ``False`` when it holds no folder set aside (nothing moved).
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+        """
+        with self._store.immediate():
+            tunnel = self._read(tunnel_id)
+            try:
+                tunnel.take_up(int(self._clock()))
+            except IllegalMove:
+                return False
+            self._store.tunnels.save(tunnel)
+        log.info("app.tunnels.taken_up", tunnel_id=tunnel_id)
+        self._bus.emit(TunnelBlocked(**identity_of(tunnel), reason=BlockReason.IDENTITY_PENDING, resumes=Resumes.HAND))
+        return True
 
     @requires("rescrapeJourney")
     def rescrape(self, actor: Actor, tunnel_id: TunnelId) -> RunAsked:

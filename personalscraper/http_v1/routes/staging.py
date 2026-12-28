@@ -214,9 +214,10 @@ def continue_staged_media(
     """Resume the tunnel carrying a staged medium (« Continuer »).
 
     ``left`` leaves the folder as it is: the decision waiting on it is dismissed, and nothing asks again
-    until the person does. Any other outcome resumes, and so does ``left`` where no decision waits;
-    ``resolved`` agrees with a candidate. A title is no identity: ``choice`` is logged, not applied, and
-    a pick is applied by ``resolveDecision``, which the interface calls where a decision waits.
+    until the person does. Any other outcome resumes, a folder left as it is taken up again, and so does
+    ``left`` where no decision waits; ``resolved`` agrees with a candidate. A title is no identity:
+    ``choice`` is logged, not applied, and a pick is applied by ``resolveDecision``, which the interface
+    calls where a decision waits or was left.
 
     Args:
         media_id: The staged medium.
@@ -237,7 +238,7 @@ def continue_staged_media(
         if ask is not None and ask.outcome == "left":
             app_services.tunnels.staged.leave(signed_in, media_id, app_services.tunnels.decisions.dismiss_waiting_on)
         else:
-            app_services.tunnels.staged.continue_(signed_in, media_id)
+            app_services.tunnels.staged.continue_(signed_in, media_id, app_services.tunnels.decisions.take_up_folder)
     return Acknowledged(ok=True)
 
 
