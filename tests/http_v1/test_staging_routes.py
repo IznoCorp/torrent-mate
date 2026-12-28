@@ -587,6 +587,26 @@ class TestContinue:
         assert [request.tunnel_job for request in store.runs.queued()] == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
         assert [one["mediaId"] for one in client.get("/decisions/").json()["pending"]] == [media_id]
 
+    def test_every_journey_of_a_folder_left_as_it_is_goes_on(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Two journeys share the folder: « Continuer » sends both on, none is left ended nor waiting."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = self._left(client, test_config)
+        store = _services(client).app_store
+        beside = Tunnel(id=TunnelId("tunnel-2"), created_at=1001, updated_at=1001, staging_path=str(folder))
+        beside.advance(Rung.SCRAPE, 1100)
+        beside.block(BlockReason.IDENTITY_PENDING, {"trigger": "ambiguous"}, 1200)
+        beside.done(1300)
+        store.tunnels.save(beside)
+
+        assert client.post(f"/staging/media/{media_id}/continue").status_code == 200
+
+        assert {tunnel.id: tunnel.state for tunnel in store.tunnels.listed()} == dict.fromkeys(
+            ("tunnel-1", "tunnel-2"), TunnelState.QUEUED
+        )
+        assert len(store.runs.queued()) == 2
+
     def test_a_folder_left_as_it_is_is_associated_by_hand(
         self, v1_client: Callable[..., TestClient], test_config: Config
     ) -> None:

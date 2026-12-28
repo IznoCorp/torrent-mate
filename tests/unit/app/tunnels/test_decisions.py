@@ -11,9 +11,10 @@ medium is corrected through that new tunnel. Over a ``tmp_path`` ``app.db``, and
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +23,7 @@ import pytest
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RequestState, TunnelAction, TunnelJob
@@ -46,16 +48,21 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.steps import TunnelRunContext, run_tunnel
+from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import _write_decisions
 from personalscraper.scraper.scraper import ScrapeResult
+from personalscraper.verify.verifier import VerifyResult
 from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -1269,6 +1276,219 @@ class TestEveryTunnelOfTheFolder:
         for tunnel_id in ("episode-1", "episode-2"):
             back = _tunnel(store, tunnel_id)
             assert (back.state, back.block_reason) == (TunnelState.BLOCKED, BlockReason.IDENTITY_PENDING), tunnel_id
+
+
+#: The show the folders left as they are hold, and its two episodes: the tunnel, its hash, its release, its want.
+_LEFT_EPISODES = (
+    ("episode-1", "e" * 40, "Silo.S01E01.1080p.WEB-ONE", 1),
+    ("episode-2", "f" * 40, "Silo.S01E02.1080p.WEB-TWO", 2),
+)
+
+
+def _left_episodes(service: DecisionService, store: AppStore, db_path: Path, folder: Path) -> int:
+    """Two journeys of one show waiting on its folder's decision, left as they are.
+
+    Args:
+        service: The decisions' service.
+        store: The store.
+        db_path: The library index.
+        folder: The show's folder, created with both episodes.
+
+    Returns:
+        The dismissed decision's key.
+    """
+    (folder / "Season 01").mkdir(parents=True)
+    decision_id = _pending(db_path, folder, kind="tvshow")
+    for at, (tunnel_id, info_hash, release, wanted) in enumerate(_LEFT_EPISODES):
+        (folder / "Season 01" / f"Silo.S01E0{wanted}.mkv").write_bytes(b"\x00" * 16)
+        episode = Tunnel(
+            id=TunnelId(tunnel_id),
+            created_at=1000 + at,
+            updated_at=1000,
+            info_hash=info_hash,
+            release_name=release,
+            wanted_id=wanted,
+            chosen_at=100 * wanted,
+            staging_path=str(folder),
+        )
+        episode.advance(Rung.SCRAPE, 1100)
+        episode.block(BlockReason.IDENTITY_PENDING, {"trigger": "ambiguous"}, 1200)
+        store.tunnels.save(episode)
+    service.dismiss(_SYSTEM, str(decision_id))
+    assert all(_tunnel(store, tunnel_id).set_aside for tunnel_id, *_ in _LEFT_EPISODES)
+    return decision_id
+
+
+class TestEveryJourneyLeftIsTakenUp:
+    """« Laisser tel quel » sets every journey of a show's folder aside: each act that answers it takes up each."""
+
+    @pytest.mark.parametrize("act", ["resolve", "reopen", "take_up", "requeue"])
+    def test_both_episodes_wait_or_go_on_again(
+        self,
+        service: DecisionService,
+        tunnels: TunnelService,
+        store: AppStore,
+        db_path: Path,
+        staging: Path,
+        act: str,
+    ) -> None:
+        """The newest alone was taken up: the other stayed ended, set aside for ever."""
+        folder = staging / "002-TVSHOWS" / "Silo (2023)"
+        decision_id = _left_episodes(service, store, db_path, folder)
+
+        if act == "resolve":
+            service.resolve(_SYSTEM, str(decision_id), "tvdb", 371572)
+        elif act == "reopen":
+            service.reopen(_SYSTEM, str(decision_id))
+        elif act == "take_up":
+            assert service.take_up_folder(folder)
+        else:
+            tunnels.requeue(_SYSTEM, TunnelId("episode-1"), service.take_up)
+
+        sent_on = act in ("resolve", "requeue")
+        for tunnel_id, *_ in _LEFT_EPISODES:
+            state = _tunnel(store, tunnel_id).state
+            assert state is (TunnelState.QUEUED if sent_on else TunnelState.BLOCKED), tunnel_id
+            asked = [TunnelJob(TunnelAction.RESUME, TunnelId(tunnel_id))] if sent_on else []
+            assert _requests(store, tunnel_id) == asked, tunnel_id
+        assert _row(db_path, decision_id)["status"] == ("resolved" if act == "resolve" else "pending")
+
+    def test_a_journey_left_beside_one_sorted_in_since_is_taken_up_with_its_resolve(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
+    ) -> None:
+        """A third episode's scrape asked the question again: its answer reaches the two left before it."""
+        folder = staging / "002-TVSHOWS" / "Silo (2023)"
+        decision_id = _left_episodes(service, store, db_path, folder)
+        DecisionWriter(db_path).reopen(decision_id, _CANDIDATES)
+        third = _awaiting(store, folder, "episode-3")
+        third.created_at = 1500
+        store.tunnels.save(third)
+
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", 371572)
+
+        assert {tunnel.id: tunnel.state for tunnel in store.tunnels.listed()} == dict.fromkeys(
+            ("episode-1", "episode-2", "episode-3"), TunnelState.QUEUED
+        )
+
+    def test_a_journey_left_on_an_earlier_folder_of_that_name_stays_ended(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
+    ) -> None:
+        """Both left, the folder removed, the name staged again and left again: the new journey alone is taken up."""
+        folder = staging / "002-TVSHOWS" / "Silo (2023)"
+        decision_id = _left_episodes(service, store, db_path, folder)
+        latest = _tunnel(store, "episode-2")
+        latest.folder_left(1300)  # what the arrival watch records, on the latest of them
+        store.tunnels.save(latest)
+        DecisionWriter(db_path).reopen(decision_id, _CANDIDATES)
+        again = _awaiting(store, folder, "again")
+        again.created_at = 1500
+        store.tunnels.save(again)
+        service.dismiss(_SYSTEM, str(decision_id))
+
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", 371572)
+
+        assert {tunnel.id: tunnel.state for tunnel in store.tunnels.listed()} == {
+            "episode-1": TunnelState.DONE,
+            "episode-2": TunnelState.DONE,
+            "again": TunnelState.QUEUED,
+        }
+
+    def test_each_episode_is_filed_under_its_own_release_and_each_journey_ends_filed(
+        self,
+        service: DecisionService,
+        store: AppStore,
+        db_path: Path,
+        config: Config,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Left, then associated by hand, then filed: E01 was recorded under E02's release, its journey set aside."""
+        if shutil.which("rsync") is None:
+            pytest.skip("rsync not available on this system")
+        disk = tmp_path / "disk_a"
+        config = config.model_copy(
+            update={
+                "disks": [DiskConfig(id="disk_a", path=disk, categories=[CID.TV_SHOWS])],
+                "thresholds": config.thresholds.model_copy(
+                    update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+                ),
+            }
+        )
+        (disk / config.category(CID.TV_SHOWS).folder_name).mkdir(parents=True)
+        folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo (2023)"
+        decision_id = _left_episodes(service, store, db_path, folder)
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", 371572)
+
+        def scrape(path: Path, *_: object) -> ScrapeResult:
+            """Stand in for the providers: the forced scrape leaves the show's NFO."""
+            (path / "tvshow.nfo").write_text('<tvshow><uniqueid type="tvdb" default="true">371572</uniqueid></tvshow>')
+            return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
+
+        run = "personalscraper.scraper.run"
+        monkeypatch.setattr(f"{run}.open_scrape_context", lambda *a, **k: nullcontext(MagicMock()))
+        monkeypatch.setattr(f"{run}.scrape_item_forced", scrape)
+        monkeypatch.setattr(
+            "personalscraper.verify.run.verify_one",
+            lambda path, *a, **k: VerifyResult(
+                media_path=path, media_type="tvshow", category=CID.TV_SHOWS, status="valid"
+            ),
+        )
+        engine = EngineKernels(
+            config=config,
+            settings=Settings(),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            torrent_client=None,
+            acquire=None,
+            filings=store.tunnels,
+            destruction=RecordingJournal(),
+        )
+        kernels = {
+            rung: kernel
+            for rung, kernel in engine.by_rung().items()
+            if rung in (Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH)
+        }
+        for tunnel_id in ("episode-2", "episode-1"):
+            run_tunnel(
+                TunnelId(tunnel_id),
+                TunnelRunContext(
+                    store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False
+                ),
+            )
+
+        filed = store.tunnels.filed_of(AcquisitionKey.of(MediaRef(tvdb_id=371572), "show").wire)
+        assert {one.unit.episode: (one.tunnel_id, one.info_hash, one.release_name) for one in filed} == {
+            wanted: (tunnel_id, info_hash, release) for tunnel_id, info_hash, release, wanted in _LEFT_EPISODES
+        }
+        for tunnel_id, *_ in _LEFT_EPISODES:
+            ended = _tunnel(store, tunnel_id)
+            assert (ended.state, ended.set_aside, ended.block_reason) == (TunnelState.DONE, False, None), tunnel_id
+
+
+def test_a_reopen_of_a_folder_left_at_a_name_an_older_film_was_filed_from_stays_on_it(
+    service: DecisionService, store: AppStore, db_path: Path, staging: Path, tmp_path: Path
+) -> None:
+    """The decision moved to the older film's library folder, and the journey taken up waited on none.
+
+    The name was filed once, then staged again and left as it is: the medium to correct is the one staged.
+    """
+    folder = staging / "001-MOVIES" / "Inception 2010"
+    folder.mkdir(parents=True)
+    _filed(store, folder, tmp_path / "disk_a" / "films" / "Inception (2010)")
+    decision_id = _pending(db_path, folder)
+    left = _awaiting(store, folder)
+    left.created_at = 1500
+    store.tunnels.save(left)
+    service.dismiss(_SYSTEM, str(decision_id))
+
+    reopened = service.reopen(_SYSTEM, str(decision_id))
+
+    assert (reopened.folder, _row(db_path, decision_id)["staging_path"]) == (str(folder), str(folder))
+    assert store.tunnels.get(TunnelId("opened-1")) is None  # the older film is not corrected
+    waiting = _tunnel(store, "tunnel-1")
+    assert (waiting.state, waiting.block_reason) == (TunnelState.BLOCKED, BlockReason.IDENTITY_PENDING)
+    service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+    assert _requests(store, "tunnel-1") == [TunnelJob(TunnelAction.RESUME, "tunnel-1")]
 
 
 class TestNoMediumNoAct:

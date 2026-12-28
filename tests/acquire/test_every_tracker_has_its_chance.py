@@ -7,12 +7,17 @@ which prefers v3x, never saw its copy: the grab opened an obligation on the wron
 
 from __future__ import annotations
 
-from personalscraper.acquire.desired import QualityProfile
-from personalscraper.acquire.domain import WantedItem
+from dataclasses import replace
+
+import pytest
+
+from personalscraper.acquire._query import build_search_query
+from personalscraper.acquire.desired import HeldCopy, QualityProfile, SourceCriteria, source_criteria_to_json
+from personalscraper.acquire.domain import WantedItem, unhashable_token
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._ranking import RankingConfig
+from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.conf.models.acquire import BandwidthConfig
 from personalscraper.core.event_bus import EventBus
@@ -23,11 +28,15 @@ from personalscraper.core.units import ByteSize
 class _Tracker:
     """A tracker that answers some spellings and none of the others."""
 
-    def __init__(self, name: str, answers: dict[str, str], *, fails: bool = False) -> None:
+    def __init__(
+        self, name: str, answers: dict[str, str], *, fails: bool = False, dead: str = "", hashless: str = ""
+    ) -> None:
         """Bind what it answers: the release's name by query."""
         self.provider_name = name
         self._answers = answers
         self._fails = fails
+        self._dead = dead
+        self._hashless = hashless
         self.asked: list[str] = []
 
     def search(self, query: str, media_type: MediaType, year: int | None = None) -> list[TrackerResult]:
@@ -44,32 +53,40 @@ class _Tracker:
                 tracker_id=title,
                 title=title,
                 size=ByteSize(2_000_000_000),
-                seeders=40,
+                seeders=0 if title == self._dead else 40,
                 leechers=0,
-                resolution="1080p",
-                info_hash=f"{self.provider_name}-{title}".lower(),
+                resolution="2160p" if "2160p" in title else "1080p",
+                info_hash=None if title == self._hashless else f"{self.provider_name}-{title}".lower(),
                 download_url=f"https://{self.provider_name}.test/{title}",
             )
         ]
 
 
-def _search(title: str, *trackers: _Tracker, item: WantedItem, original: str | None = None):
+def _search(
+    title: str,
+    *trackers: _Tracker,
+    item: WantedItem,
+    original: str | None = None,
+    ranking: RankingConfig | None = None,
+    tried: frozenset[str] = frozenset(),
+):
     """Search *title* over the trackers, in order."""
+    ranking = ranking or RankingConfig(min_seeders=0)
     registry = TrackerRegistry(
         trackers={one.provider_name: one for one in trackers},  # type: ignore[misc]
         priority=[one.provider_name for one in trackers],
-        ranking=RankingConfig(min_seeders=0),
+        ranking=ranking,
     )
     return GrabOrchestrator(
         tracker_registry=registry,
         torrent_client=None,
         event_bus=EventBus(),
-        ranking=RankingConfig(min_seeders=0),
+        ranking=ranking,
         title_resolver=lambda _i: title,
         year_resolver=lambda _i: 2026 if item.kind == "movie" else None,
         original_title_resolver=lambda _i: original,
         bandwidth=BandwidthConfig(),
-    ).search(item, QualityProfile())
+    ).search(item, QualityProfile(), exclude_hashes=tried)
 
 
 FILM = WantedItem(media_ref=MediaRef(tmdb_id=9_100_001), kind="movie", status="searching", enqueued_at=0, followed_id=1)
@@ -153,3 +170,67 @@ def test_a_fruitless_search_sends_four_queries_at_most() -> None:
         "Summers End 2026",
     ]
     assert verdict.outcome == "no_candidates"
+
+
+@pytest.mark.parametrize("why", ["in place", "no better", "tried", "tried, no hash", "dead"])
+def test_a_tracker_holding_nothing_to_take_is_asked_the_original_title(why: str) -> None:
+    """« Remplacer » said « it is the version in place » of a tracker whose better copy its original title finds."""
+    first, better = "Havre.Calme.2026.MULTi.1080p.WEB.H264-ONE", "Quiet.Harbour.2026.MULTi.2160p.WEB.H264-TWO"
+    c411 = _Tracker(
+        "c411",
+        {"Havre Calme 2026": first, "Quiet Harbour 2026": better},
+        dead=first if why == "dead" else "",
+        hashless=first if why == "tried, no hash" else "",
+    )
+    held = {
+        "in place": HeldCopy(release=first, size_bytes=2_000_000_000),
+        "no better": HeldCopy(resolution="1080p", size_bytes=2_000_000_000),
+    }.get(why)
+    item = (
+        FILM if held is None else replace(FILM, criteria_json=source_criteria_to_json(SourceCriteria(held_copy=held)))
+    )
+    tried = {"tried": f"c411-{first}".lower(), "tried, no hash": unhashable_token("c411", first)}.get(why)
+
+    verdict = _search(
+        "Havre Calme",
+        c411,
+        item=item,
+        original="Quiet Harbour",
+        ranking=RankingConfig(
+            min_seeders=1, criteria=[RankingCriterion(field="resolution", weight=1, values={"2160p": 20, "1080p": 10})]
+        ),
+        tried=frozenset() if tried is None else frozenset({tried}),
+    )
+
+    assert c411.asked == ["Havre Calme 2026", "Quiet Harbour 2026"]
+    assert [one.title for one, _score in verdict.ranked] == [better]
+
+
+def test_a_tracker_with_a_copy_to_take_is_not_asked_beside_one_that_holds_the_copy_in_place() -> None:
+    """The next spelling goes to the tracker that has nothing to take, four at most, and to no other."""
+    held = "Havre.Calme.2026.MULTi.1080p.WEB.H264-ONE"
+    v3x = _Tracker("v3x", {"Havre Calme 2026": "Havre.Calme.2026.MULTi.1080p.BluRay.H264-TWO"})
+    c411 = _Tracker("c411", {"Havre Calme 2026": held})
+    criteria = source_criteria_to_json(SourceCriteria(held_copy=HeldCopy(release=held, size_bytes=2_000_000_000)))
+
+    verdict = _search("Havre Calme", v3x, c411, item=replace(FILM, criteria_json=criteria), original="Quiet Harbour")
+
+    assert _found_on(verdict) == {"v3x"}
+    assert v3x.asked == ["Havre Calme 2026"]
+    assert c411.asked == ["Havre Calme 2026", "Quiet Harbour 2026"]
+
+
+def test_a_dollar_inside_a_word_reaches_the_tracker_as_an_s() -> None:
+    """« pa$ » was sent as « pa », which no release is named; an amount keeps its number alone."""
+    c411 = _Tracker("c411", {"L amour n a pas de prix 2026": "L.Amour.N.A.Pas.De.Prix.2026.FRENCH.1080p.WEB.H264-ONE"})
+
+    # french-ok: the played film's title, the letters under test
+    verdict = _search("L'amour n'a pa$ de prix", c411, item=FILM)
+
+    assert _found_on(verdict) == {"c411"}
+    assert [build_search_query(FILM, one) for one in ("Ke$ha", "$ave", "US$100", "5 $ a Day")] == [
+        "Kesha",
+        "save",
+        "US 100",
+        "5 a Day",
+    ]

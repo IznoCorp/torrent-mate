@@ -2100,7 +2100,10 @@
         },
         "held_copy": {
           "only_one": "{{count}} conforme au profil : c'est la version déjà en place",
-          "only_other": "{{count}} conformes au profil : toutes sont la version déjà en place"
+          "only_other": "{{count}} conformes au profil : toutes sont la version déjà en place",
+          "beside": "La version déjà en place, et à côté : {{cause}}",
+          "besideSeveral_one": "La version déjà en place, et à côté : {{count}} release écartée",
+          "besideSeveral_other": "La version déjà en place, et à côté : {{count}} releases écartées, pour plusieurs raisons"
         },
         "over_size": {
           "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Gio)",

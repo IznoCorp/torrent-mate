@@ -2100,7 +2100,10 @@
         },
         "held_copy": {
           "only_one": "{{count}} matching the profile: it is the version already in place",
-          "only_other": "{{count}} matching the profile: all are the version already in place"
+          "only_other": "{{count}} matching the profile: all are the version already in place",
+          "beside": "The version already in place, and beside it: {{cause}}",
+          "besideSeveral_one": "The version already in place, and beside it: {{count}} release set aside",
+          "besideSeveral_other": "The version already in place, and beside it: {{count}} releases set aside, for several reasons"
         },
         "over_size": {
           "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",

@@ -483,11 +483,15 @@ class StagedMedia:
         """
         staged = self._find(media_id)
         tunnel = self._carrying(staged.folder)
-        if tunnel is None and take_up is not None and take_up(staged.folder):
+        taken_up = tunnel is None and take_up is not None and take_up(staged.folder)
+        if taken_up:
             tunnel = self._carrying(staged.folder)
         if tunnel is None:
             raise NotInTunnel(f"no tunnel carries staged medium {media_id}")
-        return self._tunnels.resume(actor, tunnel.id, trigger=RunTrigger.WEB)
+        answer = self._tunnels.resume(actor, tunnel.id, trigger=RunTrigger.WEB)
+        for other in self._tunnels.waiting_beside(tunnel) if taken_up else ():
+            self._tunnels.resume(actor, other, trigger=RunTrigger.WEB)
+        return answer
 
     @requires("continueStagedMedia")
     def leave(self, actor: Actor, media_id: str, dismiss: Callable[[Actor, Path], bool]) -> RunAsked | None:
