@@ -13,6 +13,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -38,6 +39,28 @@ def _load() -> ModuleType:
 
 
 CHOOSER = _load()
+
+
+def _reading_the_repository_once() -> Callable[..., dict]:
+    """Wrap `build_index` so that the repository's own tree is parsed once for this file.
+
+    Returns:
+        The wrapped function: another root, or a tree that does not parse, is read each time.
+    """
+    build = CHOOSER.build_index
+    held: dict[str, object] = {}
+
+    def index(root: Path = CHOOSER.ROOT, *, strict: bool = True) -> dict:
+        if root != CHOOSER.ROOT:
+            return build(root, strict=strict)
+        if not held:
+            held.update(build(root))
+        return dict(held)
+
+    return index
+
+
+CHOOSER.build_index = _reading_the_repository_once()
 Change = CHOOSER.Change
 Reach = CHOOSER.Reach
 
