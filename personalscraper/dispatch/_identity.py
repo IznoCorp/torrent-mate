@@ -302,9 +302,7 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
     return None
 
 
-def merge_identity_conflict(
-    staging_dir: Path, target_dir: Path, chosen: Mapping[str, Any] | None = None
-) -> str | None:
+def merge_identity_conflict(staging_dir: Path, target_dir: Path, chosen: Mapping[str, Any] | None = None) -> str | None:
     """Return a reason when a MERGE would write into a DIFFERENT show, or one not proven the same.
 
     TV counterpart of :func:`replace_identity_conflict`. A merge writes the
@@ -329,9 +327,7 @@ def merge_identity_conflict(
         code, ``DISPATCH_MERGE_IDENTITY_CONFLICT``, or ``DISPATCH_IDENTITY_UNVERIFIED``
         when the identity was unproven), or ``None`` to allow the merge.
     """
-    unproven, staging_ids, target_ids = _unproven_identity(
-        _tvshow_nfo_ids, "Merge", staging_dir, target_dir, chosen
-    )
+    unproven, staging_ids, target_ids = _unproven_identity(_tvshow_nfo_ids, "Merge", staging_dir, target_dir, chosen)
     if staging_ids is None or target_ids is None:
         log.warning(
             "dispatch.merge_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven

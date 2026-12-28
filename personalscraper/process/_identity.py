@@ -13,9 +13,7 @@ from pathlib import Path
 from personalscraper.dispatch._identity import merge_identity_conflict, replace_identity_conflict
 
 
-def merge_refusal(
-    media_type: str, source: Path, target: Path, chosen: Mapping[str, str] | None = None
-) -> str | None:
+def merge_refusal(media_type: str, source: Path, target: Path, chosen: Mapping[str, str] | None = None) -> str | None:
     """Say why *source* may not be merged into *target*, if it may not.
 
     Args:
