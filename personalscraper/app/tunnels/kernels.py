@@ -1090,9 +1090,10 @@ class EngineKernels:
         """Name who owns each episode of the folder the tunnel files, when other tunnels share it.
 
         Two tunnels share a show folder when the sort files two releases of one show into it (DESIGN
-        § 2.3): whichever reaches the dispatch files the whole folder. An episode belongs to the open
-        tunnel on the folder whose release name covers it, or else whose sort read it from its files
-        (``carried``: a season pack, a name without ``SxxExx``), the last chosen when several do. An
+        § 2.3): whichever reaches the dispatch files the whole folder. A journey a person left on the folder
+        (« Laisser tel quel ») shares it too: its files are filed with the rest, each judged at its own
+        choice date. An episode belongs to the tunnel on the folder whose release name covers it, or
+        else whose sort read it from its files (``carried``: a season pack, a name without ``SxxExx``), the last chosen when several do. An
         episode no one covers belongs to the oldest of the filing tunnel and the tunnels that cover
         none (sorted before the sort learned what a pack carries): the safe side, which never
         replaces a newer copy in place.
@@ -1111,7 +1112,9 @@ class EngineKernels:
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
             return {}, own
         open_here = self.filings.on_staging_path(tunnel.staging_path)
-        sharing = {other.id: other for other in open_here if other.state not in _ENDED} | {tunnel.id: tunnel}
+        sharing = {other.id: other for other in open_here if other.state not in _ENDED or other.holds_set_aside} | {
+            tunnel.id: tunnel
+        }
         brought: dict[tuple[int, int], EpisodeOwner] = {}
         candidates = [own]
         for other in sharing.values():
