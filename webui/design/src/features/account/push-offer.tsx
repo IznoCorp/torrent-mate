@@ -111,7 +111,7 @@ export function OfferCard({ web, account, onEnd }: {
             onClick={() => onEnd(t("shell.pushOffer.declined"))}>
             {t("shell.pushOffer.no")}
           </button>
-          <button className={actionButton({ kind: "panelAction", tone: "solid" })} data-part="push-offer/yes" disabled={asking} onClick={enable}>
+          <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="push-offer/yes" disabled={asking} onClick={enable}>
             {t(asking ? "screens.accountPage.notifications.device.enabling" : failed ? "shell.pushOffer.again" : "shell.pushOffer.yes")}
           </button>
         </div>
