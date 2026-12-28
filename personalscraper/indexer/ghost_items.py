@@ -486,7 +486,7 @@ def _videos_are_elsewhere(conn: sqlite3.Connection, item_id: int) -> bool:
         ``True`` too for an item that holds no video at all: a move took their rows with it.
     """
     for _file_id, filename, size, oshash in conn.execute(_HELD_FILES_SQL, {"item": item_id}).fetchall():
-        if Path(filename).suffix.lower() not in VIDEO_EXTENSIONS:
+        if Path(filename).suffix.lower().lstrip(".") not in VIDEO_EXTENSIONS:
             continue
         twins = conn.execute(_TWINS_SQL, {"oshash": oshash, "size": size, "item": item_id}).fetchall()
         if not any(os.path.isfile(path) for (path,) in twins):
