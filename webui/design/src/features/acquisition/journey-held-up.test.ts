@@ -36,15 +36,19 @@ const cardHeldBy = (reason?: string) => ({
  * @param card The card the queue serves.
  * @param kind The panel's kind.
  * @param journey The rungs the journey's own read holds; the card's when absent.
+ * @param follows The follows the cache holds.
  */
-function panelOf(card: ReturnType<typeof cardHeldBy>, kind: string, journey: unknown = card.ladder) {
+function panelOf(
+  card: ReturnType<typeof cardHeldBy>, kind: string, journey: unknown = card.ladder, follows: unknown[] = [],
+) {
   const cache: PanelCache = {
     held: <Result>(key: readonly unknown[]) => {
       if (key[0] === "/api/v1/acquisition/journeys") return journey as Result;
       if (key[0] === "/api/v1/decisions/") return { pending: [], settled: [] } as Result;
       if (key[0] === "/api/v1/acquisition/to-handle")
         return { arrivals: [], inFlight: [card], blocked: [], takeable: [] } as Result;
-      if (key[0] === "/api/v1/acquisition/followed" || String(key[0]).includes("incomplete")) return [] as Result;
+      if (key[0] === "/api/v1/acquisition/followed") return follows as Result;
+      if (String(key[0]).includes("incomplete")) return [] as Result;
       if (String(key[0]).includes("membership")) return { inLibrary: false, kind: "movie" } as Result;
       return undefined;
     },
