@@ -118,7 +118,7 @@ the others add a suffix, `library-staging.db`, …) and each in `paths.data_dir`
 | --- | --- | --- |
 | `library.db` | `indexer/` | the index of the permanent disks: titles, seasons, episodes, files, streams, repair queue, outbox |
 | `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health, the aired catalogue and the library's synopses in the metadata language |
-| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions and the destructive journal** |
+| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions, the destructive journal and the proof of the files the application wrote into a media folder** |
 
 Each store is built by one baseline script, then ordinary migrations: `library.db` at 19, `acquire.db` 037 and
 038, `app.db` 028 (`indexer/migrations/`, `acquire/migrations/`, `app/store/migrations/`). A store that is neither empty nor at its baseline's
@@ -126,7 +126,7 @@ number is refused with its path and the two numbers; a store newer than the code
 
 The engine never imports `app/`. What it writes to `app.db` goes through three ports declared in `core/`
 (`run_history_port.py`, `decision_port.py`, `destruction_port.py`), given by the composition root; the engine's
-writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them.
+writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them. `written_files.py` keeps `written_file` itself, through `core/app_store.py`.
 
 **Processes.** One PM2 app per role, in each environment:
 

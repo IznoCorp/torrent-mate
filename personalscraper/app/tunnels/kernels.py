@@ -738,18 +738,21 @@ class EngineKernels:
             tunnel.filed_path = str(result.media_path)
             self._refresh_index(folder, result.media_path, result.media_type)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
-        if chosen is not None and not tunnel.filed:
-            self._record_chosen(result)
+        self._record_chosen(tunnel, chosen, result)
         return result.media_path
 
-    def _record_chosen(self, result: ScrapeResult) -> None:
+    def _record_chosen(self, tunnel: Tunnel, chosen: object | None, result: ScrapeResult) -> None:
         """Say on the provenance of a staged folder's torrents which medium a person said it holds.
 
         Read again from what the torrent was grabbed for, a later scrape would give the folder its former identity.
 
         Args:
+            tunnel: The tunnel; a filed medium's torrents keep what was recorded at its filing.
+            chosen: What a person chose, or ``None`` when no one did.
             result: The scrape's result.
         """
+        if chosen is None or tunnel.filed:
+            return
         from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
 
         ref, provenance = media_ref_from_nfo(result.media_type, result.media_path), self._provenance

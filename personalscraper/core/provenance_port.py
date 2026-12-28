@@ -15,7 +15,10 @@ guard the call defensively so a non-conforming writer can never break the step.
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from personalscraper.core.identity import MediaRef
 
 
 class StagingProvenanceWriter(Protocol):

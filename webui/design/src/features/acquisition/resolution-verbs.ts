@@ -29,7 +29,7 @@ import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
-import { baseTitle } from "../../lib/titles";
+import { baseTitle, folderTitle } from "../../lib/titles";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { pendingMediumOf } from "./decision-queries";
 
@@ -109,7 +109,7 @@ function screenFolder(element: HTMLElement | undefined): string {
  */
 export function sayResolved(outcome: ResolveOutcome | undefined, target: string, title: string): void {
   const say = (key: string) =>
-    toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { target: baseTitle(target), title }) });
+    toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { target: baseTitle(folderTitle(target)), title }) });
   if (typeof outcome === "object") return void toast?.show({ message: outcome.refused });
   if (outcome === "refused") return void say("identifyRefused");
   // KEPT BY THE OUTBOX: the queue's own act has said so ([850]), and nothing is identified yet.
@@ -170,11 +170,11 @@ registerVerb("resolve", (choice, element) => {
   const undo = queueActions?.pick(target, choice, resolveMedium(), identity,
     (outcome) => sayResolved(outcome, target, choice || target));
   store.touch();
-  const message = i18next.t("verbs.acquisition.chosen", { choice: choice || target });
+  const message = i18next.t("verbs.acquisition.chosen", { choice: choice || folderTitle(target) });
   toast?.show(typeof undo === "function"
     ? { message, undo: () => {
         undo();
-        toast?.show({ message: i18next.t("verbs.acquisition.choiceUndone", { title: baseTitle(target) }) });
+        toast?.show({ message: i18next.t("verbs.acquisition.choiceUndone", { title: baseTitle(folderTitle(target)) }) });
       } }
     : { message });
 });
@@ -206,15 +206,15 @@ registerVerb("leave", (named, element) => {
   const folder = resolveMedium();
   // « MIS DE CÔTÉ » IS SAID ONCE THE SERVER HAS TAKEN IT, never at the tap: over a refusal it announced what had
   // not happened. The tap is said by the standing words, since the screen and its button leave with it.
-  return whileTaken(`leave-staged:${folder ?? target}`, i18next.t("verbs.acquisition.leaving", { title: target }), null,
+  return whileTaken(`leave-staged:${folder ?? target}`, i18next.t("verbs.acquisition.leaving", { title: folderTitle(target) }), null,
     async () => {
       const answered = queueActions?.leave(target, folder) ?? null;
       store.touch();
       // NO CARD WAITS UNDER IT: said, and why — it was left already, or nothing asks about it any more.
       if (answered === null) return void toast?.show({ message: i18next.t(
-        `verbs.acquisition.${leftAlready(target, folder) ? "leftAlready" : "leftNothing"}`, { title: target }) });
+        `verbs.acquisition.${leftAlready(target, folder) ? "leftAlready" : "leftNothing"}`, { title: folderTitle(target) }) });
       if (await answered !== "left") return;
-      toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
+      toast?.show({ message: i18next.t("verbs.acquisition.left", { title: folderTitle(target) }) });
     });
 });
 
@@ -284,5 +284,5 @@ registerVerb("manual", (folder) => {
   store.write({ resolveTarget: folder, resolveMedium: sameFolder ? carried : undefined });
   // The search STACKS over the arbitration (DECIDED 2 = A): its Retour gives
   // the arbitration back, and a pick in it gives back the list.
-  screens.add(searchNameOf(folder), "identify");
+  screens.add(searchNameOf(folderTitle(folder)), "identify");
 });
