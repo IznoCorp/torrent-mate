@@ -60,7 +60,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.app.tunnels.renames import JourneysOnFolder, follow_rename
+from personalscraper.app.tunnels.renames import Following, JourneysOnFolder, follow_part, follow_rename
 from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
 from personalscraper.app.tunnels.typed_year import MISSING_YEAR, PARAM_MISSING, last_year_typed, typed_year
@@ -628,7 +628,7 @@ class EngineKernels:
         from personalscraper.process.run import clean_item  # noqa: PLC0415
 
         folder = self._staged(tunnel, medium)
-        with following_renames(partial(self._renamed, tunnel)):
+        with following_renames(self._following(tunnel, self._renamed)):
             cleaned = clean_item(
                 folder, self.config, event_bus=self.event_bus, journal=require_destruction(self.destruction)
             )
@@ -781,7 +781,7 @@ class EngineKernels:
         )
 
         with (
-            following_renames(partial(self._records_renamed, tunnel)),
+            following_renames(self._following(tunnel, self._records_renamed)),
             open_scrape_context(
                 self.settings,
                 self.config,
@@ -877,6 +877,29 @@ class EngineKernels:
             retire_emptied(db_path, left)
         except Exception:  # the disk's next scan catches the index up
             log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
+
+    def _following(self, tunnel: Tunnel, renamed: Callable[[Tunnel, Path, Path], None]) -> Following:
+        """Listen to the renames of a rung.
+
+        Args:
+            tunnel: The tunnel.
+            renamed: What a rename moves.
+
+        Returns:
+            The listener; a merge that left something behind is recorded, and moves nothing.
+        """
+
+        def parted(old: Path, new: Path) -> None:
+            """Record the folder that took a part of the medium's.
+
+            Args:
+                old: The folder, still there.
+                new: The folder that took the rest.
+            """
+            if not tunnel.filed:
+                follow_part(old, new, provenance=self._provenance)
+
+        return Following(partial(renamed, tunnel), parted)
 
     def _records_renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take what is recorded of a staged folder along with its rename, at once: what fails later finds it.
@@ -999,7 +1022,7 @@ class EngineKernels:
         if year is not None:
             with WrittenFiles(self._app_db()).rewriting(movie_nfo_of(folder, PATTERNS)):
                 date_film(folder, year)
-        with following_renames(partial(self._renamed, tunnel)):
+        with following_renames(self._following(tunnel, self._renamed)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
             checks = "; ".join(result.error_codes)

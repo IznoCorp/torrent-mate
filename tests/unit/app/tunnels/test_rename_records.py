@@ -11,7 +11,8 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import TYPE_CHECKING, cast
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -20,23 +21,24 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.film_ending import FilmJourneys
+from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import TunnelState
-from personalscraper.app.tunnels.renames import following_by_hand
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.folder_renames import following_renames
 from personalscraper.core.identity import MediaRef
-from personalscraper.process.reclean import reclean_folder
-from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.subscribers.dispatch_reconcile import PostDispatchReconcileSubscriber
 from tests._destruction_journal import RecordingJournal
 from tests.dispatch.test_filing_precedence import config, disk
 from tests.fixtures.torrent_scope import SCOPE
 from tests.unit.app.tunnels.test_unplaced_journeys import _journey, _read, _staged, run, store
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
 
 __all__ = ["config", "disk", "run", "store"]
 
@@ -154,22 +156,55 @@ def test_the_sweep_after_another_filing_keeps_what_a_renamed_blocked_medium_is_k
     assert [_read(store, name).staging_path for name in "ab"] == [now, now]
 
 
-def test_a_rename_made_by_hand_takes_the_journeys_and_the_provenance_along(
-    config: Config, store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+def _kernels(config: Config, store: AppStore, acquire: ConcreteAcquireStore) -> EngineKernels:
+    """The kernels of a journey over the real records.
+
+    Args:
+        config: The config.
+        store: The journeys.
+        acquire: The torrents' records.
+
+    Returns:
+        Them.
+    """
+    return EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=cast("AcquireContext", SimpleNamespace(store=acquire, delete_authority=_authority(acquire))),
+        destruction=RecordingJournal(),
+        filings=store.tunnels,
+    )
+
+
+@pytest.mark.parametrize("merged", [False, True], ids=["renamed", "merged-in-part"])
+def test_the_clean_of_a_journey_takes_the_records_along(
+    config: Config, store: AppStore, acquire: ConcreteAcquireStore, merged: bool
 ) -> None:
-    """The clean run by hand, through the boundary's listener: a filed journey keeps the path its medium left."""
+    """Every journey on the folder and its torrent's provenance; a merge that leaves something keeps them on it."""
     folder = config.paths.staging_dir / "001-MOVIES" / "Drift.2020.1080p.WEB.x264-GRP"
+    named = folder.with_name("Drift (2020)")
     folder.mkdir(parents=True)
-    store.tunnels.save(_journey("a", folder.name, folder))
-    store.tunnels.save(_journey("b", folder.name, folder, filed_path="/library/Drift (2020)", state=TunnelState.DONE))
+    for one in (folder, named) if merged else ():
+        one.mkdir(exist_ok=True)
+        (one / "movie.nfo").write_text('<movie><title>Drift</title><uniqueid type="tmdb">5</uniqueid></movie>')
+    if merged:
+        (folder / "extras").write_bytes(b"a file where the other has a folder")
+        (named / "extras").mkdir()
+    mine = _journey("a", folder.name, folder)
+    store.tunnels.save(mine)
+    store.tunnels.save(_journey("b", folder.name, folder))
     _recorded(acquire, folder)
 
-    with following_renames(following_by_hand(tmp_path / "app.db", lambda: acquire.provenance)):
-        cleaned = reclean_folder(folder, NameCleaner(), journal=RecordingJournal(), media_type="movie").folder
+    _kernels(config, store, acquire).clean(mine, folder)
 
-    row = acquire.provenance.by_hash(_HASH)
-    assert cleaned != folder and row is not None and row.current_path == str(cleaned)
-    assert [_read(store, name).staging_path for name in "ab"] == [str(cleaned), str(folder)]
+    row, there = acquire.provenance.by_hash(_HASH), folder if merged else named
+    assert there.is_dir() and row is not None and row.current_path == str(there)
+    assert mine.staging_path == str(there) and _read(store, "b").staging_path == str(there)
+    acquire.provenance.record_dispatch_by_path(str(named), dispatch_path="/library/Drift (2020)", dispatched_at=9)
+    assert bool(acquire.seed.loosely_filed_at(Path("/library/Drift (2020)"))) is merged
 
 
 class _OwnsNothing:

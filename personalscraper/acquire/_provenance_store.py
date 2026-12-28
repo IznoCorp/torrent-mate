@@ -10,12 +10,11 @@ ADVISORY OVERLAY — the filesystem stays the source of truth:
 
 - **Every write is best-effort**: an error is logged and swallowed, NEVER raised
   to a pipeline step (a provenance write must never fail a grab/ingest/dispatch).
-- **Only :meth:`_ProvenanceSubStore.upsert_grab` creates a row**, and it is called
-  ONLY for a follow-driven grab (a ``wanted`` item with a known identity). Every
-  other method is UPDATE-only — a no-op when no row exists. So a **manual/direct
-  torrent** (no wanted → no ``upsert_grab``) gets NO row and no method touches it
-  (ACC-06), in BOTH senses: a torrent added straight into qBittorrent, and any
-  personalscraper grab launched without a follow.
+- **:meth:`_ProvenanceSubStore.upsert_grab` creates a follow's journey**, for a grab made for a
+  ``wanted`` item with a known identity. A **manual/direct torrent** (added straight into the client, or grabbed
+  without a follow) has no such journey: the ingest writes it a row marked ``by_hand``, which the path-keyed
+  writes carry along so the filing knows whose files it takes, and which the reads of a journey
+  (:meth:`by_hash`, :meth:`by_path`, :meth:`list_stuck`) leave out. Every other method is UPDATE-only.
 - **Reads are fail-soft**: any error → ``None`` (the caller falls back to the #29
   inference, then free match).
 """
@@ -248,9 +247,8 @@ class _ProvenanceSubStore:
     ) -> None:
         """Create/refresh the row for a FOLLOW-DRIVEN grab (the identity seed).
 
-        The ONLY row-creating method — called exclusively when a grab carries a
-        wanted-derived identity. A manual/direct grab never reaches here, so it
-        never gets a row (ACC-06). ``run_uid`` (F3) is the grab command's own
+        Called exclusively when a grab carries a wanted-derived identity: the row is a follow's journey,
+        even over one the ingest wrote for the same torrent added by hand. ``run_uid`` (F3) is the grab command's own
         ``pipeline_run.run_uid`` (hex) — None when grab runs with no run row.
         ``release_name`` (021) is the chosen candidate's title — the journey's
         displayable name during the grab→ingest window, when no path exists yet.
@@ -270,7 +268,8 @@ class _ProvenanceSubStore:
               grab_run_uid   = excluded.grab_run_uid,
               season         = excluded.season,
               episode        = excluded.episode,
-              release_name   = excluded.release_name
+              release_name   = excluded.release_name,
+              by_hand        = 0
             """,
             (
                 info_hash.lower(),
@@ -334,14 +333,19 @@ class _ProvenanceSubStore:
         return CarriedAnswer.CARRIED
 
     def set_ingest(self, info_hash: str, *, ingest_path: str, ingested_at: int, run_uid: str | None = None) -> None:
-        """Record the staging folder at ingest (UPDATE-only — no-op if untracked).
+        """Record the staging folder at ingest, a torrent no follow grabbed included.
+
+        Without a row for that one, its filing named no torrent and its seeding obligation held no library folder.
 
         ``run_uid`` (F3) is the ingesting run's ``pipeline_run.run_uid`` (hex), or None.
         """
         self._safe_write(
-            "UPDATE staging_provenance SET ingest_path = ?, current_path = ?, "
-            "ingested_at = ?, status = 'ingested', ingest_run_uid = ? WHERE info_hash = ?",
-            (ingest_path, ingest_path, ingested_at, run_uid, info_hash.lower()),
+            "INSERT INTO staging_provenance"
+            " (info_hash, ingest_path, current_path, ingested_at, status, ingest_run_uid, by_hand)"
+            " VALUES (?, ?, ?, ?, 'ingested', ?, 1) ON CONFLICT(info_hash) DO UPDATE SET"
+            " ingest_path = excluded.ingest_path, current_path = excluded.current_path,"
+            " ingested_at = excluded.ingested_at, status = 'ingested', ingest_run_uid = excluded.ingest_run_uid",
+            (info_hash.lower(), ingest_path, ingest_path, ingested_at, run_uid),
         )
 
     # -- path-keyed writes (pipeline steps work on folders, not hashes) ---------
@@ -453,9 +457,71 @@ class _ProvenanceSubStore:
         else would be inventing a path that no longer exists.
 
         Resolves by path, writes by ``info_hash``. UPDATE-only — a no-op when the moved
-        folder holds no tracked item (a manual/direct item).
+        folder holds no tracked item.
         """
         self._write_by_hashes("current_path = ?", (new_path,), self.hashes_under(old_path))
+        self._write_parts("staged_path = ?", (new_path,), self._parts_under(old_path))
+
+    def record_part(self, old_path: str, new_path: str) -> None:
+        """Record that *new_path* took a part of the staged folder at *old_path*, which still holds the rest.
+
+        The rows stay on the folder that is left. Which files of which torrent went is not known, so every torrent
+        of the folder may have some in the other: its filing is held for all of them.
+
+        Args:
+            old_path: The folder, still there.
+            new_path: The staged folder that took the rest.
+        """
+        hashes = {*self.hashes_under(old_path), *(info_hash for _row, info_hash in self._parts_under(old_path))}
+        for info_hash in sorted(hashes):
+            self._safe_write(
+                "INSERT INTO loose_filing (info_hash, staged_path) SELECT ?, ? WHERE NOT EXISTS"
+                " (SELECT 1 FROM loose_filing WHERE info_hash = ? AND staged_path = ?)",
+                (info_hash, new_path, info_hash, new_path),
+            )
+
+    def file_loosely(self, info_hashes: list[str], dispatch_path: str) -> None:
+        """Record that a filing may hold files of these torrents, without it being known.
+
+        Args:
+            info_hashes: The torrents, in lower case.
+            dispatch_path: The library folder.
+        """
+        for info_hash in info_hashes:
+            self._safe_write(
+                "INSERT INTO loose_filing (info_hash, dispatch_path) SELECT ?, ? WHERE NOT EXISTS"
+                " (SELECT 1 FROM loose_filing WHERE info_hash = ? AND dispatch_path = ?)",
+                (info_hash, dispatch_path, info_hash, dispatch_path),
+            )
+
+    def _parts_under(self, folder: str) -> list[tuple[int, str]]:
+        """Read the staged parts at or under a folder; empty on any error, logged.
+
+        Args:
+            folder: The staged folder.
+
+        Returns:
+            Each part's row and its torrent.
+        """
+        try:
+            rows = self._conn.execute(
+                "SELECT rowid, info_hash, staged_path FROM loose_filing WHERE staged_path IS NOT NULL"
+            ).fetchall()
+        except Exception as exc:  # noqa: BLE001 — fail-soft, as hashes_under
+            log.warning("acquire.provenance.parts_unread", error=str(exc))
+            return []
+        return [(row[0], row[1]) for row in rows if _is_within(row[2], folder)]
+
+    def _write_parts(self, set_clause: str, params: tuple[object, ...], parts: list[tuple[int, str]]) -> None:
+        """Write staged parts by their row.
+
+        Args:
+            set_clause: The ``SET`` body, with ``?`` placeholders.
+            params: Its values, in order.
+            parts: The parts (:meth:`_parts_under`).
+        """
+        for row, _info_hash in parts:
+            self._safe_write(f"UPDATE loose_filing SET {set_clause} WHERE rowid = ?", (*params, row))  # noqa: S608
 
     def close_path(self, path: str) -> None:
         """Take the tracked SUBTREE at a removed folder out of every folder.
@@ -472,6 +538,8 @@ class _ProvenanceSubStore:
             path: Where the removed folder was.
         """
         self._write_by_hashes("current_path = NULL", (), self.hashes_under(path))
+        for row, _info_hash in self._parts_under(path):
+            self._safe_write("DELETE FROM loose_filing WHERE rowid = ?", (row,))
 
     def record_dispatch_by_path(
         self,
@@ -495,6 +563,7 @@ class _ProvenanceSubStore:
             (dispatch_path, dispatched_at, run_uid),
             self.hashes_under(staging_path) if hashes is None else hashes,
         )
+        self._write_parts("staged_path = NULL, dispatch_path = ?", (dispatch_path,), self._parts_under(staging_path))
 
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Record the scrape STAGE for the folder at *staging_path* (F3, UPDATE-only).
@@ -564,8 +633,20 @@ class _ProvenanceSubStore:
     # -- reads (fail-soft: None on any error) -----------------------------------
 
     def by_hash(self, info_hash: str) -> ProvenanceRow | None:
-        """Return the row for *info_hash*, or ``None`` (fail-soft)."""
-        return self._read_one("WHERE info_hash = ?", (info_hash.lower(),))
+        """Return the journey a follow opened for *info_hash*, or ``None`` (fail-soft)."""
+        return self._read_one("WHERE by_hand = 0 AND info_hash = ?", (info_hash.lower(),))
+
+    def ingest_path_of(self, info_hash: str) -> str | None:
+        """Return where a torrent was ingested, a torrent added by hand included.
+
+        Args:
+            info_hash: The torrent.
+
+        Returns:
+            The folder the ingest gave it; ``None`` when it is not known (fail-soft).
+        """
+        row = self._read_one("WHERE info_hash = ?", (info_hash.lower(),))
+        return None if row is None else row.ingest_path
 
     def by_path(self, path: str) -> ProvenanceRow | None:
         """Return the row whose ``current_path`` equals *path*, or ``None``.
@@ -575,7 +656,7 @@ class _ProvenanceSubStore:
         row stored under its NFD form (and vice-versa).
         """
         nfc, nfd = _path_key_forms(path)
-        return self._read_one("WHERE current_path IN (?, ?)", (nfc, nfd))
+        return self._read_one("WHERE by_hand = 0 AND current_path IN (?, ?)", (nfc, nfd))
 
     def path_ref_index(self) -> dict[str, MediaRef]:
         """Snapshot ``{current_path: media_ref}`` for every tracked, identified row.
@@ -623,7 +704,7 @@ class _ProvenanceSubStore:
             self._conn.row_factory = sqlite3.Row
             rows = self._conn.execute(
                 "SELECT * FROM staging_provenance "
-                "WHERE status IN ('grabbed', 'ingested', 'scraped') AND current_path IS NOT NULL "
+                "WHERE by_hand = 0 AND status IN ('grabbed', 'ingested', 'scraped') AND current_path IS NOT NULL "
                 "AND COALESCE(scraped_at, ingested_at, grabbed_at) < ? "
                 "ORDER BY COALESCE(scraped_at, ingested_at, grabbed_at) ASC LIMIT ?",
                 (older_than, limit),

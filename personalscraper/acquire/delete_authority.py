@@ -449,16 +449,13 @@ class DeleteAuthority:
         """
         # Provenance (advisory / #30 / F0 completeness): record the dispatch of the
         # folder currently at staging_source → its final destination. Best-effort
-        # (the sub-store swallows any error) + no-op for an untracked (manual/direct)
-        # item. Done BEFORE the client guard: provenance needs only the store, so a
+        # (the sub-store swallows any error) + no-op for a folder nothing is recorded
+        # of. Done BEFORE the client guard: provenance needs only the store, so a
         # dispatch with no torrent client still completes the journey record.
         if self._store is not None:
             # The hashes are read BEFORE the dispatch closes their rows: a closed row is no longer open.
-            held_hashes = [
-                info_hash
-                for info_hash in sorted({*self._store.provenance.hashes_under(str(staging_source)), *torrents})
-                if not left or not self._is_left(info_hash, left)
-            ]
+            known = sorted({*self._store.provenance.hashes_under(str(staging_source)), *torrents})
+            held_hashes = [info_hash for info_hash in known if not left or not self._is_left(info_hash, left)]
             self._store.provenance.record_dispatch_by_path(
                 str(staging_source),
                 dispatch_path=str(dispatched_dest),
@@ -467,6 +464,8 @@ class DeleteAuthority:
                 hashes=held_hashes,
             )
             self._backfill_held_obligations(held_hashes, dispatched_dest)
+            if not known:
+                self._record_unknown(dispatched_dest)
 
         if self._store is None or self._torrent_client is None:
             log.debug(
@@ -537,8 +536,32 @@ class DeleteAuthority:
             Whether it is; a torrent whose place at its ingest is not known is filed with the folder.
         """
         assert self._store is not None
-        row = self._store.provenance.by_hash(info_hash)
-        return row is not None and row.ingest_path is not None and release_key(Path(row.ingest_path).name) in left
+        ingested = self._store.provenance.ingest_path_of(info_hash)
+        return ingested is not None and release_key(Path(ingested).name) in left
+
+    def _record_unknown(self, dispatched_dest: Path) -> None:
+        """Say that a filing no torrent is known of may hold the files of those nothing is known of.
+
+        The folder may have been put there by a person, or be that of a torrent whose ingest was never recorded: the
+        filing cannot tell, and unknown is never free (operator ruling O-3 B). The folder is then held for each
+        obligation that names no folder and that nothing ties to a medium, while it is owed.
+
+        Fail-soft like the rest of the recorder: a store error is logged and swallowed.
+
+        Args:
+            dispatched_dest: Where the folder is filed.
+        """
+        assert self._store is not None
+        try:
+            unknown = [one.info_hash.lower() for one in self._store.seed.untraced()]
+        except Exception as exc:  # noqa: BLE001 — fail-soft store read
+            log.warning("acquire.record_dispatch.write_failed", error=str(exc), dispatched_dest=str(dispatched_dest))
+            return
+        if unknown:
+            log.warning(
+                "acquire.record_dispatch.filing_unknown", dispatched_dest=str(dispatched_dest), torrents=unknown
+            )
+            self._store.provenance.file_loosely(unknown, str(dispatched_dest))
 
     def _backfill_held_obligations(self, info_hashes: list[str], dispatched_dest: Path) -> None:
         """Give the standing obligation of every torrent the dispatched folder held its filed path.
@@ -1176,7 +1199,7 @@ def _unplaced_owed(
     """Read the owed rows no folder is known for that *path* may concern (:mod:`.unplaced_obligations`).
 
     Unknown is never free (operator ruling O-3 B), and never everything: a row holds only the folder what is known of
-    its torrent fits. One whose torrent nothing identifies holds none, and is logged.
+    its torrent fits, or a filing that may have taken its files. One nothing ties to either holds none, and is logged.
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -1187,7 +1210,7 @@ def _unplaced_owed(
     Returns:
         The rows, in the store's order.
     """
-    held: list[SeedObligation] = []
+    held = [one for one in seed.loosely_filed_at(path) if _owed(one, economies, now)]
     for obligation, traces in seed.unplaced():
         if traces.elsewhere or not _owed(obligation, economies, now):
             continue
