@@ -1720,10 +1720,9 @@ def test_the_card_of_a_shared_folder_names_no_file_of_a_requester_its_reader_doe
     reads._videos = lambda folder: ["Season 01/Silo.S01E01.mkv", "Season 01/Silo.S01E02.mkv"]
 
     assert (reads.reads(_actor(ALICE), mine), reads.reads(_actor(ALICE), theirs)) == (True, False)
-    for card in reads.queue(_actor(ALICE)).arrivals:
-        assert (card.journey_id, card.folder_holds) == ("t-alice", ())
-    everything = [card.folder_holds for card in reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals]
-    assert ("S01E01", "S01E02") in everything
+    assert [(card.journey_id, card.folder_holds) for card in reads.staging(_actor(ALICE)).moving] == [("t-alice", ())]
+    everything = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).moving
+    assert {card.folder_holds for card in everything} == {("S01E01", "S01E02")}
 
 
 def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(

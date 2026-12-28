@@ -1030,7 +1030,7 @@ def test_a_folder_a_neighbour_s_files_are_still_being_removed_from_is_not_filed(
     seen = _dispatching(monkeypatch, medium)
     neighbour = Tunnel(id=TunnelId("tunnel-2"), created_at=950, updated_at=950, staging_path=str(medium))
     block_for_removal(neighbour, medium.name, 1000)
-    filings = MagicMock(on_staging_path=lambda _path: [neighbour])
+    filings: Any = SimpleNamespace(on_staging_path=lambda _path: [neighbour], get=MagicMock(), save=MagicMock())
     tunnel = _tunnel()
     tunnel.staging_path = str(medium)
 
