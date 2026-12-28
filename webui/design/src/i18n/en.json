@@ -3131,6 +3131,119 @@
       "datesUntil": "→ {{end}}",
       "datesEstimated": "≈ {{dates}}",
       "duration": "Duration: {{duration}}"
+    },
+    "rules": {
+      "back": "Back",
+      "title": "Follow rules",
+      "one": "Follow rule",
+      "subject": "the follow rules",
+      "subjectOne": "the rule",
+      "lead": "A rule follows a studio, a director, a collection or a title. What matches is proposed to you: nothing is downloaded without your agreement.",
+      "new": "New rule",
+      "emptyTitle": "No rule.",
+      "emptyBody": "Create one: you will see the matching titles before saving it.",
+      "toAnswer_one": "{{count}} to see",
+      "toAnswer_other": "{{count}} to see",
+      "entry": "Follow rules",
+      "entryNone": "Follow a studio, a director, a collection or a title",
+      "entryCount_one": "{{count}} rule",
+      "entryCount_other": "{{count}} rules",
+      "criteria": {
+        "studio": "Studio",
+        "director": "Director",
+        "collection": "Collection",
+        "title": "Title",
+        "imdb": "IMDb identifier"
+      },
+      "kinds": {
+        "both": "Films and series",
+        "movie": "Films",
+        "show": "Series"
+      },
+      "since": "from {{year}}",
+      "pausedMark": "paused",
+      "readAt": "Titles read on {{when}}.",
+      "neverRead": "Titles not read in full yet: they will be at the next daily refresh.",
+      "partOf_one": "{{count}} title read out of {{total}}: the most popular and the coming releases.",
+      "partOf_other": "{{count}} titles read out of {{total}}: the most popular and the coming releases.",
+      "failure": {
+        "refused": "TMDB refuses our key: new titles are no longer read. The key must be replaced in Configuration.",
+        "unreachable": "TMDB did not answer the last refresh: it will run again tomorrow."
+      },
+      "proposals_one": "{{count}} title proposed",
+      "proposals_other": "{{count}} titles proposed",
+      "sizeAbout": "about {{size}}",
+      "sizeUnknown": "Unknown size: the library gives no reference.",
+      "sizeLeavesOut_one": "(not counting {{count}} title of unknown size)",
+      "sizeLeavesOut_other": "(not counting {{count}} titles of unknown size)",
+      "nothingProposed": "Nothing to propose.",
+      "nothingProposedBody": "The rule stays active: a new title will show here.",
+      "nothingProposedPaused": "The rule is paused: it no longer looks for new titles.",
+      "undated": "date unknown",
+      "releasedOn": "due on {{date}}",
+      "openSheet": "See the sheet of {{title}}",
+      "askedByItself": "Requested automatically by the rule",
+      "request": "Request",
+      "refuse": "Refuse",
+      "proposeAgain": "Propose again",
+      "requestAll_one": "Request this title",
+      "requestAll_other": "Request all ({{count}})",
+      "requesting": "Requesting: {{done}} of {{total}}",
+      "requested": "Already requested",
+      "held": "Already in the library",
+      "refused": "Refused",
+      "settings": "Rule settings",
+      "pause": "Pause",
+      "automatic": "Request automatically",
+      "automaticHint": "Coming releases only, never titles already out, and within the limit chosen. Your size, freeleech, ratio and language limits always apply.",
+      "weekly": "At most, per week",
+      "perWeek_one": "{{count}} title per week",
+      "perWeek_other": "{{count}} titles per week",
+      "thisWeek_one": "{{count}} title requested out of {{bound}} in the last seven days.",
+      "thisWeek_other": "{{count}} titles requested out of {{bound}} in the last seven days.",
+      "kindsLabel": "Films, series or both",
+      "yearLabel": "From the year",
+      "yearInvalid": "A year is written with four digits.",
+      "yearSave": "Save the year",
+      "saving": "Saving…",
+      "delete": "Delete the rule",
+      "create": {
+        "title": "New rule",
+        "lead": "Say what you want to follow, then look at the titles found.",
+        "criterion": "Follow by",
+        "hints": {
+          "studio": "The films and series produced by this studio.",
+          "director": "The films directed by this person.",
+          "collection": "The films of this collection, announced ones included.",
+          "title": "The titles that hold all these words, in the interface's language or the original one.",
+          "imdb": "A single title, even one not announced yet: the rule waits for it."
+        },
+        "typed": {
+          "studio": "Studio's name",
+          "director": "Director's name",
+          "collection": "Collection's name",
+          "title": "Words of the title",
+          "imdb": "IMDb identifier or link"
+        },
+        "find": "Search",
+        "see": "See the titles",
+        "choose": "Results to choose from",
+        "change": "Tap to choose another",
+        "noSubject": "Check the spelling, or try the original name.",
+        "yearHint": "Optional. Titles with no date stay proposed.",
+        "previewSubject": "the preview",
+        "noneNow": "No title to propose for now",
+        "answered_one": "{{count}} title already requested, owned or refused",
+        "answered_other": "{{count}} titles already requested, owned or refused",
+        "asksNothing": "Creating the rule downloads nothing: you choose afterwards.",
+        "exists": "You already have a rule on this: change that one instead.",
+        "whole_one": "See the title",
+        "whole_other": "See the {{count}} titles",
+        "go": "Create the rule",
+        "going": "Creating…"
+      },
+      "askedByRule": "Requested by the rule {{label}}",
+      "askedByRuleItself": "Requested automatically by the rule {{label}}"
     }
   },
   "surfaces": {
@@ -4564,6 +4677,41 @@
       "asked": "Replacement of “{{title}}” asked — the version in place stays until the new one is filed.",
       "refused": "The server refused the replacement: nothing was asked.",
       "unread": "The version in place could not be read: nothing was asked."
+    },
+    "rules": {
+      "refused": "Nothing was changed: the request was refused.",
+      "cancel": "Cancel",
+      "one": {
+        "requested": "{{title}} is requested.",
+        "already_requested": "{{title}} was already requested.",
+        "held": "{{title}} is already in the library.",
+        "failed": "{{title}} could not be requested: it stays proposed."
+      },
+      "all": {
+        "done_one": "{{count}} title requested.",
+        "done_other": "{{count}} titles requested.",
+        "left_one": "{{count}} title could not be and stays proposed.",
+        "left_other": "{{count}} titles could not be and stay proposed."
+      },
+      "confirmAll": {
+        "heading_one": "Request {{count}} title?",
+        "heading_other": "Request {{count}} titles?",
+        "body": "They join your follows and are searched at the next scheduled passes, within your size, freeleech, ratio and language limits.",
+        "go_one": "Request",
+        "go_other": "Request the {{count}} titles"
+      },
+      "refusedOne": "{{title}} is refused.",
+      "proposedAgain": "{{title}} is proposed again.",
+      "changed": "Rule {{label}} changed.",
+      "paused": "Rule {{label}} paused.",
+      "resumed": "Rule {{label}} resumed.",
+      "created": "Rule {{label}} created.",
+      "deleted": "Rule {{label}} deleted.",
+      "confirmDelete": {
+        "heading": "Delete the rule {{label}}?",
+        "body": "Its proposals go. What it already requested stays in your follows.",
+        "go": "Delete"
+      }
     }
   },
   "acts": {
@@ -4987,6 +5135,10 @@
     "act": {
       "unknown": "This request is no longer queued: it was cancelled, or it is no longer kept.",
       "started": "Too late to cancel: this request already started."
+    },
+    "rule": {
+      "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
+      "already_exists": "You already have the rule {{label}} on this: change that one instead."
     }
   },
   "push": {

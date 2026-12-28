@@ -110,6 +110,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.REPLACEMENT_ALREADY_ASKED: "A replacement of this film is already asked.",
     RefusalCode.REPLACEMENT_OWNERSHIP_UNKNOWN: "Whether the library holds this film cannot be read.",
     RefusalCode.SUGGESTION_NOT_FOUND: "No suggestion answers this id.",
+    RefusalCode.RULE_NOT_FOUND: "This account has no such follow rule, or it matched no such title.",
+    RefusalCode.RULE_ALREADY_EXISTS: "This account already has a follow rule on the same thing.",
     RefusalCode.STAGING_NOT_IN_TUNNEL: "No tunnel carries this staged medium.",
     RefusalCode.STAGING_NOT_RECLASSIFIED: "This staged medium was never reclassified.",
     RefusalCode.STAGING_PLACE_TAKEN: "A folder of that name already holds the place.",

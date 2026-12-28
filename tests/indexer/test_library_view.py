@@ -525,3 +525,47 @@ def test_the_held_pairs_count_a_video_under_an_unlisted_extension(tmp_path: Path
     index.conn.close()
 
     assert pairs == {show: {(1, 4), (1, 5)}}
+
+
+def test_the_typical_sizes_are_the_medians_of_what_is_held(tmp_path: Path) -> None:
+    """A film and an episode weigh their release's videos: a sidecar, a deleted file and an outlier move neither."""
+    index = FixtureIndex(tmp_path / "library.db")
+    show = index.item("Le Ballon rouge", kind="show", tvdb="73587")
+    index.episodes(show, 1, [1, 2, 3])
+    path_id = index.conn.execute("SELECT path_id FROM media_file LIMIT 1").fetchone()[0]
+    index.conn.execute("UPDATE media_file SET size_bytes = 0")
+    episodes = [row[0] for row in index.conn.execute("SELECT id FROM episode ORDER BY number")]
+    films = [index.item(f"Film {n}", kind="movie", tmdb=str(n)) for n in (1, 2, 3)]
+
+    def hold(column: str, owner: int, name: str, size: int, deleted_at: int | None = None) -> None:
+        """Hold one more file of an owner, under a release of its own."""
+        release = index.conn.execute(f"INSERT INTO media_release({column}) VALUES (?)", (owner,)).lastrowid
+        index.conn.execute(
+            "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, oshash,"
+            " scan_generation, last_verified_at, deleted_at) VALUES (?,?,?,?,1,'0',1,1,?)",
+            (release, path_id, name, size, deleted_at),
+        )
+
+    for owner, size in zip(films, (4_000, 6_000, 90_000), strict=True):
+        hold("item_id", owner, f"{owner}.mkv", size)
+    for owner, size in zip(episodes, (100, 300, 200), strict=True):
+        hold("episode_id", owner, f"e{owner}.mkv", size)
+    hold("episode_id", episodes[0], "thumb.jpg", 5)
+    hold("episode_id", episodes[0], "gone.mkv", 1, deleted_at=1)
+    index.conn.commit()
+
+    with LibraryIndex(index.path).reader() as reader:
+        sizes = reader.typical_sizes()
+    index.conn.close()
+
+    assert sizes == (6_000, 200)
+
+
+def test_an_empty_library_has_no_typical_size(tmp_path: Path) -> None:
+    """Nothing held tells no size: never a figure made up."""
+    index = FixtureIndex(tmp_path / "library.db")
+    index.conn.commit()
+
+    with LibraryIndex(index.path).reader() as reader:
+        assert reader.typical_sizes() == (None, None)
+    index.conn.close()

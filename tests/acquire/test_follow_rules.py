@@ -1,0 +1,277 @@
+"""The follow rules' matching and their store (migration 057)."""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+from collections.abc import Iterator
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.follow_rules import FollowRule, RuleMatch, RuleRequest, find_matches
+from personalscraper.acquire.store import _MIGRATIONS_DIR, ConcreteAcquireStore, build_acquire_store
+from personalscraper.api._contracts import ApiError, MediaType
+from personalscraper.api.metadata._tmdb_catalogue import CatalogueTitle, CatalogueTitles, NamedSubject, ShowFacts
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.identity import MediaRef
+from personalscraper.core.sqlite import apply_migrations
+from personalscraper.core.sqlite._migrate import _migration_version
+
+TODAY = date(2026, 12, 28)
+
+
+class PosedCatalogue:
+    """A provider whose answers the test poses, and which records its calls.
+
+    Attributes:
+        titles: What every criterion finds.
+        facts: Each show's record; a show absent from it fails.
+        calls: What was asked, in order.
+    """
+
+    def __init__(self, *titles: CatalogueTitle, facts: dict[int, ShowFacts] | None = None) -> None:
+        """Pose the answers.
+
+        Args:
+            *titles: What every criterion finds.
+            facts: Each show's record.
+        """
+        self.titles = titles
+        self.facts = facts or {}
+        self.calls: list[tuple[object, ...]] = []
+
+    def _of(self, media_type: MediaType) -> CatalogueTitles:
+        """The titles of one type."""
+        kept = tuple(one for one in self.titles if one.media_type == media_type)
+        return CatalogueTitles(kept, len(kept))
+
+    def studio_titles(
+        self,
+        company_id: int,
+        media_type: MediaType,
+        *,
+        released_from: str | None = None,
+        released_to: str | None = None,
+        max_pages: int = 1,
+    ) -> CatalogueTitles:
+        """Answer the titles inside the window asked."""
+        self.calls.append(("studio", company_id, str(media_type), released_from, released_to, max_pages))
+        kept = tuple(
+            one
+            for one in self._of(media_type).titles
+            if (released_from is None or (one.release_date or "") >= released_from)
+            and (released_to is None or (one.release_date or "") <= released_to)
+        )
+        return CatalogueTitles(kept, len(kept))
+
+    def named_titles(self, words: str, media_type: MediaType, *, max_pages: int = 1) -> CatalogueTitles:
+        """Answer every title of the type, as a loose search does."""
+        self.calls.append(("title", words, str(media_type), max_pages))
+        return self._of(media_type)
+
+    def directed_films(self, person_id: int) -> CatalogueTitles:
+        """Answer the films."""
+        self.calls.append(("director", person_id))
+        return self._of(MediaType.MOVIE)
+
+    def collection_films(self, collection_id: int) -> CatalogueTitles:
+        """Answer the films."""
+        self.calls.append(("collection", collection_id))
+        return self._of(MediaType.MOVIE)
+
+    def titles_by_imdb(self, imdb_id: str) -> CatalogueTitles:
+        """Answer every title."""
+        self.calls.append(("imdb", imdb_id))
+        return CatalogueTitles(self.titles, len(self.titles))
+
+    def show_facts(self, tv_id: int) -> ShowFacts:
+        """Answer a show's record, or fail."""
+        self.calls.append(("show", tv_id))
+        if tv_id not in self.facts:
+            raise ApiError(provider="tmdb", http_status=500, message="down")
+        return self.facts[tv_id]
+
+    def find_studios(self, name: str) -> list[NamedSubject]:
+        """Answer one studio."""
+        return [NamedSubject(1, name)]
+
+    def find_directors(self, name: str) -> list[NamedSubject]:
+        """Answer one director."""
+        return [NamedSubject(2, name)]
+
+    def find_collections(self, name: str) -> list[NamedSubject]:
+        """Answer one collection."""
+        return [NamedSubject(3, name)]
+
+
+def film(tmdb_id: int, title: str = "", released: str | None = "2020-01-01", original: str = "") -> CatalogueTitle:
+    """A film of the catalogue."""
+    return CatalogueTitle(tmdb_id, MediaType.MOVIE, title or f"Film {tmdb_id}", original, released, None, 1.0)
+
+
+def show(tmdb_id: int, title: str = "", released: str | None = "2020-01-01") -> CatalogueTitle:
+    """A show of the catalogue."""
+    return CatalogueTitle(tmdb_id, MediaType.TV, title or f"Show {tmdb_id}", "", released, None, 1.0)
+
+
+class TestMatching:
+    """What each criterion keeps, and what it costs."""
+
+    def test_a_studio_gives_what_is_out_and_what_is_ahead(self) -> None:
+        """Two asks: the popular ones released, then the ones ahead."""
+        catalogue = PosedCatalogue(film(1), film(2, released="2027-05-01"))
+        found = find_matches(catalogue, "studio", "9", "movie", today=TODAY)
+        assert sorted(one.tmdb_id for one in found.matches) == [1, 2]
+        assert found.total == 2
+        assert [call[3:5] for call in catalogue.calls] == [("2026-12-29", None), (None, "2026-12-28")]
+
+    def test_a_studio_read_before_is_asked_what_is_recent_or_ahead(self) -> None:
+        """Its whole catalogue is not read again every day."""
+        catalogue = PosedCatalogue(film(1), film(2, released="2026-12-20"))
+        found = find_matches(catalogue, "studio", "9", "movie", today=TODAY, lately=True)
+        assert [one.tmdb_id for one in found.matches] == [2]
+        assert len(catalogue.calls) == 1
+
+    def test_a_title_s_words_are_whole_words_however_written(self) -> None:
+        """No accent, no case; « alien » is not « aliens »; the original title counts too."""
+        catalogue = PosedCatalogue(
+            film(1, "Alien, le huitième passager"),
+            film(2, "Aliens"),
+            film(3, "Le Huitième Passager", original="Alien"),
+            film(4, "ÂLIEN"),
+        )
+        found = find_matches(catalogue, "title", "alien", "movie", today=TODAY)
+        assert [one.tmdb_id for one in found.matches] == [1, 3, 4]
+        assert found.total == 3
+
+    def test_a_director_has_no_shows(self) -> None:
+        """The provider lists a person's films only: nothing is asked for a show."""
+        catalogue = PosedCatalogue(show(1))
+        assert find_matches(catalogue, "director", "9", "show", today=TODAY).matches == ()
+        assert catalogue.calls == []
+
+    def test_a_show_carries_the_id_the_library_knows_it_by(self) -> None:
+        """Its record is read once: a show already matched is not asked again."""
+        catalogue = PosedCatalogue(show(1), facts={1: ShowFacts({"tvdb": "81189", "imdb": "tt1"}, 62)})
+        (match,) = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY).matches
+        assert (match.tvdb_id, match.imdb_id, match.episodes) == (81189, "tt1", 62)
+        catalogue.calls.clear()
+        (again,) = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY, known={match.key: match}).matches
+        assert again.tvdb_id == 81189
+        assert ("show", 1) not in catalogue.calls
+
+    def test_a_show_whose_record_is_not_read_is_left_out(self) -> None:
+        """Proposed with no TVDB id, a show the library holds would read « not held »."""
+        catalogue = PosedCatalogue(show(1), show(2), facts={2: ShowFacts({"tvdb": "5"}, 3)})
+        found = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY)
+        assert [one.tmdb_id for one in found.matches] == [2]
+        assert found.unread == 1
+
+
+def rule(**more: object) -> FollowRule:
+    """A studio's rule of one account."""
+    base: dict[str, object] = {
+        "account_id": "alice",
+        "criterion": "studio",
+        "value": "41077",
+        "label": "A24",
+        "kinds": "both",
+        "created_at": 100,
+    }
+    return FollowRule(**{**base, **more})  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """An acquire store on the test's directory."""
+    opened = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield opened
+    finally:
+        opened.close()
+
+
+class TestStore:
+    """The three tables' reads and writes."""
+
+    def test_a_rule_is_read_as_it_was_written(self, store: ConcreteAcquireStore) -> None:
+        """Every column comes back."""
+        stated = rule(since_year=2000, auto_per_week=2, auto_since=100)
+        rule_id = store.rules.add(stated)
+        read = store.rules.get(rule_id)
+        assert read is not None
+        assert read == FollowRule(**{**stated.__dict__, "id": rule_id})
+
+    def test_one_standing_rule_per_account_and_thing(self, store: ConcreteAcquireStore) -> None:
+        """A second one is refused, another account's is not, and a deleted one leaves the place."""
+        first = store.rules.add(rule())
+        with pytest.raises(sqlite3.IntegrityError):
+            store.rules.add(rule(label="again"))
+        store.rules.add(rule(account_id="bob"))
+        assert store.rules.delete(first, 200)
+        assert store.rules.get(first) is None
+        assert store.rules.add(rule()) != first
+
+    def test_what_is_found_again_keeps_when_it_was_held(self, store: ConcreteAcquireStore) -> None:
+        """New facts replace the old, an absent one keeps the old, and « held » stays."""
+        rule_id = store.rules.add(rule())
+        store.rules.record_matches(rule_id, [RuleMatch("movie", 1, "Old", poster="p")], at=10, total=5, whole=True)
+        store.rules.mark_held(rule_id, [("movie", 1)], at=11)
+        store.rules.record_matches(
+            rule_id, [RuleMatch("movie", 1, "New", release_date="2027-01-01")], at=20, total=None, whole=False
+        )
+        (match,) = store.rules.matches(rule_id)
+        assert (match.title, match.poster, match.release_date, match.held_at) == ("New", "p", "2027-01-01", 11)
+        read = store.rules.get(rule_id)
+        assert read is not None
+        assert (read.tried_at, read.matched_at, read.catalogue_total) == (20, 10, 5)
+
+    def test_the_rules_due_leave_out_the_paused_the_deleted_and_the_ones_just_tried(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """The longest untried comes first."""
+        paused = store.rules.add(rule(value="1", paused=True))
+        gone = store.rules.add(rule(value="2"))
+        store.rules.delete(gone, 5)
+        tried = store.rules.add(rule(value="3"))
+        store.rules.record_failure(tried, "unreachable", at=50)
+        late = store.rules.add(rule(value="4"))
+        store.rules.record_failure(late, "refused", at=990)
+        never = store.rules.add(rule(value="5"))
+        assert [one.id for one in store.rules.due(900, 9)] == [never, tried]
+        assert store.rules.any_due(900)
+        assert paused not in [one.id for one in store.rules.due(900, 9)]
+
+    def test_a_deleted_rule_still_names_what_it_asked_for(self, store: ConcreteAcquireStore) -> None:
+        """The follow says which rule asked, after the rule is gone."""
+        rule_id = store.rules.add(rule())
+        store.rules.record_matches(rule_id, [RuleMatch("movie", 1, "A")], at=10, total=1, whole=True)
+        follow_id = store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="A", added_at=1, kind="movie"))
+        store.rules.record_request(RuleRequest(rule_id, "movie", 1, True, 12), follow_id)
+        store.rules.delete(rule_id, 20)
+        assert store.rules.matches(rule_id) == []
+        asked = store.rules.asker_of(follow_id)
+        assert asked is not None
+        assert (asked[0].label, asked[1].automatic) == ("A24", True)
+        assert [one.tmdb_id for one in store.rules.requests_of("alice")] == [1]
+        assert store.rules.asker_of(follow_id + 1) is None
+
+
+def test_a_store_at_056_gains_the_rules(tmp_path: Path) -> None:
+    """The migration adds its tables and touches no other row."""
+    before = tmp_path / "before"
+    before.mkdir()
+    for script in _MIGRATIONS_DIR.glob("*.sql"):
+        if _migration_version(script) < 57:
+            shutil.copy(script, before / script.name)
+    conn = sqlite3.connect(tmp_path / "acquire.db", isolation_level=None)
+    apply_migrations(conn, before)
+    conn.execute("INSERT INTO followed_series (media_ref_json, title, active, added_at) VALUES ('{}', 'Silo', 1, 10)")
+    apply_migrations(conn, _MIGRATIONS_DIR)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] >= 57
+    assert conn.execute("SELECT COUNT(*) FROM follow_rule").fetchone()[0] == 0
+    assert conn.execute("SELECT title FROM followed_series").fetchone()[0] == "Silo"
+    conn.close()

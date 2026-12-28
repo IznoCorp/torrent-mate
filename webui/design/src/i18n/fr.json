@@ -3131,6 +3131,119 @@
       "datesUntil": "→ {{end}}",
       "datesEstimated": "≈ {{dates}}",
       "duration": "Durée : {{duration}}"
+    },
+    "rules": {
+      "back": "Retour",
+      "title": "Règles de suivi",
+      "one": "Règle de suivi",
+      "subject": "les règles de suivi",
+      "subjectOne": "la règle",
+      "lead": "Une règle suit un studio, un réalisateur, une saga ou un titre. Ce qui correspond vous est proposé : rien n'est téléchargé sans votre accord.",
+      "new": "Nouvelle règle",
+      "emptyTitle": "Aucune règle.",
+      "emptyBody": "Créez-en une : vous verrez les titres correspondants avant de l'enregistrer.",
+      "toAnswer_one": "{{count}} à voir",
+      "toAnswer_other": "{{count}} à voir",
+      "entry": "Règles de suivi",
+      "entryNone": "Suivre un studio, un réalisateur, une saga ou un titre",
+      "entryCount_one": "{{count}} règle",
+      "entryCount_other": "{{count}} règles",
+      "criteria": {
+        "studio": "Studio",
+        "director": "Réalisateur",
+        "collection": "Saga",
+        "title": "Titre",
+        "imdb": "Identifiant IMDb"
+      },
+      "kinds": {
+        "both": "Films et séries",
+        "movie": "Films",
+        "show": "Séries"
+      },
+      "since": "à partir de {{year}}",
+      "pausedMark": "en pause",
+      "readAt": "Titres lus le {{when}}.",
+      "neverRead": "Titres pas encore lus en entier : ils le seront à la prochaine actualisation quotidienne.",
+      "partOf_one": "{{count}} titre lu sur {{total}} : les plus populaires et les prochaines sorties.",
+      "partOf_other": "{{count}} titres lus sur {{total}} : les plus populaires et les prochaines sorties.",
+      "failure": {
+        "refused": "TMDB refuse notre clé : les nouveautés ne sont plus lues. La clé est à remplacer dans Configuration.",
+        "unreachable": "TMDB n'a pas répondu à la dernière actualisation : elle sera refaite demain."
+      },
+      "proposals_one": "{{count}} titre proposé",
+      "proposals_other": "{{count}} titres proposés",
+      "sizeAbout": "environ {{size}}",
+      "sizeUnknown": "Taille inconnue : la médiathèque ne donne pas de repère.",
+      "sizeLeavesOut_one": "(sans compter {{count}} titre de taille inconnue)",
+      "sizeLeavesOut_other": "(sans compter {{count}} titres de taille inconnue)",
+      "nothingProposed": "Rien à proposer.",
+      "nothingProposedBody": "La règle reste active : une nouveauté apparaîtra ici.",
+      "nothingProposedPaused": "La règle est en pause : elle ne cherche plus de nouveautés.",
+      "undated": "date inconnue",
+      "releasedOn": "sortie prévue le {{date}}",
+      "openSheet": "Voir la fiche de {{title}}",
+      "askedByItself": "Demandé automatiquement par la règle",
+      "request": "Demander",
+      "refuse": "Refuser",
+      "proposeAgain": "Proposer à nouveau",
+      "requestAll_one": "Demander ce titre",
+      "requestAll_other": "Tout demander ({{count}})",
+      "requesting": "Demande en cours : {{done}} sur {{total}}",
+      "requested": "Déjà demandés",
+      "held": "Déjà en médiathèque",
+      "refused": "Refusés",
+      "settings": "Réglages de la règle",
+      "pause": "Mettre en pause",
+      "automatic": "Demander automatiquement",
+      "automaticHint": "Seulement les prochaines sorties, jamais les titres déjà parus, et dans la limite choisie. Vos plafonds de taille, de freeleech, de ratio et de langue s'appliquent toujours.",
+      "weekly": "Au plus, par semaine",
+      "perWeek_one": "{{count}} titre par semaine",
+      "perWeek_other": "{{count}} titres par semaine",
+      "thisWeek_one": "{{count}} titre demandé sur {{bound}} ces sept derniers jours.",
+      "thisWeek_other": "{{count}} titres demandés sur {{bound}} ces sept derniers jours.",
+      "kindsLabel": "Films, séries ou les deux",
+      "yearLabel": "À partir de l'année",
+      "yearInvalid": "Une année s'écrit en quatre chiffres.",
+      "yearSave": "Enregistrer l'année",
+      "saving": "Enregistrement…",
+      "delete": "Supprimer la règle",
+      "create": {
+        "title": "Nouvelle règle",
+        "lead": "Dites ce que vous voulez suivre, puis regardez les titres trouvés.",
+        "criterion": "Suivre par",
+        "hints": {
+          "studio": "Les films et séries produits par ce studio.",
+          "director": "Les films réalisés par cette personne.",
+          "collection": "Les films de cette saga, les annoncés compris.",
+          "title": "Les titres qui contiennent tous ces mots, en français ou en version originale.",
+          "imdb": "Un seul titre, même s'il n'est pas encore annoncé : la règle l'attend."
+        },
+        "typed": {
+          "studio": "Nom du studio",
+          "director": "Nom du réalisateur",
+          "collection": "Nom de la saga",
+          "title": "Mots du titre",
+          "imdb": "Identifiant ou lien IMDb"
+        },
+        "find": "Chercher",
+        "see": "Voir les titres",
+        "choose": "Résultats à choisir",
+        "change": "Toucher pour en choisir un autre",
+        "noSubject": "Vérifiez l'orthographe, ou essayez le nom d'origine.",
+        "yearHint": "Facultatif. Les titres sans date restent proposés.",
+        "previewSubject": "l'aperçu",
+        "noneNow": "Aucun titre à proposer pour l'instant",
+        "answered_one": "{{count}} titre déjà demandé, possédé ou refusé",
+        "answered_other": "{{count}} titres déjà demandés, possédés ou refusés",
+        "asksNothing": "Créer la règle ne télécharge rien : vous choisirez ensuite.",
+        "exists": "Vous avez déjà une règle sur ce critère : modifiez-la plutôt.",
+        "whole_one": "Voir le titre",
+        "whole_other": "Voir les {{count}} titres",
+        "go": "Créer la règle",
+        "going": "Création…"
+      },
+      "askedByRule": "Demandé par la règle {{label}}",
+      "askedByRuleItself": "Demandé automatiquement par la règle {{label}}"
     }
   },
   "surfaces": {
@@ -4564,6 +4677,41 @@
       "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'à ce que la nouvelle soit rangée.",
       "refused": "Le serveur a refusé le remplacement : rien n'a été demandé.",
       "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
+    },
+    "rules": {
+      "refused": "Rien n'a été changé : la demande a été refusée.",
+      "cancel": "Annuler",
+      "one": {
+        "requested": "{{title}} est demandé.",
+        "already_requested": "{{title}} était déjà demandé.",
+        "held": "{{title}} est déjà en médiathèque.",
+        "failed": "{{title}} n'a pas pu être demandé : il reste proposé."
+      },
+      "all": {
+        "done_one": "{{count}} titre demandé.",
+        "done_other": "{{count}} titres demandés.",
+        "left_one": "{{count}} titre n'a pas pu l'être et reste proposé.",
+        "left_other": "{{count}} titres n'ont pas pu l'être et restent proposés."
+      },
+      "confirmAll": {
+        "heading_one": "Demander {{count}} titre ?",
+        "heading_other": "Demander {{count}} titres ?",
+        "body": "Ils rejoignent vos suivis et seront cherchés aux prochains passages planifiés, dans la limite de vos plafonds de taille, de freeleech, de ratio et de langue.",
+        "go_one": "Demander",
+        "go_other": "Demander les {{count}} titres"
+      },
+      "refusedOne": "{{title}} est refusé.",
+      "proposedAgain": "{{title}} est proposé à nouveau.",
+      "changed": "Règle {{label}} modifiée.",
+      "paused": "Règle {{label}} en pause.",
+      "resumed": "Règle {{label}} reprise.",
+      "created": "Règle {{label}} créée.",
+      "deleted": "Règle {{label}} supprimée.",
+      "confirmDelete": {
+        "heading": "Supprimer la règle {{label}} ?",
+        "body": "Ses propositions disparaissent. Ce qu'elle a déjà demandé reste dans vos suivis.",
+        "go": "Supprimer"
+      }
     }
   },
   "acts": {
@@ -4987,6 +5135,10 @@
     "act": {
       "unknown": "Cette demande n'est plus en file : elle a été annulée, ou elle n'est plus gardée.",
       "started": "Trop tard pour annuler : cette demande a déjà commencé."
+    },
+    "rule": {
+      "not_found": "Cette règle n'existe plus, ou ne propose plus ce titre : rien n'a été changé.",
+      "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt."
     }
   },
   "push": {

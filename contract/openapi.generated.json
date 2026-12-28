@@ -940,6 +940,72 @@
         "title": "CreateFollowBody",
         "type": "object"
       },
+      "CreateFollowRuleBody": {
+        "additionalProperties": false,
+        "description": "The contract's ``createFollowRule`` body.\n\nAttributes:\n    criterion: What the rule matches on.\n    value: What it matches.\n    label: Its name; the words themselves, or the title found, when absent.\n    kinds: Films, shows or both.\n    since_year: The first year it covers.\n    auto_per_week: The most it may ask for by itself in seven days; absent or ``None``, never.",
+        "properties": {
+          "autoPerWeek": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autoperweek"
+          },
+          "criterion": {
+            "enum": [
+              "studio",
+              "director",
+              "collection",
+              "title",
+              "imdb"
+            ],
+            "title": "Criterion",
+            "type": "string"
+          },
+          "kinds": {
+            "default": "both",
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "title": "Kinds",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "sinceYear": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sinceyear"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "criterion",
+          "value"
+        ],
+        "title": "CreateFollowRuleBody",
+        "type": "object"
+      },
       "CreateRoleBody": {
         "additionalProperties": false,
         "description": "``createRole``'s body.\n\nAttributes:\n    name: The role's name.\n    rights: The rights it carries.",
@@ -2816,7 +2882,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -3059,6 +3125,16 @@
             ],
             "title": "Requesters"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowRuleRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "searchInconclusive": {
             "anyOf": [
               {
@@ -3174,6 +3250,149 @@
           "poster"
         ],
         "title": "FollowModel",
+        "type": "object"
+      },
+      "FollowRuleModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``FollowRule``: a rule as its account reads it.\n\nAttributes:\n    id: The rule's handle.\n    criterion: What it matches on.\n    value: What it matches: a provider id, the words of a title, or an IMDb id.\n    label: Its name.\n    kinds: Films, shows or both.\n    since_year: The first year it covers, ``None`` for all.\n    paused: Whether it is paused.\n    auto_per_week: The most it asks for by itself in seven days, ``None`` when it never does.\n    automatic_this_week: How many it asked for by itself in the last seven days.\n    created_at: When it was made, epoch seconds.\n    matched_at: When its titles were last read whole, ``None`` until then.\n    failure: Why the last ask of the provider gave nothing, ``None`` when it answered.\n    total: How many titles the provider counts for it, read or not.\n    counts: Its titles by state.",
+        "properties": {
+          "autoPerWeek": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autoperweek"
+          },
+          "automaticThisWeek": {
+            "title": "Automaticthisweek",
+            "type": "integer"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RuleCountsModel"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "number"
+          },
+          "criterion": {
+            "enum": [
+              "studio",
+              "director",
+              "collection",
+              "title",
+              "imdb"
+            ],
+            "title": "Criterion",
+            "type": "string"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "enum": [
+                  "refused",
+                  "unreachable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kinds": {
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "title": "Kinds",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "matchedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matchedat"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "sinceYear": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sinceyear"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "criterion",
+          "value",
+          "label",
+          "kinds",
+          "sinceYear",
+          "paused",
+          "autoPerWeek",
+          "automaticThisWeek",
+          "createdAt",
+          "matchedAt",
+          "failure",
+          "total",
+          "counts"
+        ],
+        "title": "FollowRuleModel",
+        "type": "object"
+      },
+      "FollowRuleRefModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``FollowRuleRef``: the follow rule that asked for a follow.\n\nAttributes:\n    label: The rule's name; a rule deleted since keeps it.\n    automatic: The rule asked by itself, a person accepted its proposal otherwise.",
+        "properties": {
+          "automatic": {
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "automatic"
+        ],
+        "title": "FollowRuleRefModel",
         "type": "object"
       },
       "GenreId": {
@@ -7884,6 +8103,8 @@
           "replacement.already_asked",
           "replacement.ownership_unknown",
           "suggestion.not_found",
+          "rule.not_found",
+          "rule.already_exists",
           "staging.not_in_tunnel",
           "staging.not_reclassified",
           "staging.place_taken",
@@ -8245,6 +8466,26 @@
         "title": "ReplacementWithheldModel",
         "type": "object"
       },
+      "RequestRuleMatchesBody": {
+        "additionalProperties": false,
+        "description": "The contract's ``requestRuleMatches`` body.\n\nAttributes:\n    match_ids: The proposals asked for.",
+        "properties": {
+          "matchIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Matchids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "matchIds"
+        ],
+        "title": "RequestRuleMatchesBody",
+        "type": "object"
+      },
       "RequestState": {
         "description": "Where a request stands in its life.",
         "enum": [
@@ -8556,6 +8797,291 @@
           "roles"
         ],
         "title": "RosterModel",
+        "type": "object"
+      },
+      "RuleCountsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RuleCounts``: how many of a rule's titles stand at each state.\n\nAttributes:\n    proposed: Waiting for an answer.\n    requested: Already asked for.\n    held: Held by the library, now or before.\n    refused: Refused by the account.",
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "integer"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proposed",
+          "requested",
+          "held",
+          "refused"
+        ],
+        "title": "RuleCountsModel",
+        "type": "object"
+      },
+      "RuleMatchModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
+        "properties": {
+          "automatic": {
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "episodes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episodes"
+          },
+          "estimatedBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimatedbytes"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ids": {
+            "oneOf": [
+              {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ids"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "releaseDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Releasedate"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "requested",
+              "held",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "year",
+          "releaseDate",
+          "poster",
+          "ids",
+          "episodes",
+          "state",
+          "automatic",
+          "estimatedBytes"
+        ],
+        "title": "RuleMatchModel",
+        "type": "object"
+      },
+      "RuleMatchesModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RuleMatches``: a rule and every title it matched.\n\nAttributes:\n    rule: The rule.\n    matches: Its titles, the proposals first.\n    estimate: What the proposals would weigh together.",
+        "properties": {
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimateModel"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/RuleMatchModel"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/FollowRuleModel"
+          }
+        },
+        "required": [
+          "rule",
+          "matches",
+          "estimate"
+        ],
+        "title": "RuleMatchesModel",
+        "type": "object"
+      },
+      "RulePreviewModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RulePreview``: what a rule would propose, nothing stored.\n\nAttributes:\n    matches: Its titles, the proposals first.\n    total: How many the provider counts, read or not.\n    estimate: What the proposals would weigh together.\n    existing_rule_id: The account's rule on the same thing, ``None`` when it has none.",
+        "properties": {
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimateModel"
+          },
+          "existingRuleId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existingruleid"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/RuleMatchModel"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches",
+          "total",
+          "estimate",
+          "existingRuleId"
+        ],
+        "title": "RulePreviewModel",
+        "type": "object"
+      },
+      "RuleRequestOutcomeModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RuleRequestOutcome``: what asking for one proposal came to.\n\nAttributes:\n    id: The title's handle.\n    result: ``requested``, ``already_requested``, ``held`` or ``failed``.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "requested",
+              "already_requested",
+              "held",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ],
+        "title": "RuleRequestOutcomeModel",
+        "type": "object"
+      },
+      "RuleSubjectModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RuleSubject``: a studio, a director or a collection a name found.\n\nAttributes:\n    value: Its provider id, the rule's ``value``.\n    name: Its name, the rule's ``label``.\n    detail: What tells it from its namesakes: a country, the titles a person is known for; empty when nothing.\n    image: Its logo, portrait or poster, or ``None``.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "name",
+          "detail",
+          "image"
+        ],
+        "title": "RuleSubjectModel",
         "type": "object"
       },
       "RunActionBody": {
@@ -10468,6 +10994,26 @@
         "title": "SignedOut",
         "type": "object"
       },
+      "SizeEstimateModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SizeEstimate``: what the proposals would weigh together, about.\n\nAttributes:\n    bytes: The sum of the sizes known.\n    unknown: How many titles it leaves out.",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "unknown"
+        ],
+        "title": "SizeEstimateModel",
+        "type": "object"
+      },
       "StagingBucketsModel": {
         "additionalProperties": false,
         "description": "``readStaging``'s answer: the staging's three buckets.\n\nAttributes:\n    stuck: Stopped before its filing.\n    moving: On its way through the steps.\n    settled: Filed, at its Plex check.",
@@ -12039,6 +12585,53 @@
           "status"
         ],
         "title": "UpdateFollowBody",
+        "type": "object"
+      },
+      "UpdateFollowRuleBody": {
+        "additionalProperties": false,
+        "description": "The contract's ``updateFollowRule`` body: a field left out is left as it is.\n\nAttributes:\n    kinds: Films, shows or both.\n    since_year: The first year it covers; ``None`` lifts it.\n    paused: Whether it is paused.\n    auto_per_week: The most it may ask for by itself in seven days; ``None``, never again.",
+        "properties": {
+          "autoPerWeek": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autoperweek"
+          },
+          "kinds": {
+            "default": "both",
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "title": "Kinds",
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "sinceYear": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sinceyear"
+          }
+        },
+        "title": "UpdateFollowRuleBody",
         "type": "object"
       },
       "UpdateRoleBody": {
@@ -16391,6 +16984,1229 @@
           }
         },
         "summary": "Reassign Requester"
+      }
+    },
+    "/acquisition/rules": {
+      "get": {
+        "description": "The signed-in account's own rules, the newest first.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rules, each with its titles counted by state.",
+        "operationId": "readFollowRules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FollowRuleModel"
+                  },
+                  "title": "Response Readfollowrules",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Follow Rules"
+      },
+      "post": {
+        "description": "State a rule: its titles are proposed, none is asked for.\n\nArgs:\n    body: The rule.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rule, its proposals counted.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming what cannot be read.\n    AppConflict: ``rule.already_exists`` when the account has a rule on the same thing.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "createFollowRule",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFollowRuleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowRuleModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Create Follow Rule"
+      }
+    },
+    "/acquisition/rules/preview": {
+      "get": {
+        "description": "What a rule would propose; nothing is stored.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    criterion: What the rule matches on.\n    value: What it matches.\n    kinds: Films, shows or both.\n    since_year: The first year it covers.\n\nReturns:\n    The titles, their count and about what they would weigh.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming what cannot be read.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "previewFollowRule",
+        "parameters": [
+          {
+            "description": "what the rule matches on",
+            "in": "query",
+            "name": "criterion",
+            "required": true,
+            "schema": {
+              "description": "what the rule matches on",
+              "enum": [
+                "studio",
+                "director",
+                "collection",
+                "title",
+                "imdb"
+              ],
+              "title": "Criterion",
+              "type": "string"
+            }
+          },
+          {
+            "description": "what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt\u2026`)",
+            "in": "query",
+            "name": "value",
+            "required": true,
+            "schema": {
+              "description": "what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt\u2026`)",
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          {
+            "description": "films, shows or both",
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "default": "both",
+              "description": "films, shows or both",
+              "enum": [
+                "movie",
+                "show",
+                "both"
+              ],
+              "title": "Kinds",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the first year it covers",
+            "in": "query",
+            "name": "sinceYear",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the first year it covers",
+              "title": "Sinceyear"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePreviewModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Preview Follow Rule"
+      }
+    },
+    "/acquisition/rules/subjects": {
+      "get": {
+        "description": "The studios, directors or collections a name names.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    criterion: What is looked for.\n    query: What was typed.\n\nReturns:\n    What the provider found; empty under two characters.\n\nRaises:\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "operationId": "searchRuleSubjects",
+        "parameters": [
+          {
+            "description": "what is looked for",
+            "in": "query",
+            "name": "criterion",
+            "required": true,
+            "schema": {
+              "description": "what is looked for",
+              "enum": [
+                "studio",
+                "director",
+                "collection"
+              ],
+              "title": "Criterion",
+              "type": "string"
+            }
+          },
+          {
+            "description": "what was typed",
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "description": "what was typed",
+              "title": "Query",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuleSubjectModel"
+                  },
+                  "title": "Response Searchrulesubjects",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Search Rule Subjects"
+      }
+    },
+    "/acquisition/rules/{ruleId}": {
+      "delete": {
+        "description": "Delete a rule; what it asked for stays, and still says which rule asked.\n\nArgs:\n    rule_id: The rule.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``rule.not_found``.",
+        "operationId": "deleteFollowRule",
+        "parameters": [
+          {
+            "description": "the rule's handle, its `FollowRule.id`",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "the rule's handle, its `FollowRule.id`",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ruleid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Delete Follow Rule"
+      },
+      "patch": {
+        "description": "Pause or resume a rule, change what it covers, or whether it may ask by itself.\n\nArgs:\n    rule_id: The rule.\n    body: What changes; a field left out is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rule as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming what cannot be read.\n    AppNotFound: ``rule.not_found``.\n    AppUnavailable: The rule covers one kind more and the provider did not answer.",
+        "operationId": "updateFollowRule",
+        "parameters": [
+          {
+            "description": "the rule's handle, its `FollowRule.id`",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "the rule's handle, its `FollowRule.id`",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ruleid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFollowRuleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowRuleModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Update Follow Rule"
+      }
+    },
+    "/acquisition/rules/{ruleId}/matches": {
+      "get": {
+        "description": "A rule and every title it matched, the proposals first.\n\nArgs:\n    rule_id: The rule.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rule, its titles and about what its proposals would weigh.\n\nRaises:\n    AppNotFound: ``rule.not_found``.",
+        "operationId": "readFollowRuleMatches",
+        "parameters": [
+          {
+            "description": "the rule's handle, its `FollowRule.id`",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "the rule's handle, its `FollowRule.id`",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ruleid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleMatchesModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Follow Rule Matches"
+      }
+    },
+    "/acquisition/rules/{ruleId}/matches/{matchId}/refusal": {
+      "delete": {
+        "description": "Take a refusal back: the title is proposed again.\n\nArgs:\n    rule_id: The rule.\n    match_id: The title.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``matchId``.\n    AppNotFound: ``rule.not_found``.",
+        "operationId": "undoRuleMatchRefusal",
+        "parameters": [
+          {
+            "description": "the rule's handle, its `FollowRule.id`",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "the rule's handle, its `FollowRule.id`",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ruleid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "the title's handle, its `RuleMatch.id` as it came",
+            "in": "path",
+            "name": "matchId",
+            "required": true,
+            "schema": {
+              "description": "the title's handle, its `RuleMatch.id` as it came",
+              "pattern": "^(movie|show):tmdb:[0-9]+$",
+              "title": "Matchid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Undo Rule Match Refusal"
+      },
+      "post": {
+        "description": "Refuse a proposal: it is never proposed to the account again.\n\nArgs:\n    rule_id: The rule.\n    match_id: The title.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``matchId``.\n    AppNotFound: ``rule.not_found``.",
+        "operationId": "refuseRuleMatch",
+        "parameters": [
+          {
+            "description": "the rule's handle, its `FollowRule.id`",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "the rule's handle, its `FollowRule.id`",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ruleid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "the title's handle, its `RuleMatch.id` as it came",
+            "in": "path",
+            "name": "matchId",
+            "required": true,
+            "schema": {
+              "description": "the title's handle, its `RuleMatch.id` as it came",
+              "pattern": "^(movie|show):tmdb:[0-9]+$",
+              "title": "Matchid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Refuse Rule Match"
+      }
+    },
+    "/acquisition/rules/{ruleId}/requests": {
+      "post": {
+        "description": "Ask for proposals of a rule: each becomes a follow of the signed-in account.\n\nArgs:\n    rule_id: The rule.\n    body: The proposals.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What each came to.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``matchIds``.\n    AppNotFound: ``rule.not_found``.",
+        "operationId": "requestRuleMatches",
+        "parameters": [
+          {
+            "description": "the rule's handle, its `FollowRule.id`",
+            "in": "path",
+            "name": "ruleId",
+            "required": true,
+            "schema": {
+              "description": "the rule's handle, its `FollowRule.id`",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Ruleid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestRuleMatchesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuleRequestOutcomeModel"
+                  },
+                  "title": "Response Requestrulematches",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Request Rule Matches"
       }
     },
     "/acquisition/search": {

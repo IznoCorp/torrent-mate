@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from personalscraper.app.supervisor.execution import RunRecorder
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
-    from personalscraper.core.app_context import AppContext
 
 
 def run(
@@ -112,7 +111,7 @@ def run(
             )
         finally:
             store.close()
-        rules = _match_rules(config, settings, app_context)
+        rules = _match_rules(config, settings, app_context.event_bus, app_context.provider_registry)
 
         summary: dict[str, int | bool] = {
             "asked": report.asked,
@@ -134,7 +133,9 @@ def run(
     return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
 
 
-def _match_rules(config: Config, settings: Settings, app_context: AppContext) -> dict[str, int | bool]:
+def _match_rules(
+    config: Config, settings: Settings, event_bus: EventBus, providers: ProviderRegistry
+) -> dict[str, int | bool]:
     """Match the follow rules due again, and ask for what those allowed to may ask for.
 
     The run costs nothing where no rule is due: the application's services are built only for one.
@@ -142,7 +143,8 @@ def _match_rules(config: Config, settings: Settings, app_context: AppContext) ->
     Args:
         config: Loaded configuration.
         settings: Loaded settings.
-        app_context: The job's context: its provider registry, and the bus the screens hear.
+        event_bus: The bus the screens hear.
+        providers: The job's provider registry.
 
     Returns:
         ``rules_matched``, ``rules_failed`` and ``rules_requested``; empty where no rule is due.
@@ -155,9 +157,7 @@ def _match_rules(config: Config, settings: Settings, app_context: AppContext) ->
         store.close()
     from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — loads only when a rule is due
 
-    services = build_app_services(
-        config, settings, event_bus=app_context.event_bus, providers=app_context.provider_registry
-    )
+    services = build_app_services(config, settings, event_bus=event_bus, providers=providers)
     try:
         done = services.acquisition.rules.refresh()
     finally:

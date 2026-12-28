@@ -37,6 +37,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, IndexUnavailable
+from tests.acquire.test_follow_rules import rule as follow_rule
 
 runner = CliRunner()
 _MODULE = "personalscraper.commands.suggestions_refresh"
@@ -1655,3 +1656,34 @@ def test_a_card_whose_title_waits_has_the_job_asked_after_a_start(configured: Pa
             assert not lacks_first_fill(test_config)
         finally:
             store.close()
+
+
+class TestFollowRules:
+    """The daily job matches the follow rules due, after the deck (torrent-mate#193)."""
+
+    def test_no_rule_due_builds_nothing_and_reports_nothing(self, configured: Path, test_config) -> None:
+        """An instance without a rule pays nothing for them."""
+        with patch("personalscraper.app.composition.build_app_services") as build:
+            result = _invoke(_Provider(), _FakeIndex([]), test_config=test_config)
+
+        assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+        assert "rules_" not in result.output  # type: ignore[attr-defined]
+        build.assert_not_called()
+
+    def test_a_rule_due_is_matched_and_its_figures_reported(self, configured: Path, test_config) -> None:
+        """The figures reach the report, and the services opened for it are closed."""
+        store = build_acquire_store(AcquireConfig(db_path=configured))
+        try:
+            store.rules.add(follow_rule())
+        finally:
+            store.close()
+        with patch("personalscraper.app.composition.build_app_services") as build:
+            build.return_value.acquisition.rules.refresh.return_value = SimpleNamespace(
+                matched=1, failed=0, requested=2
+            )
+            result = _invoke(_Provider(), _FakeIndex([]), test_config=test_config)
+
+        line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
+        report = json.loads(line)
+        assert (report["rules_matched"], report["rules_failed"], report["rules_requested"]) == (1, 0, 2)
+        build.return_value.close.assert_called_once_with()

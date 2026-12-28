@@ -3553,6 +3553,818 @@
         "x-unseeded": "an acknowledgement."
       }
     },
+    "/acquisition/rules": {
+      "get": {
+        "operationId": "readFollowRules",
+        "x-rights": "acquisition.request",
+        "summary": "The account's own follow rules",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rules, the newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FollowRule"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-seeded-from": [
+          "SUGGESTIONS"
+        ]
+      },
+      "post": {
+        "operationId": "createFollowRule",
+        "x-rights": "acquisition.follow",
+        "summary": "State a follow rule",
+        "description": "The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.already_exists` (409) when the account has a rule on the same criterion and value.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rule, its proposals counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "criterion": {
+                    "type": "string",
+                    "enum": [
+                      "studio",
+                      "director",
+                      "collection",
+                      "title",
+                      "imdb"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`)"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "its name; the words themselves, or the title found, when left out"
+                  },
+                  "kinds": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show",
+                      "both"
+                    ]
+                  },
+                  "sinceYear": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "autoPerWeek": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 10
+                  }
+                },
+                "required": [
+                  "criterion",
+                  "value"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "the rule as it now stands."
+      }
+    },
+    "/acquisition/rules/subjects": {
+      "get": {
+        "operationId": "searchRuleSubjects",
+        "x-rights": "acquisition.request",
+        "summary": "Find a studio, a director or a collection by name",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "what the provider found, empty under two characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RuleSubject"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "criterion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "director",
+                "collection"
+              ]
+            },
+            "description": "what is looked for"
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "what was typed"
+          }
+        ],
+        "x-unseeded": "invented studios, people and collections: the layer asks no provider."
+      }
+    },
+    "/acquisition/rules/preview": {
+      "get": {
+        "operationId": "previewFollowRule",
+        "x-rights": "acquisition.request",
+        "summary": "What a rule would propose",
+        "description": "Nothing is stored and nothing is asked for: the titles, how many the provider counts, and about what the proposals would weigh.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the titles, their count and about what they would weigh",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "criterion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "studio",
+                "director",
+                "collection",
+                "title",
+                "imdb"
+              ]
+            },
+            "description": "what the rule matches on"
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "what it matches: the TMDB id of a studio, a director or a collection (`RuleSubject.value`), the words of a title, or an IMDb id (`tt…`)"
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "show",
+                "both"
+              ]
+            },
+            "description": "films, shows or both"
+          },
+          {
+            "name": "sinceYear",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "the first year it covers"
+          }
+        ],
+        "x-seeded-from": [
+          "SUGGESTIONS"
+        ]
+      }
+    },
+    "/acquisition/rules/{ruleId}": {
+      "patch": {
+        "operationId": "updateFollowRule",
+        "x-rights": "acquisition.follow",
+        "summary": "Pause, resume or change a follow rule",
+        "description": "A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, or resuming it, starts from now: a title released until today is never asked for automatically.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rule as it now stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kinds": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "show",
+                      "both"
+                    ]
+                  },
+                  "sinceYear": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  },
+                  "autoPerWeek": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 10
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-unseeded": "the rule as it now stands."
+      },
+      "delete": {
+        "operationId": "deleteFollowRule",
+        "x-rights": "acquisition.follow",
+        "summary": "Delete a follow rule",
+        "description": "Its proposals go with it. What it asked for stays, and still says which rule asked (`Follow.rule`).",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "it is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      }
+    },
+    "/acquisition/rules/{ruleId}/matches": {
+      "get": {
+        "operationId": "readFollowRuleMatches",
+        "x-rights": "acquisition.request",
+        "summary": "A rule and the titles it matched",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the rule and its titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleMatches"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          }
+        ],
+        "x-seeded-from": [
+          "SUGGESTIONS"
+        ]
+      }
+    },
+    "/acquisition/rules/{ruleId}/requests": {
+      "post": {
+        "operationId": "requestRuleMatches",
+        "x-rights": "acquisition.request",
+        "summary": "Ask for proposals of a rule",
+        "description": "Each becomes a follow of the signed-in account, which names the rule. One alone is searched at once, as `createFollow` does; several wait for the scheduled passes. Every ceiling of an ordinary follow holds. Ten at most a call.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "what each came to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RuleRequestOutcome"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "matchIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 10
+                  }
+                },
+                "required": [
+                  "matchIds"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "what each came to."
+      }
+    },
+    "/acquisition/rules/{ruleId}/matches/{matchId}/refusal": {
+      "post": {
+        "operationId": "refuseRuleMatch",
+        "x-rights": "acquisition.request",
+        "summary": "Refuse a proposal",
+        "description": "No rule of the account proposes the title again, nor do its suggestions: one refusal holds for both.",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "no rule of the account proposes it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "name": "matchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(movie|show):tmdb:[0-9]+$"
+            },
+            "description": "the title's handle, its `RuleMatch.id` as it came"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      },
+      "delete": {
+        "operationId": "undoRuleMatchRefusal",
+        "x-rights": "acquisition.request",
+        "summary": "Undo a refusal",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the title is proposed again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "`rule.not_found`: the account has no such rule, or it matched no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "the rule's handle, its `FollowRule.id`"
+          },
+          {
+            "name": "matchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(movie|show):tmdb:[0-9]+$"
+            },
+            "description": "the title's handle, its `RuleMatch.id` as it came"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement."
+      }
+    },
     "/acquisition/status": {
       "get": {
         "operationId": "readAcquisitionStatus",
@@ -10543,6 +11355,10 @@
           "releaseUndated": {
             "type": "boolean",
             "description": "the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813)"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/FollowRuleRef",
+            "description": "the follow rule that asked for it, told to the rule's account and to a holder of `acquisition.see.others`. Left out when a person asked for it directly."
           }
         },
         "required": [
@@ -16547,6 +17363,8 @@
           "replacement.already_asked",
           "replacement.ownership_unknown",
           "suggestion.not_found",
+          "rule.not_found",
+          "rule.already_exists",
           "staging.not_in_tunnel",
           "staging.not_reclassified",
           "staging.place_taken",
@@ -17828,6 +18646,380 @@
           "folder",
           "state",
           "since"
+        ]
+      },
+      "RuleCounts": {
+        "type": "object",
+        "description": "how many of a rule's titles stand at each state, for the signed-in account",
+        "properties": {
+          "proposed": {
+            "type": "integer",
+            "description": "waiting for an answer"
+          },
+          "requested": {
+            "type": "integer",
+            "description": "already asked for, by a rule or by a follow the account reads"
+          },
+          "held": {
+            "type": "integer",
+            "description": "held by the library, now or before"
+          },
+          "refused": {
+            "type": "integer",
+            "description": "refused by the account, here or in the suggestions"
+          }
+        },
+        "required": [
+          "held",
+          "proposed",
+          "refused",
+          "requested"
+        ]
+      },
+      "FollowRule": {
+        "type": "object",
+        "description": "a follow rule of the signed-in account: what it matches is PROPOSED, never asked for by itself unless `autoPerWeek` says so",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the rule's handle"
+          },
+          "criterion": {
+            "type": "string",
+            "enum": [
+              "studio",
+              "director",
+              "collection",
+              "title",
+              "imdb"
+            ],
+            "description": "what it matches on; never changed after its creation"
+          },
+          "value": {
+            "type": "string",
+            "description": "what it matches: the TMDB id of a studio, a director or a collection, the words of a title, or an IMDb id"
+          },
+          "label": {
+            "type": "string",
+            "description": "its name, as every screen says it"
+          },
+          "kinds": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "description": "films, shows or both; a director and a collection are films only"
+          },
+          "sinceYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the first year it covers, null for all; a title with no date yet is always covered"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "it is no longer matched and asks for nothing; its proposals stay"
+          },
+          "autoPerWeek": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the most it asks for BY ITSELF in any seven days, for titles released after the day it was allowed only; null, the default: it never does"
+          },
+          "automaticThisWeek": {
+            "type": "integer",
+            "description": "how many it asked for by itself in the last seven days"
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "when it was made, epoch seconds"
+          },
+          "matchedAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when its titles were last read whole from the provider, epoch seconds; null until then"
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "refused",
+              "unreachable",
+              null
+            ],
+            "description": "why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; null when it answered"
+          },
+          "total": {
+            "type": "integer",
+            "description": "how many titles the provider counts for it; more than its counts together when only the most popular were read"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/RuleCounts"
+          }
+        },
+        "required": [
+          "autoPerWeek",
+          "automaticThisWeek",
+          "counts",
+          "createdAt",
+          "criterion",
+          "failure",
+          "id",
+          "kinds",
+          "label",
+          "matchedAt",
+          "paused",
+          "sinceYear",
+          "total",
+          "value"
+        ]
+      },
+      "RuleMatch": {
+        "type": "object",
+        "description": "one title a rule matched, where it stands for the signed-in account",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "its handle, sent back as it came"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its year, null when it has no date"
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its release or first-air date, ISO, null when unknown"
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the poster's address, or null when none is known"
+          },
+          "ids": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderIds"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it"
+          },
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "a show's number of episodes; null for a film, or when unknown"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "requested",
+              "held",
+              "refused"
+            ],
+            "description": "read at each answer from the follows, the library and the account's refusals: only `proposed` waits for an answer"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "a rule asked for it by itself"
+          },
+          "estimatedBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed"
+          }
+        },
+        "required": [
+          "automatic",
+          "episodes",
+          "estimatedBytes",
+          "id",
+          "ids",
+          "kind",
+          "poster",
+          "releaseDate",
+          "state",
+          "title",
+          "year"
+        ]
+      },
+      "SizeEstimate": {
+        "type": "object",
+        "description": "about what the proposals would weigh together",
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "description": "the sum of the sizes known"
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "how many proposals it leaves out, nothing telling their size"
+          }
+        },
+        "required": [
+          "bytes",
+          "unknown"
+        ]
+      },
+      "RuleMatches": {
+        "type": "object",
+        "description": "a rule and every title it matched, the proposals first",
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/FollowRule"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleMatch"
+            }
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimate"
+          }
+        },
+        "required": [
+          "estimate",
+          "matches",
+          "rule"
+        ]
+      },
+      "RulePreview": {
+        "type": "object",
+        "description": "what a rule would propose; nothing is stored",
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleMatch"
+            },
+            "description": "its titles, the proposals first"
+          },
+          "total": {
+            "type": "integer",
+            "description": "how many the provider counts; more than `matches` when only the most popular were read"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/SizeEstimate"
+          },
+          "existingRuleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the account's rule on the same thing, null when it has none: a second one is refused"
+          }
+        },
+        "required": [
+          "estimate",
+          "existingRuleId",
+          "matches",
+          "total"
+        ]
+      },
+      "RuleSubject": {
+        "type": "object",
+        "description": "a studio, a director or a collection a name found",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "its provider id, the rule's `value`"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name, the rule's `label`"
+          },
+          "detail": {
+            "type": "string",
+            "description": "what tells it from its namesakes: a country, the titles a person is known for; empty when nothing does"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its logo, portrait or poster"
+          }
+        },
+        "required": [
+          "detail",
+          "image",
+          "name",
+          "value"
+        ]
+      },
+      "RuleRequestOutcome": {
+        "type": "object",
+        "description": "what asking for one proposal came to",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the title's handle"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "already_requested",
+              "held",
+              "failed"
+            ],
+            "description": "`failed`: the ask was refused or its facts could not be read, and the title stays proposed"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ]
+      },
+      "FollowRuleRef": {
+        "type": "object",
+        "description": "the follow rule that asked for a follow",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "the rule's name; a rule deleted since keeps it"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "the rule asked by itself; false when a person accepted its proposal"
+          }
+        },
+        "required": [
+          "automatic",
+          "label"
         ]
       }
     },
