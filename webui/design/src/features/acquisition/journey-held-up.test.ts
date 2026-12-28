@@ -47,7 +47,7 @@ function panelOf(
       if (key[0] === "/api/v1/decisions/") return { pending: [], settled: [] } as Result;
       if (key[0] === "/api/v1/acquisition/to-handle")
         return { arrivals: [], inFlight: [card], blocked: [], takeable: [] } as Result;
-      if (key[0] === "/api/v1/acquisition/followed") return follows as Result;
+      if (key[0] === "/api/v1/acquisition/followed") return (key[2] === "completeness" ? undefined : follows) as Result;
       if (String(key[0]).includes("incomplete")) return [] as Result;
       if (String(key[0]).includes("membership")) return { inLibrary: false, kind: "movie" } as Result;
       return undefined;
@@ -85,4 +85,14 @@ it("says it in the panel the card opens, and never « en cours » over it", () =
   expect(panelOf(cardHeldBy("pipeline_paused"), "acquisition")?.puce?.[1])
     .toBe(i18next.t("surfaces.ladder.causeShort.pipeline_paused"));
   expect(notesOf(cardHeldBy(), "acquisition")).not.toContain(said);
+});
+
+it("says it on the chip of a followed medium's panel too", () => {
+  const follow = {
+    title: "An Invented Film", kind: "movie", status: "acquiring", ids: { tmdb: 88 }, addedAt: 1, searches: 0,
+    fresh: false, poster: null, year: 2026, nextAirDate: null, showStatus: null,
+  };
+  const said = i18next.t("surfaces.ladder.causeShort.pipeline_paused");
+  expect(panelOf(cardHeldBy("pipeline_paused"), "acquisition", undefined, [follow])?.puce?.[1]).toBe(said);
+  expect(panelOf(cardHeldBy(), "acquisition", undefined, [follow])?.puce?.[1]).not.toBe(said);
 });
