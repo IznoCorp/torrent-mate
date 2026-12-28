@@ -20,6 +20,8 @@ const said: string[] = [];
 const invalidated: unknown[] = [];
 let refusal: unknown = null;
 let answer: unknown;
+/** Holds the server's answer to a write until it settles, when set. */
+let answering: Promise<void> | null = null;
 const addressed: string[] = [];
 // How the copies read ends: its answer, or a refusal it throws.
 const ONE_VIDEO = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
@@ -38,6 +40,7 @@ vi.mock("../../lib/query-client", () => ({
   send: async (method: string, address: string, body: unknown) => {
     addressed.push(`${method} ${address}`);
     bodies.push(body);
+    if (answering !== null) await answering;
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -113,6 +116,23 @@ describe("deleting a folder set aside", () => {
       "GET /api/v1/staging/media/staged-Lucky/copies",
       "DELETE /api/v1/staging/media/staged-Lucky",
     ]);
+  });
+
+  it("sends one deletion for two clicks, and says it is under way to a tap meanwhile", async () => {
+    let release = () => {};
+    answering = new Promise((settle) => { release = settle; });
+    await confirm("Lucky");
+    opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
+    tap("Lucky", "staged-Lucky");
+    await new Promise((settle) => setTimeout(settle, 20));
+
+    expect(addressed.filter((one) => one.startsWith("DELETE"))).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+    expect(said).toEqual([i18next.t("message.underWay", { act: i18next.t("verbs.acquisition.deleteStaged.confirm") })]);
+    release();
+    answering = null;
+    await vi.waitFor(() => expect(said).toHaveLength(2));
+    expect(said[1]).toBe(i18next.t("verbs.acquisition.deleteStaged.done", { title: "Lucky" }));
   });
 
   it("says the folder is deleted when the layer accepts", async () => {

@@ -8,17 +8,26 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.arrivals import StagingTree
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, FilingUnit, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.read_model import (
+    CardReads,
+    CardRequester,
+    RequesterVia,
+    staged_owners,
+    staging_media_id,
+)
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staged_contents import left_by_filing
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -29,6 +38,7 @@ from personalscraper.core.identity import MediaRef
 from tests._destruction_journal import RecordingJournal
 from tests.dispatch.test_filing_precedence import config, disk
 from tests.fixtures.torrent_scope import SCOPE
+from tests.unit.app.tunnels.test_service import _SYSTEM
 
 __all__ = ["config", "disk"]
 
@@ -253,6 +263,44 @@ def test_a_pack_files_what_is_placed_and_the_rest_is_a_staged_folder_of_its_own(
 
     assert [folder.path for folder in StagingTree(config).staged_folders()] == [str(show)]
     assert not _read(store, "a").carries_staged_folder
+
+
+def test_the_journeys_stopped_alike_share_one_staged_medium_and_one_answer(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """Two episodes left, the journey that filed opened last: both cards name the folder, « Relancer » sends both on."""
+    raw_12 = "Drift.S01E12.1080p.WEB-GRP"
+    show = _staged(config, f"{_RAW_11}/{_RAW_11}.mkv", f"{raw_12}/{raw_12}.mkv")
+    store.tunnels.save(_journey("b", _RAW_11, show))
+    store.tunnels.save(_journey("c", raw_12, show))
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show, created_at=940))
+    assert [run("a"), run("b"), run("c")] == [
+        TunnelRunOutcome.DONE,
+        TunnelRunOutcome.BLOCKED,
+        TunnelRunOutcome.BLOCKED,
+    ]
+    acquisitions = MagicMock()
+    acquisitions.acquisition.return_value = acquisitions.grabbed_by.return_value = None
+    acquisitions.acquisitions_in.return_value = ()
+    root = config.paths.staging_dir
+    reads = CardReads(
+        tunnels=store.tunnels,
+        acquisitions=acquisitions,
+        downloads=MagicMock(),
+        folders=StagingTree(config),
+        owner=CardRequester(AccountId("owner"), "Owner", RequesterVia.QBITTORRENT),
+        staging_root=root,
+    )
+    tunnels = store.tunnels.listed()
+    folder = staging_media_id(str(show), PurePosixPath(root))
+    owners = staged_owners(tunnels, {folder}, PurePosixPath(root))
+
+    named = {str(one.id): reads._tunnel_card(one, owners=owners).media_id for one in tunnels}
+
+    assert named == {"a": None, "b": folder, "c": folder}
+
+    TunnelService(store=store, event_bus=EventBus()).requeue(_SYSTEM, TunnelId("b"))
+    assert [_read(store, name).state for name in "bc"] == [TunnelState.QUEUED, TunnelState.QUEUED]
 
 
 @pytest.mark.parametrize(

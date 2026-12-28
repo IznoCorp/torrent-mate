@@ -178,13 +178,17 @@ export function slotArrivals(arrivals: QueueCard[]): ArrivalSection {
  * season pointer's landing (§13); « En cours » reads its complement.
  *
  * ONE CARD PER MEDIUM: an in-flight row whose arrival is drawn already is the
- * arrival's.
+ * arrival's. AND ONE PER STAGED FOLDER: journeys stopped alike on the folder they
+ * share name the same staged medium, say the same thing, and one answer is theirs
+ * all, so the first of them stands for them.
  *
  * @param queue The queue's answer.
  * @returns The cards, in the order the queue answers them.
  */
 export function todoCards(queue: { blocked: QueueCard[]; arrivals: QueueCard[]; inFlight: QueueCard[] }): QueueCard[] {
-  const arrivals = slotArrivals(queue.arrivals).blocked;
+  const stopped = slotArrivals(queue.arrivals).blocked;
+  const arrivals = stopped.filter((card, at) => card.mediaId == null
+    || stopped.findIndex((other) => other.mediaId === card.mediaId) === at);
   const inFlight = queue.inFlight.filter((row) => !isSetAside(row) && isBlock(row)
     && !queue.arrivals.some((arrival) => sameMedium(row, arrival)));
   return [...queue.blocked.filter((card) => !isSetAside(card)), ...arrivals, ...inFlight];

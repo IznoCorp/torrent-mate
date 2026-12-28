@@ -2778,6 +2778,8 @@
         "uncompared_other": "{{count}} séries ne sont pas comparées : elles n'ont pas d'identifiant TVDB ni TMDB, ou leur catalogue est vide ou n'a pas encore été lu.",
         "sheet": "Voir la fiche",
         "unknown": "Le serveur n'a pas confirmé : on ne sait pas si c'est fait. Regardez cette liste, relue, avant de recommencer.",
+        "unplacedTitle": "Vidéos sans épisode",
+        "unplacedHint": "Ces vidéos sont dans le dossier d'une série de la médiathèque, sans être rattachées à un épisode : souvent, elles portent encore le nom de leur version. Elles ne sont comptées nulle part ailleurs. Rien n'est déplacé ni supprimé ici.",
         "acceptedTitle": "Confirmés justes",
         "acceptedHint": "Ces numéros ne sont plus demandés. Vous pouvez revenir sur votre réponse.",
         "takeBack": "Remettre à vérifier",

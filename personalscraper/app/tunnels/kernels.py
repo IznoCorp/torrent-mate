@@ -920,6 +920,7 @@ class EngineKernels:
                 f"verify blocked: {_UNPLACED}",
                 code=RunErrorCode.VERIFY_BLOCKED,
                 params={"status": "blocked", "checks": _UNPLACED},
+                step_reason=_verify_reason(result.media_path, (_UNPLACED,)),
             )
         self._follow(folder, result.media_path)
         return result.media_path
@@ -1038,6 +1039,7 @@ class EngineKernels:
                 f"verify blocked at dispatch: {_UNPLACED}",
                 code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
                 params={"status": "blocked", "checks": _UNPLACED},
+                step_reason=_verify_reason(verified.media_path, (_UNPLACED,)),
             )
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(

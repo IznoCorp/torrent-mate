@@ -8,7 +8,7 @@ import { dayOf } from "../../lib/clock";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { Message } from "../../ui/toast";
-import type { OffCatalogueFile, OffCatalogueShow } from "./off-catalogue-acts";
+import type { OffCatalogueFile, OffCatalogueShow, UnplacedShow } from "./off-catalogue-acts";
 
 const opened: DialogDescriptor[] = [];
 const toasts: Message[] = [];
@@ -60,9 +60,9 @@ let client: QueryClient;
 
 /** The queue's markup over what the server answered. */
 function drawn(
-  shows: OffCatalogueShow[], left: { accepted?: OffCatalogueShow[]; uncompared?: number } = {},
+  shows: OffCatalogueShow[], left: { accepted?: OffCatalogueShow[]; uncompared?: number; unplaced?: UnplacedShow[] } = {},
 ): string {
-  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], uncompared: 0, ...left });
+  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], uncompared: 0, unplaced: [], ...left });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(OffCatalogue)));
 }
 
@@ -173,4 +173,16 @@ describe("the episodes the catalogue does not know", () => {
     await vi.waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ episodes: [{ name: "S01E12 - Demo.mkv" }, { name: "S01E12 - Twin.mkv" }] }));
   });
 
+});
+
+describe("the videos no episode holds", () => {
+  it("are listed with where they are, no answer asked, and the queue is not said empty", () => {
+    const files = [{ id: 7, name: "Demo.S01E11.WEB.mkv", folder: "tv/Demo/Demo.S01E11.WEB", disk: "Disk1", sizeBytes: 1024 ** 3 }];
+    const markup = drawn([], { unplaced: [{ ref: null, title: "Demo", year: 2020, files }] });
+    expect(markup).toContain(say("unplacedTitle"));
+    expect(markup).toContain("Demo.S01E11.WEB.mkv");
+    expect(markup).toContain("Disk1 · tv/Demo/Demo.S01E11.WEB");
+    expect(markup).not.toContain(written(say("empty")));
+    expect(markup).not.toContain(say("right"));
+  });
 });

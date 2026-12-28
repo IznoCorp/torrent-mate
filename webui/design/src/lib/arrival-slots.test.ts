@@ -54,6 +54,14 @@ describe("a folder several episodes share, beside other episodes of its show", (
   });
 });
 
+describe("journeys stopped alike on the folder they share", () => {
+  it("are one card of « À traiter », counted once; two folders stay two", () => {
+    const on = (mediaId: string | null, journeyId: string) => ({ ...card("Drift", "blocked"), mediaId, journeyId }) as QueueCard;
+    const arrivals = [on("m1", "a"), on("m1", "b"), on("m1", "c"), on("m2", "d"), on(null, "e"), on(null, "f")];
+    expect(todoCards({ blocked: [], inFlight: [], arrivals }).map((one) => one.journeyId)).toEqual(["a", "d", "e", "f"]);
+  });
+});
+
 describe("a tunnel stopped by an unreachable tracker", () => {
   // Ruling A of 2026-12-10: the outage is ONE card in « À traiter »; the media
   // it holds stay in « En cours », the reason on their card — a grab whose

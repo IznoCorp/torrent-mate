@@ -14,6 +14,7 @@ from personalscraper.app.library.off_catalogue import (
     OffCatalogueQueue,
     OffCatalogueShow,
     ShownFile,
+    UnplacedShow,
 )
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
@@ -156,6 +157,66 @@ class OffCatalogueShowModel(ContractModel):
         )
 
 
+class UnplacedFileModel(ContractModel):
+    """One video of a show that no episode holds.
+
+    Attributes:
+        id: What tells it from the others of the answer.
+        name: Its name.
+        folder: Its folder below the disk's root.
+        disk: Its disk.
+        size_bytes: Its size.
+    """
+
+    id: int
+    name: str
+    folder: str
+    disk: str
+    size_bytes: int
+
+
+class UnplacedShowModel(ContractModel):
+    """A show and its videos that no episode holds.
+
+    Attributes:
+        ref: What its sheet is addressed by; ``None`` when it carries no provider id.
+        title: Its title.
+        year: Its year.
+        files: The videos, by folder then name.
+    """
+
+    ref: MediaRefModel | None
+    title: str
+    year: int | None
+    files: list[UnplacedFileModel]
+
+    @classmethod
+    def of(cls, show: UnplacedShow) -> UnplacedShowModel:
+        """Map a show.
+
+        Args:
+            show: The service's.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            ref=None if show.key is None else MediaRefModel(provider=Provider(show.key[0]), provider_id=show.key[1]),
+            title=show.title,
+            year=show.year,
+            files=[
+                UnplacedFileModel(
+                    id=one.file_id,
+                    name=one.name,
+                    folder=one.directory.strip("/"),
+                    disk=one.disk,
+                    size_bytes=one.size_bytes,
+                )
+                for one in show.files
+            ],
+        )
+
+
 class OffCatalogueAnswer(ContractModel):
     """``readOffCatalogue``'s answer.
 
@@ -163,11 +224,13 @@ class OffCatalogueAnswer(ContractModel):
         shows: The shows with a file nobody answered.
         accepted: The shows with a file somebody said is right, and those files.
         uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.
+        unplaced: The shows with a video no episode holds.
     """
 
     shows: list[OffCatalogueShowModel]
     accepted: list[OffCatalogueShowModel]
     uncompared: int
+    unplaced: list[UnplacedShowModel]
 
     @classmethod
     def of(cls, queue: OffCatalogueQueue) -> OffCatalogueAnswer:
@@ -183,6 +246,7 @@ class OffCatalogueAnswer(ContractModel):
             shows=[OffCatalogueShowModel.of(show) for show in queue.shows],
             accepted=[OffCatalogueShowModel.of(show) for show in queue.accepted],
             uncompared=queue.uncompared,
+            unplaced=[UnplacedShowModel.of(show) for show in queue.unplaced],
         )
 
 

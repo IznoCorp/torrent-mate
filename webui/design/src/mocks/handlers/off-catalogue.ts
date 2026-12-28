@@ -38,7 +38,7 @@ function saidRight(): Show[] {
 export function offCatalogueRoutes(): MockRoute[] {
   return [
     route("readOffCatalogue", GET, "/library/off-catalogue", () => ({
-      shows: waiting(), accepted: saidRight(), uncompared: 0,
+      shows: waiting(), accepted: saidRight(), uncompared: 0, unplaced: mockState().offCatalogue.unplaced,
     })),
     route("acceptOffCatalogue", POST, "/library/off-catalogue/accept", (request) => {
       const state = mockState().offCatalogue;
