@@ -51,6 +51,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.tunnels.model import BlockReason, TunnelId, TunnelState
 from personalscraper.app.tunnels.refusals import journey_answers, staged_answers
 from personalscraper.app.tunnels.service import JourneyNotFiled, JourneyRunning, TunnelNotFound
+from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -177,7 +178,12 @@ class HandActs:
 
     @requires("deleteLibraryItems")
     def delete_library(
-        self, actor: Actor, refs: Sequence[MediaRef], *, known_folders: Mapping[tuple[str, str], int]
+        self,
+        actor: Actor,
+        refs: Sequence[MediaRef],
+        *,
+        known_folders: Mapping[tuple[str, str], int],
+        seen: Mapping[tuple[str, str], str] | None = None,
     ) -> tuple[MediaDeletion | QueuedDeletion, ...]:
         """Delete media from the library, now or once nothing holds them.
 
@@ -188,6 +194,7 @@ class HandActs:
             actor: Who deletes.
             refs: The media.
             known_folders: How many folders the request knows for a medium.
+            seen: The state the request's asker was shown for a medium.
 
         Returns:
             Per medium, in request order: what was done, or the act that waits.
@@ -196,14 +203,16 @@ class HandActs:
             AppRefusal: Any refusal of the deletion but ``library.locked``; nothing is deleted nor queued.
         """
         try:
-            report = self._deletion.delete_media(actor, refs, known_folders=known_folders, wait_s=DIRECT_WAIT_S)
+            report = self._deletion.delete_media(
+                actor, refs, known_folders=known_folders, seen=seen, wait_s=DIRECT_WAIT_S
+            )
         except AppConflict as exc:
             if exc.code not in _HELD:
                 raise
         else:
             return report.media
         answers: list[MediaDeletion | QueuedDeletion] = []
-        for one in self._deletion.confirm(actor, refs, known_folders=known_folders):
+        for one in self._deletion.confirm(actor, refs, known_folders=known_folders, seen=seen):
             if isinstance(one, MediaDeletion):
                 answers.append(one)
                 continue
@@ -260,12 +269,13 @@ class HandActs:
         return self._queue(actor, act)
 
     @requires("discardStagedMedia")
-    def discard_staged(self, actor: Actor, media_id: str) -> Discarded | QueuedAct:
-        """Move a staged medium into the quarantine, now or once its tunnel stopped.
+    def discard_staged(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Discarded | QueuedAct:
+        """Move a staged medium into the quarantine, now or once its tunnels stopped.
 
         Args:
             actor: Who asks.
             media_id: The medium.
+            confirmed: The videos it was confirmed on.
 
         Returns:
             Where it was put, or the act that waits.
@@ -274,16 +284,22 @@ class HandActs:
             AppRefusal: Any refusal of the verb but ``library.locked``; nothing moved nor queued.
         """
         return self._staged_act(
-            actor, ActVerb.DISCARD_STAGED, media_id, {}, lambda: self._staged.discard(actor, media_id)
+            actor,
+            ActVerb.DISCARD_STAGED,
+            media_id,
+            {},
+            lambda: self._staged.discard(actor, media_id, confirmed),
+            confirmed,
         )
 
     @requires("deleteStagedMedia")
-    def delete_staged(self, actor: Actor, media_id: str) -> Deleted | QueuedAct:
-        """Remove a staged medium from the disk, now or once its tunnel stopped.
+    def delete_staged(self, actor: Actor, media_id: str, confirmed: Confirmed) -> Deleted | QueuedAct:
+        """Remove a staged medium from the disk, now or once its tunnels stopped.
 
         Args:
             actor: Who asks.
             media_id: The medium.
+            confirmed: The videos it was confirmed on.
 
         Returns:
             Whether the journal holds the deletion, or the act that waits.
@@ -292,7 +308,12 @@ class HandActs:
             AppRefusal: Any refusal of the verb but ``library.locked``; nothing removed nor queued.
         """
         return self._staged_act(
-            actor, ActVerb.DELETE_STAGED, media_id, {}, lambda: self._staged.delete(actor, media_id)
+            actor,
+            ActVerb.DELETE_STAGED,
+            media_id,
+            {},
+            lambda: self._staged.delete(actor, media_id, confirmed),
+            confirmed,
         )
 
     @requires("enqueueForResolution")
@@ -508,22 +529,31 @@ class HandActs:
         """
         said = act.confirmed
         tunnel_id = None if act.tunnel_id is None else TunnelId(act.tunnel_id)
-        # Only what destroys is compared to what was shown: a quarantine gives everything back.
-        videos = said["videos"] or () if act.verb is ActVerb.DELETE_STAGED else None
+        # A tunnel may have renamed the videos since: their sizes say whether they are those confirmed.
+        confirmed = Confirmed(
+            videos=None if said["videos"] is None else tuple(StagedVideo("", size) for size in said["videos"]),
+            renamed=True,
+        )
         with staged_answers():
-            media_id = self._staged.as_shown(said["media_id"], tunnel_id, videos)
+            media_id = self._staged.as_shown(said["media_id"], tunnel_id)
             begin()
             if act.verb is ActVerb.DISCARD_STAGED:
-                self._staged.discard(actor, media_id)
+                self._staged.discard(actor, media_id, confirmed)
             elif act.verb is ActVerb.DELETE_STAGED:
-                self._staged.delete(actor, media_id)
+                self._staged.delete(actor, media_id, confirmed)
             else:
                 enqueued = self._staged.enqueue(actor, media_id, said["media_kind"])
                 return ActEnd(ActResult.DONE, params={"decisionId": enqueued.decision_id})
         return ActEnd(ActResult.DONE)
 
     def _staged_act[Answer](
-        self, actor: Actor, verb: ActVerb, media_id: str, said: Mapping[str, Any], now: Callable[[], Answer]
+        self,
+        actor: Actor,
+        verb: ActVerb,
+        media_id: str,
+        said: Mapping[str, Any],
+        now: Callable[[], Answer],
+        confirmed: Confirmed | None = None,
     ) -> Answer | QueuedAct:
         """Try a staged medium's verb, and queue it when only somebody at work is in its way.
 
@@ -533,6 +563,7 @@ class HandActs:
             media_id: The medium.
             said: What the verb needs beside the medium.
             now: Runs the verb at once.
+            confirmed: What a removal was confirmed on, compared before it is queued and again at its turn.
 
         Returns:
             The verb's answer, or the act that waits.
@@ -547,7 +578,7 @@ class HandActs:
             if exc.code not in _HELD:
                 raise
         with staged_answers():
-            shown = self._staged.shown(media_id)
+            shown = self._staged.shown(media_id, confirmed)
         carrier = shown.tunnel_id
         # ONE TRANSACTION, as the letting go: the act this one finds waiting cannot be taken back, nor the stop it
         # asked withdrawn, between what is read here and the act queued.
@@ -695,10 +726,10 @@ class HandActs:
         act = request.hand_act
         if act.tunnel_id is None or not act.confirmed.get("stopped"):
             return
-        if self._waiting_on(act.tunnel_id, but=request.uid):
-            return
+        # EACH FOR ITSELF: the journey this act names may have left the folder an act on its neighbour still waits for.
         for tunnel_id in act.confirmed["stopped"]:
-            self._set_going(actor, tunnel_id)
+            if not self._waiting_on(tunnel_id, but=request.uid):
+                self._set_going(actor, tunnel_id)
 
     def _set_going(self, actor: Actor, tunnel_id: str) -> None:
         """Set one stopped tunnel going again, whether it read its stop or not.

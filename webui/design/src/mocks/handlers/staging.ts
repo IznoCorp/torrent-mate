@@ -3,7 +3,7 @@
 import DESTINATIONS from "../seeds/staging-destinations.json";
 import { DELETE, GET, POST, route, text } from "./shared";
 import { mockState } from "../state";
-import { FROM_BLOCKED, SOURCE_LISTS, arrivedOnly, copiesOf, takeOutOfStaging } from "./staged-folders";
+import { FROM_BLOCKED, SOURCE_LISTS, arrivedOnly, asShown, contentsOf, takeOutOfStaging } from "./staged-folders";
 import { scenario } from "../scenario";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { confirmInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Origin, type Position } from "./ladder";
@@ -15,6 +15,9 @@ import { settleLeft } from "./decisions";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { epochOfDay } from "../../lib/clock";
 import { NO_JOURNEY, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
+
+/** Why a removal that does not name what the folder holds is refused. */
+const CHANGED = "the folder does not hold the videos that were shown";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */
 type QueueCard = HeldCard;
@@ -294,6 +297,7 @@ export function stagingRoutes(): MockRoute[] {
       "/staging/media/{mediaId}/discard",
       (request) => {
         const asked = request.parameters.mediaId;
+        if (!asShown(asked, request.body)) return refused(409, CHANGED, "library.folders_changed");
         // QUARANTINED, NOT DELETED, journaled, at the backend's own path; a follow's folder is searched again.
         const quarantinePath = [QUARANTINE_FOLDER, asked].join(PATH_SEPARATOR);
         const followed = (card: QueueCard) => mockState().follows.some((follow) => sameMedium(card, follow.ids));
@@ -304,10 +308,9 @@ export function stagingRoutes(): MockRoute[] {
     ),
     // DELETED, NOT QUARANTINED: « Supprimer » on a folder set aside removes it
     // from the disk and journals it; the answer carries no place it went.
-    route("readStagedMediaCopies", GET, "/staging/media/{mediaId}/copies", (request) => ({
-      case: copiesOf(request.parameters.mediaId),
-    })),
+    route("readStagedMediaCopies", GET, "/staging/media/{mediaId}/copies", (request) => contentsOf(request.parameters.mediaId)),
     route("deleteStagedMedia", DELETE, "/staging/media/{mediaId}", (request) => {
+      if (!asShown(request.parameters.mediaId, request.body)) return refused(409, CHANGED, "library.folders_changed");
       const removed = takeOutOfStaging(request.parameters.mediaId);
       return { ok: removed, journaled: removed };
     }),

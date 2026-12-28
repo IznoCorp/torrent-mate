@@ -306,6 +306,10 @@ function followPanel(
       ...(facts.acquisitionCard?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: facts.acquisitionCard.takenInstead }),
       }]),
+      // ITS FOLDER IS NOT ITS ALONE: every episode there is named, before any act on it.
+      ...(facts.acquisitionCard?.folderHolds === undefined ? [] : [{
+        type: "note" as const, text: translate("surfaces.card.folderHolds", { held: facts.acquisitionCard.folderHolds.join(", ") }),
+      }]),
       ...facts.failures.map((text) => ({ type: "note" as const, text })),
       primary.length ? { type: "actions", actions: primary } : null,
       // WHAT « SUIVRE » BRINGS TO A SERIES HELD IN PART, in the words of the search result's own panel.

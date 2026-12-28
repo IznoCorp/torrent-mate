@@ -3,6 +3,7 @@
 //
 // ITS OWN MODULE because the staging handlers are at their size ceiling; the
 // lists are declared here so the handlers import them, never the reverse.
+import type { components } from "../../contract/types";
 import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
 import type { HeldCard } from "../held-card";
@@ -35,6 +36,30 @@ export function copiesOf(title: string): string {
   const state = mockState();
   const dropped = SOURCE_LISTS.some((list) => state[list].some((card) => card.title === title && card.droppedByHand));
   return dropped ? ONLY_COPY : UNKNOWN;
+}
+
+/** The size every staged video is posed with: no fixture records one (RULINGS 22). */
+const POSED_BYTES = 4_200_000_000;
+
+/**
+ * What a staged folder holds, posed as one video of its name: no fixture records a folder's files (RULINGS 22).
+ *
+ * @param title The folder.
+ * @returns What a confirmation lists.
+ */
+export function contentsOf(title: string): components["schemas"]["RemovalAsk"] & { case: string; label: string; holdsOthers: false } {
+  return { case: copiesOf(title), label: title, videos: [{ name: `${title}.mkv`, sizeBytes: POSED_BYTES }], holdsOthers: false };
+}
+
+/**
+ * Whether an ask names exactly what the folder holds, as the server compares it to the disk.
+ *
+ * @param title The folder.
+ * @param body The ask.
+ * @returns True when nothing more, nor less, would go than was shown.
+ */
+export function asShown(title: string, body: unknown): boolean {
+  return JSON.stringify((body as { videos?: unknown } | undefined)?.videos) === JSON.stringify(contentsOf(title).videos);
 }
 
 /**

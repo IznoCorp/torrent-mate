@@ -21,11 +21,21 @@ let answer: unknown;
 /** What the server's answer waits for: at once unless a test holds it. */
 let network: Promise<void> = Promise.resolve();
 const addressed: string[] = [];
+const VIDEOS = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
+/** What the folder's read answers, or the failure it throws; its title is the medium's id less its prefix. */
+let folder: unknown = null;
+/** What each write carried. */
+const bodies: unknown[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  send: async (method: string, address: string) => {
+  read: async (address: string) => {
+    if (folder instanceof Error || (folder as { status?: number } | null)?.status !== undefined) throw folder;
+    return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, holdsOthers: false };
+  },
+  send: async (method: string, address: string, body: unknown) => {
     addressed.push(`${method} ${address}`);
+    bodies.push(body);
     await network;
     if (refusal !== null) throw refusal;
     return answer;
@@ -74,6 +84,7 @@ const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
  */
 async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
   tap(title, carried);
+  await new Promise((settle) => setTimeout(settle, 5));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
 }
@@ -89,6 +100,8 @@ describe("abandoning a tunnel error", () => {
     invalidated.length = 0;
     escaped.length = 0;
     closed = 0;
+    folder = null;
+    bodies.length = 0;
     refusal = null;
     answer = { quarantine_path: "/q/Lucky" };
     runner.on("unhandledRejection", catchEscaped);
@@ -149,7 +162,8 @@ describe("abandoning a tunnel error", () => {
     refusal = new TypeError("network down");
     await confirm("Lucky");
     expect(escaped).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    // THE FOLDER MAY BE GONE: never said still there.
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.unconfirmed", { title: "Lucky" })]);
     // NEVER HELD, AND NO ANSWER: the request may have been delivered, so the reads are asked again.
     expect(invalidated).toHaveLength(3);
   });
@@ -170,6 +184,7 @@ describe("abandoning a tunnel error", () => {
     let arrives = () => undefined as void;
     network = new Promise((settle) => { arrives = settle; });
     tap("Lucky", "staged-Lucky");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
     const sure = opened[0].actions.find((action) => action.tone === "danger");
     void sure?.run?.();
     // THE SAME CONFIRMATION TAPPED TWICE, then the act tapped again on the card, which opens none.
@@ -181,13 +196,42 @@ describe("abandoning a tunnel error", () => {
     expect(said).toEqual([i18next.t("message.underWay", { act: i18next.t("verbs.acquisition.abandon.confirm") })]);
     // Another card's own act is not held by it.
     tap("Other", "staged-Other");
-    expect(opened).toHaveLength(2);
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
 
     arrives();
     await new Promise((settle) => setTimeout(settle, 20));
     expect(said.at(-1)).toBe(i18next.t("verbs.acquisition.abandon.done", { title: "Lucky" }));
     tap("Lucky", "staged-Lucky");
-    expect(opened).toHaveLength(3);
+    await vi.waitFor(() => expect(opened).toHaveLength(3));
+  });
+
+  it("sends exactly the videos it listed", async () => {
+    await confirm("Lucky");
+    expect(opened[0]?.body.find((block) => block.type === "manifest")).toMatchObject({ entries: [{ text: "Lucky.mkv" }] });
+    expect(bodies).toEqual([{ videos: VIDEOS }]);
+  });
+
+  it("offers nothing where the folder holds another account's files, and says it does", async () => {
+    folder = { case: "unknown", label: "Silo", videos: null, holdsOthers: true };
+    await confirm("Silo");
+    expect(opened[0]?.body).toEqual([{ type: "paragraph", runs: [{ text: i18next.t("verbs.acquisition.stagedRemoval.holdsOthers") }] }]);
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
+    expect(bodies).toEqual([]);
+  });
+
+  it("opens nothing and says it failed when the folder cannot be asked about", async () => {
+    folder = new TypeError("network down");
+    await confirm("Lucky");
+    expect(opened).toEqual([]);
+    expect(addressed).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+  });
+
+  it("says the server's own refusal of the read, never the network's", async () => {
+    folder = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+    await confirm("Lucky");
+    expect(opened).toEqual([]);
+    expect(said).toEqual([i18next.t("refusals.media.not_found")]);
   });
 
   it("sends nothing and says it failed for an act no card drew", async () => {
