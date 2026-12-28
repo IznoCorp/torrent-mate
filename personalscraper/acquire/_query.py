@@ -1,9 +1,28 @@
 """Tracker query construction for the acquire lobe (Follow D3 seam).
 
-Extracted from ``orchestrator.py`` verbatim (module-size ceiling): the query
-builder is consumed by the orchestrator's search chain, the ``grab --dry-run``
-preview and the search-pass boundary, and it carries no orchestrator state.
-``orchestrator`` re-exports it, so callers keep their historical import path.
+The query builder is consumed by the orchestrator's search chain, the
+``grab --dry-run`` preview and the search-pass boundary, and it carries no
+orchestrator state. ``orchestrator`` re-exports it, so callers keep their
+historical import path.
+
+HOW THE TRACKERS READ A TITLE, measured on 2026-12-28 with twenty read-only
+searches on the four enabled trackers (hits per spelling):
+
+===================================  =========  ===  ====  ===========
+« Le Fabuleux Destin d'Amélie … »    draupnirr  v3x  c411  digitalcore
+===================================  =========  ===  ====  ===========
+apostrophe dropped (``dAmelie``)     0          1    9     12
+apostrophe as a space (``d Amelie``) 1          16   10    13
+as written (``d'Amélie``)            1          16   10    1
+===================================  =========  ===  ====  ===========
+
+(digitalcore, which holds no French, was asked « Ocean's Eleven ».) And
+« Astérix & Obélix : Mission Cléopâtre »: as written 0 / 32 / 25, with its
+punctuation as spaces and its accents folded 7 / 34 / 25; « Fast & Furious » on
+digitalcore 3 and 10. The spelling every tracker answers best is therefore the
+one a release name is made of: plain letters, one space between words. The
+glued apostrophe stays the second chance: C411 splits « 80's » into « 80 » and
+« s » and finds nothing, where « 80s » finds the release (measured 2026-12-12).
 
 Import direction: ``acquire/`` imports ``core/`` + stdlib only here.
 """
@@ -11,20 +30,56 @@ Import direction: ``acquire/`` imports ``core/`` + stdlib only here.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personalscraper.acquire.domain import WantedItem
 
-#: Apostrophe forms dropped from a tracker query: straight, typographic (left and
-#: right), modifier letter, grave and acute. C411 splits a query word on an
-#: apostrophe, so « Soixante 80's 2026 » looks for « 80 » + « s » and finds
-#: nothing, while « Soixante 80s 2026 » finds the release; an elided word
-#: (« L'empire » → « Lempire ») still matches (measured on C411, 2026-12-12).
+#: The apostrophe forms: straight, typographic (left and right), modifier letter, grave and acute.
 _QUERY_APOSTROPHES = re.compile("['\u2018\u2019\u02bc`\u00b4]")
 
-#: A run of whitespace, collapsed to one space once an apostrophe became a space.
+#: What is neither a letter, a digit nor a space: a release name writes a separator there.
+_PUNCTUATION = re.compile(r"[^\w\s]|_")
+
+#: The same, a hyphen between two words kept: the second spelling writes it as the title does.
+_PUNCTUATION_BUT_HYPHENS = re.compile(r"(?!(?<=\w)-(?=\w))(?:[^\w\s]|_)")
+
+#: The letters no decomposition opens, as a release name writes them.
+_LIGATURES = str.maketrans({"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ß": "ss", "ø": "o", "Ø": "O"})
+
+#: A run of whitespace, collapsed to one space once a sign became a space.
 _WHITESPACE_RUN = re.compile(r"\s+")
+
+
+def _plain_letters(title: str) -> str:
+    """Write a title's Latin letters without accent nor ligature; any other script is left as it is.
+
+    Args:
+        title: The title.
+
+    Returns:
+        « Le Cœur a ses raisons d'été » → ``Le Coeur a ses raisons d'ete``.
+    """
+    letters: list[str] = []
+    for letter in unicodedata.normalize("NFC", title.translate(_LIGATURES)):
+        base = unicodedata.normalize("NFD", letter)[0]
+        letters.append(base if base.isascii() and base.isalpha() else letter)
+    return "".join(letters)
+
+
+def _spelled(title: str, punctuation: re.Pattern[str]) -> str:
+    """Write a title as a release name does: plain letters, the punctuation given as spaces.
+
+    Args:
+        title: The title.
+        punctuation: The signs to read as a space.
+
+    Returns:
+        The spelling; the title itself when nothing but signs is in it.
+    """
+    spelled = _WHITESPACE_RUN.sub(" ", punctuation.sub(" ", _QUERY_APOSTROPHES.sub(" ", _plain_letters(title)))).strip()
+    return spelled or title
 
 
 def build_search_query(item: WantedItem, title: str | None, year: int | None = None) -> str:
@@ -40,13 +95,9 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
     falls back to the primary provider ID string — the legacy behavior, which
     finds nothing on title-based trackers but keeps the query non-empty.
 
-    The search chain calls it TWICE for a cross-language follow (#435): once
-    with the display title, once — on a fruitless first attempt — with the
-    original-language title.
-
-    Apostrophes are dropped from the title (:data:`_QUERY_APOSTROPHES`): a
-    tracker splits a word on them, so the query would never match a release
-    name, which carries none.
+    The title is spelled as the four trackers answer it best (the module's
+    measures): apostrophes, hyphens, colons and every other sign as a space,
+    accents and ligatures as plain letters.
 
     Args:
         item: The claimed wanted item (carries ``kind`` + ``season`` +
@@ -59,7 +110,7 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
         A non-empty query string.
     """
     if title:
-        return _compose_query(item, _QUERY_APOSTROPHES.sub("", title), year)
+        return _compose_query(item, _spelled(title, _PUNCTUATION), year)
     media_ref = item.media_ref
     if media_ref.tvdb_id is not None:
         return str(media_ref.tvdb_id)
@@ -69,11 +120,11 @@ def build_search_query(item: WantedItem, title: str | None, year: int | None = N
 
 
 def _compose_query(item: WantedItem, title: str, year: int | None) -> str:
-    """Append the episode / season marker or the movie year to an already cleaned title.
+    """Append the episode / season marker or the movie year to an already spelled title.
 
     Args:
         item: The claimed wanted item (kind, season, episode).
-        title: The title, apostrophes already handled by the caller.
+        title: The title, spelled by the caller.
         year: The movie's release year, or ``None``.
 
     Returns:
@@ -88,17 +139,12 @@ def _compose_query(item: WantedItem, title: str, year: int | None) -> str:
     return title
 
 
-def build_spaced_search_query(item: WantedItem, title: str | None, year: int | None = None) -> str | None:
-    """Build the second-chance query of a title that holds an apostrophe: the apostrophe as a space.
+def build_glued_search_query(item: WantedItem, title: str | None, year: int | None = None) -> str | None:
+    """Build the second spelling of a title holding an apostrophe or a hyphen: glued, and as written.
 
-    :func:`build_search_query` drops the apostrophe, which suits ``L'empire`` →
-    ``Lempire`` and ``80's`` → ``80s`` but not an elision a release spells
-    ``D.un``: C411 answered « Au nom dun autre 2026 » with 1 hit (a ``Dun``
-    spelling the identity guard leaves nothing to take from) and
-    « Au nom d un autre 2026 » with 25, the ``Au.Nom.D.un.Autre.2026`` releases
-    among them (measured 2026-12-16; ``Lempire`` and ``L empire`` both found
-    25 and reached ``L.Empire.*``). The search chain therefore tries this form
-    too, once everything before it left nothing to take.
+    ``80's`` → ``80s`` and ``L'empire`` → ``Lempire``, the release names a spaced query
+    misses on a tracker that matches whole words; ``Spider-Man`` keeps its hyphen, for
+    one that reads it as a single word.
 
     Args:
         item: The claimed wanted item.
@@ -106,15 +152,46 @@ def build_spaced_search_query(item: WantedItem, title: str | None, year: int | N
         year: The movie's release year, or ``None``.
 
     Returns:
-        The query, or ``None`` when the title holds no apostrophe (the query would
-        repeat :func:`build_search_query`'s, a wasted tracker call).
+        The query, or ``None`` when it would repeat :func:`build_search_query`'s, a
+        wasted tracker call.
     """
-    if not title or not _QUERY_APOSTROPHES.search(title):
+    if not title:
         return None
-    spaced = _WHITESPACE_RUN.sub(" ", _QUERY_APOSTROPHES.sub(" ", title)).strip()
-    query = _compose_query(item, spaced, year)
-    first = _WHITESPACE_RUN.sub(" ", build_search_query(item, title, year)).strip()
-    return None if query == first else query
+    glued = _spelled(_QUERY_APOSTROPHES.sub("", title), _PUNCTUATION_BUT_HYPHENS)
+    query = _compose_query(item, glued, year)
+    return None if query == build_search_query(item, title, year) else query
 
 
-__all__ = ["build_search_query", "build_spaced_search_query"]
+def search_spellings(
+    item: WantedItem, title: str | None, original_title: str | None, year: int | None = None
+) -> list[tuple[str, str]]:
+    """List, in order, the queries a search may send a tracker: at most two spellings of two titles.
+
+    A tracker is sent the next one only while it answered nothing to take. The original title
+    comes second because some trackers only match what the release NAME carries (#435).
+
+    Args:
+        item: The claimed wanted item.
+        title: The display title, or ``None``.
+        original_title: The original-language title, or ``None``.
+        year: The movie's release year, or ``None``.
+
+    Returns:
+        ``(kind, query)`` pairs without repeat, ``kind`` one of ``first``,
+        ``original_title`` and ``glued``.
+    """
+    spellings = [("first", build_search_query(item, title, year))]
+    if original_title:
+        spellings.append(("original_title", build_search_query(item, original_title, year)))
+    for one in (title, original_title):
+        glued = build_glued_search_query(item, one, year)
+        if glued is not None:
+            spellings.append(("glued", glued))
+    kept: list[tuple[str, str]] = []
+    for kind, query in spellings:
+        if all(query.casefold() != sent.casefold() for _kind, sent in kept):
+            kept.append((kind, query))
+    return kept
+
+
+__all__ = ["build_glued_search_query", "build_search_query", "search_spellings"]

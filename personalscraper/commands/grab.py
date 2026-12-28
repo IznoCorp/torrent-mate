@@ -255,9 +255,8 @@ def _run_dry(
     from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
         DEFAULT_ACCEPTED_AUDIO,
-        build_search_query,
-        build_spaced_search_query,
         rank_candidates,
+        search_spellings,
         season_year_window,
         sure_first,
     )
@@ -318,19 +317,28 @@ def _run_dry(
         from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415
 
         profile = resolve_effective_profile(store, item)
-        queries = [(t("cli_acquisition.grab.attempt_search"), build_search_query(item, title, year))]
-        if original_title and original_title != title:
-            queries.append((t("cli_acquisition.grab.attempt_retry"), build_search_query(item, original_title, year)))
-        # Mirror the real grab's spaced-apostrophe retry (« Au nom d un autre »).
-        for spaced_title in (title, original_title):
-            spaced_query = build_spaced_search_query(item, spaced_title, year)
-            if spaced_query is not None and all(spaced_query != sent for _label, sent in queries):
-                queries.append((t("cli_acquisition.grab.attempt_retry_spaced"), spaced_query))
+        # The spellings the real grab sends, and to the same trackers: the next one only to those that hold
+        # nothing to take yet.
+        labels = {
+            "first": t("cli_acquisition.grab.attempt_search"),
+            "original_title": t("cli_acquisition.grab.attempt_retry"),
+            "glued": t("cli_acquisition.grab.attempt_retry_glued"),
+        }
+        queries = [(labels[kind], query) for kind, query in search_spellings(item, title, original_title, year)]
+        served: set[str] = set()
+        answered: set[str] = set()
         results: list[TrackerResult] | None = None
         circuit_open = False
         for label, attempt_query in queries:
+            waiting = answered - served
+            if served and not waiting:
+                break
             try:
-                outcome = registry.search_candidates(attempt_query, media_type, year)
+                outcome = (
+                    registry.search_candidates(attempt_query, media_type, year, only=waiting)
+                    if served
+                    else registry.search_candidates(attempt_query, media_type, year)
+                )
             except CircuitOpenError:
                 # A dead tracker's OPEN circuit must not crash the preview (the
                 # real grab already catches this in the orchestrator).
@@ -345,6 +353,7 @@ def _run_dry(
                 errored=outcome.trackers_errored,
             )
             console.print("  " + attempt)
+            answered |= set(outcome.queried_names) - set(outcome.errored_names)
             if not outcome.results:
                 continue
 
@@ -389,24 +398,22 @@ def _run_dry(
 
                 narrowed = filter_to_movie(narrowed, [title, original_title], year)
             if narrowed:
-                # Mirror the real grab's retry: a first query whose releases all
-                # fail the hard filters (a same-title book) still retries in the
-                # original language, and its takeable releases win.
-                takeable = bool(
-                    rank_candidates(
+                known = {(one.provider, one.tracker_id, one.title) for one in results or []}
+                results = [
+                    *(results or []),
+                    *(one for one in narrowed if (one.provider, one.tracker_id, one.title) not in known),
+                ]
+                served |= {
+                    one.provider
+                    for one in screen(
                         narrowed,
                         profile,
                         item.media_ref,
-                        registry.ranking,
                         original_language=original_language,
                         accepted_audio=accepted,
                         cost_limits=cost_limits,
-                    )[0]
-                )
-                if results is None or takeable:
-                    results = narrowed
-                if takeable:
-                    break
+                    ).survivors
+                }
         if circuit_open:
             continue
         if not results:
