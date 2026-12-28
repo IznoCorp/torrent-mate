@@ -233,12 +233,13 @@ class TestAdmission:
         lanes.tick()
         assert lanes.request(held).state is RequestState.RUNNING
 
-    def test_a_rename_waits_for_a_scan_and_a_deletion_does_not(self, lanes: _Lanes) -> None:
-        """A scan writes the index: the correction of an episode waits for its end instead of starting to lose."""
+    @pytest.mark.parametrize("verb", [ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION, ActVerb.CLOSE_CORRECTION])
+    def test_a_correction_waits_for_a_scan_and_a_deletion_does_not(self, lanes: _Lanes, verb: ActVerb) -> None:
+        """A scan writes the index: a correction, its undo and its closing wait for its end."""
         index_db = lanes.config.indexer.db_path
         assert index_db is not None
         index_db.parent.mkdir(parents=True, exist_ok=True)
-        rename = HandAct(ActVerb.CORRECT_EPISODE, "3:1:5", "Orbit", {}, ("/disk/series/Orbit (2020)",))
+        rename = HandAct(verb, "3", "Orbit", {}, ("/disk/series/Orbit (2020)",))
         with indexer_lock(index_db):
             held = lanes.service.ask_act(_ADMIN, rename).uid
             lanes.now += 1

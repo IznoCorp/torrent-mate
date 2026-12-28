@@ -378,6 +378,8 @@ class AcquisitionJob:
             name are two asks and only the one picked is taken. Beside a wanted row only.
         account: The account a ``check`` is held to: it passes over the follows that account asked for, and no
             other; ``None`` for every follow. A check only.
+        wanted_ids: The only rows a ``prime`` works on: those a change of the follow's profile made due again.
+            It then detects nothing, and searches and grabs no other row. Empty for the whole amorce.
     """
 
     kind: JobKind
@@ -387,6 +389,7 @@ class AcquisitionJob:
     wanted_id: int | None = None
     release_id: str | None = None
     account: str | None = None
+    wanted_ids: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuse a job no pass can run.
@@ -394,8 +397,10 @@ class AcquisitionJob:
         Raises:
             ValueError: A ``prime`` with no follow, a limit on a pass that takes none or below 1, a release
                 on anything but the grab of one follow, a wanted row with no release, a release handle with no
-                wanted row, a check of one follow, an account on anything but a check.
+                wanted row, a check of one follow, an account on anything but a check, rows on anything but a prime.
         """
+        if self.wanted_ids and self.kind is not JobKind.PRIME:
+            raise ValueError("only a prime is held to the rows it is given")
         if self.kind is JobKind.CHECK and self.followed_id is not None:
             raise ValueError("a check passes over the follows, not over one: its amorce is a prime")
         if self.account is not None and self.kind is not JobKind.CHECK:
@@ -445,6 +450,9 @@ def _canonical(options: Asked) -> str:
     if isinstance(options, AcquisitionJob) and options.account is None:
         # The same for an acquisition pass over every follow, which names no account.
         del data["account"]
+    if isinstance(options, AcquisitionJob) and not options.wanted_ids:
+        # And for one held to no row in particular.
+        del data["wanted_ids"]
     return json.dumps(data, sort_keys=True)
 
 
@@ -568,7 +576,8 @@ class RunRequest:
         if self.kind is not RunKind.ACQUISITION:
             raise RunRequestStateError(f"request {self.uid} is a {self.kind}: it carries options, not a job")
         data = json.loads(self.options_json)
-        return AcquisitionJob(kind=JobKind(data["kind"]), **{k: v for k, v in data.items() if k != "kind"})
+        rows = tuple(data.pop("wanted_ids", ()))
+        return AcquisitionJob(kind=JobKind(data.pop("kind")), wanted_ids=rows, **data)
 
     @property
     def is_check(self) -> bool:

@@ -74,6 +74,14 @@ export function MediaDetails({
   // place as the server reads it now), which asks `acquisition.request` — offered without it, the tap was
   // answered 403 and the reader was told the copy could not be read.
   const tmdb = Number(prov.tmdb);
+  // ITS QUALITY PROFILE, CHOSEN BEFORE IT IS ASKED FOR, beside the act that asks: the page it opens carries both.
+  const profileDoor = !request || !rights.holds("acquisition.quality.own") || removalRef === null ? null : (
+    <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-profile={title}
+      data-follow-key={refKey(removalRef)} data-kind={isFilm ? "movie" : "show"}>
+      <Icon paths={icons.sort} />
+      {t("panels.add.chooseProfile")}
+    </button>
+  );
   const medium = { title, kind: isFilm === null ? null : isFilm ? "movie" : "show", ids: prov };
   const addOut = isAddOut(medium);
   const replaceId = isFilm === true && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
@@ -144,11 +152,11 @@ export function MediaDetails({
             {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
                 miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
             {isFilm === false && !followed && request && Object.keys(prov).length > 0 ? (
-            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
+            <><button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
               data-follow-ids={JSON.stringify(prov)}>
               <Icon paths={icons.plus} />
               {t("screens.media.followVerb")}
-            </button>
+            </button>{" "}{profileDoor}</>
             ) : null}{" "}
             {/* IT SAID A SENTENCE AND SENT NOTHING (B-383). `data-toast` draws a
                 message and does nothing else, so the operator was told the
@@ -233,11 +241,10 @@ export function MediaDetails({
             <Icon paths={icons.check} />
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}
           </button>
-        ) : !request ? null : (
-          // No sheet-refresh attribute: the legacy button asked the sheet to
-          // REOPEN itself so the label would flip under the finger. This
-          // screen re-renders from the store instead — the follow act
-          // bumps it, and the button becomes `mediaadd done` in place.
+        ) : !request ? null : (<>
+          {/* No sheet-refresh attribute: this screen re-renders from the store, which the follow act bumps, and the
+              button becomes `mediaadd done` in place.
+          */}
           <button
             className={actionButton({ kind: "add" })}
             data-part="media/add"
@@ -257,8 +264,9 @@ export function MediaDetails({
           >
             <Icon paths={icons.plus} />
             {isFilm ? t("screens.media.add") : t("screens.media.followVerb")}
-          </button>
-        )}
+          </button>{" "}
+          {profileDoor}
+        </>)}
       </div>
     </>
   );

@@ -136,12 +136,13 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   if (facts.toProfile && facts.costDoor != null)
     return { text: facts.costDoor.label, icone: icons.sort, ton: "primary", target: { "open-setting": facts.costDoor.setting } };
-  if (facts.toProfile)
+  // A PROFILE IS A STANDING FOLLOW'S: a season asked once has no page for it, nor a folder to identify.
+  if (facts.toProfile && facts.isFollowed)
     return {
       text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
-      target: { profile: follow.title },
+      target: { profile: follow.title, ...onFollow(facts) },
     };
-  if (facts.toResolve)
+  if (facts.toResolve && !facts.toProfile)
     return {
       text: say("resolve"), icone: icons.play, ton: "primary",
       target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium) },

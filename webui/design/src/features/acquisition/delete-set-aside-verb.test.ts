@@ -7,6 +7,7 @@
 // out as the toast's words, the folder must stay in the reads, and no rejection may escape the act.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import { sizeOf } from "../../lib/byte-size";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 
 // THE RUNNER'S OWN PROCESS, typed by what is used of it: the app's types carry no Node.
@@ -21,17 +22,22 @@ let refusal: unknown = null;
 let answer: unknown;
 const addressed: string[] = [];
 // How the copies read ends: its answer, or a refusal it throws.
-let copies: unknown = { case: "only_copy" };
+const ONE_VIDEO = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
+const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VIDEO, holdsOthers: false });
+let copies: unknown = folderOf("Lucky");
+/** What each write carried. */
+const bodies: unknown[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   read: async (address: string) => {
     addressed.push(`GET ${address}`);
-    if (copies instanceof Error) throw copies;
+    if (copies instanceof Error || (copies as { status?: number }).status !== undefined) throw copies;
     return copies;
   },
   HELD: Symbol.for("test-held"),
-  send: async (method: string, address: string) => {
+  send: async (method: string, address: string, body: unknown) => {
     addressed.push(`${method} ${address}`);
+    bodies.push(body);
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -92,7 +98,8 @@ describe("deleting a folder set aside", () => {
     escaped.length = 0;
     refusal = null;
     answer = undefined;
-    copies = { case: "only_copy" };
+    copies = folderOf("Lucky");
+    bodies.length = 0;
     runner.on("unhandledRejection", catchEscaped);
   });
   afterEach(() => {
@@ -154,9 +161,8 @@ describe("deleting a folder set aside", () => {
    * @returns Its text.
    */
   const caseSaid = () => {
-    const [paragraph] = opened[0]?.body ?? [];
-    const runs = (paragraph as { runs?: { text: string }[] } | undefined)?.runs ?? [];
-    return runs[runs.length - 1]?.text;
+    const last = opened[0]?.body.at(-1) as { runs?: { text: string }[] } | undefined;
+    return last?.runs?.at(-1)?.text;
   };
 
   it("reads the case of and deletes the tapped card's folder, whatever folder another card of its title names", async () => {
@@ -168,19 +174,16 @@ describe("deleting a folder set aside", () => {
     ]);
   });
 
-  it("opens with the unknown case, reads nothing, and deletes nothing for a card that served no staged medium", async () => {
-    await confirm("Lucky", "");
-    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.caseUnknown", { title: "Lucky" }));
-    expect(addressed).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.failed", { title: "Lucky" })]);
-    expect(invalidated).toEqual([]);
-  });
-
-  it("still opens, with the unknown case, when the copies read fails", async () => {
-    copies = new TypeError("network down");
-    tap("Lucky", "staged-Lucky");
+  it.each([
+    ["a card that served no staged medium", "", undefined],
+    ["a folder whose read failed", "staged-Lucky", new TypeError("network down")],
+    ["a folder that cannot be read whole", "staged-Lucky", { ...folderOf("Lucky"), videos: null }],
+  ])("says so and offers no deletion for %s: what would go cannot be listed", async (_which, carried, answered) => {
+    if (answered !== undefined) copies = answered;
+    tap("Lucky", carried);
     await vi.waitFor(() => expect(opened).toHaveLength(1));
-    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.caseUnknown", { title: "Lucky" }));
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.unread"));
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
     expect(escaped).toEqual([]);
   });
 
@@ -188,5 +191,46 @@ describe("deleting a folder set aside", () => {
     tap("Lucky", "staged-Lucky");
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     expect(caseSaid()).toBe(i18next.t("verbs.acquisition.deleteStaged.caseOnlyCopy", { title: "Lucky" }));
+  });
+
+  const E01 = { name: "Season 01/Silo.S01E01.mkv", sizeBytes: 1_000_000_000 };
+  const E02 = { name: "Season 01/Silo.S01E02.mkv", sizeBytes: 2_000_000_000 };
+
+  it("names the whole folder and every video of it, asks for exactly those, and says them", async () => {
+    copies = { ...folderOf("Silo · S01E01, S01E02"), videos: [E01, E02] };
+    await confirm("Silo.S01E02");
+    expect(opened[0]?.heading).toBe(i18next.t("verbs.acquisition.deleteStaged.heading", { title: "Silo · S01E01, S01E02" }));
+    const listed = opened[0]?.body.find((block) => block.type === "manifest");
+    expect(listed).toMatchObject({ entries: [
+      { text: "Silo.S01E01.mkv", value: sizeOf(E01.sizeBytes) }, { text: "Silo.S01E02.mkv", value: sizeOf(E02.sizeBytes) },
+    ] });
+    expect(bodies).toEqual([{ videos: [E01, E02] }]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.done", { title: "Silo · S01E01, S01E02" })]);
+  });
+
+  it("offers nothing where the folder holds another account's files, and says it does", async () => {
+    copies = { ...folderOf("Silo"), case: "unknown", videos: null, holdsOthers: true };
+    tap("Silo", "staged-Silo");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.stagedRemoval.holdsOthers"));
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
+  });
+
+  it("says the server's own refusal of the read, never « try again »", async () => {
+    copies = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+    tap("Lucky", "staged-Lucky");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(caseSaid()).toBe(i18next.t("refusals.media.not_found"));
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
+  });
+
+  it("folds a long list, and every video of it is there", async () => {
+    const videos = Array.from({ length: 9 }, (_, at) => ({ name: `Silo.S01E0${at + 1}.mkv`, sizeBytes: 1 }));
+    copies = { ...folderOf("Silo · S01E01-E09"), videos };
+    await confirm("Silo");
+    const listed = opened[0]?.body.find((block) => block.type === "manifest");
+    if (listed?.type !== "manifest") throw new Error("nothing is listed");
+    expect([...listed.entries, ...(listed.folded?.entries ?? [])].map((one) => one.text)).toEqual(videos.map((one) => one.name));
+    expect(listed.folded?.entries).toHaveLength(4);
   });
 });

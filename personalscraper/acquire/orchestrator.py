@@ -62,8 +62,9 @@ Import direction: ``acquire/`` imports ``api/`` / ``core/`` / ``conf/`` /
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final, Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from personalscraper.acquire._dedup import CopyChoice, SearchOutcome, dedup
 from personalscraper.acquire._filters import (
@@ -78,15 +79,17 @@ from personalscraper.acquire._filters import (
     screen,
     season_year_window,
     states_a_year,
+    unmarked_language,
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
-from personalscraper.acquire.desired import held_copy_of
+from personalscraper.acquire.desired import ProfileOverride, held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     CHOSEN_RELEASE_NOT_BETTER,
     CHOSEN_RELEASE_NOT_FREELEECH,
+    CHOSEN_RELEASE_OFF_PROFILE,
     CHOSEN_RELEASE_OVER_SIZE,
     release_handle,
     unhashable_token,
@@ -94,6 +97,7 @@ from personalscraper.acquire.domain import (
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
+from personalscraper.acquire.profile_override import language_scored, ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
@@ -121,6 +125,17 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.orchestrator")
+
+#: The demands of an acquisition's own profile a listed release may stop meeting: the floor, the audio, the override.
+_OFF_PROFILE: frozenset[RefusalCause] = frozenset(
+    {
+        RefusalCause.LANGUAGE,
+        RefusalCause.RESOLUTION,
+        RefusalCause.SOURCE,
+        RefusalCause.CODEC,
+        RefusalCause.TRACK,
+    }
+)
 
 #: Named outcomes a search pass can conclude with. The service's status mapping
 #: must cover EXACTLY this set (set-equality test) — a new outcome added here
@@ -515,6 +530,9 @@ def rank_candidates(
         accepted_audio=accepted_audio,
         cost_limits=cost_limits,
     )
+    # What this acquisition prefers edits the operator's ranking for it alone; the formula stays rank()'s.
+    ranking = ranking_for(ranking, profile.override)
+
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
     # Before dedup: the copy it keeps of a release must already know its tracker's standing.
@@ -530,9 +548,9 @@ def rank_candidates(
             if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
         ]
 
-    # AN EXCEPTION IS A SECOND CHOICE: this acquisition takes a subtitled release because no French one is
-    # offered, so a French one is tried first whatever the two score.
-    french_first = "VOSTFR" in profile.required_audio
+    # A FRENCH VERSION ALWAYS GOES BEFORE A SUBTITLED ONE, taken because no French one is offered: whatever the two
+    # score, and whoever accepts it, this acquisition or the configuration.
+    french_first = (profile.required_audio or accepted_audio) != {AudioTier.FRENCH.value}
 
     def is_french(result: TrackerResult) -> bool:
         return audio_tier_of(result, original_language) is AudioTier.FRENCH
@@ -543,7 +561,9 @@ def rank_candidates(
             ranking,
             exclude_hashes=exclude_hashes,
             media_kind=media_kind,
-            language_of=lambda result: _unmarked_language(result, original_language),
+            language_of=lambda result: language_scored(
+                result, profile.override, result.language or unmarked_language(result, original_language)
+            ),
         )
         # A stable sort keeps the ranking within each group.
         return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
@@ -555,29 +575,6 @@ def rank_candidates(
     )
     ranked = ranked_of(representatives)
     return representatives, ranked
-
-
-#: The ``language`` token a release with no mark in its name scores as, by the audio it was read to have.
-_TIER_TOKENS: Final = {AudioTier.FRENCH: "FRENCH", AudioTier.SUBTITLES: "VOSTFR", AudioTier.ORIGINAL: "VO"}
-
-
-def _unmarked_language(result: TrackerResult, original_language: str | None) -> str | None:
-    """Name the language a release with no mark in its name scores as (row 863).
-
-    The hard filter keeps a release whose French is said by its tracker's label alone, or by
-    no mark at all for a French-original medium (:func:`audio_tier_of`). The ranking read the
-    name's mark only: such a release scored no language, under any marked one.
-
-    Args:
-        result: The release, its ``language`` empty.
-        original_language: The medium's original language, ``None`` when unknown.
-
-    Returns:
-        ``FRENCH``, ``VOSTFR`` or ``VO``, the entries a ranking map names those audios by;
-        ``None`` when nothing tells the audio.
-    """
-    tier = audio_tier_of(result, original_language)
-    return _TIER_TOKENS.get(tier) if tier is not None else None
 
 
 def _handle_on(wanted_id: int, result: TrackerResult) -> str:
@@ -1524,14 +1521,7 @@ class GrabOrchestrator:
             # Which profile demand refused them, counted over what the identity filter kept; the
             # releases the identity filter dropped for naming another film are the ``title`` cause,
             # present only when there was one (row 970).
-            screened = screen(
-                results,
-                profile,
-                media_ref,
-                original_language=original_language,
-                accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
-            )
+            screened = self._screened(item, profile, results, original_language, exclude_hashes)
             refusals = screened.refusals
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
@@ -1549,14 +1539,7 @@ class GrabOrchestrator:
             # A dead swarm says so, with its count (row 857): the releases the hard filters kept and the
             # seeders minimum dropped, beside what the hard filters refused. Counted before the dedup, like
             # every other cause, so the counts add up to what the trackers returned.
-            screened = screen(
-                results,
-                profile,
-                media_ref,
-                original_language=original_language,
-                accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
-            )
+            screened = self._screened(item, profile, results, original_language, exclude_hashes)
             # THE COPY IN PLACE, found alone, is no dead swarm (the replay of 2026-12-28): its hash is excluded, and
             # the replacement's search said « no seeders » of a release eighty people shared.
             in_place = self._held_among(item, screened.survivors)
@@ -1589,14 +1572,7 @@ class GrabOrchestrator:
         if not ranked:
             log.info("acquire.search.nothing_above_held", kind=item.kind, raw_hits=chosen.raw_hits, refused=not_better)
             # The cost limits filtered before the floor: what they refused is counted beside it, with its figure.
-            screened = screen(
-                results,
-                profile,
-                media_ref,
-                original_language=original_language,
-                accepted_audio=self._accepted_audio,
-                cost_limits=self._cost_limits,
-            )
+            screened = self._screened(item, profile, results, original_language, exclude_hashes)
             refusals = dict(screened.refusals)
             if not_better:
                 refusals[RefusalCause.NOT_BETTER] = not_better
@@ -1628,14 +1604,7 @@ class GrabOrchestrator:
 
         # WHAT THE SEARCH LEFT BESIDE THE RELEASES IT KEPT, counted as on every other exit: a search that took
         # the one release under the size ceiling said nothing of the others, on no screen (film journey).
-        screened = screen(
-            results,
-            profile,
-            media_ref,
-            original_language=original_language,
-            accepted_audio=self._accepted_audio,
-            cost_limits=self._cost_limits,
-        )
+        screened = self._screened(item, profile, results, original_language, exclude_hashes)
         refusals = dict(screened.refusals)
         starved = sum(1 for survivor in screened.survivors if survivor.seeders < self._ranking.min_seeders)
         if starved:
@@ -1661,6 +1630,71 @@ class GrabOrchestrator:
             **self._cost_context(screened),
         )
 
+    def _screened(
+        self,
+        item: WantedItem,
+        profile: QualityProfile,
+        results: list[TrackerResult],
+        original_language: str | None,
+        exclude_hashes: frozenset[str],
+    ) -> Screened:
+        """Run the hard filters over what a search found, for the causes it says.
+
+        A RELEASE BETTER THAN THE COPY IN PLACE THAT ONLY THE ACQUISITION'S PROFILE REFUSED is counted as such
+        (``better_off_profile``), never under the floor or the list that refused it: beside releases that are no
+        better, the search said « none better » of a film whose own profile had set the better one aside.
+
+        Args:
+            item: The wanted item; its criteria name the held copy when it is a replacement's.
+            profile: The effective quality profile.
+            results: The releases of the search, identity filtered.
+            original_language: The medium's original language, ``None`` when unknown.
+            exclude_hashes: The releases its grab tried already.
+
+        Returns:
+            The survivors and the causes.
+        """
+
+        def cause_of(release: TrackerResult, under: QualityProfile) -> RefusalCause | None:
+            """Name what refuses a release under one profile.
+
+            Args:
+                release: The release.
+                under: The profile.
+
+            Returns:
+                The cause; ``None`` when it is kept.
+            """
+            return refusal_of(
+                release,
+                under,
+                item.media_ref,
+                original_language=original_language,
+                accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
+            )
+
+        screened = screen(
+            results,
+            profile,
+            item.media_ref,
+            original_language=original_language,
+            accepted_audio=self._accepted_audio,
+            cost_limits=self._cost_limits,
+        )
+        plain = replace(profile, min_resolution=None, override=ProfileOverride())
+        if held_copy_of(item.criteria_json) is None or profile == plain:
+            return screened
+        set_aside = [one for one in results if cause_of(one, profile) in _OFF_PROFILE and cause_of(one, plain) is None]
+        takeable = rank(set_aside, self._ranking, exclude_hashes=exclude_hashes, media_kind=item.kind)
+        better = [one for one, _score in self._above_held(item, takeable)[0]]
+        if not better:
+            return screened
+        refusals = Counter(screened.refusals)
+        refusals.subtract(cause for one in better if (cause := cause_of(one, profile)) is not None)
+        causes = {cause: count for cause, count in refusals.items() if count > 0}
+        return replace(screened, refusals={**causes, RefusalCause.BETTER_OFF_PROFILE: len(better)})
+
     def _cost_context(self, screened: Screened) -> _CostContext:
         """Say what words the cost refusals of one screening: the ceiling in force, the trackers that refused.
 
@@ -1677,10 +1711,8 @@ class GrabOrchestrator:
             "not_freeleech_on": tuple(sorted(screened.not_freeleech_on)),
         }
 
-    def _cost_refusal_of_pick(
-        self, item: WantedItem, profile: QualityProfile, named: list[TrackerResult]
-    ) -> str | None:
-        """Name the cost limit that refuses the release a person picked, when it is still offered.
+    def _refusal_of_pick(self, item: WantedItem, profile: QualityProfile, named: list[TrackerResult]) -> str | None:
+        """Name what refuses the release a person picked, a cost limit or the profile, when it is still offered.
 
         Args:
             item: The wanted item the pick was made on.
@@ -1690,9 +1722,10 @@ class GrabOrchestrator:
 
         Returns:
             ``chosen_release_over_size`` or ``chosen_release_not_freeleech`` when a cost limit is
-            what refuses every one of them (the size when both do); ``None`` when none is offered,
-            or when one of them is refused by another filter or by none (the pick was not taken for
-            another reason).
+            what refuses every one of them (the size when both do); ``chosen_release_off_profile`` when
+            the acquisition's profile refuses one of them and nothing else but a cost limit the others;
+            ``None`` when none is offered, or when one of them is refused by another filter or by none
+            (the pick was not taken for another reason).
         """
         causes = {
             refusal_of(
@@ -1705,8 +1738,11 @@ class GrabOrchestrator:
             )
             for one in named
         }
-        if not causes or not causes <= {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}:
+        costs = {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}
+        if not causes or not causes <= costs | _OFF_PROFILE:
             return None
+        if not causes <= costs:
+            return CHOSEN_RELEASE_OFF_PROFILE
         return CHOSEN_RELEASE_OVER_SIZE if RefusalCause.OVER_SIZE in causes else CHOSEN_RELEASE_NOT_FREELEECH
 
     def _held_among(
@@ -1979,7 +2015,7 @@ class GrabOrchestrator:
                 else:
                     assert item.id is not None  # a handle names the claimed row
                     picked = [one for one in result.offered if _handle_on(item.id, one) == release_id]
-                refused_by = self._cost_refusal_of_pick(item, profile, picked)
+                refused_by = self._refusal_of_pick(item, profile, picked)
                 if refused_by is not None:
                     return self._retryable(media_ref, refused_by)
                 if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
@@ -2026,9 +2062,7 @@ class GrabOrchestrator:
                 return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             if not ranked:
                 # Still offered and refused by a cost limit is not « no longer offered »: the reason names the limit.
-                return self._retryable(
-                    media_ref, self._cost_refusal_of_pick(item, profile, named) or CHOSEN_RELEASE_GONE
-                )
+                return self._retryable(media_ref, self._refusal_of_pick(item, profile, named) or CHOSEN_RELEASE_GONE)
             top = ranked[0][0]
 
         # --- No torrent client → cannot add (search-only / dry-run). RETRYABLE. ---

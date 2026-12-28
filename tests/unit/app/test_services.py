@@ -21,6 +21,7 @@ from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.plex_sign_in import PRODUCTS
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
+from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.composition import ONE_ATTEMPT, LazyProviders, build_app_services, build_provider_registry
 from personalscraper.app.library.listing import LibrarySort
@@ -110,7 +111,7 @@ def test_the_built_follows_listen_to_the_rights_on_the_services_bus(test_config:
         )
         follows = services.acquisition.follows
         follows.create(actor, key, title="Breaking Bad", kind="show", year=2008)
-        assert follows.set_quality(actor, key, QualityFloor.P2160).quality is QualityFloor.P2160
+        assert follows.set_profile(actor, key, ChosenProfile(floor=QualityFloor.P2160)).quality is QualityFloor.P2160
 
         services.app_store.roles.update_role(
             member, name=None, rights=rights - {Right.ACQUISITION_QUALITY_OWN}, now=2.0

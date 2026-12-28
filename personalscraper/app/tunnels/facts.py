@@ -102,7 +102,8 @@ def queued_follow_passes(runs: QueueRepository) -> frozenset[int]:
 
     A prime, a search or a grab asked of one follow (a season asked, a film taken) and not started yet:
     what « in the queue » means on that follow's waiting rows. A whole pass (the scheduled ones) names
-    no follow, and a detect searches nothing.
+    no follow, and a detect searches nothing. A prime held to the rows a changed profile made due speaks for no
+    other row of the follow: :func:`searches_under_way` says it of those.
 
     Args:
         runs: The supervisor's queue.
@@ -115,7 +116,7 @@ def queued_follow_passes(runs: QueueRepository) -> frozenset[int]:
         if request.kind is not RunKind.ACQUISITION:
             continue
         job = request.job
-        if job.kind is not JobKind.DETECT and job.followed_id is not None:
+        if job.kind is not JobKind.DETECT and job.followed_id is not None and not job.wanted_ids:
             found.add(job.followed_id)
     return frozenset(found)
 
@@ -130,7 +131,8 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
         runs: The supervisor's queue.
 
     Returns:
-        By ``followed_series`` id, the epoch its pass began; infinite while it only waits.
+        By ``followed_series`` id, the epoch its pass began; infinite while it only waits; zero for a prime held
+        to rows whose verdict was cleared, so that only a row with no search on record reads as being searched.
     """
     found: dict[int, float] = {}
     for request in (*runs.running(Lane.ACQUISITION), *runs.queued(Lane.ACQUISITION)):
@@ -140,7 +142,7 @@ def searches_under_way(runs: QueueRepository) -> dict[int, float]:
         if job.kind not in (JobKind.SEARCH, JobKind.PRIME) or job.followed_id is None:
             continue
         since = math.inf if request.admitted_at is None else float(int(request.admitted_at))
-        found.setdefault(job.followed_id, since)
+        found[job.followed_id] = max(found.get(job.followed_id, 0.0), 0.0 if job.wanted_ids else since)
     return found
 
 

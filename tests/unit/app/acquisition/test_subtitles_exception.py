@@ -17,6 +17,7 @@ from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden
 from personalscraper.core.units import ByteSize
@@ -105,7 +106,7 @@ def test_the_exception_holds_for_its_acquisition_alone(world: FollowWorld) -> No
     asked, other = _follow(world), _follow(world, key=OTHER)
     rows = [world.season_row(one, 1) for one in (asked, other)]
 
-    view = world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    view = world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
 
     assert view.subtitles_accepted is True
     asked_item, other_item = (world.store.wanted.get(one) for one in rows)
@@ -117,11 +118,11 @@ def test_the_exception_holds_for_its_acquisition_alone(world: FollowWorld) -> No
 def test_withdrawn_the_acquisition_is_french_only_again(world: FollowWorld) -> None:
     """The rule of every acquisition comes back, and the floor set beside the exception is kept."""
     row = _follow(world)
-    world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
     assert world.profile_floor(row) == 1080
 
-    view = world.follows.set_subtitles_accepted(actor(ALICE), SHOW, False)
+    view = world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=False))
 
     assert view.subtitles_accepted is False
     assert world.profile_floor(row) == 1080
@@ -135,7 +136,7 @@ def test_asked_it_searches_the_waiting_rows_again(world: FollowWorld) -> None:
     world.settle_all()
     before = len(world.primes())
 
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
 
     item = world.store.wanted.get(waiting)
     assert item is not None
@@ -147,15 +148,15 @@ def test_asked_it_searches_the_waiting_rows_again(world: FollowWorld) -> None:
 def test_the_same_answer_twice_asks_nothing_again(world: FollowWorld) -> None:
     """A second tap changes nothing: no verdict cleared, no pass asked."""
     row = _follow(world)
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
-    waiting = world.searched_row(row, 1, last_search_at=NOW - 60, outcome="not_found")
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
+    waiting = world.searched_row(row, 1, last_search_at=NOW - 60, outcome="all_filtered")
     world.settle_all()
     before = len(world.primes())
 
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
 
     item = world.store.wanted.get(waiting)
-    assert item is not None and item.last_search_outcome == "not_found"
+    assert item is not None and item.last_search_outcome == "all_filtered"
     assert len(world.primes()) == before
 
 
@@ -164,16 +165,21 @@ def test_an_account_that_did_not_ask_for_it_is_refused(world: FollowWorld) -> No
     _follow(world)
 
     with pytest.raises(AppForbidden):
-        world.follows.set_subtitles_accepted(actor(BOB), SHOW, True)
+        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(subtitles_accepted=True))
 
 
 def test_who_pilots_every_acquisition_settles_the_exception_of_another(world: FollowWorld) -> None:
     """An Admin settles every acquisition: with its requester gone, nobody else could take the exception back."""
     _follow(world)
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
 
-    assert world.follows.set_subtitles_accepted(actor(CAROL), SHOW, False).subtitles_accepted is False
-    assert world.follows.set_subtitles_accepted(actor(CAROL), SHOW, True).subtitles_accepted is True
+    assert (
+        world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(subtitles_accepted=False)).subtitles_accepted
+        is False
+    )
+    assert (
+        world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(subtitles_accepted=True)).subtitles_accepted is True
+    )
 
 
 def test_what_a_follow_says_is_told_to_its_requesters_and_to_who_reads_them_all(world: FollowWorld) -> None:
@@ -181,7 +187,7 @@ def test_what_a_follow_says_is_told_to_its_requesters_and_to_who_reads_them_all(
     row = _follow(world)
     waiting = world.episode(row, 1, 1, "pending")
     world.store.wanted.record_grab_failure(waiting, "fetch_failed", NOW)
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
 
     for reader in (ALICE, DAVE):
         (view,) = world.follows.read_follows(actor(reader))
@@ -192,18 +198,21 @@ def test_what_a_follow_says_is_told_to_its_requesters_and_to_who_reads_them_all(
 def test_the_exception_a_deleted_account_asked_stays_with_its_acquisition(world: FollowWorld) -> None:
     """A deletion changes nothing of what is searched, and an Admin still withdraws the exception."""
     _follow(world)
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
     world.delete_account(ALICE)
 
     (view,) = world.follows.read_follows(actor(DAVE))
     assert (view.subtitles_accepted, [one.removed for one in view.requesters]) == (True, [True])
-    assert world.follows.set_subtitles_accepted(actor(CAROL), SHOW, False).subtitles_accepted is False
+    assert (
+        world.follows.set_profile(actor(CAROL), SHOW, ChosenProfile(subtitles_accepted=False)).subtitles_accepted
+        is False
+    )
 
 
 def test_a_follow_removed_and_asked_anew_starts_french_only(world: FollowWorld) -> None:
     """The exception belonged to the ask that ended; the follow restored as it was keeps it."""
     _follow(world)
-    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
     world.follows.remove(actor(ALICE), SHOW)
 
     restored = world.follows.restore(actor(ALICE), SHOW)

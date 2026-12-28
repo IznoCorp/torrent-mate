@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
-import { requestDropFoot } from "./request-drop";
+import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
 import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
@@ -159,6 +159,11 @@ export function TodoTab(): ReactElement {
     const cost = opensProfile(card) ? costDoor(card.searchRefusals, t) : null;
     if (cost !== null)
       return offeredFeet({ label: cost.label, attributes: { "data-open-setting": cost.setting } }, card, rights);
+    // A SEASON ASKED ONCE HAS NO PROFILE PAGE: its way out is the request's own.
+    if (opensProfile(card) && askedOnce(card)) {
+      const drop = requestDropFoot(card, card.title, rights.id);
+      return drop === undefined ? undefined : offeredFeet(drop, card, rights);
+    }
     if (opensProfile(card))
       return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
         card, rights);

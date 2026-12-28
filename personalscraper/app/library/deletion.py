@@ -285,6 +285,7 @@ class DeletionPreview:
         owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.
         tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.
         folders_of_another: Its media folders whose NFO names another medium: they stay whatever the verdict.
+        state: On ``deletes``, what the folders hold, file by file: a deletion that names it goes only while it is so.
     """
 
     ref: MediaRef
@@ -295,6 +296,7 @@ class DeletionPreview:
     owed_until: int | None = None
     tracker: str | None = None
     folders_of_another: tuple[str, ...] = ()
+    state: str | None = None
 
 
 @dataclass(frozen=True)

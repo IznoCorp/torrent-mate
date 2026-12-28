@@ -657,6 +657,35 @@
         "title": "ChangeOwnPasswordBody",
         "type": "object"
       },
+      "ChosenProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ChosenProfile``: what a person chose of one acquisition's quality profile, in one write.\n\nA part left out changes nothing; ``null`` clears the floor, an empty override goes back to the profile.\n\nAttributes:\n    floor: Their own resolution floor, ``null`` for none.\n    subtitles_accepted: Whether the acquisition also takes a release subtitled in French.\n    override: Everything the acquisition changes in the profile for itself.",
+        "properties": {
+          "floor": {
+            "enum": [
+              "720p",
+              "1080p",
+              "2160p",
+              null
+            ],
+            "title": "Floor",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override": {
+            "$ref": "#/components/schemas/ProfileOverrideModel"
+          },
+          "subtitlesAccepted": {
+            "default": false,
+            "title": "Subtitlesaccepted",
+            "type": "boolean"
+          }
+        },
+        "title": "ChosenProfileModel",
+        "type": "object"
+      },
       "ClosureModel": {
         "additionalProperties": false,
         "description": "The contract's ``Closure``: a tunnel closed without filing.\n\nAttributes:\n    reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding\n        only, or no longer this instance's, and will not be filed.\n    at: When, epoch seconds.\n    winner: For ``superseded``, the release line in place.\n    folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's\n        content from the client's); served only when true.\n    library_folder: That folder was the library's, where the medium was filed; served only when true.",
@@ -875,7 +904,7 @@
       },
       "CopiesModel": {
         "additionalProperties": false,
-        "description": "``readStagedMediaCopies``'s answer: whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.",
+        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing\n        of it is named, and it is not theirs to remove.",
         "properties": {
           "case": {
             "enum": [
@@ -885,10 +914,35 @@
             ],
             "title": "Case",
             "type": "string"
+          },
+          "holdsOthers": {
+            "title": "Holdsothers",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "videos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StagedVideoModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Videos"
           }
         },
         "required": [
-          "case"
+          "case",
+          "label",
+          "videos",
+          "holdsOthers"
         ],
         "title": "CopiesModel",
         "type": "object"
@@ -1106,11 +1160,21 @@
       },
       "CreateFollowBody": {
         "additionalProperties": false,
-        "description": "The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.\n\nThe pair is optional on the wire and required here in fact: a follow with no identity has no sheet\nto open, so the route refuses a body that names none.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie`` or ``show``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.",
+        "description": "The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.\n\nThe pair is optional on the wire and required here in fact: a follow with no identity has no sheet\nto open, so the route refuses a body that names none.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie`` or ``show``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    profile: What the caller chose of its quality profile, in force from its first search.",
         "properties": {
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChosenProfileModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provider": {
             "anyOf": [
@@ -2175,7 +2239,7 @@
       },
       "DoomedMedium": {
         "additionalProperties": false,
-        "description": "One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.\n\nAttributes:\n    folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:\n        a medium in several folders goes whole only for a request that names their count.",
+        "description": "One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.\n\nAttributes:\n    folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:\n        a medium in several folders goes whole only for a request that names their count.\n    state: The ``state`` ``previewLibraryDeletion`` answered for it: it goes only while its folders hold that.",
         "properties": {
           "folders": {
             "anyOf": [
@@ -2195,6 +2259,17 @@
           "providerId": {
             "title": "Providerid",
             "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
           }
         },
         "required": [
@@ -3330,7 +3405,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -3494,7 +3569,8 @@
                   "failed",
                   "over_size",
                   "not_freeleech",
-                  "not_better"
+                  "not_better",
+                  "off_profile"
                 ],
                 "type": "string"
               },
@@ -3515,6 +3591,16 @@
             ],
             "title": "Poster"
           },
+          "profileOverride": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileOverrideModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quality": {
             "anyOf": [
               {
@@ -3525,6 +3611,17 @@
               }
             ],
             "title": "Quality"
+          },
+          "refusedByProfile": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusedbyprofile"
           },
           "releaseDate": {
             "anyOf": [
@@ -4582,7 +4679,7 @@
       },
       "LibraryDeletionPreview": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.\n    folders_of_another_medium: Its media folders that would stay because their NFO names another medium.",
+        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.\n    folders_of_another_medium: Its media folders that would stay because their NFO names another medium.\n    state: On ``deletes``, what its folders hold now, to hand back with the deletion; ``None`` else.",
         "properties": {
           "folders": {
             "items": {
@@ -4636,6 +4733,17 @@
           "ref": {
             "$ref": "#/components/schemas/MediaRefModel"
           },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
           "tracker": {
             "anyOf": [
               {
@@ -4665,7 +4773,8 @@
           "tracker",
           "folders",
           "foldersGone",
-          "foldersOfAnotherMedium"
+          "foldersOfAnotherMedium",
+          "state"
         ],
         "title": "LibraryDeletionPreview",
         "type": "object"
@@ -7066,6 +7175,81 @@
         "title": "PlexSignInBody",
         "type": "object"
       },
+      "PreferencesModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ProfilePreferences``: the value one acquisition puts first, by criterion.\n\nAttributes:\n    resolution: The resolution put first.\n    source: The source put first.\n    codec: The video codec put first.\n    language: The French audio track put first.",
+        "properties": {
+          "codec": {
+            "anyOf": [
+              {
+                "enum": [
+                  "x265",
+                  "x264",
+                  "AV1"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "MULTI",
+                  "VFF",
+                  "VFQ",
+                  "VF"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "720p",
+                  "1080p",
+                  "2160p"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BluRay",
+                  "WEB-DL",
+                  "WEBRip",
+                  "HDTV",
+                  "DVDRip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "title": "PreferencesModel",
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "description": "The contract's ``Problem`` (``#/components/schemas/Problem``).\n\nAttributes:\n    status: The HTTP status, repeated in the body.\n    title: What went wrong, in one English line \u2014 the code's title.\n    detail: The real reason, an English developer line; never shown as is.\n    code: The refusal's code; the interface renders it through ``fr.json``.\n    params: The typed facts the interface composes its sentence from.",
@@ -7104,6 +7288,87 @@
           "code"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "ProfileOverrideModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ProfileOverride``: what one acquisition changes in the quality profile, for itself alone.\n\nA field left out follows the profile, its later edits included.\n\nAttributes:\n    sources: The sources kept.\n    codecs: The video codecs kept.\n    tracks: The French audio tracks kept.\n    prefers: The values put first, by criterion.",
+        "properties": {
+          "codecs": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "x265",
+                    "x264",
+                    "AV1"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codecs"
+          },
+          "prefers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferencesModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "BluRay",
+                    "WEB-DL",
+                    "WEBRip",
+                    "HDTV",
+                    "DVDRip"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
+          },
+          "tracks": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "MULTI",
+                    "VFF",
+                    "VFQ",
+                    "VF"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracks"
+          }
+        },
+        "title": "ProfileOverrideModel",
         "type": "object"
       },
       "Provider": {
@@ -7422,7 +7687,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -7520,6 +7785,20 @@
               }
             ],
             "title": "Failedstep"
+          },
+          "folderHolds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folderholds"
           },
           "foundNothing": {
             "anyOf": [
@@ -7643,7 +7922,8 @@
                   "failed",
                   "over_size",
                   "not_freeleech",
-                  "not_better"
+                  "not_better",
+                  "off_profile"
                 ],
                 "type": "string"
               },
@@ -8592,6 +8872,9 @@
           "language",
           "title",
           "resolution",
+          "source",
+          "codec",
+          "track",
           "stereo_3d",
           "seeders",
           "not_video",
@@ -8600,6 +8883,7 @@
           "over_size",
           "not_freeleech",
           "not_better",
+          "better_off_profile",
           "held_copy",
           "year"
         ],
@@ -8926,6 +9210,31 @@
           "yearUnsaid"
         ],
         "title": "ReleaseModel",
+        "type": "object"
+      },
+      "RemovalAsk": {
+        "additionalProperties": false,
+        "description": "``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.\n\nAttributes:\n    videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.",
+        "properties": {
+          "videos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StagedVideoModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Videos"
+          }
+        },
+        "required": [
+          "videos"
+        ],
+        "title": "RemovalAsk",
         "type": "object"
       },
       "RemoveDownloadBody": {
@@ -10847,21 +11156,6 @@
         "title": "SetAccountAccessBody",
         "type": "object"
       },
-      "SetAudioBody": {
-        "additionalProperties": false,
-        "description": "The contract's ``setAcquisitionAudio`` body.\n\nAttributes:\n    subtitles_accepted: Whether this acquisition also takes a release subtitled in French.",
-        "properties": {
-          "subtitlesAccepted": {
-            "title": "Subtitlesaccepted",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "subtitlesAccepted"
-        ],
-        "title": "SetAudioBody",
-        "type": "object"
-      },
       "SetEpisodeAsideBody": {
         "additionalProperties": false,
         "description": "The contract's ``setEpisodeAside`` body.\n\nAttributes:\n    episode: The episode's number; ``None`` (or no body) sets the whole season aside.",
@@ -10909,30 +11203,6 @@
           "paused"
         ],
         "title": "SetPauseBody",
-        "type": "object"
-      },
-      "SetQualityBody": {
-        "additionalProperties": false,
-        "description": "The contract's ``setAcquisitionQuality`` body.\n\nAttributes:\n    profile: The resolution floor the caller sets, ``None`` to follow the default.",
-        "properties": {
-          "profile": {
-            "enum": [
-              "720p",
-              "1080p",
-              "2160p",
-              null
-            ],
-            "title": "Profile",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "profile"
-        ],
-        "title": "SetQualityBody",
         "type": "object"
       },
       "SettingModel": {
@@ -11275,6 +11545,27 @@
           "ok"
         ],
         "title": "SignedOut",
+        "type": "object"
+      },
+      "StagedVideoModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``StagedVideo``: one video of a staged folder.\n\nAttributes:\n    name: Its path below the folder.\n    size_bytes: Its size.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "minimum": 0.0,
+            "title": "Sizebytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "sizeBytes"
+        ],
+        "title": "StagedVideoModel",
         "type": "object"
       },
       "StagingBucketsModel": {
@@ -11625,6 +11916,7 @@
           "step.dispatch.seed_rules_unwritten",
           "step.dispatch.seed_client_unread",
           "step.dispatch.aside_left",
+          "step.dispatch.removal_unfinished",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
           "step.dispatch.failed",
@@ -14173,7 +14465,7 @@
         "summary": "Read Follows"
       },
       "post": {
-        "description": "Follow a medium: a new follow, or the signed-in account joining the one that exists.\n\nArgs:\n    body: The medium: its title, kind, year and one provider pair.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key.",
+        "description": "Follow a medium: a new follow, or the signed-in account joining the one that exists.\n\nArgs:\n    body: The medium: its title, kind, year and one provider pair, and the profile chosen for it, if any.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.\n    AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.\n    AppConflict: ``follow.ambiguous`` when two rows hold the key.",
         "operationId": "createFollow",
         "parameters": [
           {
@@ -14535,139 +14827,6 @@
           }
         },
         "summary": "Update Follow"
-      }
-    },
-    "/acquisition/followed/{followedId}/audio": {
-      "put": {
-        "description": "Ask, or withdraw, the VOSTFR exception of one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether a release subtitled in French is accepted for it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one.",
-        "operationId": "setAcquisitionAudio",
-        "parameters": [
-          {
-            "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
-            "in": "path",
-            "name": "followedId",
-            "required": true,
-            "schema": {
-              "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
-              "title": "Followedid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 255,
-                  "minLength": 1,
-                  "pattern": "^[\\x21-\\x7e]+$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetAudioBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FollowModel"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A refusal, answered as a Problem."
-          }
-        },
-        "summary": "Set Acquisition Audio"
       }
     },
     "/acquisition/followed/{followedId}/completeness": {
@@ -15045,10 +15204,10 @@
         "summary": "Set Acquisition Pause"
       }
     },
-    "/acquisition/followed/{followedId}/quality": {
+    "/acquisition/followed/{followedId}/profile": {
       "put": {
-        "description": "Set the caller's quality floor on one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: The floor, ``null`` to follow the default.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow, its profile in force recomputed.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
-        "operationId": "setAcquisitionQuality",
+        "description": "Write what one acquisition changes in the quality profile, never the profile itself, in one write.\n\nArgs:\n    followed_id: The medium's key.\n    body: The parts written: the caller's floor, the VOSTFR exception, the whole override. One left out\n        is left as it is.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one,\n        or sends a floor for an acquisition it did not ask for.",
+        "operationId": "setAcquisitionProfile",
         "parameters": [
           {
             "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
@@ -15087,7 +15246,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetQualityBody"
+                "$ref": "#/components/schemas/ChosenProfileModel"
               }
             }
           },
@@ -15175,7 +15334,7 @@
             "description": "A refusal, answered as a Problem."
           }
         },
-        "summary": "Set Acquisition Quality"
+        "summary": "Set Acquisition Profile"
       }
     },
     "/acquisition/followed/{followedId}/restore": {
@@ -21471,7 +21630,7 @@
     },
     "/library/items": {
       "delete": {
-        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, kept and why (operator ruling R2), or queued while a run, a\n    dispatch or another deletion holds it (product-intent \u00a7 6).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
+        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, kept and why (operator ruling R2), or queued while a run, a\n    dispatch or another deletion holds it (product-intent \u00a7 6).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name; ``library.folders_changed`` when a medium's folders\n        no longer hold what its ``state`` names; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
         "operationId": "deleteLibraryItems",
         "parameters": [
           {
@@ -26170,7 +26329,7 @@
     },
     "/staging/media/{mediaId}": {
       "delete": {
-        "description": "Remove a staged medium from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
+        "description": "Remove a staged medium from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
         "operationId": "deleteStagedMedia",
         "parameters": [
           {
@@ -26206,6 +26365,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalAsk"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -26443,7 +26612,7 @@
     },
     "/staging/media/{mediaId}/copies": {
       "get": {
-        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
+        "description": "What a staged folder holds, and whether the staging holds the only copy of it.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Its videos, and ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
         "operationId": "readStagedMediaCopies",
         "parameters": [
           {
@@ -26535,7 +26704,7 @@
     },
     "/staging/media/{mediaId}/discard": {
       "post": {
-        "description": "Move a staged medium into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
+        "description": "Move a staged medium into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppForbidden: ``right.missing`` for a folder holding files of requesters the actor does not see.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
         "operationId": "discardStagedMedia",
         "parameters": [
           {
@@ -26571,6 +26740,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalAsk"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

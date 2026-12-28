@@ -25,7 +25,7 @@ vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state }), tou
 vi.mock("./queries", () => ({
   suggestions: () => [{ id: "movie:tmdb:7", title: "Se7en", kind: "movie", ids: { tmdb: 7 } }],
   suggestionsQuery: { queryKey: ["/api/v1/acquisition/suggestions"] },
-  followActions: { all: () => [], add: async () => answer },
+  followActions: { all: () => [], add: async () => ({ came: answer }) },
 }));
 
 const { onReserveReplaced } = await import("./reserve-positions");
@@ -56,7 +56,7 @@ describe("« Ajouter » on a suggestion", () => {
   });
 
   it("keeps it away once the server has accepted", async () => {
-    answer = "done";
+    answer = "added";
     await tap();
     expect([...state.sugGone]).toEqual([0]);
   });

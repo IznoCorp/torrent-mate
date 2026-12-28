@@ -1,7 +1,7 @@
 // What « Enregistrer » on the quality screen sends, and what it answers.
 //
 // WHAT MAKES THIS NON-VACUOUS. The screen's save sent nothing. A follow's floor is written at the follow's own key
-// (`setAcquisitionQuality`), never at a title crossed again; the default profile's audio is saved by the pending
+// (`setAcquisitionProfile`), never at a title crossed again; the default profile's audio is saved by the pending
 // edits' own save, and the answer is read off the edit: written, still waiting, or refused in the server's words.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../i18n";
@@ -58,63 +58,54 @@ beforeEach(async () => {
 });
 
 describe("saving a follow's own floor", () => {
-  it("writes it at the follow's key and answers the follow the server served", async () => {
-    const { saveOwnQuality } = await import("./own-quality");
+  it("writes everything changed in one request at the follow's key, and answers the follow the server served", async () => {
+    const { saveProfile } = await import("./own-quality");
     wire.answer = { title: "Dune", quality: "2160p", ownQuality: "1080p" };
 
-    const answered = await saveOwnQuality(client as never, "tmdb:438631", "1080p");
+    const answered = await saveProfile(client as never, "tmdb:438631",
+      { floor: "1080p", subtitlesAccepted: true, override: { sources: ["BluRay"] } });
 
-    expect(wire.sent).toEqual([
-      { method: "PUT", path: "/api/v1/acquisition/followed/tmdb%3A438631/quality", body: { profile: "1080p" } },
-    ]);
+    expect(wire.sent).toEqual([{
+      method: "PUT", path: "/api/v1/acquisition/followed/tmdb%3A438631/profile",
+      body: { floor: "1080p", subtitlesAccepted: true, override: { sources: ["BluRay"] } },
+    }]);
     expect(answered).toEqual({ kind: "saved", follow: wire.answer });
     expect(client.refetchQueries).toHaveBeenCalledTimes(1);
   });
 
-  it("writes the VOSTFR exception at the follow's key, and says a refusal in words", async () => {
-    const { saveSubtitlesAccepted } = await import("./own-quality");
-    wire.answer = { title: "Dune", subtitlesAccepted: true };
+  it("clears a part with the contract's own word for it, and leaves out what did not change", async () => {
+    const { saveProfile } = await import("./own-quality");
+    wire.answer = { title: "Dune" };
 
-    const answered = await saveSubtitlesAccepted(client as never, "tmdb:438631", true);
+    await saveProfile(client as never, "tvdb:42", { floor: null });
+    await saveProfile(client as never, "tvdb:42", { override: {} });
 
-    expect(wire.sent).toEqual([
-      { method: "PUT", path: "/api/v1/acquisition/followed/tmdb%3A438631/audio", body: { subtitlesAccepted: true } },
-    ]);
-    expect(answered).toEqual({ kind: "saved", follow: wire.answer });
-  });
-
-  it("clears it with null, the contract's « follow the default »", async () => {
-    const { saveOwnQuality } = await import("./own-quality");
-    wire.answer = { title: "Dune", quality: null, ownQuality: null };
-
-    await saveOwnQuality(client as never, "tvdb:42", null);
-
-    expect(wire.sent[0].body).toEqual({ profile: null });
+    expect(wire.sent.map((one) => one.body)).toEqual([{ floor: null }, { override: {} }]);
   });
 
   it("says a refusal in the server's code's words, and reads nothing again", async () => {
-    const { saveOwnQuality } = await import("./own-quality");
+    const { saveProfile } = await import("./own-quality");
     wire.failure = { status: 403, code: "acquisition.not_requester" };
 
-    const answered = await saveOwnQuality(client as never, "tvdb:42", "720p");
+    const answered = await saveProfile(client as never, "tvdb:42", { floor: "720p" });
 
     expect(answered).toEqual({ kind: "refused", words: i18next.t("refusals.acquisition.not_requester") });
     expect(client.refetchQueries).not.toHaveBeenCalled();
   });
 
   it("says a server that broke down as such, never as a choice refused", async () => {
-    const { saveOwnQuality } = await import("./own-quality");
+    const { saveProfile } = await import("./own-quality");
     wire.failure = { status: 502, title: "Bad Gateway" };
 
-    expect(await saveOwnQuality(client as never, "tvdb:42", "720p"))
+    expect(await saveProfile(client as never, "tvdb:42", { floor: "720p" }))
       .toEqual({ kind: "refused", words: i18next.t("refusals.internal") });
   });
 
   it("says a write the outbox holds as held, never as saved", async () => {
-    const { saveOwnQuality } = await import("./own-quality");
+    const { saveProfile } = await import("./own-quality");
     wire.answer = Symbol.for("held");
 
-    expect(await saveOwnQuality(client as never, "tvdb:42", "720p")).toEqual({ kind: "held" });
+    expect(await saveProfile(client as never, "tvdb:42", { floor: "720p" })).toEqual({ kind: "held" });
   });
 });
 

@@ -19,7 +19,7 @@ the moved bodies still resolves to the same object it did inline.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.cadence import is_due_by_cadence, is_past_cutoff
@@ -53,6 +53,11 @@ log = get_logger("acquire.service")
 #: briefly left a copy in each module; a drift between them would list rows the
 #: recovery then refuses — every one of them silently skipped.
 _STALE_THRESHOLD_S = 3600  # 1 hour
+
+
+#: How many times one pass starts a row over because its profile moved: a profile changed again and again would hold
+#: the pass, and ask the trackers, without end. The next pass takes the row, which stays due.
+MOST_PROFILE_MOVES: Final = 3
 
 
 class PassGatesMixin:
@@ -261,6 +266,28 @@ class PassGatesMixin:
             The effective :class:`QualityProfile` for the grab attempt.
         """
         return resolve_effective_profile(self._store, item)
+
+    def _due_if_profile_moved(self, item: WantedItem, profile: QualityProfile) -> bool:
+        """Make a row due again when its profile changed while a pass worked on it, and refused it under the old one.
+
+        The write that changed the profile clears the rows that WAIT; this one was claimed, and its verdict,
+        written since, answered the profile the pass had read. Called after the row was handed back: a change
+        made before that instant is seen here, one made after it found the row waiting. A ROW HELD FOR A PICK STAYS
+        HELD: the pass does not know whose change it was, and a pick is let go by its own picker's alone.
+
+        Args:
+            item: The row (``item.id`` non-None).
+            profile: The profile the pass read.
+
+        Returns:
+            Whether the row is due again.
+        """
+        if self._resolve_profile(item) == profile:
+            return False
+        again = bool(self._store.follow.search_refused_again(item.followed_id, item.id))
+        if again:
+            log.info("acquire.service.profile_moved_meanwhile", wanted_id=item.id, followed_id=item.followed_id)
+        return again
 
 
 def resolve_effective_profile(store: AcquireStore, item: WantedItem) -> QualityProfile:

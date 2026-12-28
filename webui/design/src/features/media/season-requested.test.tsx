@@ -34,6 +34,13 @@ const QUEUE = {
 } as unknown as AcquisitionQueue;
 
 describe("a season's recovery on its row", () => {
+  it("is still asked once its folder is shared with an episode of another season", () => {
+    const [asked] = QUEUE.inFlight;
+    const queue = { ...QUEUE, inFlight: [], arrivals: [{ ...asked, folderHolds: ["S08E01", "S08E02", "S09E01"] }] };
+
+    expect([...askedSeasons(queue as unknown as AcquisitionQueue, TITLE).keys()]).toEqual([8]);
+  });
+
   it("says the rung its card stands on beside the one chip", () => {
     void i18next.changeLanguage("fr");
     const recovery = askedSeasons(QUEUE, TITLE).get(8);
