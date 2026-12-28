@@ -565,7 +565,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     follow,
     seasons,
     apart,
-    seasonsPending: (address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined),
+    seasonsPending: !isFilm && ((address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined)),
     catalogue: knownCatalogue(sheet?.seasons),
     isFilm,
     kindKnown: known,

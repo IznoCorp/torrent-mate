@@ -48,6 +48,10 @@ GUARDED: Final[Mapping[str, MaintenanceAction]] = {entry.id: entry for entry in 
 }
 
 
+#: The actions that only read until one of these flags is typed, by the parameters that make them write.
+_WRITES_ONLY_WITH: Final = {"library-reconcile": ("enqueue_repairs", "clean_fk_orphans")}
+
+
 def typed_for_real(action: MaintenanceAction, params: Mapping[str, Any]) -> bool:
     """Whether the command, typed with *params*, writes: the registry's dry-run style says which flag.
 
@@ -56,12 +60,15 @@ def typed_for_real(action: MaintenanceAction, params: Mapping[str, Any]) -> bool
         params: The command's parameters as Typer parsed them, by parameter name.
 
     Returns:
-        ``False`` for a dry run; ``True`` for a real run, and for an action that has no dry run.
+        ``False`` for a dry run and for a command that only reads; ``True`` for a real run, and for an action that
+        has no dry run.
     """
     if action.dry_run != "supported":
         return True
-    if params.get("dry_run"):
+    if params.get("dry_run") or params.get("read_only"):
         return False
+    if action.id in _WRITES_ONLY_WITH:
+        return any(params.get(flag) for flag in _WRITES_ONLY_WITH[action.id])
     if _DRY_RUN_STYLE.get(action.id, "flag") == "apply":
         # ``library-validate`` writes only with ``--fix --apply``; ``--apply`` alone is a refused argument.
         return bool(params.get("apply")) and (action.id != "library-validate" or bool(params.get("fix")))

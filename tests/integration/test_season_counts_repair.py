@@ -20,7 +20,11 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.dispatch.post_maintenance import _run_fix_season_counts
 from tests.commands._e2e_helpers import make_synthetic_db, run_cli
+from tests.conftest import LoggedEvents
 
 
 def _json_from_result(result: Any) -> dict[str, Any]:
@@ -35,6 +39,8 @@ def _json_from_result(result: Any) -> dict[str, Any]:
     import re
 
     clean = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    if clean.startswith("{"):  # no log line stands before the result
+        return json.loads(clean)
     pos = clean.rfind("\n{")
     if pos == -1:
         pos = clean.rfind("{")
@@ -207,7 +213,7 @@ def test_dry_run_does_not_mutate(tmp_path: Path, test_config: Any) -> None:
     assert data["would_fix"] == 2, f"Expected 2 would_fix, got {data}"
 
     # Verify details contain the expected drift entries.
-    details_by_number = {(d["number"], d["old_count"], d["actual_count"]) for d in data["details"]}
+    details_by_number = {(d["season"], d["old_count"], d["actual_count"]) for d in data["details"]}
     assert (1, 2, 3) in details_by_number, f"Missing season 1 drift detail: {details_by_number}"
     assert (3, 5, 0) in details_by_number, f"Missing season 3 drift detail: {details_by_number}"
 
@@ -289,3 +295,56 @@ def test_empty_season_episode_count_zero(tmp_path: Path, test_config: Any) -> No
     assert row is not None
     assert row["episode_count"] == 0
     conn.close()
+
+
+# ---------------------------------------------------------------------------
+# What was corrected, by name
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("applied", [False, True])
+def test_each_corrected_season_is_named_in_the_result_and_in_the_log(
+    tmp_path: Path, test_config: Any, kept_log_capture: None, logged_events: LoggedEvents, applied: bool
+) -> None:
+    """The trial and the real run name the same seasons, with the count before and the count held."""
+    db_path = make_synthetic_db(tmp_path)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    _seed_show_with_seasons(conn)
+    conn.close()
+
+    with (
+        patch("personalscraper.conf.loader.load_config", return_value=test_config),
+        logged_events() as logs,
+    ):
+        result = run_cli(
+            ["--format", "json", "library-fix-season-counts", "--db", str(db_path), *(["--apply"] if applied else [])]
+        )
+
+    named = [
+        {"title": "Test Show", "season": 1, "old_count": 2, "actual_count": 3},
+        {"title": "Test Show", "season": 3, "old_count": 5, "actual_count": 0},
+    ]
+    assert _json_from_result(result)["details"] == named
+    said = [{key: line[key] for key in named[0]} for line in logs if line["event"] == "season_count_wrong"]
+    assert said == named
+
+
+def test_the_repair_after_a_dispatch_names_each_season_it_corrects(
+    tmp_path: Path, test_config: Any, logged_events: LoggedEvents
+) -> None:
+    """The library refresh's own correction says which season, not only how many."""
+    db_path = make_synthetic_db(tmp_path)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    _seed_show_with_seasons(conn)
+    conn.close()
+    test_config.indexer.db_path = db_path
+
+    with logged_events() as logs:
+        assert _run_fix_season_counts(test_config) == 2
+
+    assert [(line["title"], line["season"]) for line in logs if line["event"] == "season_count_wrong"] == [
+        ("Test Show", 1),
+        ("Test Show", 3),
+    ]

@@ -7,7 +7,8 @@ recalculates and repairs those incorrect counts.
 As of migration 008, ``season.episode_count`` is auto-maintained by triggers
 (``trg_season_episode_count_after_{insert,delete,update}``). This CLI remains
 available as a safety net for trigger-bypass paths (manual sqlite3 writes,
-partially-applied migrations), not a pre-migration tool.
+partially-applied migrations), not a pre-migration tool. The full scan was such a path until
+it stopped writing the count of one folder over the count of the rows.
 
 Dry-run by default — use ``--apply`` to execute the UPDATE.
 Re-running is a no-op because the WHERE clause only targets drifting rows.
@@ -21,7 +22,7 @@ Examples:
 from __future__ import annotations
 
 import sqlite3 as _sqlite3
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -34,24 +35,12 @@ from personalscraper.commands.library._fix_stats_base import CliFixStatsMixin
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.i18n import t
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.indexer.season_counts import wrong_season_counts
 from personalscraper.logger import get_logger
 
 log = get_logger("cli")
 
-_DRIFT_SELECT_SQL = """
-SELECT s.id, s.item_id, s.number, s.episode_count AS old_count,
-       (SELECT COUNT(*) FROM episode e WHERE e.season_id = s.id) AS actual_count
-FROM season s
-WHERE s.episode_count != (SELECT COUNT(*) FROM episode e WHERE e.season_id = s.id)
-"""
-
 _SEASONS_TOTAL_SQL = "SELECT COUNT(*) FROM season"
-
-_UPDATE_SQL = """
-UPDATE season
-SET episode_count = (SELECT COUNT(*) FROM episode WHERE episode.season_id = season.id)
-WHERE episode_count != (SELECT COUNT(*) FROM episode WHERE episode.season_id = season.id)
-"""
 
 
 @dataclass
@@ -61,12 +50,12 @@ class FixSeasonCountsStats(CliFixStatsMixin):
     ``seasons_scanned`` is the total number of rows in the ``season`` table.
     ``fixed`` tracks the number of seasons whose ``episode_count`` was corrected
     (or would be corrected in dry-run mode).
-    ``details`` lists per-season drift data for operator inspection (dry-run only).
+    ``details`` names each of those seasons, with the count before and the rows it holds, in both modes.
     """
 
     seasons_scanned: int = 0
     fixed: int = 0
-    details: list[dict[str, int]] = field(default_factory=list)
+    details: list[dict[str, Any]] = field(default_factory=list)
 
     def snapshot(self) -> FixSeasonCountsStats:
         """Return an independent (non-aliased) copy — safe to hand to log emitters that may mutate."""
@@ -138,32 +127,17 @@ def library_fix_season_counts(
     total_row = conn.execute(_SEASONS_TOTAL_SQL).fetchone()
     stats.seasons_scanned = total_row[0] if total_row is not None else 0
 
-    if apply:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            cur = conn.execute(_UPDATE_SQL)
-            stats.fixed = cur.rowcount if cur.rowcount >= 0 else 0
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-    else:
-        try:
-            drifting = conn.execute(_DRIFT_SELECT_SQL).fetchall()
-            stats.fixed = len(drifting)
-            for row in drifting:
-                stats.details.append(
-                    {
-                        "item_id": int(row["item_id"]),
-                        "number": int(row["number"]),
-                        "old_count": int(row["old_count"]),
-                        "actual_count": int(row["actual_count"]),
-                    }
-                )
-        finally:
-            conn.close()
+    try:
+        if apply:
+            conn.execute("BEGIN IMMEDIATE")
+        stats.details = [asdict(one) for one in wrong_season_counts(conn, correct=apply)]
+        stats.fixed = len(stats.details)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
     log.info("season_count_fix_done", stats=stats.to_log_dict())
 
