@@ -236,7 +236,7 @@ export function RunList(): ReactElement {
   const runs = history?.runs ?? [];
 
   return (
-    <div className={headedGroup()} data-part="runs" data-region="system/runs">
+    <div className={headedGroup()} data-part="runs">
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.runs")}</h2>
 
       {/* WHAT THE LIST HOLDS, SAID ONCE (row 786 g, the auditor's addition): the server leaves some schedulers'

@@ -93,15 +93,7 @@ export function IncompleteLens({ rows, failed = false, failure, onRetry }: {
   // figure is the rows drawn.
   const INCOMPLETE = incompleteShown(rows ?? [], category, String(state.q ?? ""));
   return (
-    <div className={body()} data-part="surface/body" data-region="library/body">
-      <div className="note" data-part="note">
-        <b>{t("screens.library.incompleteNoteLead")}</b>
-        {t("screens.library.incompleteNoteMiddle")}
-        <code>{t("screens.library.incompleteUnknown")}</code>
-        {t("screens.library.incompleteNoteAfterUnknown")}
-        <code>{t("screens.library.incompleteInvented")}</code>
-        {t("screens.library.incompleteNoteEnd")}
-      </div>
+    <div className={body()} data-part="surface/body">
       {rows === undefined && failed ? (
         <SurfaceError subject={t("screens.library.errorSubject")} failure={failure ?? undefined} onRetry={onRetry} />
       ) : rows === undefined ? (

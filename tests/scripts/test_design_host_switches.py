@@ -784,7 +784,7 @@ def test_the_boot_files_the_pages_name_are_served_without_a_session(tmp_path: Pa
         stub_v1() as (v1, asked),
         serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=v1) as port,
     ):
-        for name in ("service-worker-register", "appearance", "desktop-switch", "login-startup", "sign-in"):
+        for name in ("service-worker-register", "appearance", "login-startup", "sign-in"):
             status, headers, body = ask(port, f"/boot/{name}.js")
             assert status == 200 and headers["content-type"] == "text/javascript", name
             assert body == (DESIGN / "boot" / f"{name}.js").read_bytes()

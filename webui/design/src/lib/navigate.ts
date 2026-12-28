@@ -145,7 +145,7 @@ export function go(
   // `::view-transition-*` rules live (invariant 13: motion is declared, not
   // scripted; invariant 14: the reduced state is drawn like any other). A
   // JavaScript branch on `prefers-reduced-motion` would move that decision out
-  // of the stylesheet and out of the oracle's field.
+  // of the stylesheet.
   //
   // The capability check is a capability check and nothing more: a browser
   // without the API navigates exactly as before.
@@ -182,10 +182,8 @@ export function go(
   // skipped ». Nothing is wrong: the reader navigated again before the first
   // animation finished, which is what a fast thumb does all day.
   //
-  // Unhandled, those rejections reach the console as errors — measured, and it
-  // is how this was found: `harness/navigation.py` drives two navigations in a
-  // row and holds « no JS error during the two calls », which fell on exactly
-  // this. A rejection nobody handles is also a rejection that would drown a
+  // Unhandled, those rejections reach the console as errors — measured on two
+  // navigations in a row. A rejection nobody handles is also a rejection that would drown a
   // real one in the same log.
   //
   // They are swallowed HERE rather than by a global handler, because a global

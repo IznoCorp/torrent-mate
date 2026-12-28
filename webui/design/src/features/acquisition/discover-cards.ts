@@ -6,8 +6,8 @@
 // because a suggestion is Acquisitions' subject.
 //
 // MARKUP IS TRANSPLANTED, NOT TRANSLATED: same tags, same classes, same
-// `data-*`, so the document-level delegation and four harness rules keep
-// reading exactly what they read before. The card STATES which panel it
+// `data-*`, so the document-level delegation keeps
+// reading exactly what it read before. The card STATES which panel it
 // addresses and never how to build it.
 //
 // THE SHARED EMITTERS ARE CALLED, NEVER COPIED. The engine's `cardHTML` draws

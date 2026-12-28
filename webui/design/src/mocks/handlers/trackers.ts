@@ -196,10 +196,9 @@ export function trackerRoutes(): MockRoute[] {
       const filed = new Set(held.obligations.filter((obligation) => obligation.dispatchedPath !== null)
         .map((obligation) => obligation.infoHash));
       const deleteFiles = field(request.body, "deleteFiles") === true;
-      const posed = held.keptBecause;
       // THE FILES STAY FOR ALL OF THEM, as the server decides it once for the shared files.
-      const filesKept = !deleteFiles ? [] : posed !== null ? removed : removed.filter((hash) => filed.has(hash));
-      const filesKeptBecause = filesKept.length === 0 ? [] : posed ?? ["library"];
+      const filesKept = !deleteFiles ? [] : removed.filter((hash) => filed.has(hash));
+      const filesKeptBecause = filesKept.length === 0 ? [] : ["library"];
       return { removed, releasedOn: [...releasedOn], filesKept, filesKeptBecause };
     }),
   ];

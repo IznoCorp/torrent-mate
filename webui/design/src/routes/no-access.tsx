@@ -2,8 +2,7 @@
 //
 // A route is THIN: it names its path and composes what renders there. A PAGE
 // renders nothing here — its markup must land inside the legacy `#view`, where
-// the stylesheet, the harness selectors and the document-level click delegation
-// all expect it, so `app/page-host.tsx` portals into that container and this
+// the stylesheet and the document-level click delegation both expect it, so `app/page-host.tsx` portals into that container and this
 // file's job is done once the address EXISTS. Declaring it is what makes
 // `/no-access` a known address rather than one nobody serves.
 //

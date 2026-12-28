@@ -273,11 +273,7 @@ export function libraryRoutes(): MockRoute[] {
     route("readLibraryIndex", GET, "/library/index", listingIndex),
     route("readLibraryCategories", GET, "/library/categories", () => LIBRARY_CATEGORIES),
     route("readLibraryRecent", GET, "/library/recent", () => RECENT),
-    route("readLibraryIncomplete", GET, "/library/incomplete", () => {
-      // A SHOW WHOSE YEAR NOTHING STATES answers null, as the contract allows: a dial.
-      const yearless = mockState().yearlessIncomplete;
-      return INCOMPLETE_SHOWS.map((show) => (yearless.includes(show.title) ? { ...show, year: null } : show));
-    }),
+    route("readLibraryIncomplete", GET, "/library/incomplete", () => INCOMPLETE_SHOWS),
     route("readLibraryDuplicates", GET, "/library/duplicates", () => mockState().sameIdMedia),
     route("keepLibraryFolder", POST, "/library/duplicates/keep", (request) => {
       const held = sameIdAsked(request, "keep");

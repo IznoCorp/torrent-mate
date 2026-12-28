@@ -8,9 +8,9 @@
 // THE CURRENT SESSION IS NAMED AND NEVER OFFERED « Mettre fin » (signing out is the page's own
 // button): the server refuses it too (`session.current`). Every other session carries one, and it
 // asks first — a confirmation that names the device — because ending a session cannot be undone.
-// The end is the registered verb `session-end` (`session-end.ts`), so the consent rule covers it.
+// The end is the registered verb `session-end` (`session-end.ts`).
 //
-// THE STATES ARE NAMED in `variants.ts` and in the harness: loading, the list, only the current
+// THE STATES ARE NAMED in `variants.ts`: loading, the list, only the current
 // session, one being ended, a refusal, and the network down (the end is HELD by the outbox and
 // said so, never shown as done).
 //

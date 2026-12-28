@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.app_e2e.conftest import AppServer, assert_the_app_document
+from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -34,7 +34,6 @@ def test_the_empty_follows_say_how_to_add_one_on_one_line(app_server: AppServer,
         }"""
     )
     assert height < _ONE_LINE_PX
-    assert_the_app_document(page)
 
 
 def test_the_releases_of_a_title_nothing_seeks_blame_no_profile(app_server: AppServer, signed_in_page: Page) -> None:

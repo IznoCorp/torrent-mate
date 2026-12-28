@@ -1,6 +1,5 @@
 // The settings and the secrets.
 import { GET, POST, PUT, route } from "./shared";
-import type { components } from "../../contract/types";
 import { mockState } from "../state";
 import { refused, type MockRoute } from "../router";
 import { configurationFiles, contentDigest, writeFileContent } from "../configuration-files";
@@ -9,9 +8,6 @@ import { stopRunningCrossSeeds } from "./cross-seed";
 
 // Why a file's read is refused: the layer holds no content under that name.
 const UNKNOWN_FILE = "no configuration file carries that name";
-
-/** The contract's own shapes, as every module that names one reads them. */
-type Schemas = components["schemas"];
 
 // The master and the local override: no overlay, so no save writes them.
 const NOT_SAVED = new Set(["config", "local"]);

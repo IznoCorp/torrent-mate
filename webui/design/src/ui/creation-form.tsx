@@ -47,7 +47,7 @@ export function CreationScreen({ screenKey, title, back, lead, children }: {
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region={`screen-${screenKey}/body`}>
+        <div className={body()} data-part="surface/body">
           <h1 className={factName()}>{title}</h1>
           {lead ? <p className={guidance()}>{lead}</p> : null}
           {children}

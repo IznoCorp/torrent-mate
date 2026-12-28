@@ -31,7 +31,7 @@ GATE = (
     "contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && " + CLAUSE + ") && "
 )
 # The checks develop's branch ruleset requires of a pull request (rulesets/24360523, read
-# 2026-12-24), `harness-full` being the other workflow's own aggregate job.
+# 2026-12-28).
 REQUIRED_HERE = {
     "licenses",
     "lint",

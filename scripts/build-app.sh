@@ -22,7 +22,7 @@ cd "$REPO"
 UV="${TM_UV:-uv}"
 SERVED="personalscraper/build_stamp"
 
-# The application: no mocks, no harness, checked. The build writes its sign-in pages with `python3`
+# The application: no mocks, checked. The build writes its sign-in pages with `python3`
 # (webui/gate_pages.py): the venv's comes first, so PM2's PATH does not choose the interpreter.
 (
   cd webui/design
