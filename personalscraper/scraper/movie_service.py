@@ -22,16 +22,17 @@ from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._root_videos import rename_video, settle_root_videos
 from personalscraper.scraper._shared import ScrapeResult, _find_video_file
-from personalscraper.scraper._writeback import recover_artwork
+from personalscraper.scraper._writeback import names_no_other, recover_artwork, remove_former_medium
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.decision_triage import (
     apply_decision_to_result,
     classify_decision_trigger,
     settle_tie_by_followed_id,
 )
-from personalscraper.scraper.plexmatch import write_plexmatch
+from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
 from personalscraper.scraper.rename_service import _cleanup_stale_files, apply_canonical_dir_rename
 from personalscraper.text_utils import canonical_name
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -76,6 +77,7 @@ class MovieServiceMixin:
     _journal: DestructionPort
     # Class default: a scraper given no records renames no library folder.
     _filings: FiledRecords | None = None
+    _written: WrittenFiles
     # Class default: a scraper built without the acquire store queues every tie.
     _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
     # A year a person typed for the film a folder held, which the folder's name may carry: the release never said it,
@@ -546,7 +548,7 @@ class MovieServiceMixin:
             title=title,
             api_data=movie_data,
             tmdb_id=match.api_id,
-            nfo_path=nfo_path if nfo_path.exists() else None,
+            nfo_path=nfo_path if names_no_other(nfo_path, "tmdb", match.api_id) else None,
         )
         result.category_id = category_id
         if category_id is None and self.config is not None:
@@ -595,6 +597,12 @@ class MovieServiceMixin:
                 tmdb_id=match.api_id,
                 dry_run=self.dry_run,
             )
+            self._written.note(movie_dir / PLEXMATCH_FILENAME)
+
+        # WHAT THE FORMER MEDIUM LEFT GOES before the episodes and the artwork are looked at: an image or a sheet
+        # already there is kept as it is, whoever it was made for.
+        if not self.dry_run and not remove_former_medium(self._written, movie_dir, self._journal, result):
+            return result
 
         # Download artwork
         try:

@@ -1388,6 +1388,10 @@ class ProvenanceSubStore(Protocol):
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
         ...
 
+    def set_scraped_ref(self, staging_path: str, ref: MediaRef) -> None:
+        """Record the medium a person said the open rows of *staging_path* hold, beside the one grabbed for."""
+        ...
+
     def record_dispatch_by_path(
         self,
         staging_path: str,

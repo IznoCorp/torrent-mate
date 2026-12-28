@@ -1,0 +1,236 @@
+"""What the application wrote into a media folder, and for which medium: the proof a removal asks before it acts.
+
+A folder corrected into another medium still holds the sheet and the images of the one it was first taken for. They
+must go, and a file a person put there must not: a name proves nothing, since a person's image bears the name the
+application would give its own. So each file written is remembered by its content with the medium its folder's sheet
+named then (``app.db``, ``written_file``), wherever it is moved or renamed after. A file whose content is not there,
+one a person edited included, is not the application's and is never removed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, is_trailer_filename
+from personalscraper.indexer.destructive_journal import OP_DELETE
+from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing
+from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates, is_own_sheet
+
+if TYPE_CHECKING:
+    from personalscraper.core.destruction_port import DestructionPort
+
+__all__ = ["WrittenFiles", "media_named_by"]
+
+log = get_logger("written_files")
+
+#: What the destructive journal says of a former medium's file removed.
+_REMOVAL_DETAIL: Final = "written for {}, the folder is now {}"
+_SIDECARS: Final = frozenset({".nfo", ".jpg", ".png"})
+_PLEX_HINT: Final = ".plexmatch"
+_HASHED_AT_ONCE: Final = 1 << 20
+
+
+def media_named_by(folder: Path) -> frozenset[str]:
+    """The medium a folder's own sheet names, one key per provider.
+
+    Args:
+        folder: The media folder.
+
+    Returns:
+        ``"<movie|tvshow>:<provider>:<id>"`` for each id; empty without a sheet that names one.
+    """
+    show = folder / "tvshow.nfo"
+    kind, sheets = ("tvshow", [show]) if show.is_file() else ("movie", glob_nfo_candidates(folder))
+    if not sheets or (kind == "movie" and not is_own_sheet(folder, sheets[0].name)):
+        return frozenset()
+    read = extract_nfo_metadata(sheets[0])
+    return frozenset(f"{kind}:{one}:{read[f'{one}_id']}" for one in ("tvdb", "tmdb", "imdb") if read[f"{one}_id"])
+
+
+def _medium_folder(path: Path) -> Path:
+    """The media folder a file written belongs to: the season and trailer folders are its own.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The folder.
+    """
+    folder = path.parent
+    if folder.name.casefold() == TV_TRAILER_SUBFOLDER.casefold():
+        folder = folder.parent
+    return folder.parent if SEASON_DIR_RE.match(folder.name) else folder
+
+
+def _sha256(path: Path) -> str:
+    """Hash a file's content.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Its SHA-256.
+
+    Raises:
+        OSError: It cannot be read.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while block := file.read(_HASHED_AT_ONCE):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _may_be_ours(path: Path) -> bool:
+    """Whether a file is of a sort the application writes: a sheet, an image, Plex's hint or a trailer.
+
+    Args:
+        path: The file.
+
+    Returns:
+        ``False`` for a video, a subtitle, a link, or the landing of an interrupted merge, whatever its content.
+    """
+    if path.is_symlink() or not path.is_file() or is_merge_landing(path):
+        return False
+    if path.name == _PLEX_HINT or path.suffix.lower() in _SIDECARS:
+        return True
+    return is_trailer_filename(path.name) or path.parent.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
+
+
+class WrittenFiles:
+    """The record of what the application wrote, kept in ``app.db``.
+
+    A write to it never fails the act it follows: a file not recorded is only never removed.
+    """
+
+    def __init__(self, app_db: Path | None) -> None:
+        """Bind the record to the store; nothing is opened yet.
+
+        Args:
+            app_db: ``app.db``; ``None``, or a file not there, records nothing and proves nothing.
+        """
+        self._app_db = app_db
+
+    def note(self, path: Path) -> None:
+        """Remember a file just written, for the medium its folder's sheet names now.
+
+        Args:
+            path: The file.
+        """
+        self._record(path, media_named_by(_medium_folder(path)))
+
+    @contextmanager
+    def rewriting(self, path: Path) -> Iterator[None]:
+        """Keep a file the application's through a rewrite of its own; a person's stays a person's.
+
+        Args:
+            path: The file the block rewrites.
+
+        Yields:
+            Once, for the rewrite.
+        """
+        media = self._written_for(path)
+        yield
+        if media:
+            self._record(path, media)
+
+    def remove_former(self, folder: Path, journal: DestructionPort) -> list[Path]:
+        """Remove from a media folder what the application wrote there for another medium than the one it now is.
+
+        Each removal is journaled first. A file whose content was never recorded, or was for this medium too, stays.
+
+        Args:
+            folder: The media folder, its new sheet written.
+            journal: The destructive journal.
+
+        Returns:
+            The files removed.
+
+        Raises:
+            OSError: The folder cannot be listed, a file cannot be read or removed, or the journal does not answer.
+        """
+        now = media_named_by(folder)
+        if not now or self._app_db is None:
+            return []
+        from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+        removed: list[Path] = []
+        for path in _files_of(folder):
+            media = self._written_for(path)
+            if not media or media & now:
+                continue
+            detail = _REMOVAL_DETAIL.format(", ".join(sorted(media)), ", ".join(sorted(now)))
+            journaled(journal, op=OP_DELETE, path=path, actor="scrape", detail=detail, act=path.unlink)
+            log.info("written_files.former_removed", path=str(path), written_for=sorted(media), now=sorted(now))
+            removed.append(path)
+        return removed
+
+    def _written_for(self, path: Path) -> frozenset[str]:
+        """The media a file's content was written for.
+
+        Args:
+            path: The file.
+
+        Returns:
+            Their keys; empty for a content never written, or when the record cannot be read.
+
+        Raises:
+            OSError: The file is there and cannot be read.
+        """
+        if self._app_db is None or not self._app_db.exists() or not path.is_file():
+            return frozenset()
+        digest = _sha256(path)
+        try:
+            with closing(connect_for_write(self._app_db)) as conn:
+                rows = conn.execute("SELECT medium FROM written_file WHERE sha256 = ?", (digest,)).fetchall()
+        except sqlite3.Error as exc:
+            log.warning("written_files.unread", path=str(path), error=str(exc))
+            return frozenset()
+        return frozenset(row[0] for row in rows)
+
+    def _record(self, path: Path, media: frozenset[str]) -> None:
+        """Remember a file's content for some media.
+
+        Args:
+            path: The file.
+            media: Their keys.
+        """
+        if self._app_db is None or not media or not self._app_db.exists() or not path.is_file():
+            return
+        try:
+            digest, now = _sha256(path), time.time()
+            with closing(connect_for_write(self._app_db)) as conn:
+                conn.executemany(
+                    "INSERT INTO written_file (sha256, medium, written_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT (sha256, medium) DO UPDATE SET written_at = excluded.written_at",
+                    [(digest, medium, now) for medium in sorted(media)],
+                )
+        except (OSError, sqlite3.Error) as exc:
+            log.warning("written_files.not_recorded", path=str(path), error=str(exc))
+
+
+def _files_of(folder: Path) -> list[Path]:
+    """The files of a media folder the application may have written.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Those at its root and in its season and trailer folders; an extras folder a person made is not entered.
+    """
+    found = []
+    for path in sorted(folder.iterdir()):
+        own_folder = SEASON_DIR_RE.match(path.name) or path.name.casefold() == TV_TRAILER_SUBFOLDER.casefold()
+        if path.is_dir() and not path.is_symlink() and own_folder:
+            found += _files_of(path)
+        elif _may_be_ours(path):
+            found.append(path)
+    return found

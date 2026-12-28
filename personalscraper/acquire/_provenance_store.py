@@ -518,6 +518,17 @@ class _ProvenanceSubStore:
             self.hashes_under(staging_path),
         )
 
+    def set_scraped_ref(self, staging_path: str, ref: MediaRef) -> None:
+        """Record which medium the folder at *staging_path* holds, when a person said so.
+
+        Beside ``media_ref``, never over it: that one names what the torrents were grabbed for.
+
+        Args:
+            staging_path: The staged folder.
+            ref: The medium's ids.
+        """
+        self._write_by_hashes("scraped_ref_json = ?", (_media_ref_to_json(ref),), self.hashes_under(staging_path))
+
     def set_resolution(
         self,
         staging_path: str,
@@ -569,6 +580,8 @@ class _ProvenanceSubStore:
     def path_ref_index(self) -> dict[str, MediaRef]:
         """Snapshot ``{current_path: media_ref}`` for every tracked, identified row.
 
+        What a person said the folder holds goes before what its torrent was grabbed for.
+
         The scrape consumer (#30) reads this ONCE at scrape-step start (mirroring
         the #29 grabbed-snapshot) and resolves each folder in-memory. Fail-soft:
         an empty dict on any error (the caller then falls back to #29 → free match).
@@ -577,11 +590,11 @@ class _ProvenanceSubStore:
         try:
             self._conn.row_factory = sqlite3.Row
             rows = self._conn.execute(
-                "SELECT current_path, media_ref_json FROM staging_provenance "
-                "WHERE current_path IS NOT NULL AND media_ref_json IS NOT NULL"
+                "SELECT current_path, COALESCE(scraped_ref_json, media_ref_json) AS ref_json FROM staging_provenance "
+                "WHERE current_path IS NOT NULL AND COALESCE(scraped_ref_json, media_ref_json) IS NOT NULL"
             ).fetchall()
             for r in rows:
-                out[r["current_path"]] = _media_ref_from_json(r["media_ref_json"])
+                out[r["current_path"]] = _media_ref_from_json(r["ref_json"])
         except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields the empty snapshot
             log.warning("acquire.provenance.index_failed", error=str(exc))
         return out

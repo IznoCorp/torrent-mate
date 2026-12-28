@@ -31,7 +31,7 @@ from typing import Any
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, parse_title_year
+from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, own_sheet_first, parse_title_year
 
 log = get_logger(__name__)
 
@@ -64,8 +64,8 @@ def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
     """Return the provider IDs from a movie folder's NFO, or ``None``.
 
     The movie NFO is ``<title>.nfo`` (Kodi convention); the folder may hold
-    other ``.nfo`` files, so we read every non-``tvshow.nfo`` NFO and take the
-    first COMPLETE one that carries at least one provider ID.
+    other ``.nfo`` files, so we read every non-``tvshow.nfo`` NFO, the folder's own
+    first, and take the first COMPLETE one that carries at least one provider ID.
 
     Args:
         movie_dir: Path to the movie folder.
@@ -80,7 +80,7 @@ def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
     # ``os.scandir`` raises on a folder it cannot list; ``Path.glob`` would yield nothing, read as no id.
     with os.scandir(movie_dir) as entries:
         names = [e.name for e in entries if e.name.lower().endswith(".nfo") and e.name.lower() != "tvshow.nfo"]
-    candidates = [movie_dir / name for name in sorted(names)]
+    candidates = [movie_dir / name for name in own_sheet_first(movie_dir, names)]
     for nfo_path in candidates:
         nfo_path.read_bytes()  # a read error raises here, never read as an NFO with no id
         if not is_nfo_complete(nfo_path):

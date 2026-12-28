@@ -72,6 +72,7 @@ from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -737,7 +738,23 @@ class EngineKernels:
             tunnel.filed_path = str(result.media_path)
             self._refresh_index(folder, result.media_path, result.media_type)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
+        if chosen is not None and not tunnel.filed:
+            self._record_chosen(result)
         return result.media_path
+
+    def _record_chosen(self, result: ScrapeResult) -> None:
+        """Say on the provenance of a staged folder's torrents which medium a person said it holds.
+
+        Read again from what the torrent was grabbed for, a later scrape would give the folder its former identity.
+
+        Args:
+            result: The scrape's result.
+        """
+        from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
+
+        ref, provenance = media_ref_from_nfo(result.media_type, result.media_path), self._provenance
+        if ref is not None and provenance is not None:
+            provenance.set_scraped_ref(str(result.media_path), ref)
 
     def _scraped(self, tunnel: Tunnel, folder: Path, chosen: OperatorChoice | None, left: bool) -> ScrapeResult:
         """Scrape the folder, what is recorded of it following each rename at once.
@@ -969,13 +986,16 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or it is blocked.
         """
+        from personalscraper.naming_patterns import PATTERNS  # noqa: PLC0415
+        from personalscraper.verify.checks.nfo import movie_nfo_of  # noqa: PLC0415
         from personalscraper.verify.film_year import date_film, lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
         folder = self._staged(tunnel, medium)
         year = typed_year(tunnel)
         if year is not None:
-            date_film(folder, year)
+            with WrittenFiles(self._app_db()).rewriting(movie_nfo_of(folder, PATTERNS)):
+                date_film(folder, year)
         with following_renames(partial(self._renamed, tunnel)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:

@@ -56,6 +56,14 @@ class StagingProvenanceWriter(Protocol):
         """
         ...
 
+    def set_scraped_ref(self, staging_path: str, ref: MediaRef) -> None:
+        """Record which medium the folder at *staging_path* holds, when a person said so.
+
+        Beside the medium its torrents were grabbed for, never over it: that one names the acquisition.
+        No-op when the folder holds nothing tracked. Advisory: never raises.
+        """
+        ...
+
     def record_dispatch_by_path(
         self,
         staging_path: str,
