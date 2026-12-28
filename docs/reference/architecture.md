@@ -226,7 +226,7 @@ http_v1/ ───┴─► app/ ─► engine (ingest, sorter, scraper, dispatc
 - **indexer/** — owns `library.db` exclusively and backs every `library-*` command.
 - **scraper/** — metadata, NFO and artwork; consumes the metadata registry.
 - **trailers/** — trailer discovery and download (yt-dlp), Plex-conformant placement (movies flat, shows in `Trailers/`),
-  library-aware: it asks the index which items have no trailer yet (`indexer.query.find_items_without_trailer`).
+  library-aware: it asks the index once which shows already hold a trailer.
 - **core/event_bus.py** — in-process pub-sub with no business logic; one bus per `AppContext`.
 - **conf/** — the Pydantic configuration loader (`config.json5` lists its `overlays`), read-only at runtime.
 

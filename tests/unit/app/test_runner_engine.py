@@ -1,10 +1,5 @@
 """Unit tests for the shared runner engine (``app/_runner_engine.py``).
 
-Covers the two consolidated primitives:
-
-* :func:`reserve_run_row` — the single ``BEGIN IMMEDIATE`` + guard + INSERT
-  reservation (guard raises → rollback + propagate; DB error + ``fail_closed`` →
-  409; missing DB → ``missing_db`` hook).
 * :func:`run_spawn_stream` — the single spawn → stream → finalize lifecycle
   with a fake subprocess: success / crash → terminal status, a step timeout,
   the per-step bookkeeping. The engine takes no lock: the request a command runs
@@ -23,7 +18,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.app import _runner_engine as engine
-from personalscraper.app.errors import AppConflict
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -69,88 +63,6 @@ def _spec(db_path: Path, run_uid: str, argv: list[str], **overrides: object) -> 
     }
     kwargs.update(overrides)
     return engine.RunnerSpec(**kwargs)  # type: ignore[arg-type]
-
-
-# ---------------------------------------------------------------------------
-# reserve_run_row
-# ---------------------------------------------------------------------------
-
-
-class TestReserveRunRow:
-    """The single atomic reservation primitive."""
-
-    def test_inserts_running_row_with_columns(self, tmp_path: Path) -> None:
-        """A fresh reserve inserts a running row with the canonical shape."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-        engine.reserve_run_row(
-            db_path, run_uid="r1", kind="maintenance", command="grab", options_json='{"followed_id":7}', dry_run=False
-        )
-        row = _row(db_path, "r1")
-        assert row is not None
-        assert row["kind"] == "maintenance"
-        assert row["command"] == "grab"
-        assert row["outcome"] == "running"
-        assert row["trigger"] == "web"
-        assert row["steps_json"] == "[]"
-        assert row["options_json"] == '{"followed_id":7}'
-
-    def test_guard_rejection_rolls_back_and_propagates(self, tmp_path: Path) -> None:
-        """A guard that raises AppConflict leaves NO row and re-raises."""
-        db_path = tmp_path / "app.db"
-        _create_db(db_path)
-
-        def guard(_conn: sqlite3.Connection) -> None:
-            raise AppConflict("dup")
-
-        with pytest.raises(AppConflict) as exc:
-            engine.reserve_run_row(
-                db_path, run_uid="r2", kind="maintenance", command="grab", options_json="{}", dry_run=False, guard=guard
-            )
-        assert exc.value.status == 409
-        assert _row(db_path, "r2") is None
-
-    def test_db_error_fail_closed_returns_409(self, tmp_path: Path) -> None:
-        """A missing table with fail_closed=True raises the French 409 detail."""
-        db_path = tmp_path / "app.db"
-        # DB file exists but has no pipeline_run table → OperationalError.
-        conn = sqlite3.connect(str(db_path))
-        conn.execute("CREATE TABLE unrelated (x INTEGER)")
-        conn.commit()
-        conn.close()
-
-        with pytest.raises(AppConflict) as exc:
-            engine.reserve_run_row(
-                db_path,
-                run_uid="r3",
-                kind="maintenance",
-                command="grab",
-                options_json="{}",
-                dry_run=False,
-                fail_closed=True,
-                fail_closed_detail="Impossible de vérifier.",
-            )
-        assert exc.value.status == 409
-        assert exc.value.detail == "Impossible de vérifier."
-
-    def test_missing_db_invokes_hook(self, tmp_path: Path) -> None:
-        """A missing DB file invokes missing_db (e.g. 428 dry-run-first)."""
-        db_path = tmp_path / "nope.db"
-        called = {"n": 0}
-
-        def missing() -> None:
-            called["n"] += 1
-
-        engine.reserve_run_row(
-            db_path,
-            run_uid="r4",
-            kind="maintenance",
-            command="grab",
-            options_json="{}",
-            dry_run=False,
-            missing_db=missing,
-        )
-        assert called["n"] == 1
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,6 @@
 """Streamdetails check (DISPATCH stage, movie-only).
 
-Ported verbatim from ``verify/checker.py`` (the inline ``streamdetails``
-block in ``check_movie``). Only ``check_movie`` emits this check, and only
+Only ``check_movie`` emits this check, and only
 when the movie NFO parses to a non-None root.
 """
 
@@ -63,7 +62,7 @@ class Streamdetails:
 
 
 def _parse_nfo(nfo_path: Path) -> ET.Element | None:
-    """Parse an NFO XML file (copied verbatim from checker.py).
+    """Parse an NFO XML file.
 
     Args:
         nfo_path: Path to the NFO file.

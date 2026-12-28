@@ -10,7 +10,6 @@ the DB.  Tests that previously exercised JSON round-trips now verify
 equivalent behaviour via ``add()`` / ``find()`` / ``count``.
 """
 
-import shutil
 from pathlib import Path
 
 import pytest
@@ -478,37 +477,6 @@ class TestMediaIndexRebuild:
 # ---------------------------------------------------------------------------
 # Remove stale
 # ---------------------------------------------------------------------------
-
-
-class TestMediaIndexRemoveStale:
-    """Tests for remove_stale cleanup."""
-
-    def test_removes_nonexistent_paths(self, tmp_path: Path) -> None:
-        """Should remove entries for paths that no longer exist."""
-        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        idx.add(
-            IndexEntry(
-                name="Gone Movie",
-                disk="drive_a",
-                category="movies",
-                path=_on_disk(tmp_path, "gone/Gone Movie", "movie"),
-                media_type="movie",
-            )
-        )
-        idx.add(
-            IndexEntry(
-                name="Exists",
-                disk="drive_a",
-                category="movies",
-                path=str(write_id_nfo(tmp_path)),
-                media_type="movie",
-            )
-        )
-        shutil.rmtree(tmp_path / "gone")
-
-        removed = idx.remove_stale([])
-        assert removed == 1
-        assert idx.count == 1
 
 
 # ---------------------------------------------------------------------------

@@ -6,27 +6,24 @@ accented French titles) and match_movie() with mocked TMDB responses.
 
 import logging
 from typing import Any
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 
-from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SearchResult, SeasonDetails, SeasonInfo
+from personalscraper.api.metadata._base import MediaDetails, SearchResult, SeasonInfo
 from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.api.metadata.tvdb import TVDBClient
 from personalscraper.scraper.confidence import (
     HIGH_CONFIDENCE,
     LOW_CONFIDENCE,
-    MatchResult,
     _score_result,
     _superstring_penalty,
-    get_episode_titles,
     match_movie,
     match_movie_detailed,
     match_tvshow,
     match_tvshow_detailed,
     match_tvshow_tvdb,
     match_tvshow_tvdb_detailed,
-    prompt_user_choice,
     score_match,
 )
 from personalscraper.scraper.decision_candidate import DecisionCandidate  # noqa: F401
@@ -842,129 +839,6 @@ class TestMatchTvshow:
         # Both candidates survive (fetch error → keep), best score wins.
         assert result is not None
         assert result.api_id == 1
-
-
-# ---------------------------------------------------------------------------
-# get_episode_titles
-# ---------------------------------------------------------------------------
-
-
-class TestGetEpisodeTitles:
-    """Tests for episode title fetching."""
-
-    def test_tvdb_episodes_with_translation(self) -> None:
-        """TVDB episodes use typed SeasonDetails — titles come from EpisodeInfo.title."""
-        tvdb = create_autospec(TVDBClient, instance=True)
-        tvdb.get_series_episodes.return_value = SeasonDetails(
-            provider="tvdb",
-            tv_id="81189",
-            season_number=1,
-            episodes=[
-                EpisodeInfo(episode_number=1, title="Pilot", overview="", air_date="", runtime_minutes=None),
-                EpisodeInfo(episode_number=2, title="Cat's in the Bag", overview="", air_date="", runtime_minutes=None),
-            ],
-        )
-
-        match_r = MatchResult(api_id=81189, api_title="Breaking Bad", api_year=2008, confidence=0.95, source="tvdb")
-        titles = get_episode_titles(match_r, 1, tvdb, MagicMock())
-
-        assert titles == {1: "Pilot", 2: "Cat's in the Bag"}
-
-    def test_tvdb_fallback_to_english(self) -> None:
-        """Episode titles fall back to placeholder when title is empty."""
-        tvdb = create_autospec(TVDBClient, instance=True)
-        tvdb.get_series_episodes.return_value = SeasonDetails(
-            provider="tvdb",
-            tv_id="1",
-            season_number=1,
-            episodes=[
-                EpisodeInfo(episode_number=1, title="", overview="", air_date="", runtime_minutes=None),
-            ],
-        )
-
-        match_r = MatchResult(api_id=1, api_title="Test", api_year=2020, confidence=0.9, source="tvdb")
-        titles = get_episode_titles(match_r, 1, tvdb, MagicMock())
-
-        assert titles == {1: "Episode 1"}
-
-    def test_tvdb_fallback_to_original(self) -> None:
-        """Episode title is used directly from the typed API response."""
-        tvdb = create_autospec(TVDBClient, instance=True)
-        tvdb.get_series_episodes.return_value = SeasonDetails(
-            provider="tvdb",
-            tv_id="1",
-            season_number=1,
-            episodes=[
-                EpisodeInfo(episode_number=1, title="Original Title", overview="", air_date="", runtime_minutes=None),
-            ],
-        )
-
-        match_r = MatchResult(api_id=1, api_title="Test", api_year=2020, confidence=0.9, source="tvdb")
-        titles = get_episode_titles(match_r, 1, tvdb, MagicMock())
-
-        assert titles == {1: "Original Title"}
-
-    def test_tmdb_episodes(self) -> None:
-        """TMDB episodes use typed SeasonDetails from get_tv_season."""
-        tmdb = create_autospec(TMDBClient, instance=True)
-        tmdb.get_tv_season.return_value = SeasonDetails(
-            provider="tmdb",
-            tv_id="67195",
-            season_number=1,
-            episodes=[
-                EpisodeInfo(episode_number=1, title="Chapitre 1", overview="", air_date="", runtime_minutes=None),
-                EpisodeInfo(episode_number=2, title="Chapitre 2", overview="", air_date="", runtime_minutes=None),
-            ],
-        )
-
-        match_r = MatchResult(api_id=67195, api_title="Lupin", api_year=2021, confidence=0.9, source="tmdb")
-        titles = get_episode_titles(match_r, 1, MagicMock(), tmdb)
-
-        assert titles == {1: "Chapitre 1", 2: "Chapitre 2"}
-
-    def test_empty_season(self) -> None:
-        """Should return empty dict for non-existent season."""
-        tvdb = create_autospec(TVDBClient, instance=True)
-        tvdb.get_series_episodes.return_value = SeasonDetails(provider="tvdb", tv_id="1", season_number=99, episodes=[])
-
-        match_r = MatchResult(api_id=1, api_title="Test", api_year=2020, confidence=0.9, source="tvdb")
-        titles = get_episode_titles(match_r, 99, tvdb, MagicMock())
-
-        assert titles == {}
-
-
-# ---------------------------------------------------------------------------
-# prompt_user_choice — mocked input
-# ---------------------------------------------------------------------------
-
-
-class TestPromptUserChoice:
-    """Tests for the interactive prompt."""
-
-    def test_select_first(self) -> None:
-        """User selecting '1' should return the first result."""
-        results = [
-            MatchResult(api_id=1, api_title="Movie A", api_year=2024, confidence=0.9, source="tmdb"),
-            MatchResult(api_id=2, api_title="Movie B", api_year=2023, confidence=0.7, source="tmdb"),
-        ]
-        with patch("builtins.input", return_value="1"):
-            choice = prompt_user_choice(results, "Test Movie")
-        assert choice is not None
-        assert choice.api_id == 1
-
-    def test_select_none(self) -> None:
-        """User selecting '0' should return None (skip)."""
-        results = [
-            MatchResult(api_id=1, api_title="Movie A", api_year=2024, confidence=0.9, source="tmdb"),
-        ]
-        with patch("builtins.input", return_value="0"):
-            choice = prompt_user_choice(results, "Test Movie")
-        assert choice is None
-
-    def test_empty_results(self) -> None:
-        """Empty results should return None without prompting."""
-        choice = prompt_user_choice([], "Test Movie")
-        assert choice is None
 
 
 # ---------------------------------------------------------------------------

@@ -60,9 +60,8 @@ class TestPins:
         )
         repo.insert_pin(pin)
         assert repo.pin(9) == pin
-        repo.mark_pin_checked(9, now=1.5)
         repo.consume_pin(9, now=1.7)
-        assert repo.pin(9) == PlexPinRow(**{**pin.__dict__, "last_checked_at": 1.5, "consumed_at": 1.7})
+        assert repo.pin(9) == PlexPinRow(**{**pin.__dict__, "consumed_at": 1.7})
         assert repo.pin(10) is None
 
     def test_claim_pin_check_lets_one_check_through_per_interval(self, repo: PlexPinRepository) -> None:

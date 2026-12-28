@@ -320,7 +320,6 @@ are still open.
 
 - **The Transmission client removed** — his ruling A of 2026-12-23: « Le retirer de la v1 […] une
   petite PR de suppression après la bascule ».
-- **The dead code deleted** (about 1 700 lines with no caller), after the switchover.
 - **A push when an item enters « À traiter »**: the type is declared and nothing sends it.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod

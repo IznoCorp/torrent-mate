@@ -26,9 +26,6 @@ log = get_logger("indexer.outbox")
 #: Backoff delays (seconds) between successive lock-retry attempts.
 _RETRY_DELAYS: tuple[float, ...] = (0.05, 0.20, 1.0)
 
-#: Maximum number of retries on ``OperationalError: database is locked``.
-_MAX_RETRIES: int = len(_RETRY_DELAYS)
-
 #: How long after it was written a ``failed`` outbox row is retried, by every drain
 #: (seconds). Past it the row stays failed and ``library-doctor`` counts it.
 FAILED_RETRY_WINDOW_S: int = 24 * 3600
@@ -273,7 +270,7 @@ def _apply_row_with_retry(
     """Attempt to apply a single outbox row with lock-retry semantics.
 
     Processes the row in its own short transaction.  On
-    ``OperationalError: database is locked``, retries up to :data:`_MAX_RETRIES`
+    ``OperationalError: database is locked``, retries up to ``len(_RETRY_DELAYS)``
     times with backoff.  After exhaustion, the row is left to the caller to
     mark as ``'failed'``.
 

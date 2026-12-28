@@ -21,7 +21,6 @@
 // Prose — anything a reader reads as a sentence — goes through `t()`, so this
 // component re-renders when the language changes.
 import { Fragment, useState, type JSX } from "react";
-import { useTranslation } from "react-i18next";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { Chip } from "../chip";
 import { PosterArtwork } from "../poster";

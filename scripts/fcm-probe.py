@@ -2,7 +2,7 @@
 """Check the Firebase Cloud Messaging credentials by hand — run by the operator, never by a session.
 
 After he has created the Firebase project and its service account
-(``docs/features/backend-bricks/fcm-push/DESIGN.md`` § 5, F-1), this probe proves the
+(``docs/features/backend-bricks/fcm-push/DESIGN.md@b657c5957`` § 5, F-1), this probe proves the
 project id, the private key and the FCM API are right WITHOUT a device: it mints an
 access token from ``FCM_SERVICE_ACCOUNT_FILE`` and sends a ``validate_only`` message to
 a placeholder registration token.

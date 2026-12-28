@@ -17,7 +17,6 @@ import pytest
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
 from personalscraper.i18n import Language, use_language
 from personalscraper.naming_patterns import PATTERNS, NamingPatterns
-from personalscraper.verify.checker import MediaChecker
 from personalscraper.verify.checks import (
     artwork,
     category,
@@ -339,47 +338,6 @@ def _archives_more(tmp_path: Path, config: object) -> str:
     return _only(structure.NoArchiveFiles().run(_ctx(folder, "movie")))
 
 
-def _legacy_checker(tmp_path: Path, config: object) -> MediaChecker:
-    """The legacy checker whose private checks hold the same sentences as the plugins."""
-    return MediaChecker(NamingPatterns(), config)  # type: ignore[arg-type]
-
-
-def _legacy_duplicates(tmp_path: Path, config: object) -> str:
-    folder = _movie(tmp_path)
-    write_placeholder_media(folder / "a.mkv", 1024)
-    write_placeholder_media(folder / "b.mkv", 1024)
-    return _only([_legacy_checker(tmp_path, config)._check_no_duplicate_videos(folder)])
-
-
-def _legacy_ntfs(tmp_path: Path, config: object) -> str:
-    folder = _movie(tmp_path)
-    write_placeholder_media(folder / "a?.mkv", 1024)
-    return _only([_legacy_checker(tmp_path, config)._check_ntfs_safe_names(folder)])
-
-
-def _legacy_ntfs_more(tmp_path: Path, config: object) -> str:
-    folder = _movie(tmp_path)
-    files = [write_placeholder_media(folder / f"{letter}?.mkv", 1024) for letter in "abcde"]
-    # ``rglob`` lists in the filesystem's order, which differs between machines: pin it.
-    with patch.object(Path, "rglob", return_value=files):
-        return _only([_legacy_checker(tmp_path, config)._check_ntfs_safe_names(folder)])
-
-
-def _legacy_canonical(tmp_path: Path, config: object) -> str:
-    folder = _show_with_episode_nfo(tmp_path, {"tmdb": "7"})
-    return _only([_legacy_checker(tmp_path, config)._check_episode_canonical_uniqueid_present(folder, "tvdb")])
-
-
-def _legacy_secondary(tmp_path: Path, config: object) -> str:
-    folder = _show_with_episode_nfo(tmp_path, {"tvdb": "7"})
-    return _only([_legacy_checker(tmp_path, config)._check_episode_xref_secondary_id_present(folder, "tvdb")])
-
-
-def _legacy_imdb(tmp_path: Path, config: object) -> str:
-    folder = _show_with_episode_nfo(tmp_path, {"tvdb": "7"})
-    return _only([_legacy_checker(tmp_path, config)._check_episode_xref_imdb_id_present(folder)])
-
-
 _BACKFILL = "personalscraper indexer backfill-ids"
 
 _CASES: dict[str, tuple[Case, str, str]] = {
@@ -534,43 +492,9 @@ _CASES: dict[str, tuple[Case, str, str]] = {
     ),
 }
 
-# The legacy ``MediaChecker`` private checks say the same sentences as the plugins: same keys, same bytes.
-_LEGACY_CASES: dict[str, tuple[Case, str, str]] = {
-    "legacy no_duplicate_videos": (
-        _legacy_duplicates,
-        "Multiple video files at root: ['a.mkv', 'b.mkv']",
-        "Plusieurs fichiers vidéo à la racine : ['a.mkv', 'b.mkv']",
-    ),
-    "legacy ntfs_safe_names": (
-        _legacy_ntfs,
-        "NTFS-illegal filenames: a?.mkv",
-        "Noms de fichiers interdits sur NTFS : a?.mkv",
-    ),
-    "legacy ntfs_safe_names more": (
-        _legacy_ntfs_more,
-        "NTFS-illegal filenames: a?.mkv, b?.mkv, c?.mkv (+2 more)",
-        "Noms de fichiers interdits sur NTFS : a?.mkv, b?.mkv, c?.mkv (+2 de plus)",
-    ),
-    "legacy episode_canonical_uniqueid_present": (
-        _legacy_canonical,
-        'Missing <uniqueid type="tvdb"> on: S01E01.nfo',
-        '<uniqueid type="tvdb"> manquant sur : S01E01.nfo',
-    ),
-    "legacy episode_xref_secondary_id_present": (
-        _legacy_secondary,
-        f"Missing xref <uniqueid type=\"tmdb\"> on: S01E01.nfo; consider '{_BACKFILL}'",
-        f"<uniqueid type=\"tmdb\"> de référence croisée manquant sur : S01E01.nfo ; envisagez '{_BACKFILL}'",
-    ),
-    "legacy episode_xref_imdb_id_present": (
-        _legacy_imdb,
-        "Missing IMDb uniqueid on: S01E01.nfo",
-        "uniqueid IMDb manquant sur : S01E01.nfo",
-    ),
-}
-
 
 @_LANGUAGES
-@pytest.mark.parametrize("case_id", [*_CASES, *_LEGACY_CASES])
+@pytest.mark.parametrize("case_id", list(_CASES))
 def test_a_check_words_its_message_in_the_language(case_id, language, tmp_path, test_config) -> None:
     """Each failing check says its message in the language the process speaks.
 
@@ -580,7 +504,7 @@ def test_a_check_words_its_message_in_the_language(case_id, language, tmp_path, 
         tmp_path: The test's folder.
         test_config: The shared test configuration.
     """
-    build, english, french = {**_CASES, **_LEGACY_CASES}[case_id]
+    build, english, french = _CASES[case_id]
     with use_language(language):
         message = build(tmp_path, test_config)
     assert message == (english if language is Language.EN else french)

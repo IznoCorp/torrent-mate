@@ -793,14 +793,6 @@ class FollowCard:
     unreleased: bool = False
     release_read_at: int | None = None
 
-    def announced_undated(self) -> bool:
-        """Whether the provider announces the film and names no date for it.
-
-        Returns:
-            ``True`` when it answered « not released » with no release date.
-        """
-        return self.unreleased and self.release_date is None
-
 
 @dataclass(frozen=True)
 class SetAsideMark:

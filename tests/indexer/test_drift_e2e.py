@@ -7,7 +7,7 @@ miss-strike lifecycle using a **real filesystem** and a **file-based SQLite DB**
 2. The file is deleted from the filesystem.
 3. N successive simulated scans call ``mark_missed_files(conn, disk_id, generation)``
    with increasing generation values (the file is absent so its generation does not
-   advance via ``reconcile_file``).  After each call, ``miss_strikes`` is asserted to
+   advance).  After each call, ``miss_strikes`` is asserted to
    have incremented by 1.
 4. Once ``miss_strikes`` reaches the configured threshold, ``apply_soft_deletes`` is
    called and the row is asserted to have ``deleted_at NOT NULL`` with a matching
@@ -132,7 +132,7 @@ def test_miss_strike_lifecycle_on_deleted_file(tmp_path: Path) -> None:
     Phase C — N successive missed scans:
       ``mark_missed_files(conn, disk_id, generation)`` is called N times with
       generations 2 … N+1.  Because the file's DB row stays at
-      ``scan_generation=1`` (no ``reconcile_file`` call — the file is absent),
+      ``scan_generation=1`` (the file is absent),
       every call increments ``miss_strikes`` by 1.  After each call the value is
       asserted so the progression is pinned row by row.
 

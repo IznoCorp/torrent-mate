@@ -145,9 +145,6 @@ KernelOpener = Callable[["Config", "Settings"], "AbstractContextManager[RungKern
 #: Opens the bus a tunnel's moves are announced on, and closes what it streams to after.
 TunnelEventsOpener = Callable[["Config"], "AbstractContextManager[EventBus]"]
 
-#: The ``pipeline_run`` command a rescrape is recorded under, as the CLI command always was.
-RESCRAPE_COMMAND: Final = "library-rescrape-item"
-
 #: A SIGTERM handler as :func:`signal.signal` hands it back (``signal``'s own ``_HANDLER``).
 type _SignalHandler = Callable[[int, FrameType | None], Any] | int | signal.Handlers | None
 

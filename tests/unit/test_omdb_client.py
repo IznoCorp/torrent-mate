@@ -12,7 +12,7 @@ from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata._base import MediaDetails, SearchResult
 from personalscraper.api.metadata._omdb_quota import OmdbQuotaTracker
 from personalscraper.api.metadata.omdb import (
-    OMDBClient,
+    OMDbAdapter,
     OmdbQuotaExhausted,
     _parse_rating_value,
     _parse_runtime,
@@ -21,14 +21,14 @@ from personalscraper.api.metadata.omdb import (
 )
 
 
-def _make_client() -> OMDBClient:
-    """Build an OMDBClient with a mock transport."""
+def _make_client() -> OMDbAdapter:
+    """Build an OMDbAdapter with a mock transport."""
     transport = MagicMock()
-    return OMDBClient(transport)
+    return OMDbAdapter(transport)
 
 
-class TestOMDBClientSearch:
-    """OMDBClient.search() — mocked HTTP."""
+class TestOMDbAdapterSearch:
+    """OMDbAdapter.search() — mocked HTTP."""
 
     def test_search_returns_typed_results(self) -> None:
         """search() returns list[SearchResult] with typed fields."""
@@ -89,8 +89,8 @@ class TestOMDBClientSearch:
             client.search("asdfghqwerty12345")
 
 
-class TestOMDBClientGetDetails:
-    """OMDBClient.get_details() — mocked HTTP."""
+class TestOMDbAdapterGetDetails:
+    """OMDbAdapter.get_details() — mocked HTTP."""
 
     def test_get_details_returns_media_details(self) -> None:
         """get_details() returns MediaDetails with parsed fields."""
@@ -151,8 +151,8 @@ class TestOMDBClientGetDetails:
             client.get_details("tt0000000")
 
 
-class TestOMDBClientGetNotations:
-    """OMDBClient.get_notations() — mocked HTTP."""
+class TestOMDbAdapterGetNotations:
+    """OMDbAdapter.get_notations() — mocked HTTP."""
 
     def test_get_notations_returns_list(self) -> None:
         """get_notations() returns list[Notations] for all three sources."""
@@ -197,8 +197,8 @@ class TestOMDBClientGetNotations:
             client.get_notations("tt0000000")
 
 
-class TestOMDBClientGetRecommendations:
-    """OMDBClient.get_recommendations() — always returns empty."""
+class TestOMDbAdapterGetRecommendations:
+    """OMDbAdapter.get_recommendations() — always returns empty."""
 
     def test_get_recommendations_returns_empty(self) -> None:
         """get_recommendations() returns []."""
@@ -206,14 +206,14 @@ class TestOMDBClientGetRecommendations:
         assert client.get_recommendations("tt1375666") == []
 
 
-class TestOMDBClientPolicy:
-    """OMDBClient.policy() — transport configuration."""
+class TestOMDbAdapterPolicy:
+    """OMDbAdapter.policy() — transport configuration."""
 
     def test_policy_includes_api_key(self) -> None:
         """policy() creates TransportPolicy with query-param ApiKeyAuth."""
         from personalscraper.api.transport._policy import TransportPolicy
 
-        policy = OMDBClient.policy("test_key_123")
+        policy = OMDbAdapter.policy("test_key_123")
         assert isinstance(policy, TransportPolicy)
         assert policy.provider_name == "omdb"
         assert policy.base_url == "http://www.omdbapi.com"
@@ -380,7 +380,7 @@ class TestOmdbQuotaIntegration:
         transport = MagicMock()
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
         tracker.mark_exhausted("test")
-        client = OMDBClient(transport, quota_tracker=tracker)
+        client = OMDbAdapter(transport, quota_tracker=tracker)
 
         with pytest.raises(OmdbQuotaExhausted) as excinfo:
             client.get_details("tt1375666")
@@ -392,7 +392,7 @@ class TestOmdbQuotaIntegration:
         transport = MagicMock()
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
         tracker.mark_exhausted("test")
-        client = OMDBClient(transport, quota_tracker=tracker)
+        client = OMDbAdapter(transport, quota_tracker=tracker)
 
         with pytest.raises(OmdbQuotaExhausted) as excinfo:
             client.get_notations("tt1375666")
@@ -407,7 +407,7 @@ class TestOmdbQuotaIntegration:
         transport = MagicMock()
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
         tracker.mark_exhausted("test")
-        client = OMDBClient(transport, quota_tracker=tracker)
+        client = OMDbAdapter(transport, quota_tracker=tracker)
 
         with pytest.raises(OmdbQuotaExhausted) as excinfo:
             client.search("Inception")
@@ -418,7 +418,7 @@ class TestOmdbQuotaIntegration:
         transport = MagicMock()
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
         tracker.mark_exhausted("test")
-        client = OMDBClient(transport, quota_tracker=tracker)
+        client = OMDbAdapter(transport, quota_tracker=tracker)
 
         with pytest.raises(OmdbQuotaExhausted) as excinfo:
             client._quota_aware_get({"i": "tt1375666"}, method="get_notations", item_id="tt1375666")
@@ -433,7 +433,7 @@ class TestOmdbQuotaIntegration:
             message="Request limit reached!",
         )
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
-        client = OMDBClient(transport, quota_tracker=tracker)
+        client = OMDbAdapter(transport, quota_tracker=tracker)
 
         with pytest.raises(OmdbQuotaExhausted) as excinfo:
             client._quota_aware_get({"i": "tt1375666"}, method="get_notations", item_id="tt1375666")
@@ -450,7 +450,7 @@ class TestOmdbQuotaIntegration:
             message="Internal Server Error",
         )
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
-        client = OMDBClient(transport, quota_tracker=tracker)
+        client = OMDbAdapter(transport, quota_tracker=tracker)
 
         with pytest.raises(ApiError) as excinfo:
             client._quota_aware_get({"i": "tt1375666"}, method="get_notations", item_id="tt1375666")
@@ -469,7 +469,7 @@ class TestImdbFacadeQuotaPropagation:
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
         if mark_exhausted:
             tracker.mark_exhausted("test")
-        backend = OMDBClient(transport, quota_tracker=tracker)
+        backend = OMDbAdapter(transport, quota_tracker=tracker)
         return IMDbClient(backend), transport
 
     def test_validate_id_propagates_OmdbQuotaExhausted(self, tmp_path: Path) -> None:
@@ -509,7 +509,7 @@ class TestRtFacadeQuotaPropagation:
         tracker = OmdbQuotaTracker(state_path=tmp_path / ".quota.json")
         if mark_exhausted:
             tracker.mark_exhausted("test")
-        backend = OMDBClient(transport, quota_tracker=tracker)
+        backend = OMDbAdapter(transport, quota_tracker=tracker)
         return RottenTomatoesClient(backend), transport
 
     def test_get_rating_propagates_OmdbQuotaExhausted(self, tmp_path: Path) -> None:

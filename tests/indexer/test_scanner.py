@@ -74,7 +74,6 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer._fs_probe import MountInfo
 from personalscraper.indexer._throttle import (
     TokenBucket,
-    get_active_bucket,
     set_active_bucket,
 )
 from personalscraper.indexer._throttle import (
@@ -96,7 +95,7 @@ from personalscraper.indexer.scanner import (
     filter_disks,
     scan,
 )
-from personalscraper.indexer.schema import DiskRow, PathRow
+from personalscraper.indexer.schema import DiskRow
 
 if TYPE_CHECKING:
     from pyfakefs.fake_filesystem import FakeFilesystem
@@ -1162,7 +1161,6 @@ class TestBuildDiskFingerprints:
 
 # Suppress unused-import warning: PathRow is used as a type in helper signatures
 # that may be referenced from future tests; keep it imported for forward compatibility.
-_PathRow = PathRow
 
 
 # ---------------------------------------------------------------------------
@@ -2430,7 +2428,6 @@ class TestThrottleModuleHooks:
     def test_acquire_is_noop_when_no_bucket_installed(self) -> None:
         """Without an active bucket, ``acquire`` is a zero-cost no-op."""
         set_active_bucket(None)
-        assert get_active_bucket() is None
         start = time.monotonic()
         _throttle_acquire(10_000_000)  # 10 MB — would block at any sane rate
         elapsed = time.monotonic() - start
@@ -2762,8 +2759,7 @@ class TestScanUnexpectedExceptionReraise:
 
     The docstring ``Raises`` section documents this contract.  Prior to the 9.4 fix,
     the ``except Exception`` block returned a ``ScanRunResult(status='failed')``
-    instead of re-raising, silently swallowing tracebacks and letting callers
-    (e.g. ``library/scanner.scan_library``) treat catastrophic failures as completed
+    instead of re-raising, silently swallowing tracebacks and letting callers treat catastrophic failures as completed
     scans.
     """
 

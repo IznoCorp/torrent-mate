@@ -1,17 +1,10 @@
-"""Notify capability composition tests (phase 14).
-
-Sub-phase 1.5 moved the ``Notifier`` and ``HealthChecker`` Protocols
-to :mod:`personalscraper.api.notify._contracts` with
-``@runtime_checkable``. Phase 14 pins that the concrete clients
-satisfy the matching capability via structural subtyping and *only*
-that capability.
-"""
+"""``HealthcheckClient`` satisfies the :class:`HealthChecker` capability by structural subtyping."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from personalscraper.api.notify._contracts import HealthChecker, Notifier
+from personalscraper.api.notify._contracts import HealthChecker
 from personalscraper.api.notify.healthchecks import HealthcheckClient
 
 
@@ -24,8 +17,3 @@ def _healthcheck() -> HealthcheckClient:
 def test_healthcheck_client_is_health_checker_isinstance() -> None:
     """``HealthcheckClient`` satisfies :class:`HealthChecker`."""
     assert isinstance(_healthcheck(), HealthChecker)
-
-
-def test_healthcheck_client_not_notifier_isinstance() -> None:
-    """``HealthcheckClient`` does not advertise the :class:`Notifier` capability."""
-    assert not isinstance(_healthcheck(), Notifier)

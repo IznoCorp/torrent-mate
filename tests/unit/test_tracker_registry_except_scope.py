@@ -101,10 +101,10 @@ def test_operational_failure_is_swallowed(exc: BaseException) -> None:
         ranking=RankingConfig(min_seeders=0),
     )
 
-    ranked = registry.search_all("Inception")
+    results = registry.search_candidates("Inception").results
 
-    assert len(ranked) == 1, f"Expected the surviving tracker's result; got {ranked!r}"
-    assert ranked[0][0].provider == "c411"
+    assert len(results) == 1, f"Expected the surviving tracker's result; got {results!r}"
+    assert results[0].provider == "c411"
 
 
 # -- Programming errors must propagate -----------------------------------------------
@@ -128,7 +128,7 @@ def test_programming_error_propagates(exc_type: type[BaseException], exc_args: t
     )
 
     with pytest.raises(exc_type):
-        registry.search_all("Inception")
+        registry.search_candidates("Inception")
 
 
 # -- An OPEN circuit on one tracker never discards the others' results ---------------
@@ -156,12 +156,6 @@ class TestOpenCircuitNeverDiscardsOtherTrackers:
             priority=["c411", "draupnirr"],
             ranking=RankingConfig(min_seeders=0),
         )
-
-    def test_search_all_keeps_the_healthy_trackers_results(self) -> None:
-        """``search_all`` still ranks c411's result when draupnirr's breaker is OPEN."""
-        ranked = self._registry().search_all("Inception")
-
-        assert [r.provider for r, _ in ranked] == ["c411"]
 
     def test_search_candidates_keeps_results_and_names_the_open_tracker(self) -> None:
         """``search_candidates`` keeps the results AND reports the open tracker as errored."""

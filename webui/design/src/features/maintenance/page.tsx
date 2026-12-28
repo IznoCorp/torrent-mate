@@ -26,7 +26,6 @@ import { Icon } from "../../ui/icon";
 import { TopicRow } from "../../ui/topic-row";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { guidance } from "../../ui/variants/layout";
-import { Markup } from "../../ui/markup";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 
 // The six RUBRICS, in the order they are listed. One navigates by what one wants

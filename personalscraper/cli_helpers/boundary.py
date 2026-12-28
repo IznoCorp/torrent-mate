@@ -72,8 +72,7 @@ otherwise record twice. ``command_with_telemetry`` must be the OUTERMOST decorat
 (it calls ``app.command``), so at runtime the outer ``cli_telemetry`` layer records
 first and sets the process-scoped ``ContextVar`` sentinel in ``cli_telemetry``; the
 inner boundary layer observes it via
-:func:`~personalscraper.cli_telemetry.telemetry_recording_active` (inside
-``run_with_telemetry``) and skips its own recording. The sentinel is a runtime
+``run_with_telemetry`` and skips its own recording. The sentinel is a runtime
 marker — not a decoration-time attribute — precisely because the inner boundary
 decorator cannot see the outer ``cli_telemetry`` layer that is applied after it.
 

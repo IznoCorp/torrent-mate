@@ -1,4 +1,4 @@
-"""Provider factory — name-to-class resolution and instantiation (DESIGN §6.1).
+"""Provider factory — instantiation by name (DESIGN §6.1).
 
 Each builder function handles one provider's specific constructor shape.
 IMDbClient and RottenTomatoesClient share a single OMDbAdapter backend so
@@ -7,12 +7,10 @@ rate-limit and circuit-breaker budgets stay consolidated (DESIGN §4).
 
 from __future__ import annotations
 
-import importlib
 import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.core.circuit import CircuitState
 from personalscraper.logger import get_logger
 
@@ -22,42 +20,6 @@ if TYPE_CHECKING:
     from personalscraper.api.transport._policy import CircuitPolicy, RetryPolicy
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
-
-# ---------------------------------------------------------------------------
-# Provider class registry (dotted-path strings — lazy import means missing
-# optional deps do not break import-time).
-# ---------------------------------------------------------------------------
-
-PROVIDER_CLASSES: dict[str, str] = {
-    "tmdb": "personalscraper.api.metadata.tmdb:TMDBClient",
-    "tvdb": "personalscraper.api.metadata.tvdb:TVDBClient",
-    "imdb": "personalscraper.api.metadata.imdb:IMDbClient",
-    "omdb": "personalscraper.api.metadata.omdb:OMDbAdapter",
-    "trakt": "personalscraper.api.metadata.trakt:TraktClient",
-    "rotten_tomatoes": "personalscraper.api.metadata.rotten_tomatoes:RottenTomatoesClient",
-}
-
-
-def resolve_provider_class(name: str) -> type:
-    """Import and return the provider class for *name*.
-
-    Args:
-        name: Provider name key (e.g. ``"tmdb"``).
-
-    Returns:
-        The provider class.
-
-    Raises:
-        UnknownProviderError: If *name* is not in ``PROVIDER_CLASSES``.
-        ImportError: If the module or class cannot be imported (propagated).
-    """
-    dotted = PROVIDER_CLASSES.get(name)
-    if dotted is None:
-        raise UnknownProviderError(name)
-    module_path, _, class_name = dotted.partition(":")
-    module = importlib.import_module(module_path)
-    return cast(type, getattr(module, class_name))
-
 
 # ---------------------------------------------------------------------------
 # Per-provider builder helpers

@@ -66,20 +66,6 @@ _CONTEXT_TYPES: tuple[type, ...] = tuple(klass for klass in typer.Context.__mro_
 _telemetry_recording: contextvars.ContextVar[bool] = contextvars.ContextVar("cli_telemetry_recording", default=False)
 
 
-def telemetry_recording_active() -> bool:
-    """Return ``True`` if a telemetry layer is already recording in this call stack.
-
-    Used by :func:`run_with_telemetry` (and, transitively, the
-    ``cli_helpers.boundary()`` decorator) to avoid double-recording a command
-    that is both root-instrumented and boundary-wrapped.
-
-    Returns:
-        ``True`` when an enclosing telemetry layer has already emitted
-        ``cli.invoke.<cmd>`` for the current call, else ``False``.
-    """
-    return _telemetry_recording.get()
-
-
 def _emit(*, fail_soft: bool, emit: Callable[[], None]) -> None:
     """Run a single telemetry log emit, swallowing errors when *fail_soft*.
 
@@ -203,4 +189,4 @@ def cli_telemetry(cmd_name: str) -> Callable[[Callable[..., Any]], Callable[...,
     return decorator
 
 
-__all__ = ["cli_telemetry", "run_with_telemetry", "telemetry_recording_active"]
+__all__ = ["cli_telemetry", "run_with_telemetry"]

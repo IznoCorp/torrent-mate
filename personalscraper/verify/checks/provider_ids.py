@@ -1,20 +1,9 @@
 """Per-episode NFO provider-ids checks (DISPATCH stage, TV-only).
 
-Ported verbatim from ``verify/checker.py``:
-
-- ``EpisodeNfo``                       — inline ``episode_nfo`` block.
-- ``EpisodeCanonicalUniqueidPresent``  — ``_check_episode_canonical_uniqueid_present``.
-- ``EpisodeXrefSecondaryIdPresent``    — ``_check_episode_xref_secondary_id_present``.
-- ``EpisodeXrefImdbIdPresent``         — ``_check_episode_xref_imdb_id_present``.
-
 The three provider-ids checks derive ``canonical_family`` from the
 ``tvshow.nfo`` root (``_canonical_family_from_nfo``); when the show NFO is
 absent or unparseable, ``canonical_family`` is None and the canonical /
-secondary checks are no-ops (``passed=True``), exactly as ``check_tvshow``.
-
-Helpers (``_parse_nfo``, ``_extract_ids``, ``_canonical_family_from_nfo``,
-``_episode_nfo_paths``) are copied verbatim; Phase 3 consolidates the
-duplication.
+secondary checks are no-ops (``passed=True``).
 """
 
 from __future__ import annotations
@@ -265,7 +254,7 @@ class EpisodeXrefImdbIdPresent:
         ]
 
 
-# --- module-level helpers (copied verbatim from checker.py) ---
+# --- module-level helpers ---
 
 
 def _canonical_family(show_dir: Path, ctx: CheckContext) -> str | None:
@@ -322,7 +311,7 @@ def _episode_nfo_paths(show_dir: Path) -> list[Path]:
 
 
 def _parse_nfo(nfo_path: Path) -> ET.Element | None:
-    """Parse an NFO XML file (copied verbatim from checker.py).
+    """Parse an NFO XML file.
 
     Args:
         nfo_path: Path to the NFO file.
@@ -339,7 +328,7 @@ def _parse_nfo(nfo_path: Path) -> ET.Element | None:
 
 
 def _extract_ids(root: ET.Element) -> dict[str, str]:
-    """Extract uniqueid values by type from NFO root (copied from checker.py).
+    """Extract uniqueid values by type from NFO root.
 
     Args:
         root: Parsed NFO root element.

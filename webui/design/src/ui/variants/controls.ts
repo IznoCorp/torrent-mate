@@ -343,8 +343,8 @@ export const pillBar = cva("pillbar flex items-center gap-0 mt-4");
 /**
  * The pills' strip.
  *
- * `touch-pan-x touch-pan-y` is COMPOSITOR-FACING and held by
- * `scripts/check-compositor-css.py`: it reserves both axes for scrolling so
+ * `touch-pan-x touch-pan-y` is COMPOSITOR-FACING, load-bearing and
+ * not cosmetic: it reserves both axes for scrolling so
  * the strip cannot be mistaken for a swipe gesture. Its bar is hidden (D11's one
  * exception: the chips are the affordance), with `!` because the unlayered
  * `* { scrollbar-width: thin }` beats any layered utility (B-336).

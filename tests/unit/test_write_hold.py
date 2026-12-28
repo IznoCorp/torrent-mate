@@ -423,7 +423,9 @@ def test_case_4_a_lease_taken_from_under_the_command_stops_it(
     with pytest.raises(KeyboardInterrupt):
         with write_hold(config, "sort", console=Console(quiet=True)):
             store.lease.release(os.getpid(), HOST)
-            time.sleep(30)
+            # In short sleeps: a thread's interrupt reaches the main thread between two of them.
+            for _ in range(600):
+                time.sleep(0.05)
 
 
 # --- Case 4, after the claim: the verify ---------------------------------------------------------------------------

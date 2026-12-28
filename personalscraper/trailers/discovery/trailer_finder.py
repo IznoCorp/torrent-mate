@@ -20,8 +20,7 @@ Cache-poisoning protection (C5/C6):
 - ``_youtube_fallback`` re-raises transport / breaker-open / yt-dlp parser errors
   so ``find()`` can skip caching the ``__no_result__`` sentinel on outage.  Only a
   successful query with genuinely no results is cached as ``__no_result__``.
-- ``TrailersCache.contains_search`` (TTL-aware) is used instead of the old
-  ``has_cached_search`` (which bypassed TTL), so an expired entry is treated as a
+- ``TrailersCache.contains_search`` is TTL-aware, so an expired entry is treated as a
   cache miss and triggers a fresh YouTube search.
 """
 
@@ -253,8 +252,7 @@ class TrailerFinder:
         # ------------------------------------------------------------------
         # Tier 2: YouTube search fallback
         # ------------------------------------------------------------------
-        # Use TTL-aware contains_search so expired entries are treated as misses
-        # (the old has_cached_search bypassed TTL by reading _load() directly).
+        # Use TTL-aware contains_search so expired entries are treated as misses.
         if self._cache.contains_search(title, year):
             cached_yt = self._cache.get_youtube_search(title, year)
             # Sentinel "__no_result__" means we already searched and found nothing.

@@ -1,10 +1,8 @@
-"""Repo-specific tests for item_repo: find_by_tmdb_id, upsert_attr, cascade delete.
+"""Repo-specific tests for item_repo: upsert_attr, cascade delete.
 
 Focuses on behaviors not covered by the round-trip tests in test_schema.py:
-- find_by_tmdb_id lookup
 - upsert_attr (insert + conflict-update)
 - cascade delete: deleting a media_item removes its item_attribute rows
-- find_on_disk query helper (7.4)
 - find_items_needing_rescrape query helper (7.4)
 """
 
@@ -85,23 +83,6 @@ def test_insert_item_returns_rowid(conn: sqlite3.Connection) -> None:
     assert rowid > 0
 
 
-def test_find_by_tmdb_id_returns_matching_row(conn: sqlite3.Connection) -> None:
-    """find_by_tmdb_id returns the inserted row when the TMDB ID matches."""
-    item_repo.insert(conn, _make_item(tmdb_id=99001))
-    row = item_repo.find_by_tmdb_id(conn, 99001)
-    assert row is not None
-    import json as _json  # noqa: PLC0415
-
-    assert _json.loads(row.external_ids_json)["tmdb"]["series_id"] == "99001"
-    assert row.title == "Test Item"
-
-
-def test_find_by_tmdb_id_returns_none_when_not_found(conn: sqlite3.Connection) -> None:
-    """find_by_tmdb_id returns None when no row matches the given TMDB ID."""
-    result = item_repo.find_by_tmdb_id(conn, 99999)
-    assert result is None
-
-
 def test_upsert_attr_inserts_new_attribute(conn: sqlite3.Connection) -> None:
     """upsert_attr inserts a new item_attribute row."""
     item_id = item_repo.insert(conn, _make_item())
@@ -139,7 +120,7 @@ def test_cascade_delete_item_removes_attributes(conn: sqlite3.Connection) -> Non
     assert item_repo.get_attr(conn, item_id, "k2") is not None
 
     # Delete the parent item
-    deleted = item_repo.delete(conn, item_id)
+    deleted = item_repo.remove_by_id(conn, item_id)
     assert deleted is True
 
     # Attributes should have been removed by CASCADE
@@ -149,12 +130,12 @@ def test_cascade_delete_item_removes_attributes(conn: sqlite3.Connection) -> Non
 
 def test_delete_nonexistent_item_returns_false(conn: sqlite3.Connection) -> None:
     """Delete returns False when the given id does not exist."""
-    result = item_repo.delete(conn, 9999)
+    result = item_repo.remove_by_id(conn, 9999)
     assert result is False
 
 
 # ---------------------------------------------------------------------------
-# Helpers for find_on_disk / find_items_needing_rescrape tests
+# Helpers for find_items_needing_rescrape tests
 # ---------------------------------------------------------------------------
 
 
@@ -253,57 +234,6 @@ def _make_item_with_nfo(
         is_locked=is_locked,
         preferred_lang="fr",
     )
-
-
-# ---------------------------------------------------------------------------
-# find_on_disk tests
-# ---------------------------------------------------------------------------
-
-
-class TestFindOnDisk:
-    """Tests for item_repo.find_on_disk."""
-
-    def test_returns_items_linked_to_disk(self, conn: sqlite3.Connection) -> None:
-        """Items with files on the target disk are returned."""
-        disk_id = _insert_disk(conn, "/Volumes/Disk1")
-        path_id = _insert_path(conn, disk_id, "MOVIES/Movie A (2024)")
-        item_id = item_repo.insert(conn, _make_item_with_nfo(nfo_status="valid"))
-        _insert_release_and_file(conn, item_id, path_id)
-
-        results = item_repo.find_on_disk(conn, disk_id)
-
-        assert len(results) == 1
-        item_row, mount, rel = results[0]
-        assert item_row.id == item_id
-        assert mount == "/Volumes/Disk1"
-        assert rel == "MOVIES/Movie A (2024)"
-
-    def test_does_not_return_items_on_other_disk(self, conn: sqlite3.Connection) -> None:
-        """Items whose files reside on a different disk are excluded."""
-        disk1_id = _insert_disk(conn, "/Volumes/Disk1", uuid="uuid-1")
-        disk2_id = _insert_disk(conn, "/Volumes/Disk2", uuid="uuid-2")
-        path1_id = _insert_path(conn, disk1_id, "MOVIES/Movie A (2024)")
-        path2_id = _insert_path(conn, disk2_id, "MOVIES/Movie B (2023)")
-        item_a = item_repo.insert(conn, _make_item_with_nfo(nfo_status="valid", title="Movie A"))
-        item_b = item_repo.insert(conn, _make_item_with_nfo(nfo_status="valid", title="Movie B"))
-        _insert_release_and_file(conn, item_a, path1_id)
-        _insert_release_and_file(conn, item_b, path2_id)
-
-        results = item_repo.find_on_disk(conn, disk1_id)
-
-        ids = [r[0].id for r in results]
-        assert item_a in ids
-        assert item_b not in ids
-
-    def test_empty_result_when_disk_has_no_files(self, conn: sqlite3.Connection) -> None:
-        """Returns an empty list when no media_file rows link to the disk."""
-        disk_id = _insert_disk(conn, "/Volumes/Disk1")
-        # Insert item and path but NO media_file row.
-        item_repo.insert(conn, _make_item_with_nfo(nfo_status="valid"))
-
-        results = item_repo.find_on_disk(conn, disk_id)
-
-        assert results == []
 
 
 # ---------------------------------------------------------------------------

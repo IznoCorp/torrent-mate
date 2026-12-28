@@ -158,11 +158,6 @@ CanonicalNameRule = Callable[[DispatchResult, Path], str]
 #: Builds the French destructive-journal detail string from the source folder.
 JournalDetail = Callable[[Path], str]
 
-#: What a TV merge would do to the files already on disk: supersede media
-#: content, merely rewrite regenerated metadata sidecars, or touch nothing
-#: pre-existing at all. Only ``"overwrite"`` is a destruction.
-MergeImpact = Literal["overwrite", "metadata-refresh", "add-only"]
-
 
 @dataclass(frozen=True)
 class DispatchSpec:
@@ -294,7 +289,7 @@ def _destroyed_payload(spec: DispatchSpec, source: Path, dest: Path) -> tuple[Pa
     A replace (a movie) supersedes the whole folder in place: the folder is destroyed. A merge destroys
     only the episode videos it overwrites or purges (:func:`_merge_impact`, the same reading that decides
     the ``overwrite`` journal row): a season added beside the ones in place, or a sidecar rewritten,
-    destroys nothing. A breach is stamped only on a torrent whose content is one of these (row 1013).
+    destroys nothing. A filing waits only for a torrent whose content is one of these (row 1013).
 
     Args:
         spec: The family being dispatched.
@@ -361,48 +356,6 @@ def _is_library_content(rel: Path) -> bool:
     # Case-insensitive: the storage volumes are NTFS/macFUSE (case-insensitive),
     # so the on-disk spelling of the folder is not guaranteed.
     return not any(part.lower() == TV_TRAILER_SUBFOLDER.lower() for part in rel.parts)
-
-
-def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
-    """Classify what merging ``source`` into ``dest`` would do to existing files.
-
-    Classifier (not a second merge implementation): it mirrors the two
-    destruction paths of :func:`personalscraper.dispatch._tv.merge` and tells
-    them apart from a benign metadata rewrite.
-
-    ``"overwrite"`` — existing **media content** is superseded, via either:
-
-    1. a source **video** whose relative path already exists on disk (the rsync
-       merge overwrites it), or
-    2. a source **video** whose ``(season, episode)`` key collides with an
-       on-disk video under a different filename in the same season subdir
-       (``purge_episode_conflicts`` destroys it — a re-scrape rename).
-
-    ``"metadata-refresh"`` — no episode is superseded, but at least one
-    pre-existing **derived asset** is rewritten: a sidecar (``tvshow.nfo``,
-    ``poster.jpg``, a per-episode ``.nfo`` / ``-thumb.jpg``, …) or a re-downloaded
-    trailer. The scraper regenerates these on every pass, so an already-scraped
-    destination ALWAYS shares them: treating that as a destruction is what made
-    every weekly-episode merge claim « épisode(s) écrasé(s) ». No media is lost,
-    so it is not an overwrite.
-
-    ``"add-only"`` — nothing pre-existing is touched at all.
-
-    The two destruction paths are read by :func:`_merge_impact`, the one walk
-    that also lists the files they destroy (row 1013).
-
-    Args:
-        source: Staging show directory (the new version).
-        dest: Existing on-disk show directory.
-
-    Returns:
-        The merge impact: ``"overwrite"``, ``"metadata-refresh"`` or
-        ``"add-only"``.
-    """
-    destroyed, rewritten = _merge_impact(source, dest)
-    if destroyed:
-        return "overwrite"
-    return "metadata-refresh" if rewritten else "add-only"
 
 
 def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], frozenset[RewrittenKind]]:
@@ -1343,8 +1296,8 @@ def _dispatch_item_holding(
         #
         # A merge that brings only new episodes (and, at most, regenerated sidecars) deletes and
         # replaces nothing a seed owes: the seasons already in the folder are untouched, so their
-        # obligations are neither consulted nor breached (row 528). The breach names what the filing
-        # destroys: only a torrent whose content lies there is stamped (row 1013).
+        # obligations are not consulted (row 528). Only a torrent whose content lies in what the
+        # filing destroys makes it wait (row 1013).
         decision: PermitDecision = ALLOW
         destroyed = () if gone else _destroyed_payload(spec, src, dest)
         supersedes = bool(destroyed)

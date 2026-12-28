@@ -13,25 +13,19 @@
 // blocks, and every block names itself with its `data-part`.
 import { createElement, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { Breakable, RELEASE_SEPARATORS } from "./breakable";
-import { Icon } from "./icon";
 import {
   card,
   cardBody,
   cardCaption,
   cardContent,
-  cardFolder,
-  cardFolderLabel,
   cardMeta,
   cardOverview,
   cardReason,
-  cardStrip,
+  type cardStrip,
   cardSubtitle,
   cardTitle,
   cardTop,
   posterFrame,
-  stripDot,
-  stripLabel,
-  stripStep,
 } from "./variants";
 
 /** What a part passes to its element: its attributes, `data-*` included. */
@@ -145,46 +139,4 @@ export function CardMeta({ as = "span", ...attributes }: Attributes & { as?: "sp
 /** A numeric aside. */
 export function CardCaption(attributes: Attributes): ReactElement {
   return part("span", cardCaption(), "card/caption", attributes);
-}
-
-/**
- * The folder a card wears where no medium stands behind it: an icon and a word,
- * in a poster's footprint.
- *
- * @param properties The icon's paths, the word, and the attributes its control carries.
- * @returns The folder.
- */
-export function CardFolder({
-  icon,
-  label,
-  ...attributes
-}: Attributes & { icon: string; label: string }): ReactElement {
-  return part("button", cardFolder(), "card/folder", {
-    ...attributes,
-    children: (
-      <>
-        <Icon paths={icon} strokeWidth={1.6} />
-        <span className={cardFolderLabel()}>{label}</span>
-      </>
-    ),
-  });
-}
-
-/**
- * The progress strip: one step per stage, each saying where the journey stands.
- *
- * @param properties The steps, in order, each a state and, where it has one, a label.
- * @returns The strip.
- */
-export function CardStrip({ steps }: { steps: StripCell[] }): ReactElement {
-  return (
-    <div className={cardStrip({ cells: stripColumns(steps) })} data-part="card/strip">
-      {steps.map((step, index) => (
-        <div key={index} className={stripStep({ state: step.state })} data-part="card/step" data-state={step.state}>
-          <span className={`d ${stripDot({ state: step.state })}`}></span>
-          {step.label === undefined ? null : <span className={`l ${stripLabel()}`}>{step.label}</span>}
-        </div>
-      ))}
-    </div>
-  );
 }

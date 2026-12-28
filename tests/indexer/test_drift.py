@@ -4,10 +4,6 @@ Covers:
 
 Property tests (via ``hypothesis``):
 
-- ``test_idempotence_same_fs_same_db_state`` — two identical scans produce
-  identical DB state.
-- ``test_generation_monotonicity`` — ``scan_generation`` is strictly increasing
-  across consecutive scans.
 - ``test_soft_delete_correctness`` — ``mark_missed_files`` increments
   ``miss_strikes`` correctly across N scans.
 - ``test_hash_determinism`` — ``oshash`` is deterministic; any content
@@ -26,8 +22,6 @@ Sub-phase 3.2 example tests:
 
 - ``test_soft_delete_after_n_strikes`` — file soft-deleted after reaching strike threshold.
 - ``test_no_soft_delete_below_n_strikes`` — file below threshold is not soft-deleted.
-- ``test_strike_reset_on_reappearance`` — ``reset_strikes_on_reappearance`` clears strikes.
-- ``test_strike_reset_clears_deleted_at`` — reset also clears ``deleted_at``.
 - ``test_should_apply_drift_unmounted_returns_false`` — UNMOUNTED guard.
 - ``test_should_apply_drift_wrong_disk_returns_false`` — MOUNTED_WRONG_DISK guard.
 - ``test_should_apply_drift_verified_returns_true`` — MOUNTED_AND_VERIFIED allows drift.
@@ -76,8 +70,6 @@ from personalscraper.indexer.drift import (
     mark_missed_files,
     pending_misses,
     purge_old_tombstones,
-    reconcile_file,
-    reset_strikes_on_reappearance,
     should_apply_drift_for_disk,
 )
 from personalscraper.indexer.fingerprint import oshash
@@ -142,7 +134,7 @@ def _seed_file(
 
     ``release_id=NULL`` is the correct Stage A value (migration 002 made the
     column nullable; no FK workaround needed).
-    ``ctime_ns=None`` stores NULL which reconcile_file treats as 0 in tier-1.
+    ``ctime_ns=None`` stores NULL.
     """
     cursor = conn.execute(
         """
@@ -157,27 +149,6 @@ def _seed_file(
     file_id: int = cursor.lastrowid  # type: ignore[assignment]
     conn.commit()
     return file_id
-
-
-def _make_stat(size: int = 100, mtime_ns: int = 1_000_000_000, ctime_ns: int = 1_000_000_000) -> os.stat_result:
-    """Return a minimal ``os.stat_result`` with the given fields populated."""
-    # os.stat_result is a sequence; use a mock struct approach via a real temp file.
-    fd, name = tempfile.mkstemp()
-    os.close(fd)
-    try:
-        os.utime(name, ns=(mtime_ns, mtime_ns))
-        st = os.stat(name)
-        # We can't directly set ctime_ns on macOS, but we can fake the size.
-        # Use the real stat but override what the function cares about via a
-        # subclass-compatible named-tuple approach is not possible — instead we
-        # rely on the actual stat structure being close enough for unit tests.
-        # For size control we write the right number of bytes.
-        with open(name, "wb") as f:
-            f.write(b"\x00" * size)
-        st = os.stat(name)
-    finally:
-        os.unlink(name)
-    return st
 
 
 def _make_disk_row(
@@ -201,166 +172,6 @@ def _make_disk_row(
 # ---------------------------------------------------------------------------
 # Property tests
 # ---------------------------------------------------------------------------
-
-
-# deadline=None: each example writes real tempfiles and stats them, so per-example
-# latency tracks disk load and coverage instrumentation — the 200 ms default
-# deadline flaked under `make check` (DeadlineExceeded on 2026-07-17).
-@settings(max_examples=20, deadline=None)
-@given(layout=valid_disk_layout())
-def test_idempotence_same_fs_same_db_state(layout: object) -> None:
-    """Two consecutive scans of an unchanged FS produce identical DB state.
-
-    Strategy: build a real temporary directory, write all files into it, seed the
-    DB from the real stat results (so tier-1 always matches on the second pass),
-    then call ``reconcile_file`` for each file; all must return ``"unchanged"``
-    and the row count must not change.
-    """
-    from tests.indexer.strategies import DiskLayout  # noqa: PLC0415
-
-    assert isinstance(layout, DiskLayout)
-
-    mount_dir = tempfile.mkdtemp()
-    try:
-        conn = _open_mem_db()
-        disk_id = _seed_disk(conn, mount_path=mount_dir)
-        path_id = _seed_path(conn, disk_id, rel_path="")
-
-        scan_start = time.time_ns()
-        # Deduplicate by basename so UNIQUE(path_id, filename) is not violated.
-        # Use case-insensitive comparison because macOS FS is case-insensitive:
-        # 'k.mkv' and 'K.mkv' map to the same inode, causing spurious ctime drift.
-        seen_filenames: set[str] = set()
-        seen_lower: set[str] = set()
-        seeded: list[tuple[str, Path]] = []  # (filename, real_path)
-
-        for spec in layout.files:
-            fname = Path(spec.rel_path).name
-            if fname.lower() in seen_lower:
-                continue
-            seen_filenames.add(fname)
-            seen_lower.add(fname.lower())
-
-            real_path = Path(mount_dir) / fname
-            real_path.write_bytes(spec.content)
-            # Set a safe mtime well before the scan window so it is not racy.
-            safe_mtime_ns = max(0, scan_start - 10 * _RACY_WINDOW_NS)
-            os.utime(real_path, ns=(safe_mtime_ns, safe_mtime_ns))
-            # Stat AFTER utime so ctime_ns reflects the final state.
-            st = os.stat(real_path)
-
-            _seed_file(
-                conn,
-                path_id=path_id,
-                filename=fname,
-                size=st.st_size,
-                mtime_ns=st.st_mtime_ns,
-                ctime_ns=st.st_ctime_ns,
-                generation=1,
-            )
-            seeded.append((fname, real_path))
-
-        row_count_before = conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0]
-
-        # Second pass: reconcile with live stat — tier-1 must match exactly.
-        for fname, real_path in seeded:
-            st = os.stat(real_path)
-            result = reconcile_file(
-                conn=conn,
-                disk_id=disk_id,
-                path_id=path_id,
-                filename=fname,
-                current_stat=st,
-                current_oshash_or_empty="",
-                scan_started_at_ns=scan_start,
-                racy_window_ns=_RACY_WINDOW_NS,
-            )
-            assert result in ("unchanged", "tier1_drift"), f"Expected unchanged/tier1_drift, got {result} for {fname}"
-
-        row_count_after = conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0]
-        assert row_count_after == row_count_before, "Row count must not change on a no-op rescan."
-        conn.close()
-    finally:
-        import shutil  # noqa: PLC0415
-
-        shutil.rmtree(mount_dir, ignore_errors=True)
-
-
-# deadline=None: same real-tempfile-I/O exposure as the idempotence property —
-# coverage instrumentation pushes per-example latency past the 200 ms default
-# deadline under `make check` (DeadlineExceeded on 2026-07-17).
-@settings(max_examples=15, deadline=None)
-@given(layouts=st.lists(valid_disk_layout(), min_size=2, max_size=4))
-def test_generation_monotonicity(layouts: object) -> None:
-    """``scan_generation`` strictly increases across consecutive scans.
-
-    For each pass, call ``reconcile_file`` for all seeded files with an
-    unchanged stat; assert ``scan_generation`` is updated monotonically.
-    """
-    from tests.indexer.strategies import DiskLayout  # noqa: PLC0415
-
-    assert isinstance(layouts, list)
-
-    mount_dir = tempfile.mkdtemp()
-    try:
-        conn = _open_mem_db()
-        disk_id = _seed_disk(conn, mount_path=mount_dir)
-        path_id = _seed_path(conn, disk_id, rel_path="")
-
-        scan_start = time.time_ns()
-        first_layout: DiskLayout = layouts[0]
-
-        # Deduplicate basenames; seed from real stats.
-        seen_filenames: set[str] = set()
-        seeded_filenames: list[tuple[str, Path]] = []
-
-        for spec in first_layout.files:
-            fname = Path(spec.rel_path).name
-            if fname in seen_filenames:
-                continue
-            seen_filenames.add(fname)
-            real_path = Path(mount_dir) / fname
-            real_path.write_bytes(spec.content)
-            safe_mtime_ns = max(0, scan_start - 10 * _RACY_WINDOW_NS)
-            os.utime(real_path, ns=(safe_mtime_ns, safe_mtime_ns))
-            # Stat AFTER utime so ctime_ns reflects the final state.
-            st = os.stat(real_path)
-            _seed_file(
-                conn,
-                path_id=path_id,
-                filename=fname,
-                size=st.st_size,
-                mtime_ns=st.st_mtime_ns,
-                ctime_ns=st.st_ctime_ns,
-                generation=1,
-            )
-            seeded_filenames.append((fname, real_path))
-
-        # Subsequent scan passes: reconcile with unchanged stat.
-        for pass_idx in range(2, len(layouts) + 1):
-            for fname, real_path in seeded_filenames:
-                st = os.stat(real_path)
-                reconcile_file(
-                    conn=conn,
-                    disk_id=disk_id,
-                    path_id=path_id,
-                    filename=fname,
-                    current_stat=st,
-                    current_oshash_or_empty="",
-                    scan_started_at_ns=scan_start,
-                    racy_window_ns=_RACY_WINDOW_NS,
-                )
-
-            # All visited rows must have scan_generation >= pass_idx.
-            rows = conn.execute("SELECT scan_generation FROM media_file WHERE path_id = ?", (path_id,)).fetchall()
-            for (gen,) in rows:
-                assert gen >= pass_idx, f"Expected scan_generation >= {pass_idx}, got {gen}"
-
-        conn.close()
-    finally:
-        import shutil  # noqa: PLC0415
-
-        shutil.rmtree(mount_dir, ignore_errors=True)
 
 
 # deadline=None: sibling of the I/O property tests above — many in-memory sqlite
@@ -699,50 +510,6 @@ def test_no_soft_delete_below_n_strikes() -> None:
 
     tombstone = conn.execute("SELECT id FROM deleted_item WHERE original_id = ?", (file_id,)).fetchone()
     assert tombstone is None, "No deleted_item row should exist below threshold"
-    conn.close()
-
-
-def test_strike_reset_on_reappearance() -> None:
-    """``reset_strikes_on_reappearance`` clears miss_strikes to 0.
-
-    Scenario:
-    1. Seed a file with miss_strikes=2.
-    2. Call reset_strikes_on_reappearance.
-    3. Assert miss_strikes=0.
-    """
-    conn = _open_mem_db()
-    disk_id = _seed_disk(conn)
-    path_id = _seed_path(conn, disk_id)
-    file_id = _seed_file(conn, path_id=path_id, filename="came_back.mkv", miss_strikes=2)
-
-    reset_strikes_on_reappearance(conn, file_id)
-
-    row = conn.execute("SELECT miss_strikes FROM media_file WHERE id = ?", (file_id,)).fetchone()
-    assert row is not None
-    assert row[0] == 0, f"Expected miss_strikes=0 after reset, got {row[0]}"
-    conn.close()
-
-
-def test_strike_reset_clears_deleted_at() -> None:
-    """``reset_strikes_on_reappearance`` also clears deleted_at.
-
-    Scenario:
-    1. Seed a file with deleted_at set to a past timestamp.
-    2. Call reset_strikes_on_reappearance.
-    3. Assert deleted_at IS NULL.
-    """
-    conn = _open_mem_db()
-    disk_id = _seed_disk(conn)
-    path_id = _seed_path(conn, disk_id)
-    past_ts = int(time.time()) - 86400  # 1 day ago
-    file_id = _seed_file(conn, path_id=path_id, filename="resurrected.mkv", miss_strikes=3, deleted_at=past_ts)
-
-    reset_strikes_on_reappearance(conn, file_id)
-
-    row = conn.execute("SELECT deleted_at, miss_strikes FROM media_file WHERE id = ?", (file_id,)).fetchone()
-    assert row is not None
-    assert row[0] is None, "deleted_at must be cleared to NULL after reset"
-    assert row[1] == 0, "miss_strikes must be reset to 0"
     conn.close()
 
 

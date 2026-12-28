@@ -33,7 +33,7 @@ this server, belongs to its owner's Plex Home, is a user the server is shared wi
 these. What the application does with the answer (create, link, refuse an account; keep the
 token; open a session) is not this client's: it is stateless.
 
-Design: `docs/features/backend-bricks/plex-sso/DESIGN.md`.
+Design: `docs/features/backend-bricks/plex-sso/DESIGN.md@b657c5957`.
 
 ---
 

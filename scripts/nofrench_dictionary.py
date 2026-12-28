@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Arm 10 — a declared name built from a word French knows and English does not.
+"""The dictionary arm — a declared name built from a word French knows and English does not.
 
 SPLIT OUT OF `check-no-french.py` for the room, and it is the arm that most
 deserves its own file: it is the only one whose oracle comes from OUTSIDE this

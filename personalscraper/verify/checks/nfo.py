@@ -1,8 +1,6 @@
 """NFO presence, validity, and IDs checks (DISPATCH stage).
 
-Ported verbatim from ``verify/checker.py`` (the inline ``nfo_present`` /
-``nfo_valid`` / ``nfo_ids`` blocks in ``check_movie`` and ``check_tvshow``).
-Path resolution mirrors ``checker.py`` exactly : movies resolve the NFO via
+Movies resolve the NFO via
 ``patterns.format("movie_nfo", Title=parsed_title)`` (NOT a glob), TV shows
 via ``patterns.tvshow_nfo``.
 """
@@ -253,7 +251,7 @@ class NfoIds:
             ]
 
 
-# --- module-level NFO helpers (copied verbatim from checker.py; Phase 3 consolidates) ---
+# --- module-level NFO helpers ---
 
 
 def _parse_nfo(nfo_path: Path) -> ET.Element | None:

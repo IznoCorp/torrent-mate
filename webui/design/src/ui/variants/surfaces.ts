@@ -223,9 +223,6 @@ export const liveStrip = cva(
  */
 export const liveDot = cva("d w-[7px] h-[7px] rounded-full bg-info flex-none");
 
-/** The emphasis inside a live strip. */
-export const liveEmphasis = cva("text-foreground font-semibold");
-
 /**
  * The cross-reference note: « this medium is also … », with a link.
  *

@@ -103,15 +103,6 @@ class TestFormat:
         result = PATTERNS.format("episode_thumb", Season=1, Episode=4, EpisodeTitle="Pilot")
         assert result == "S01E04 - Pilot-thumb.jpg"
 
-    def test_format_base_filename_movie(self):
-        """Base filename for movies is just the title."""
-        assert PATTERNS.format_base_filename(is_episode=False, Title="The Matrix") == "The Matrix"
-
-    def test_format_base_filename_episode(self):
-        """Base filename for episodes is S01E01 - Title."""
-        result = PATTERNS.format_base_filename(is_episode=True, Season=3, Episode=7, EpisodeTitle="Test")
-        assert result == "S03E07 - Test"
-
     def test_invalid_pattern_raises(self):
         """Accessing non-existent pattern raises AttributeError."""
         with pytest.raises(AttributeError):

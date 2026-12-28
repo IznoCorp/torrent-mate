@@ -618,7 +618,7 @@ class TestDeleteRoleOrder:
 
     def test_system_immutable_before_default(self, store: AppStore, roles: RoleService) -> None:
         """The Admin role a start kind names: ``role.system_immutable``."""
-        store.roles.set_role_start("plexHome", RoleId("admin"))
+        store.roles._conn.execute("UPDATE role_start SET role_id = 'admin' WHERE start = 'plexHome'")
         assert _code(lambda: roles.delete_role(_ADMIN, "admin")) is RefusalCode.ROLE_SYSTEM_IMMUTABLE
 
     def test_default_before_in_use(self, roles: RoleService) -> None:

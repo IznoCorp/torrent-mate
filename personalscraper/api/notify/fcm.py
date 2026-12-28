@@ -1,6 +1,6 @@
 """Firebase Cloud Messaging sender — one push message to one device, over HTTP v1.
 
-The push channel of the ratio alert (``docs/features/backend-bricks/fcm-push/DESIGN.md``;
+The push channel of the ratio alert (``docs/features/backend-bricks/fcm-push/DESIGN.md@b657c5957``;
 Q10 2026-10-01: FCM, web push on the installed PWA, Android and iOS). This module
 delivers ONE message to ONE registration token and says what happened as an
 OUTCOME CODE; who receives a message, when, and in which words are not its
