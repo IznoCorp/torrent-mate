@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -24,6 +26,7 @@ from personalscraper.app.errors import AppConflict, AppForbidden, AppInternalErr
 from personalscraper.app.library import episode_moves
 from personalscraper.app.library.episode_correction import (
     CorrectionBlock,
+    CorrectionDone,
     CorrectionPreview,
     EpisodeCorrections,
     EpisodeTarget,
@@ -33,6 +36,7 @@ from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.filing_port import FiledRecords
+from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.library_view import LibraryIndex
@@ -473,6 +477,7 @@ def test_a_name_taken_between_two_renames_puts_everything_back(
         if len(renamed) == 1:
             late.write_text("a stranger's")
 
+    monkeypatch.setattr(episode_moves, "_renamex", None)
     monkeypatch.setattr(episode_moves.os, "rename", rename)
 
     refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen))
@@ -522,6 +527,7 @@ def test_what_could_not_be_put_back_is_said_and_its_undo_finishes(
         real(old, new)
 
     with monkeypatch.context() as broken:
+        broken.setattr(episode_moves, "_renamex", None)
         broken.setattr(episode_moves.os, "rename", rename)
         with pytest.raises(AppInternalError):
             desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen)
@@ -606,7 +612,7 @@ def test_an_undo_refuses_what_changed_since(desk: Desk, orbit: int) -> None:
 
     (season / "S01E05 - S1E5.mkv").write_bytes(b"replaced since")
     [view] = desk.corrections.lately(desk.shelf.actor)
-    assert view.block is CorrectionBlock.FILE_CHANGED
+    assert view.block is CorrectionBlock.REPLACED
 
 
 def test_a_link_is_never_followed(desk: Desk, orbit: int) -> None:
@@ -647,3 +653,401 @@ def test_an_account_without_the_right_reads_and_renames_nothing(desk: Desk, orbi
         desk.queue.read(nobody)
     with pytest.raises(AppForbidden):
         desk.corrections.correct(nobody, orbit, EpisodeTarget(1, 5, 5), seen="")
+
+
+# --- an act the process stopped in the middle of
+
+
+class _Cut(BaseException):
+    """The process is gone: nothing that would put anything back runs."""
+
+
+def _cut(patch: pytest.MonkeyPatch, *, after: int) -> None:
+    """Stop the process at a rename, as a kill or a power cut does.
+
+    Args:
+        patch: The patcher, undone when the process starts again.
+        after: How many renames are done before.
+    """
+    real = os.rename
+    calls: list[int] = []
+
+    def rename(old: Path, new: Path) -> None:
+        """Rename, until the cut."""
+        if len(calls) == after:
+            raise _Cut
+        calls.append(1)
+        real(old, new)
+
+    patch.setattr(episode_moves, "_renamex", None)
+    patch.setattr(episode_moves.os, "rename", rename)
+    patch.setattr(episode_moves, "_put_back", _gone)
+
+
+def _gone(*_args: object, **_named: object) -> NoReturn:
+    """What a process that is gone does."""
+    raise _Cut
+
+
+def _corrected(desk: Desk, file_id: int) -> CorrectionDone:
+    """Say the file is episode 5.
+
+    Args:
+        desk: The desk.
+        file_id: The file.
+
+    Returns:
+        The correction.
+    """
+    target = EpisodeTarget(1, 5, 5)
+    return desk.corrections.correct(desk.shelf.actor, file_id, target, seen=desk.preview(file_id, target).seen)
+
+
+def _is_as_before(desk: Desk, file_id: int, before: set[str]) -> None:
+    """Hold the disk, the NFO, the index and the queue to what they were before the correction.
+
+    Args:
+        desk: The desk.
+        file_id: The file.
+        before: The tree then.
+    """
+    assert desk.tree() == before
+    assert (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.nfo").read_text(encoding="utf-8") == _NFO
+    assert desk.indexed(file_id) == (f"{_SHOW}/Saison 01", "S01E12 - Wrong.mkv", 1, 12)
+    assert desk.waiting() == [("Orbit", 1, 12, 12)]
+    assert desk.corrections.lately(desk.shelf.actor) == ()
+
+
+@pytest.mark.parametrize("step", ["rename 0", "rename 1", "rename 2", "rename 3", "nfo", "index"])
+def test_an_undo_cut_anywhere_is_taken_up_to_its_end(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """Whatever was back already: listed as stopped, never as a file that changed, and finished by the next undo."""
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    with monkeypatch.context() as cut:
+        if step == "nfo":
+            cut.setattr(episode_moves, "atomic_write_text", _gone)
+        elif step == "index":
+            cut.setattr("personalscraper.app.library.episode_correction.follow_moves", _gone)
+        _cut(cut, after=int(step[-1]) if step.startswith("rename") else 9)
+        with pytest.raises(_Cut):
+            desk.corrections.undo(desk.shelf.actor, done.id)
+
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+    assert (stopped.whole, stopped.block) == (False, None)
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    _is_as_before(desk, orbit, before)
+
+
+def test_an_undo_the_disk_fails_is_listed_and_finished_once_it_answers(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two files back, then a disk that refuses everything, the way back included."""
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    real = os.rename
+    calls: list[int] = []
+
+    def rename(old: Path, new: Path) -> None:
+        """Two renames, then a disk that refuses every other."""
+        calls.append(1)
+        if len(calls) > 2:
+            raise OSError("I/O error")
+        real(old, new)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(episode_moves, "_renamex", None)
+        broken.setattr(episode_moves.os, "rename", rename)
+        with pytest.raises(AppInternalError):
+            desk.corrections.undo(desk.shelf.actor, done.id)
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+    assert (stopped.whole, stopped.block) == (False, None)
+
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    _is_as_before(desk, orbit, before)
+
+
+def test_an_undo_wholly_put_back_leaves_the_correction_whole(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index refuses: every file is where the correction left it, which is whole again."""
+    done = _corrected(desk, orbit)
+    after = desk.tree()
+
+    def refuse(*_args: object) -> int:
+        """An index that is locked."""
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as locked:
+        locked.setattr("personalscraper.app.library.episode_correction.follow_moves", refuse)
+        assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "failed"
+
+    assert desk.tree() == after
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert (view.whole, view.block) == (True, None)
+
+
+def _scanned(desk: Desk, orbit: int, *, size: int | None = None) -> None:
+    """What a full scan writes of a correction cut after its first rename: a second row, the first one missed.
+
+    Args:
+        desk: The desk.
+        orbit: The file's row.
+        size: What the first row says of its size, when it is another file's.
+    """
+    conn = desk.shelf.index.conn
+    stat = os.stat(desk.shelf.root / _SHOW / "Saison 01" / "S01E05 - S1E5.mkv")
+    [item] = conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
+    desk.shelf.index.episodes(item, 1, [5], folder=f"{_SHOW}/Saison 01")
+    [made] = conn.execute("SELECT MAX(id) FROM media_file").fetchone()
+    conn.execute(
+        "UPDATE media_file SET filename = 'S01E05 - S1E5.mkv', size_bytes = ?, mtime_ns = ? WHERE id = ?",
+        (stat.st_size, stat.st_mtime_ns, made),
+    )
+    conn.execute(
+        "UPDATE media_file SET size_bytes = ?, mtime_ns = ?, miss_strikes = 1 WHERE id = ?",
+        (stat.st_size if size is None else size, stat.st_mtime_ns, orbit),
+    )
+
+
+def test_a_correction_cut_then_scanned_is_undone(desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scan's second row for the very same file does not stand in the way: one row is left, at the old name."""
+    before = desk.tree()
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(orbit, target).seen
+    with monkeypatch.context() as cut:
+        _cut(cut, after=1)
+        with pytest.raises(_Cut):
+            desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen)
+    assert desk.preview(orbit, target).block == "stopped", "it sends to the undo, never to a scan"
+    _scanned(desk, orbit)
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+
+    desk.corrections.undo(desk.shelf.actor, stopped.id)
+
+    _is_as_before(desk, orbit, before)
+    rows = desk.shelf.index.conn.execute(
+        "SELECT id, miss_strikes FROM media_file WHERE filename <> 'S01E01 - S1E1.mkv' AND deleted_at IS NULL"
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [(orbit, 0)]
+
+
+def test_the_row_of_another_file_is_never_taken_over(desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A live row at the old name that is not this file's: refused, and its row stays."""
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(orbit, target).seen
+    with monkeypatch.context() as cut:
+        _cut(cut, after=1)
+        with pytest.raises(_Cut):
+            desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen)
+    _scanned(desk, orbit, size=77)
+    after = desk.tree()
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, stopped.id))[1] == "failed"
+
+    assert desk.tree() == after
+    assert desk.indexed(orbit)[1] == "S01E12 - Wrong.mkv"
+
+
+def test_a_stopped_correction_is_listed_whatever_its_age(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A whole one leaves the list after its thirty days; one stopped in the middle stays until it is undone."""
+    done = _corrected(desk, orbit)
+    monkeypatch.setattr(desk.corrections, "_clock", lambda: time.time() + 40 * 24 * 3600.0)
+    assert desk.corrections.lately(desk.shelf.actor) == ()
+    with monkeypatch.context() as cut:
+        _cut(cut, after=1)
+        with pytest.raises(_Cut):
+            desk.corrections.undo(desk.shelf.actor, done.id)
+
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+
+    assert (stopped.id, stopped.whole) == (done.id, False)
+
+
+# --- what an undo and a preview look at besides
+
+
+def test_a_companion_that_came_since_follows_the_undo(desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A subtitle fetched for the corrected file is still its own once it is back, a cut in the middle included."""
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    (season / "S01E05 - S1E5.en.srt").write_text("english")
+
+    with monkeypatch.context() as cut:
+        _cut(cut, after=1)
+        with pytest.raises(_Cut):
+            desk.corrections.undo(desk.shelf.actor, done.id)
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    _is_as_before(desk, orbit, before | {f"{_SHOW}/Saison 01/S01E12 - Wrong.en.srt"})
+
+
+def test_an_undo_never_doubles_an_episode_that_came_since(desk: Desk, orbit: int) -> None:
+    """The old number has a file of its own now, under another name: refused, and nothing moved."""
+    done = _corrected(desk, orbit)
+    (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - The real one.mkv").write_bytes(b"real")
+    after = desk.tree()
+
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert view.block is CorrectionBlock.EPISODE_HELD
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "episode_held"
+    assert desk.tree() == after
+
+
+@pytest.mark.parametrize("exclusive", [True, False])
+def test_a_name_born_after_the_last_look_is_not_overwritten(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch, exclusive: bool
+) -> None:
+    """The disk itself refuses the name where it can; elsewhere the look right before the rename does."""
+    if exclusive and episode_moves._renamex is None:
+        pytest.skip("this system has no exclusive rename")
+    before = desk.tree()
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(orbit, target).seen
+    late = desk.shelf.root / _SHOW / "Saison 01" / "S01E05 - S1E5.mkv"
+    looked = episode_moves.taken
+    if not exclusive:
+        monkeypatch.setattr(episode_moves, "_renamex", None)
+
+    def look(place: Path, *, but: Path | None = None) -> bool:
+        """Say the name is free, then lose the race; without the disk's refusal the look comes after the birth."""
+        born = looked(place, but=but)
+        late.write_bytes(b"born")
+        return born if exclusive else looked(place, but=but)
+
+    monkeypatch.setattr(episode_moves, "taken", look)
+
+    refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen))
+
+    assert refused[1] == "name_taken"
+    assert late.read_bytes() == b"born"
+    assert desk.tree() == before | {f"{_SHOW}/Saison 01/S01E05 - S1E5.mkv"}
+
+
+def test_a_scan_of_the_library_holds_the_correction_back(desk: Desk, orbit: int) -> None:
+    """The index has one writer: the act waits its turn rather than leave the scan a row of a name that is gone."""
+    before = desk.tree()
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(orbit, target).seen
+
+    with indexer_lock(desk.shelf.index.path):
+        refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen, wait_s=0))
+
+    assert refused[0] is RefusalCode.LIBRARY_LOCKED
+    assert desk.tree() == before
+    assert desk.corrections.lately(desk.shelf.actor) == ()
+
+
+def test_a_folder_that_names_another_show_is_left_alone(desk: Desk, orbit: int) -> None:
+    """Its own NFO says it is not the show the index files it under: nothing is written into it."""
+    _harbour(desk)
+    (desk.shelf.root / _OTHER / "tvshow.nfo").write_text(
+        "<tvshow><title>Lantern</title><uniqueid type='tvdb' default='true'>909</uniqueid></tvshow>"
+    )
+
+    assert desk.preview(orbit, EpisodeTarget(2, 3, 3, ("tvdb", "502"))).block == "other_medium"
+
+
+def test_an_nfo_in_capitals_is_rewritten_too(desk: Desk, orbit: int) -> None:
+    """« .NFO » is an NFO: left as it was, it would say the other episode."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    os.rename(season / "S01E12 - Wrong.nfo", season / "moving")
+    os.rename(season / "moving", season / "S01E12 - Wrong.NFO")
+
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).rewrites_nfo
+    done = _corrected(desk, orbit)
+    assert "<episode>5</episode>" in (season / "S01E05 - S1E5.NFO").read_text(encoding="utf-8")
+
+    desk.corrections.undo(desk.shelf.actor, done.id)
+    assert (season / "S01E12 - Wrong.NFO").read_text(encoding="utf-8") == _NFO
+
+
+def test_companions_under_another_name_go_with_their_episode(desk: Desk, orbit: int) -> None:
+    """Named after the episode alone, or with another title: taken along, and put back under their own names."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    (season / "S01E12.srt").write_text("plain")
+    (season / "S01E12 - Autre.en.srt").write_text("english")
+    (season / "S01E12.nfo").write_text(_NFO, encoding="utf-8")
+    before = desk.tree()
+
+    preview = desk.preview(orbit, EpisodeTarget(1, 5, 5))
+    assert ("S01E12.srt", "S01E05 - S1E5.srt") in preview.renames
+    assert ("S01E12 - Autre.en.srt", "S01E05 - S1E5.en.srt") in preview.renames
+    assert preview.left == ("S01E12.nfo",), "the episode has its NFO: a second one is said, and stays"
+    done = _corrected(desk, orbit)
+    assert (season / "S01E12.nfo").is_file()
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    _is_as_before(desk, orbit, before)
+
+
+def test_a_companion_two_videos_may_claim_is_said_and_stays(desk: Desk, orbit: int) -> None:
+    """Two videos of episode 12: whose « S01E12.srt » is cannot be told."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    (season / "S01E12 - Other cut.mkv").write_bytes(b"cut")
+    (season / "S01E12.srt").write_text("plain")
+
+    preview = desk.preview(orbit, EpisodeTarget(1, 5, 5))
+
+    assert preview.left == ("S01E12.srt",)
+    assert "S01E12.srt" not in {before for before, _ in preview.renames}
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_the_old_nfo_is_kept_until_it_is_seen_back(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch, silent: bool
+) -> None:
+    """A correction that fails, then an NFO that cannot be written back, or was not: its text is not dropped."""
+    before = desk.tree()
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(orbit, target).seen
+    real = episode_moves.atomic_write_text
+
+    def write(path: Path, text: str) -> None:
+        """Write the new NFO; the old one is refused, or lost without a word."""
+        if text != _NFO:
+            real(path, text)
+        elif not silent:
+            raise OSError("I/O error")
+
+    def refuse(*_args: object) -> int:
+        """An index that is locked."""
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(episode_moves, "atomic_write_text", write)
+        broken.setattr("personalscraper.app.library.episode_correction.follow_moves", refuse)
+        with pytest.raises(AppInternalError):
+            desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen)
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+
+    desk.corrections.undo(desk.shelf.actor, stopped.id)
+
+    _is_as_before(desk, orbit, before)
+
+
+def test_a_name_the_disk_cannot_hold_is_refused_at_the_preview(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit is counted in bytes, the longest companion's tail included."""
+    stem = "S01E05 - " + "é" * 120
+    monkeypatch.setattr("personalscraper.app.library.episode_correction.episode_file_stem", lambda *_args: stem)
+
+    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).block == "name_too_long"
+
+
+def test_the_queue_says_when_the_catalogue_was_read(desk: Desk, orbit: int) -> None:
+    """An episode aired since is not unknown: the reader sees how old the comparison is."""
+    with sqlite3.connect(desk.acquire_db) as conn:
+        [fetched] = conn.execute("SELECT fetched_at FROM catalogue_show WHERE provider_id = '501'").fetchone()
+
+    [show] = desk.queue.read(desk.shelf.actor)
+
+    assert show.read_at == fetched

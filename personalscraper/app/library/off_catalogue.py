@@ -96,6 +96,7 @@ class OffCatalogueShow:
         year: Its year.
         seasons: What the catalogue holds.
         files: The files, by season then episode.
+        read_at: When the catalogue was last read at its provider, epoch seconds.
     """
 
     provider: str
@@ -104,6 +105,7 @@ class OffCatalogueShow:
     year: int | None
     seasons: tuple[CatalogueSeason, ...]
     files: tuple[OffCatalogueFile, ...]
+    read_at: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +243,7 @@ class OffCatalogue:
                 year=show.row.year,
                 seasons=show.seasons(),
                 files=tuple(OffCatalogueFile(file, _nearby(show.catalogue.values(), file)) for file in files),
+                read_at=self._view.read_at((show.provider, show.provider_id)),
             )
             for show, files in sorted(waiting, key=lambda one: (fold_text(one[0].row.title_sort), one[0].row.item_id))
         ]

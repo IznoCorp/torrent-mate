@@ -8,6 +8,7 @@ one transaction. A scan would find the same by content, hours later; until then 
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
@@ -221,6 +222,43 @@ def _directory_id(conn: sqlite3.Connection, disk_id: int, directory: PurePosixPa
     return _ensure_path_id(conn, disk_id, str(directory))
 
 
+def _drop_row(conn: sqlite3.Connection, file_id: int) -> None:
+    """Take a row out, and its release when no other row is of it.
+
+    Args:
+        conn: The open connection.
+        file_id: The row.
+    """
+    [release_id] = conn.execute("SELECT release_id FROM media_file WHERE id = ?", (file_id,)).fetchone()
+    conn.execute("DELETE FROM media_file WHERE id = ?", (file_id,))
+    conn.execute(
+        "DELETE FROM media_release WHERE id = ? AND NOT EXISTS (SELECT 1 FROM media_file WHERE release_id = ?)",
+        (release_id, release_id),
+    )
+
+
+def _is_of(conn: sqlite3.Connection, file_id: int, place: Path) -> bool:
+    """Whether a row is of the very file now at a place, which a scan met under another name meanwhile.
+
+    Args:
+        conn: The open connection.
+        file_id: The row.
+        place: The file.
+
+    Returns:
+        Whether they have the same size and date. An NFO is always its own: its text was just written, and its name
+        says whose it is.
+
+    Raises:
+        OSError: The file cannot be read.
+    """
+    if place.suffix.lower() == ".nfo":
+        return True
+    held = conn.execute("SELECT size_bytes, mtime_ns FROM media_file WHERE id = ?", (file_id,)).fetchone()
+    stat = os.stat(place)
+    return tuple(held) == (stat.st_size, stat.st_mtime_ns)
+
+
 def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMove]) -> int:
     """Point the rows of files renamed on the disk at their new place, each linked to the episode it now names.
 
@@ -235,6 +273,7 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
 
     Raises:
         RowTaken: A live row of another file already names a destination; nothing is written.
+        OSError: A file renamed cannot be read; nothing is written.
         sqlite3.Error: The transaction failed; it is rolled back.
     """
     followed = 0
@@ -247,19 +286,26 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
                 live = [file_id for file_id, is_live in _rows_at(conn, disk_id, move.old) if is_live]
                 if not live:
                     continue
+                kept = live[0]
                 for file_id, is_live in _rows_at(conn, disk_id, move.new):
                     if file_id in live:
                         continue
-                    if is_live:
+                    if not is_live:
+                        # A tombstone of a file long gone holds the name, which one live file alone may.
+                        _drop_row(conn, file_id)
+                    elif _is_of(conn, file_id, root / move.new):
+                        # A scan met the file at its other name while an act was cut in the middle, and made a second
+                        # row of it: the older one stays, which knows it since longer.
+                        kept, second = min(kept, file_id), max(kept, file_id)
+                        _drop_row(conn, second)
+                    else:
                         raise RowTaken(str(move.new))
-                    # A tombstone of a file long gone holds the name, which one live file alone may.
-                    conn.execute("DELETE FROM media_file WHERE id = ?", (file_id,))
                 path_id = _directory_id(conn, disk_id, move.new.parent)
                 conn.execute(
                     "UPDATE media_file SET path_id = ?, filename = ?, miss_strikes = 0 WHERE id = ?",
-                    (path_id, move.new.name, live[0]),
+                    (path_id, move.new.name, kept),
                 )
-                relink_after_rename(conn, live[0], str(root / move.new))
+                relink_after_rename(conn, kept, str(root / move.new))
                 followed += 1
             conn.execute("COMMIT")
         except Exception:

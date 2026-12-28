@@ -246,7 +246,7 @@ one » (`library.folder_unreadable`).
 `GET /api/v1/library/off-catalogue` (`app/library/off_catalogue.py`, right `library.rescrape` for the six operations) lists
 the episode files whose number the provider's catalogue lacks, by show, with the catalogue's nearest episodes. A show whose
 catalogue was never read is not listed: nothing is known of it. Maintenance draws the list under « Épisodes hors
-catalogue », as a fact and never as an error (B-475). A person answers each file:
+catalogue », as a fact and never as an error (B-475), with the day the catalogue was last read. A person answers each file:
 
 - **it is right**: the numbers, by the show's provider id, enter `off_catalogue_accepted` (`app.db`) and the queue never
   asks them again, whatever file bears them later. No file is touched. It can be taken back;
@@ -258,10 +258,16 @@ What protects a correction: it goes only to an episode the catalogue knows; it c
 refused when the folder changed; it holds the folder lock of both shows, or waits its turn in the queue of acts; it never
 overwrites a name nor replaces an episode the library holds; it never leaves the file's disk; it is refused while a
 torrent's content is the very file, and while the client cannot say so; a step that fails puts back everything done before
-it. It deletes no video. A season folder it empties is removed, and only when it is empty.
+it. Where the disk supports it (APFS), the rename itself refuses a name somebody bears; elsewhere the name is looked for right
+before. The act is the index's one writer while it renames: a scan holds it back in the queue. A show's folder whose NFO names
+another show is refused, and so is a name longer than 255 bytes. A file of the episode under another name (`S01E12.srt`) goes
+with the video when no other video can claim it, else the preview names it as left. It deletes no video. A season folder it empties is removed, and only when it is empty.
 
 A correction is undone from the same page for thirty days (`episode_correction`, `app.db`): the names and the former NFO come
-back. One that cannot be undone says why. The corrected NFO keeps only the file's own technical facts until the show
+back, with the companions that came since. One that cannot be undone says why (the old number has a file again, the file was
+replaced). `app.db` says an act, or its undo (`undo_begun_at`), began before its first rename: one cut in the middle is
+listed as stopped, whatever its age, and the undo takes it to its end, over a scan's second row of the very same file if
+there is one. The former NFO is dropped only once it is read back from the disk. The corrected NFO keeps only the file's own technical facts until the show
 is next rescraped.
 
 ## The push of « À traiter »

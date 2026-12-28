@@ -172,6 +172,7 @@ class OffCatalogueShowModel(ContractModel):
         year: Its year.
         seasons: What the catalogue holds.
         files: The files, by season then episode.
+        catalogue_read_at: When the catalogue was last read at its provider: an episode listed since is not known yet.
     """
 
     ref: MediaRefModel
@@ -179,6 +180,7 @@ class OffCatalogueShowModel(ContractModel):
     year: int | None
     seasons: list[CatalogueSeasonModel]
     files: list[OffCatalogueFileModel]
+    catalogue_read_at: _Epoch | None
 
     @classmethod
     def of(cls, show: OffCatalogueShow) -> OffCatalogueShowModel:
@@ -196,6 +198,7 @@ class OffCatalogueShowModel(ContractModel):
             year=show.year,
             seasons=[CatalogueSeasonModel.model_validate(_fields(one)) for one in show.seasons],
             files=[OffCatalogueFileModel.of(one) for one in show.files],
+            catalogue_read_at=show.read_at,
         )
 
 
@@ -209,7 +212,7 @@ class EpisodeCorrectionModel(ContractModel):
         before: The video's name before.
         after: Its name now.
         at: When.
-        whole: Whether it ended; ``false`` when it stopped in the middle: its undo puts back the rest.
+        whole: ``false`` when it, or its undo, stopped in the middle: the undo takes it to its end.
         block: Why it cannot be undone now, ``None`` when it can.
     """
 
@@ -319,6 +322,7 @@ class EpisodeCorrectionPreview(ContractModel):
         episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.
         folder: The folder it goes to, below the disk's root; empty when it cannot be done.
         renames: Every file renamed, the video first; empty when it cannot be done.
+        left: The files of its episode that keep their name, since whose they are cannot be told.
         rewrites_nfo: Whether its NFO is written again.
         block: Why it cannot be done, ``None`` when it can.
         seen: What ``correctEpisode`` gives back; empty when it cannot be done.
@@ -328,6 +332,7 @@ class EpisodeCorrectionPreview(ContractModel):
     episodes: list[str | None]
     folder: str
     renames: list[EpisodeRename]
+    left: list[str]
     rewrites_nfo: bool
     block: _BlockOrNone
     seen: str
@@ -347,6 +352,7 @@ class EpisodeCorrectionPreview(ContractModel):
             episodes=list(preview.episodes),
             folder=preview.folder,
             renames=[EpisodeRename(before=before, after=after) for before, after in preview.renames],
+            left=list(preview.left),
             rewrites_nfo=preview.rewrites_nfo,
             block=preview.block,
             seen=preview.seen,

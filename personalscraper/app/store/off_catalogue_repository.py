@@ -55,6 +55,7 @@ class Correction:
         nfo_before: What its NFO said, ``None`` when it had none.
         begun_at: When it began, epoch seconds.
         done_at: When it was whole; ``None`` when it never was.
+        undo_begun_at: When its undo began; ``None`` when none did, or when the last one put everything back.
         undone_at: When it was undone.
     """
 
@@ -70,13 +71,35 @@ class Correction:
     nfo_before: str | None
     begun_at: float
     done_at: float | None = None
+    undo_begun_at: float | None = None
     undone_at: float | None = None
+
+    @property
+    def whole(self) -> bool:
+        """Whether every file is where the correction put it.
+
+        Returns:
+            ``False`` when the correction, or its undo, was stopped in the middle.
+        """
+        return self.done_at is not None and self.undo_begun_at is None
 
 
 _COLUMNS = (
     "id, corrected_by, title, new_title, disk_id, root, moves, size_bytes, mtime_ns, nfo_before,"
-    " begun_at, done_at, undone_at"
+    " begun_at, done_at, undo_begun_at, undone_at"
 )
+
+
+def _moves(moves: tuple[FileMove, ...]) -> str:
+    """Write renames as the table holds them.
+
+    Args:
+        moves: The renames, the video first.
+
+    Returns:
+        Their JSON.
+    """
+    return json.dumps([[str(move.old), str(move.new)] for move in moves], ensure_ascii=False)
 
 
 def _correction(row: tuple[object, ...]) -> Correction:
@@ -168,7 +191,7 @@ class OffCatalogueRepository:
                 correction.new_title,
                 correction.disk_id,
                 str(correction.root),
-                json.dumps([[str(move.old), str(move.new)] for move in correction.moves], ensure_ascii=False),
+                _moves(correction.moves),
                 correction.size_bytes,
                 correction.mtime_ns,
                 correction.nfo_before,
@@ -187,6 +210,29 @@ class OffCatalogueRepository:
             now: Epoch seconds.
         """
         self._conn.execute("UPDATE episode_correction SET done_at = ? WHERE id = ?", (now, correction_id))
+
+    @serialised
+    def undoing(self, correction_id: int, now: float, moves: tuple[FileMove, ...]) -> None:
+        """Say an undo begins, before its first rename, and of which files.
+
+        Args:
+            correction_id: The correction.
+            now: Epoch seconds.
+            moves: Every file it puts back, those that came since the correction included.
+        """
+        self._conn.execute(
+            "UPDATE episode_correction SET undo_begun_at = ?, moves = ? WHERE id = ?",
+            (now, _moves(moves), correction_id),
+        )
+
+    @serialised
+    def not_undone(self, correction_id: int) -> None:
+        """Say an undo put everything back where the correction had it: the correction is whole again.
+
+        Args:
+            correction_id: The correction.
+        """
+        self._conn.execute("UPDATE episode_correction SET undo_begun_at = NULL WHERE id = ?", (correction_id,))
 
     @serialised
     def undone(self, correction_id: int, now: float) -> None:
@@ -228,15 +274,16 @@ class OffCatalogueRepository:
         """Read the latest corrections that stand, whole or stopped on the way.
 
         Args:
-            since: The oldest one read, epoch seconds.
+            since: The oldest whole one read, epoch seconds; one stopped in the middle is read whatever its age.
             limit: How many at most.
 
         Returns:
-            Them, the latest first; one undone is not among them.
+            Those stopped in the middle, then the others, the latest first; one undone is not among them.
         """
         rows = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM episode_correction WHERE undone_at IS NULL AND begun_at >= ?"  # noqa: S608 — idem
-            " ORDER BY id DESC LIMIT ?",
+            f"SELECT {_COLUMNS} FROM episode_correction WHERE undone_at IS NULL"  # noqa: S608 — idem
+            " AND (done_at IS NULL OR undo_begun_at IS NOT NULL OR begun_at >= ?)"
+            " ORDER BY (done_at IS NULL OR undo_begun_at IS NOT NULL) DESC, id DESC LIMIT ?",
             (since, limit),
         ).fetchall()
         return tuple(_correction(tuple(row)) for row in rows)

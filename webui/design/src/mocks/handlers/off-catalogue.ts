@@ -56,7 +56,7 @@ const gone = () => refused(404, "no such file waits", "media.not_found");
  */
 function previewed(file: File, show: Show, season: number, episode: number, lastEpisode: number): Preview {
   const known = show.seasons.find((one) => one.season === season);
-  const empty = { title: show.title, episodes: [null], folder: "", renames: [], rewritesNfo: false, seen: "" };
+  const empty = { title: show.title, episodes: [null], folder: "", renames: [], left: [], rewritesNfo: false, seen: "" };
   if (!file.reachable) return { ...empty, block: "disk_unreachable" };
   if (known === undefined || episode < 1 || lastEpisode > known.last) return { ...empty, block: "unknown_episode" };
   const span = lastEpisode > episode ? `-E${two(lastEpisode)}` : "";
@@ -68,7 +68,7 @@ function previewed(file: File, show: Show, season: number, episode: number, last
   return {
     title: show.title, episodes: [title], folder: `${file.folder.split("/").slice(0, -1).join("/")}/Saison ${two(season)}`,
     renames: tails.map((tail) => ({ before: `${old}${tail}`, after: `${stem}${tail}` })),
-    rewritesNfo: true, block: null, seen: `${file.id}:${season}:${episode}:${lastEpisode}`,
+    left: [], rewritesNfo: true, block: null, seen: `${file.id}:${season}:${episode}:${lastEpisode}`,
   };
 }
 

@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dayOf } from "../../lib/clock";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { Message } from "../../ui/toast";
@@ -52,7 +53,7 @@ function file(episode: number, over: Partial<OffCatalogueFile> = {}): OffCatalog
 /** A show whose catalogue holds ten episodes and two specials. */
 function show(...files: OffCatalogueFile[]): OffCatalogueShow {
   return {
-    ref: { provider: "tvdb", providerId: "501" }, title: "Demo", year: 2020, files,
+    ref: { provider: "tvdb", providerId: "501" }, title: "Demo", year: 2020, catalogueReadAt: 1_798_000_000, files,
     seasons: [{ season: 0, episodes: 2, last: 2 }, { season: 1, episodes: 10, last: 10 }],
   };
 }
@@ -80,6 +81,7 @@ describe("the episodes the catalogue does not know", () => {
     const html = drawn([show(file(12))]);
     expect(html).toContain("S01E12 - Demo.mkv");
     expect(html).toContain("S01E10 Last");
+    expect(html).toContain(written(say("catalogueReadAt", { date: dayOf(1_798_000_000) })));
     expect(html).toContain(written(say("right")));
   });
 
@@ -138,11 +140,11 @@ describe("the episodes the catalogue does not know", () => {
 
   it("shows every new name, or why there is none", () => {
     const preview = {
-      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null,
+      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, left: ["a.nfo"],
       renames: [{ before: "a.mkv", after: "b.mkv" }, { before: "a.srt", after: "b.srt" }],
     };
     const html = renderToStaticMarkup(createElement(PreviewLines, { preview }));
-    for (const name of ["a.mkv", "→ b.mkv", "a.srt", "→ b.srt"]) expect(html).toContain(name);
+    for (const name of ["a.mkv", "→ b.mkv", "a.srt", "→ b.srt", written(say("left", { count: 1, names: "a.nfo" })), written(say("watched"))]) expect(html).toContain(name);
     const held = renderToStaticMarkup(createElement(PreviewLines, { preview: { ...preview, renames: [], block: "episode_held" } }));
     expect(held).toContain("role=\"alert\"");
     expect(held).not.toContain("b.mkv");
@@ -151,6 +153,12 @@ describe("the episodes the catalogue does not know", () => {
   it("words a refused correction by its reason", () => {
     const refusal = { status: 409, code: "library.correction_refused", params: { reason: "name_taken" } };
     expect(refusalWords(refusal, "screens.maintenance.offCatalogue.refused")).toBe(say("block.name_taken"));
+  });
+
+  it("words every reason a correction is refused, and sends no stopped one to a scan", () => {
+    for (const block of ["replaced", "stopped", "other_medium", "name_too_long"])
+      expect(i18next.exists(`screens.maintenance.offCatalogue.block.${block}`)).toBe(true);
+    expect(say("block.stopped")).not.toBe(say("block.file_changed"));
   });
 
   it("offers the undo of a correction, and says why there is none", () => {

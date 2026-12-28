@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFlights } from "../../lib/acts-in-flight";
 import { sizeOf } from "../../lib/byte-size";
+import { dayOf } from "../../lib/clock";
 import { Disclosure } from "../../ui/disclosure";
 import { TopicRow } from "../../ui/topic-row";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
@@ -127,6 +128,8 @@ function ShowFiles({ show, open }: { show: OffCatalogueShow; open: boolean }): R
   return (
     <Disclosure data-part="off-catalogue/show" open={open} summary={say("showLine", { title: show.title, count: show.files.length })}>
       <p className={factDetail()}>{say("catalogueHolds", { provider: show.ref.provider.toUpperCase(), seasons: holds.join(", ") })}</p>
+      {show.catalogueReadAt === null
+        ? null : <p className={factDetail()}>{say("catalogueReadAt", { date: dayOf(show.catalogueReadAt) })}</p>}
       {seasons.length > 1 ? (
         <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, show.files, show.title)}>
           {say("rightShow", { count: show.files.length })}

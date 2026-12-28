@@ -18486,6 +18486,13 @@
               "null"
             ],
             "description": "its year"
+          },
+          "catalogueReadAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the provider's catalogue was last read, Unix-epoch seconds: an episode listed since is not known yet"
           }
         },
         "required": [
@@ -18493,7 +18500,8 @@
           "ref",
           "seasons",
           "title",
-          "year"
+          "year",
+          "catalogueReadAt"
         ]
       },
       "CorrectionShow": {
@@ -18550,6 +18558,10 @@
               "disk_unreachable",
               "unreadable",
               "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -18565,7 +18577,7 @@
               "string",
               "null"
             ],
-            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index, or the correction, knows; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots"
+            "description": "why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is not there any more, or is another one; `stopped`: a correction of this file was cut in the middle, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots"
           },
           "id": {
             "type": "integer",
@@ -18581,7 +18593,7 @@
           },
           "whole": {
             "type": "boolean",
-            "description": "whether it ended; false when it stopped in the middle: its undo puts back the rest"
+            "description": "false when the correction, or its undo, stopped in the middle: the undo takes it to its end"
           }
         },
         "required": [
@@ -18637,6 +18649,10 @@
               "disk_unreachable",
               "unreadable",
               "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -18652,7 +18668,7 @@
               "string",
               "null"
             ],
-            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index, or the correction, knows; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots"
+            "description": "why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is not there any more, or is another one; `stopped`: a correction of this file was cut in the middle, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots"
           },
           "episodes": {
             "items": {
@@ -18687,6 +18703,13 @@
             "type": "array",
             "description": "every file renamed, the video first; empty when it cannot be done"
           },
+          "left": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the files of its episode that keep their name, since whose they are cannot be told; empty when it cannot be done"
+          },
           "rewritesNfo": {
             "type": "boolean",
             "description": "whether its NFO is written again for the episode it becomes"
@@ -18705,6 +18728,7 @@
           "episodes",
           "folder",
           "renames",
+          "left",
           "rewritesNfo",
           "seen",
           "title"

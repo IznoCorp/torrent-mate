@@ -5,6 +5,7 @@
 -- index renumbers. « It is another episode »: the file and its companions were renamed; the row keeps where each of
 -- them was and what the NFO said, so that the correction can be undone. ``done_at`` is NULL from the moment the
 -- renames begin until they are whole: such a row whose act is over is one the process stopped in the middle of.
+-- ``undo_begun_at`` says the same of its undo, from before its first rename until ``undone_at``.
 
 BEGIN TRANSACTION;
 
@@ -32,6 +33,7 @@ CREATE TABLE episode_correction (
     nfo_before   TEXT,                          -- NULL when the video had no NFO
     begun_at     REAL NOT NULL,
     done_at      REAL,
+    undo_begun_at REAL,
     undone_at    REAL
 );
 

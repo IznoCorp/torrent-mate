@@ -945,6 +945,10 @@
           "disk_unreachable",
           "unreadable",
           "file_changed",
+          "replaced",
+          "stopped",
+          "other_medium",
+          "name_too_long",
           "unknown_episode",
           "episode_held",
           "name_taken",
@@ -2886,7 +2890,7 @@
       },
       "EpisodeCorrectionModel": {
         "additionalProperties": false,
-        "description": "A correction made lately that stands.\n\nAttributes:\n    id: What its undo names.\n    title: The show the file was filed under.\n    new_title: The one it is filed under now.\n    before: The video's name before.\n    after: Its name now.\n    at: When.\n    whole: Whether it ended; ``false`` when it stopped in the middle: its undo puts back the rest.\n    block: Why it cannot be undone now, ``None`` when it can.",
+        "description": "A correction made lately that stands.\n\nAttributes:\n    id: What its undo names.\n    title: The show the file was filed under.\n    new_title: The one it is filed under now.\n    before: The video's name before.\n    after: Its name now.\n    at: When.\n    whole: ``false`` when it, or its undo, stopped in the middle: the undo takes it to its end.\n    block: Why it cannot be undone now, ``None`` when it can.",
         "properties": {
           "after": {
             "title": "After",
@@ -2906,6 +2910,10 @@
               "disk_unreachable",
               "unreadable",
               "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -2954,13 +2962,17 @@
       },
       "EpisodeCorrectionPreview": {
         "additionalProperties": false,
-        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show the file goes to.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
+        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show the file goes to.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
         "properties": {
           "block": {
             "enum": [
               "disk_unreachable",
               "unreadable",
               "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
               "unknown_episode",
               "episode_held",
               "name_taken",
@@ -2995,6 +3007,13 @@
             "title": "Folder",
             "type": "string"
           },
+          "left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left",
+            "type": "array"
+          },
           "renames": {
             "items": {
               "$ref": "#/components/schemas/EpisodeRename"
@@ -3020,6 +3039,7 @@
           "episodes",
           "folder",
           "renames",
+          "left",
           "rewritesNfo",
           "block",
           "seen"
@@ -6249,8 +6269,20 @@
       },
       "OffCatalogueShowModel": {
         "additionalProperties": false,
-        "description": "A show and its files the catalogue does not know.\n\nAttributes:\n    ref: Whose catalogue it is, and its id there.\n    title: Its title.\n    year: Its year.\n    seasons: What the catalogue holds.\n    files: The files, by season then episode.",
+        "description": "A show and its files the catalogue does not know.\n\nAttributes:\n    ref: Whose catalogue it is, and its id there.\n    title: Its title.\n    year: Its year.\n    seasons: What the catalogue holds.\n    files: The files, by season then episode.\n    catalogue_read_at: When the catalogue was last read at its provider: an episode listed since is not known yet.",
         "properties": {
+          "catalogueReadAt": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cataloguereadat"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/OffCatalogueFileModel"
@@ -6289,7 +6321,8 @@
           "title",
           "year",
           "seasons",
-          "files"
+          "files",
+          "catalogueReadAt"
         ],
         "title": "OffCatalogueShowModel",
         "type": "object"

@@ -58,7 +58,7 @@ function successShape(operation: {
 
 /** The one file the catalogue does not know, which its two reads by file are asked about: the seed holds none. */
 const OFF_CATALOGUE: components["schemas"]["OffCatalogueShow"] = {
-  ref: { provider: "tvdb", providerId: "501" }, title: "Demo", year: 2020, seasons: [{ season: 1, episodes: 10, last: 10 }],
+  ref: { provider: "tvdb", providerId: "501" }, title: "Demo", year: 2020, catalogueReadAt: 1, seasons: [{ season: 1, episodes: 10, last: 10 }],
   files: [{
     id: 1, name: "S01E12 - Demo.mkv", folder: "tv/Demo/Saison 01", disk: "Disk1", sizeBytes: 1, season: 1, episode: 12,
     lastEpisode: 12, nearby: [], reachable: true,

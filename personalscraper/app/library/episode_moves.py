@@ -16,15 +16,18 @@ Each rename is journaled, an intent row before the first; a journal that does no
 from __future__ import annotations
 
 import copy
+import ctypes
+import errno
 import os
+import re
 import sqlite3
 import stat
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Final, Protocol
+from typing import Final, Protocol, cast
 
 from personalscraper.core.filing_port import FiledRecords
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
@@ -40,6 +43,7 @@ from personalscraper.indexer.episode_files import FileMove, RowTaken
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import read_nfo_roots
+from personalscraper.scraper.episode_manager import episode_name_span
 from personalscraper.scraper.nfo_generator import NFOGenerator, render_nfo
 
 __all__ = [
@@ -51,6 +55,8 @@ __all__ = [
     "companions_of",
     "is_video",
     "nfo_for",
+    "nfo_of",
+    "strays_of",
     "taken",
 ]
 
@@ -58,6 +64,32 @@ log = get_logger("app.library.episode_moves")
 
 #: What a companion's name says after the video's own: an extension, a language, « -thumb ».
 _AFTER_STEM: Final = (".", "-")
+
+
+#: What a companion under a name of its own says after the title: « -thumb », its languages and flags, its extension.
+_OWN_TAIL: Final = re.compile(
+    r"(?:-thumb|(?:\.(?:[a-z]{2,3}(?:-[a-z]{2,4})?|forced|default|sdh|full))*)\.[a-z0-9]{2,4}$", re.IGNORECASE
+)
+
+#: ``RENAME_EXCL`` of ``<sys/stdio.h>``: the disk itself refuses a name somebody bears.
+_RENAME_EXCL: Final = 4
+
+
+def _exclusive_rename() -> Callable[[bytes, bytes, int], int] | None:
+    """Find the system's rename that refuses a name somebody bears.
+
+    Returns:
+        macOS's ``renamex_np``; ``None`` on a system without it.
+    """
+    try:
+        found = ctypes.CDLL(None, use_errno=True).renamex_np
+    except (AttributeError, OSError):
+        return None
+    found.argtypes, found.restype = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint], ctypes.c_int
+    return cast("Callable[[bytes, bytes, int], int]", found)
+
+
+_renamex = _exclusive_rename()
 
 
 class NameTaken(Exception):
@@ -90,15 +122,28 @@ class Rename:
 
     Attributes:
         root: The disk's root.
-        moves: Every file, the video first; places are relative to *root*.
+        video: The video's own move, whether it is still to be renamed or not.
+        moves: Every file to rename; places are relative to *root*.
         nfo: What the video's NFO says once renamed; ``None`` leaves it as it is, or absent.
         nfo_before: What it says before, put back when the act fails.
+        already: The files an act cut in the middle renamed: what names them follows with the others.
     """
 
     root: Path
+    video: FileMove
     moves: tuple[FileMove, ...]
     nfo: str | None
     nfo_before: str | None
+    already: tuple[FileMove, ...] = ()
+
+    @property
+    def followed(self) -> tuple[FileMove, ...]:
+        """What the index and the seeding records follow.
+
+        Returns:
+            Every file of the act, renamed by it or before it.
+        """
+        return (*self.moves, *self.already)
 
     @property
     def nfo_place(self) -> Path | None:
@@ -107,8 +152,23 @@ class Rename:
         Returns:
             Its path; ``None`` when the video has none.
         """
-        wanted = self.moves[0].new.with_suffix(".nfo")
-        return next((self.root / one.new for one in self.moves if one.new == wanted), None)
+        own = nfo_of(self.video.new, [one.new for one in self.followed])
+        return None if own is None else self.root / own
+
+
+def nfo_of(video: PurePosixPath, places: Iterable[PurePosixPath]) -> PurePosixPath | None:
+    """The NFO of a video among some files.
+
+    Args:
+        video: The video.
+        places: The files.
+
+    Returns:
+        The one of its very name, its extension in any letter case; ``None`` when there is none.
+    """
+    return next(
+        (one for one in places if one.with_suffix("") == video.with_suffix("") and one.suffix.lower() == ".nfo"), None
+    )
 
 
 def is_video(name: str) -> bool:
@@ -154,6 +214,47 @@ def companions_of(video: Path) -> list[str] | None:
             continue
         found.append(name)
     return sorted(found)
+
+
+def strays_of(video: Path, companions: Collection[str]) -> tuple[dict[str, str], list[str]]:
+    """The files of a video's episode that do not bear its name: ``S01E12.srt`` beside ``S01E12 - Title.mkv``.
+
+    Args:
+        video: The video.
+        companions: Its companions of its own name.
+
+    Returns:
+        The tail of each that is its own for sure; then those whose video cannot be told (another video holds one of
+        the episodes, or the file names only some of them), which stay where they are and are said.
+
+    Raises:
+        OSError: The directory cannot be read.
+    """
+    span = episode_name_span(video.name)
+    if span is None:
+        return {}, []
+    own: dict[str, str] = {}
+    left: list[str] = []
+    rivals: list[str] = []
+    named: list[tuple[str, tuple[int, int, int]]] = []
+    for name in sorted(one.name for one in os.scandir(video.parent) if one.is_file(follow_symlinks=False)):
+        other = episode_name_span(name) if name != video.name and name not in companions else None
+        if other is None or other[0] != span[0] or other[2] < span[1] or other[1] > span[2]:
+            continue
+        if is_video(name):
+            rivals.append(fold_text(PurePosixPath(name).stem))
+        else:
+            named.append((name, other))
+    for name, other in named:
+        folded = fold_text(name)
+        if any(folded.startswith(rival) and folded[len(rival) : len(rival) + 1] in _AFTER_STEM for rival in rivals):
+            continue
+        tail = _OWN_TAIL.search(name)
+        if rivals or other != span or tail is None:
+            left.append(name)
+        else:
+            own[name] = tail.group()
+    return own, left
 
 
 def tail_of(name: str, stem: str) -> str:
@@ -245,6 +346,48 @@ class _Done:
     followed: bool = False
 
 
+def _rename(source: Path, dest: Path) -> None:
+    """Rename a file to a name nobody bears.
+
+    The disk refuses a taken name in the very act where it knows how; elsewhere (NTFS, exFAT) the name is looked for
+    right before.
+
+    Args:
+        source: The file.
+        dest: Its new name.
+
+    Raises:
+        NameTaken: Somebody bears the name; the file is where it was.
+        OSError: The disk refused.
+    """
+    if taken(dest, but=source):
+        raise NameTaken(str(dest))
+    if _renamex is not None:
+        if _renamex(os.fsencode(source), os.fsencode(dest), _RENAME_EXCL) == 0:
+            return
+        code = ctypes.get_errno()
+        if code == errno.EEXIST:
+            raise NameTaken(str(dest))
+        if code not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOSYS):
+            raise OSError(code, os.strerror(code), str(source))
+    os.rename(source, dest)
+
+
+def _write_nfo(place: Path, text: str) -> None:
+    """Write an NFO, and see it on the disk.
+
+    Args:
+        place: Its place.
+        text: What it says.
+
+    Raises:
+        OSError: It could not be written, or does not read back as it was written.
+    """
+    atomic_write_text(place, text)
+    if place.read_bytes().decode("utf-8", errors="replace") != text:
+        raise OSError(errno.EIO, "the NFO does not read back as written", str(place))
+
+
 def _move(rename: Rename, done: _Done, records: FiledRecords, follow: Callable[[Sequence[FileMove]], object]) -> None:
     """Rename the files, rewrite the NFO, and make what names them follow.
 
@@ -259,26 +402,24 @@ def _move(rename: Rename, done: _Done, records: FiledRecords, follow: Callable[[
         OSError: A rename or the NFO failed.
     """
     with ExitStack() as following:
-        for move in rename.moves:
+        for move in rename.followed:
             following.enter_context(records.moving_filed(rename.root / move.old, rename.root / move.new))
         if done.made:
-            (rename.root / rename.moves[0].new.parent).mkdir()
+            (rename.root / rename.video.new.parent).mkdir()
         for move in rename.moves:
             source, dest = rename.root / move.old, rename.root / move.new
             if not stat.S_ISREG(os.lstat(source).st_mode):
                 raise OSError(f"{move.old} is no regular file")
-            if taken(dest, but=source):
-                raise NameTaken(str(move.new))
-            os.rename(source, dest)
+            _rename(source, dest)
             done.moved.append(move)
         if rename.nfo is not None and rename.nfo_place is not None:
             done.nfo_written = True
-            atomic_write_text(rename.nfo_place, rename.nfo)
-        follow(rename.moves)
+            _write_nfo(rename.nfo_place, rename.nfo)
+        follow(rename.followed)
         done.followed = True
 
 
-def _put_back(rename: Rename, done: _Done, follow: Callable[[Sequence[FileMove]], object]) -> list[FileMove]:
+def _put_back(rename: Rename, done: _Done, follow: Callable[[Sequence[FileMove]], object]) -> list[str]:
     """Put back what was renamed, the last first, and the index with it.
 
     Args:
@@ -287,20 +428,20 @@ def _put_back(rename: Rename, done: _Done, follow: Callable[[Sequence[FileMove]]
         follow: Makes the index follow.
 
     Returns:
-        The files that could not be.
+        What could not be: the files still under their new name, and the NFO that does not say again what it said.
     """
     left: list[FileMove] = []
+    lost: list[str] = []
     if done.nfo_written and rename.nfo_place is not None and rename.nfo_before is not None:
         try:
-            atomic_write_text(rename.nfo_place, rename.nfo_before)
+            _write_nfo(rename.nfo_place, rename.nfo_before)
         except OSError:
+            lost.append(str(rename.nfo_place.relative_to(rename.root)))
             log.error("app.library.correction_nfo_not_restored", nfo=str(rename.nfo_place), exc_info=True)
     for move in reversed(done.moved):
         try:
-            if taken(rename.root / move.old, but=rename.root / move.new):
-                raise FileExistsError(str(move.old))
-            os.rename(rename.root / move.new, rename.root / move.old)
-        except OSError:
+            _rename(rename.root / move.new, rename.root / move.old)
+        except (NameTaken, OSError):
             log.error("app.library.correction_not_put_back", file=str(move.new), exc_info=True)
             left.append(move)
     if done.followed:
@@ -308,7 +449,7 @@ def _put_back(rename: Rename, done: _Done, follow: Callable[[Sequence[FileMove]]
             follow([move.reversed() for move in rename.moves if move not in left])
         except (RowTaken, sqlite3.Error):  # the next scan finds the files where they are
             log.error("app.library.correction_index_not_restored", exc_info=True)
-    return left
+    return [*(str(one.new) for one in left), *lost]
 
 
 def _drop_if_empty(directory: Path) -> None:
@@ -347,11 +488,11 @@ def carry_out(
         OSError: A rename or the NFO failed; everything is where it was.
         sqlite3.Error: The index, the records or the journal refused; everything is where it was.
     """
-    video = rename.moves[0]
+    video = rename.video
     label = f"{video.old} -> {video.new}"
     journal.record_strict(op=OP_MOVE, path=rename.root / video.old, actor=actor, detail=f"{INTENT_PREFIX}{label}")
     target = rename.root / video.new.parent
-    done = _Done(made=not target.is_dir())
+    done = _Done(made=bool(rename.moves) and not target.is_dir())
     try:
         _move(rename, done, records, follow)
     except BaseException as exc:
@@ -359,7 +500,7 @@ def carry_out(
         if done.made:
             _drop_if_empty(target)
         prefix = PARTIAL_PREFIX if left else FAILED_PREFIX
-        said = f"{', '.join(str(one.new) for one in left)} left; {label}" if left else label
+        said = f"{', '.join(left)} left; {label}" if left else label
         journal.record(op=OP_MOVE, path=rename.root / video.old, actor=actor, detail=f"{prefix}{said}")
         if left:
             raise HalfMoved(said) from exc

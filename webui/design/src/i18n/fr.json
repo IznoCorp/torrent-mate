@@ -2783,7 +2783,7 @@
         "was": "{{title}} · avant : {{name}}",
         "undo": "Annuler la correction",
         "noUndo": "Ne peut pas être annulée maintenant. {{reason}}",
-        "stopped": "Cette correction s'est arrêtée en cours de route : l'annuler remet en place ce qui avait été renommé.",
+        "stopped": "Cette correction, ou son annulation, s'est arrêtée en cours de route : l'annuler remet en place tout ce qui ne l'est pas encore.",
         "block": {
           "disk_unreachable": "Son disque n'est pas branché.",
           "unreadable": "Le dossier ou la fiche (NFO) ne peut pas être lu.",
@@ -2796,8 +2796,16 @@
           "seeding": "Un torrent partage ce fichier même : le renommer couperait le partage.",
           "seeding_unknown": "Le client torrent ne dit pas si ce fichier est encore partagé : il n'est pas touché tant qu'on ne le sait pas.",
           "failed": "Une étape a échoué : tout a été remis comme avant.",
-          "outside_sandbox": "Ce dossier n'appartient pas à cet environnement."
-        }
+          "outside_sandbox": "Ce dossier n'appartient pas à cet environnement.",
+          "replaced": "Le fichier corrigé n'est plus là, ou un autre l'a remplacé : il n'y a rien à remettre en place.",
+          "stopped": "Une correction de ce fichier s'est arrêtée en cours de route : annulez-la d'abord, dans « Corrections récentes ».",
+          "other_medium": "La fiche (NFO) du dossier de cette série désigne une autre série : rien n'y est écrit.",
+          "name_too_long": "Le nouveau nom est trop long pour un disque."
+        },
+        "catalogueReadAt": "Catalogue relu le {{date}} : un épisode ajouté depuis n'y est pas encore.",
+        "left_one": "Reste sous son nom, car on ne sait pas à quelle vidéo il est : {{names}}.",
+        "left_other": "Restent sous leur nom, car on ne sait pas à quelle vidéo ils sont : {{names}}.",
+        "watched": "Dans Plex, l'état « vu » peut rester à l'ancien numéro."
       }
     },
     "settings": {
