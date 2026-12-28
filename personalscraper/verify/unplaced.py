@@ -140,36 +140,53 @@ def unplaced_entries(show: Path) -> frozenset[Path]:
     Raises:
         OSError: A folder of the show cannot be listed.
     """
-    placed = placed_videos(show)
+    placed, unplaced = placed_videos(show), unplaced_videos(show)
     filed_seasons = {below.parts[0] for below in placed}
-    kept: set[Path] = set()
-    for video in unplaced_videos(show):
-        in_season = SEASON_DIR_RE.match(video.parts[0]) is not None
-        if len(video.parts) == 1 or (len(video.parts) == 2 and in_season and video.parts[0] in filed_seasons):
-            kept.update(_named_after(show, video, placed))
-        elif in_season and video.parts[0] in filed_seasons:
-            kept.add(Path(*video.parts[:2]))
+    lone = {video for video in unplaced if _is_lone(video)}
+    kept = _companions(show, lone, placed)
+    for video in unplaced:
+        if len(video.parts) > 1 and SEASON_DIR_RE.match(video.parts[0]) is not None:
+            kept.add(Path(*video.parts[: 2 if video.parts[0] in filed_seasons else 1]))
         else:
             kept.add(Path(video.parts[0]))
     return frozenset(kept)
 
 
-def _named_after(show: Path, video: Path, placed: Iterable[Path]) -> set[Path]:
-    """A lone video and the files beside it that bear its name: its subtitles, its NFO, its image.
+def _is_lone(video: Path) -> bool:
+    """Whether an episode video came with no folder of its own.
+
+    Args:
+        video: Its path below the show's folder.
+
+    Returns:
+        Whether it lies at the show's root, or directly in a season folder.
+    """
+    return len(video.parts) == 1 or (len(video.parts) == 2 and SEASON_DIR_RE.match(video.parts[0]) is not None)
+
+
+def _companions(show: Path, lone: set[Path], placed: Iterable[Path]) -> set[Path]:
+    """The files that bear the name of an unplaced lone video: its subtitles, its NFO, its image.
+
+    They are beside it, or at the show's root: an earlier enforcement moved the video alone into its season. A file
+    that bears several videos' names is the longest one's (« S01E10 - Ten.srt » is no file of « S01E1.mkv »).
 
     Args:
         show: The show's folder.
-        video: The video's path below it.
-        placed: The episodes placed: a file that bears one's name is that one's (« S01E10 - Ten.srt » beside
-            « S01E1.mkv »).
+        lone: The unplaced lone videos, by path below it.
+        placed: The episodes placed, by path below it.
 
     Returns:
         Their paths below the show's folder.
     """
-    folder = show / video.parent
-    beside = [one.name for one in folder.iterdir() if one.is_file() and one.name.startswith(video.stem)]
-    others = tuple(one.stem for one in placed if one.parent == video.parent)
-    return {video.parent / name for name in beside if not name.startswith(others)}
+    found: set[Path] = set()
+    for folder in {Path(), *(video.parent for video in lone)}:
+        # The unplaced first: of two videos of one name, the file stays with the one that stays.
+        near = [video for video in (*lone, *placed) if folder in (Path(), video.parent)]
+        for file in (show / folder).iterdir():
+            bearing = [video for video in near if file.name.startswith(video.stem)]
+            if bearing and file.is_file() and max(bearing, key=lambda video: len(video.stem)) in lone:
+                found.add(folder / file.name)
+    return found
 
 
 def is_unplaced(below: Path, entries: Iterable[Path]) -> bool:

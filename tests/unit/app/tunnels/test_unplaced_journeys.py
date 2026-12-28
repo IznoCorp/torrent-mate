@@ -410,6 +410,50 @@ def test_a_season_that_holds_only_what_nothing_knows_makes_no_folder_in_the_libr
     assert (show / raw).is_file()
 
 
+def test_a_raw_file_named_from_a_placed_one_stays_with_its_own_files(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """« S01E02.1080p.WEB.mkv » beside « S01E02.mkv », which the library accepts: each keeps its own subtitles."""
+    raw = [f"{_SEASON}/S01E02.1080p.WEB{suffix}" for suffix in (".mkv", ".fr.srt")]
+    placed = [f"{_SEASON}/S01E02{suffix}" for suffix in (".mkv", ".fr.srt")]
+    show = _staged(config, *raw, *placed)
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    filed = _read(store, "a").filed_path
+    assert filed is not None
+    assert [(Path(filed) / one).exists() for one in (*raw, *placed)] == [False, False, True, True]
+    assert [(show / one).read_bytes() for one in raw] == [one.encode() for one in raw]
+    assert not any((show / one).exists() for one in placed)
+
+
+@pytest.mark.parametrize("number", ["S01E11", "S02E09"], ids=["beside-a-placed-one", "alone-in-its-season"])
+def test_the_subtitles_an_earlier_enforcement_parted_from_their_video_stay_too(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome], number: str
+) -> None:
+    """The move took the video alone into the season: its subtitles, left at the show's root, are still its own."""
+    name = f"Drift.{number}.1080p.WEB-GRP"
+    show = _staged(config, f"{name}.mkv", f"{name}.fr.srt")
+    sheet = show / "tvshow.nfo"
+    said = sheet.read_text()
+    sheet.unlink()  # a show not scraped yet is what the move still runs on
+    validate_structure(Settings(), config, bus=EventBus(), item=show)
+    sheet.write_text(said)
+    moved = show / f"Saison {number[1:3]}" / f"{name}.mkv"
+    assert moved.is_file()
+    assert (show / f"{name}.fr.srt").is_file()
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    filed = _read(store, "a").filed_path
+    assert filed is not None
+    assert not [one.name for one in Path(filed).rglob("Drift*")]
+    assert moved.is_file()
+    assert (show / f"{name}.fr.srt").is_file()
+
+
 def test_a_raw_name_that_starts_as_a_placed_one_takes_none_of_its_files(config: Config) -> None:
     """« S01E1.mkv » beside « S01E10 - Ten.mkv » and its subtitles: only the raw one and its own stay."""
     show = _staged(
