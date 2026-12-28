@@ -73,6 +73,7 @@ from personalscraper.acquire._provenance_store import ProvenanceRow, _Provenance
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._ratio_store import _GrabCostSubStore, _TorrentUploadSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
+from personalscraper.acquire._rule_store import _RuleSubStore
 from personalscraper.acquire._set_aside_store import _SetAsideSubStore
 from personalscraper.acquire._stall_watch import _StallWatchSubStore
 from personalscraper.acquire._store_rows import (
@@ -1985,6 +1986,7 @@ class ConcreteAcquireStore:
         grab_costs: ``grab_cost`` sub-store (what each grab cost in ratio, lazy).
         torrent_uploads: ``torrent_upload`` sub-store (what each torrent sent, day by day, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
+        rules: ``follow_rule`` sub-store (the follow rules, their matches and requests, lazy).
         synopses: ``library_synopsis`` sub-store (the library's synopses in the metadata language, lazy).
         tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
         tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
@@ -2020,6 +2022,7 @@ class ConcreteAcquireStore:
         self._grab_costs: _GrabCostSubStore | None = None
         self._torrent_uploads: _TorrentUploadSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
+        self._rules: _RuleSubStore | None = None
         self._synopses: _SynopsisSubStore | None = None
         self._tracker_observations: _TrackerObservationSubStore | None = None
         self._tracker_health: _TrackerHealthSubStore | None = None
@@ -2200,6 +2203,13 @@ class ConcreteAcquireStore:
         if self._suggestions is None:
             self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
         return self._suggestions
+
+    @property
+    def rules(self) -> _RuleSubStore:
+        """``follow_rule`` sub-store: the follow rules, their matches and what they asked for (ensures open)."""
+        if self._rules is None:
+            self._rules = _RuleSubStore(self._ensure_open(), _write_tx)
+        return self._rules
 
     @property
     def synopses(self) -> _SynopsisSubStore:

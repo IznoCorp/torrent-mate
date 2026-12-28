@@ -329,6 +329,18 @@ class AskCountsModel(ContractModel):
         )
 
 
+class FollowRuleRefModel(ContractModel):
+    """The contract's ``FollowRuleRef``: the follow rule that asked for a follow.
+
+    Attributes:
+        label: The rule's name; a rule deleted since keeps it.
+        automatic: The rule asked by itself, a person accepted its proposal otherwise.
+    """
+
+    label: str
+    automatic: bool
+
+
 class FollowModel(ContractModel):
     """The contract's ``Follow``: a medium followed, as the signed-in account reads it.
 
@@ -377,6 +389,7 @@ class FollowModel(ContractModel):
         profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
         refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.
+        rule: The follow rule that asked for it; left out when a person did.
     """
 
     title: str
@@ -412,6 +425,7 @@ class FollowModel(ContractModel):
     profile_override: ProfileOverrideModel | None = None
     refused_by_profile: int | None = None
     grab_failed: GrabFailure | None = None
+    rule: FollowRuleRefModel | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -458,6 +472,9 @@ class FollowModel(ContractModel):
         # Left out, not null, where no request waits after a grab: the same reading.
         if view.grab_failed is not None:
             held["grab_failed"] = view.grab_failed
+        # Left out, not null, where a person asked for it: the same reading.
+        if view.rule is not None:
+            held["rule"] = FollowRuleRefModel(label=view.rule.label, automatic=view.rule.automatic)
         # Left out where the film is out, or already found or taken: the same reading.
         awaited: dict[str, Any] = {} if view.release_date is None else {"release_date": view.release_date}
         if view.release_undated:
