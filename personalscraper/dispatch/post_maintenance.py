@@ -32,6 +32,9 @@ if TYPE_CHECKING:
 
 _log = get_logger("dispatch.post_maintenance")
 
+#: The most seconds a filing spends reading its own files: a film takes one, a season its episodes'.
+FILED_READ_BUDGET_S = 30.0
+
 
 def collect_touched_disks(results: list) -> set[str]:  # type: ignore[type-arg]
     """Collect distinct, non-None disk labels from dispatch results.
@@ -750,6 +753,84 @@ def _run_repair_drain(config: Config, *, budget_seconds: float = 60.0, scopes: l
         return stats.processed
     finally:
         conn.close()
+
+
+def read_filed_files(
+    config: Config,
+    destinations: dict[str, set[Path]],
+    *,
+    event_bus: EventBus,
+    budget_seconds: float = FILED_READ_BUDGET_S,
+) -> None:
+    """Read the quality, the NFO and the artwork of the files just filed, and of them alone.
+
+    The scan of a filing records its files without opening them: their quality stayed unread until the weekly
+    enrichment. Only the files' headers are read, once the medium is filed, within a small budget, holding no
+    lock while a file is read: a filing that runs beside it is never refused for it. What the budget leaves is the
+    weekly enrichment's.
+
+    Fail-soft: a failure is logged, and the filing stands.
+
+    Args:
+        config: Validated application Config.
+        destinations: The filed folders per disk (:func:`collect_touched_destinations`).
+        event_bus: Where the pages that show the library are told to read it again.
+        budget_seconds: The most wall-clock seconds spent, looked at between two files.
+    """
+    try:
+        read = _read_filed(config, destinations, budget_seconds)
+        if read:
+            event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=read))
+    except Exception:  # noqa: BLE001 — the weekly enrichment reads them
+        _log.warning("post_maintenance_filed_read_failed", exc_info=True)
+
+
+def _read_filed(config: Config, destinations: dict[str, set[Path]], budget_seconds: float) -> int:
+    """Enrich the live files below the filed folders (:func:`read_filed_files`).
+
+    Args:
+        config: Validated application Config.
+        destinations: The filed folders per disk.
+        budget_seconds: The most wall-clock seconds spent.
+
+    Returns:
+        How many files were read.
+    """
+    from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.repos import disk_repo
+    from personalscraper.indexer.scanner._modes.enrich import _scan_disk_enrich
+
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+    scopes = _scopes_of(config, destinations)
+    if not scopes:
+        return 0
+    started = time.monotonic()
+    exhausted = [False]
+    # Each statement commits on its own: no write is held open while the next file is read.
+    conn = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    try:
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        _apply_pragmas(conn)
+        unread_sql, unread_params = _scope_sql(scopes)
+        unread = (
+            "SELECT COUNT(*) FROM media_file mf JOIN path p ON p.id = mf.path_id "  # noqa: S608 — placeholders alone
+            f"WHERE mf.deleted_at IS NULL AND {unread_sql} "
+            "AND (mf.enriched_at IS NULL OR mf.enriched_at < (mf.mtime_ns / 1000000000))"
+        )
+        waiting = int(conn.execute(unread, unread_params).fetchone()[0])
+        for disk_id in sorted({scope.disk_id for scope in scopes}):
+            disk = disk_repo.get_by_id(conn, disk_id)
+            if disk is not None and not exhausted[0]:
+                within = _scope_sql([scope for scope in scopes if scope.disk_id == disk_id])
+                # No scan run stands behind it: the budget's figures are written on no row.
+                _scan_disk_enrich(conn, disk, budget_seconds, started, exhausted, 0, quick_enrich=True, within=within)
+        left = int(conn.execute(unread, unread_params).fetchone()[0])
+    finally:
+        conn.close()
+    seconds = round(time.monotonic() - started, 1)
+    _log.info("post_maintenance_filed_read", files=waiting - left, left=left, seconds=seconds)
+    return waiting - left
 
 
 def _announce_scan_skipped(event_bus: EventBus, disks: set[str], reason: ScanSkipReason) -> None:
