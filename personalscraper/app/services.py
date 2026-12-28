@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from personalscraper.app.history.reads import RunHistory
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
+    from personalscraper.app.library.episode_correction import EpisodeCorrections
     from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
@@ -213,6 +214,7 @@ class AppServices:
         deletion: A medium's deletion: its folders, its index rows and its Plex entry.
         same_id: A provider id several library folders hold, settled by the operator.
         off_catalogue: The episode files the catalogue does not know, and what is said right of them.
+        corrections: The episode files renamed as the episode they are, and their undo.
         catalogue_view: The aired catalogue and the ownership checker the reads and the sheets
             share; it owns them and closes them.
         app_store: The environment's ``app.db``, opened on first use.
@@ -246,6 +248,7 @@ class AppServices:
     deletion: LibraryDeletion
     same_id: SameIdFolders
     off_catalogue: OffCatalogue
+    corrections: EpisodeCorrections
     catalogue_view: CatalogueView
     app_store: AppStore
     sessions: SessionService

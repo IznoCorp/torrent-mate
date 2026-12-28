@@ -251,7 +251,35 @@ catalogue was never read or is empty, is not listed, and is counted (`uncompared
 A person says a file is right (`POST /api/v1/library/off-catalogue/accept`): the numbers, by the show's provider id, enter
 `off_catalogue_accepted` (`app.db`) and the queue never asks them again, whatever file bears them later. The answer names every
 file as it was shown (name and size) and is refused whole (`library.folders_changed`) when the list changed since. It is listed
-apart (`accepted`), and can be taken back there. No file is touched. A misnumbered file is not corrected here: it stays in the list.
+apart (`accepted`), and can be taken back there. No file is touched. The answer settles this queue only:
+« hors catalogue (n) » under a season of the show's page still counts the number, as a fact (B-475).
+
+A person says it is another episode of the same show (`app/library/episode_correction.py`, whose documentation holds the table of the
+act's states, where each failure lands and what protects a file): every new name is shown first (`previewEpisodeCorrection`),
+then `correctEpisode` renames the video and its companions (subtitles, NFO, images: `app/library/episode_moves.py`), writes the
+episode's NFO again, and makes the index (`indexer/episode_files.py`), the seeding records, the journal and Plex follow. A file
+of another show is not handled, and the form says so.
+
+- What goes along is of a known kind only. What is of the episode but may be another video's stays, and is named in the preview
+  (`left`). Hidden files (macOS's `._`) count for nothing. Names are compared in one Unicode form: HFS+ lists them decomposed.
+- Where the disk supports it (APFS, HFS+), the rename itself refuses a name somebody bears; elsewhere the name is looked for
+  right before.
+- A correction is listed (`corrections`) and undone for thirty days (`episode_correction`, `app.db`). Its state is read on the
+  disk: `under_way`, `corrected`, or `stopped`, which stays listed whatever its age, with where each file is (`stays`, null when
+  the disk cannot be read). One whose undo cannot go says why (`block`); when it will not go by itself (`closable`: the video
+  replaced or gone, the old name or number taken), `dismissEpisodeCorrection` closes it: no file is touched, and the former NFO's
+  text is dropped. An NFO that came after the correction stays at the undo (`leaves`).
+- An NFO that stands alone under a corrected name (its video went, or an undo left it) refuses the next correction to that
+  episode, `name_taken`, and is named (`takenBy`): it is never overwritten. One that an earlier correction wrote, letter for
+  letter, as the digest in the journal's intent proves, gives way to the video's own NFO (`replacesNfo`), or becomes the NFO of
+  a video that has none.
+- Where other files bore the former number when the file was corrected, they are kept with the correction (`twins`: place and
+  size) and do not hold its undo; one that came since does (`episode_held`), and so does a name that is taken. A video
+  another correction's undo put back is added to them.
+- With no torrent client configured, the seeding records decide, asked of the show's folder, as a dispatch records it: a show
+  that owes, or records that cannot be read, refuse (`seeding_unknown`).
+- An act refused at its turn in the queue carries its reason (`correctionBlock`).
+- The corrected NFO keeps only the file's own technical facts until the show is next rescraped.
 
 ## The push of « À traiter »
 
