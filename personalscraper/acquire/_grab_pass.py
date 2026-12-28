@@ -199,7 +199,10 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                 if moves < MOST_PROFILE_MOVES:
                     continue
                 # Nothing was reserved nor added: the row waits for the next pass as it was.
-                self._hand_back(wanted_id, "available" if current.last_search_outcome == "available" else "pending")
+                back: WantedStatus = "available" if current.last_search_outcome == "available" else "pending"
+                if self._hand_back(wanted_id, back) and release is not None:
+                    # A person's pick is still unmet: the row is held for it, never left to the engine's own choice.
+                    self._store.wanted.record_grab_failure(wanted_id, CHOSEN_RELEASE_FAILED, int(time.time()))
                 return "retried"
             except GrabClaimLost:
                 # Another writer owns the row (a season want absorbed it, or it was deleted): the add never ran,

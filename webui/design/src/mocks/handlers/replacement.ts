@@ -16,7 +16,8 @@ import { mockState } from "../state";
 import { refused, type MockRequest } from "../router";
 import type { components } from "../../contract/types";
 
-type Follow = components["schemas"]["Follow"];
+type Schemas = components["schemas"];
+type Follow = Schemas["Follow"];
 
 const BAD_REQUEST = 400;
 const CONFLICT = 409;
@@ -51,6 +52,13 @@ export function askReplacement(request: MockRequest): unknown {
   }
   const held = heldFilm(field(request.body, "provider"), field(request.body, "providerId"));
   if (held === undefined) return refused(CONFLICT, NOT_HELD, "replacement.not_held");
+  // WHAT IT IS COMPARED WITH, and what the confirmation showed: the profile's page reads both.
+  const confirmed = field(request.body, "confirmed") as Schemas["ProfilePreferences"] | undefined;
+  const resolution = held.ownedCopy?.quality;
+  const replacedCopy: Schemas["ReplacedCopy"] = {
+    ...(resolution == null ? {} : { resolution }),
+    ...(confirmed === undefined || Object.keys(confirmed).length === 0 ? {} : { confirmed }),
+  };
   const state = mockState();
   const title = text(request.body, "title") || held.title;
   const found = state.follows.find((follow) => follow.title === title);
@@ -58,7 +66,7 @@ export function askReplacement(request: MockRequest): unknown {
   if (found?.replacing === true) return refused(CONFLICT, ALREADY_ASKED, "replacement.already_asked");
   // A FILM ALREADY FOLLOWED: the follow it stands on, joined, still one.
   if (found !== undefined) {
-    const replaced: Follow = { ...found, status: WAITING as Follow["status"], replacing: true };
+    const replaced: Follow = { ...found, status: WAITING as Follow["status"], replacing: true, replacedCopy };
     state.follows = state.follows.map((follow) => (follow === found ? replaced : follow));
     claimRequest(title, true);
     return withAcquisitionFacts([replaced])[0];
@@ -66,6 +74,7 @@ export function askReplacement(request: MockRequest): unknown {
   const added: Follow = {
     ...newFollow(title, FILM, held.year, held.ids as Follow["ids"], held.poster),
     replacing: true,
+    replacedCopy,
   };
   state.follows = [added, ...state.follows];
   claimRequest(title, false);

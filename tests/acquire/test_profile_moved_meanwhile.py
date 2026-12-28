@@ -22,7 +22,7 @@ from personalscraper.acquire.desired import (
     quality_profile_from_json,
     quality_profile_to_json,
 )
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome, SearchVerdict
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.service import AcquisitionService
@@ -208,8 +208,9 @@ def test_a_profile_that_keeps_changing_does_not_hold_the_search(store: ConcreteA
     assert item is not None and (item.status, item.last_search_at) == ("pending", None)
 
 
-def test_a_profile_that_keeps_changing_does_not_hold_the_grab(store: ConcreteAcquireStore) -> None:
-    """Three choices at most, nothing added and nothing reserved: the row stays takeable."""
+@pytest.mark.parametrize("release", [None, "Quiet.Harbour.2021-NOGRP"], ids=["the-engine-s", "a-person-s"])
+def test_a_profile_that_keeps_changing_does_not_hold_the_grab(store: ConcreteAcquireStore, release: str | None) -> None:
+    """Three choices at most, nothing added nor reserved: the row stays takeable, a person's pick held for them."""
     row, turn = _row(store, "available"), _turning(store)
     added: list[str] = []
 
@@ -223,9 +224,10 @@ def test_a_profile_that_keeps_changing_does_not_hold_the_grab(store: ConcreteAcq
     orchestrator = MagicMock(spec=GrabOrchestrator)
     orchestrator.grab.side_effect = _grab
 
-    _service(store, orchestrator).run()
+    _service(store, orchestrator).run(release=release, wanted_id=None if release is None else row)
 
     assert (added, orchestrator.grab.call_count) == ([], 3)
+    assert store.wanted.ids_with_grab_reason({CHOSEN_RELEASE_FAILED}) == (set() if release is None else {row})
     item = store.wanted.get(row)
     assert item is not None and (item.status, item.grabbed_hash) == ("available", None)
 
