@@ -35,7 +35,7 @@ import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
-import { failureInWords, asksYear } from "../../lib/reasons";
+import { failureInWords, asksYear, folderLost } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
@@ -125,6 +125,8 @@ export type FollowFacts = {
   tunnelError: boolean;
   /** One of them waits on its film's year: the act opens the journey it is typed in. */
   asksYear: boolean;
+  /** One of them lost its folder since a step was cut short: its journey is given up, there is none to set aside. */
+  folderLost: boolean;
   /** One of them carries a year typed for its film, which can still be corrected in its journey. */
   typedYear: boolean;
   /**
@@ -605,6 +607,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       ? answeringStops(answer, subject.own).some((one) => one.failedStep !== undefined)
       : false,
     asksYear: answer ? answeringStops(answer, subject.own).some((one) => asksYear(one.failedReason)) : false,
+    folderLost: answer ? answeringStops(answer, subject.own).some((one) => folderLost(one.failedReason)) : false,
     typedYear: answer ? answeringStops(answer, subject.own).some((one) => one.typedYear !== undefined) : false,
     failures: failuresOf(answer, subject),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names

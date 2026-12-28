@@ -23,7 +23,7 @@ import { reassignAction, reassignOffered } from "./reassign";
 import { requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { shelvedSteps } from "./shelved-steps";
-import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
+import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import { accountQuery, heldRights } from "../../lib/account";
 import { icons } from "../../lib/shell-doors";
@@ -39,7 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksYear } from "../../lib/reasons";
+import { failureInWords, isStop, asksYear, folderLost } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 
@@ -373,6 +373,11 @@ function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined):
       text: i18next.t("acts.cancel"), icone: icons.close, target: { "queued-act-cancel": waiting.uid },
     }];
   }
+  if (own !== undefined && own.closure == null && idOffered(own.journeyId) && folderLost(own.failedReason))
+    return [{
+      text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
+      target: { "lost-abandon": own.title, [JOURNEY_ID]: carriedId(own.journeyId) },
+    }];
   if (own?.mediaId == null || own.closure != null) return [];
   return [{
     text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",

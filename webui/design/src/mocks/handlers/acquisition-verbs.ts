@@ -17,7 +17,7 @@
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
 import { filmYearOf } from "../../lib/film-year";
-import { asksYear } from "../../lib/reasons";
+import { asksYear, folderLost } from "../../lib/reasons";
 import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
@@ -230,6 +230,7 @@ function seasonCard(
 function closeFiledJourney(key: string): void {
   const state = mockState();
   for (const list of SETTLED_LISTS) state[list] = state[list].filter((card) => acquisitionKey(card) !== key);
+  state.blocked = state.blocked.filter((card) => acquisitionKey(card) !== key);
   forgetLadder(key);
   abandoned.set(state, (abandoned.get(state) ?? new Set<string>()).add(key));
 }
@@ -242,6 +243,7 @@ function closeFiledJourney(key: string): void {
  */
 function abandonRefusal(key: string): "journey.ended" | "journey.running" | "journey.not_filed" | null {
   if (closedAcquisition(key) !== null || abandoned.get(mockState())?.has(key) === true) return "journey.ended";
+  if (mockState().blocked.some((card) => acquisitionKey(card) === key && folderLost(card.failedReason))) return null;
   if (!waitsOnPlex(key)) return "journey.not_filed";
   return stagesOf(key).some((stage) => stage.state === RUNNING_NOW) ? "journey.running" : null;
 }
@@ -359,7 +361,7 @@ export function acquisitionVerbRoutes(): MockRoute[] {
       (request) => {
         const key = keyOfJourney(request.parameters.journeyId);
         if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
-        // ONLY A FILED MEDIUM: one still in the staging is abandoned by its folder (`discardStagedMedia`).
+        // ONLY A FILED MEDIUM, or one whose folder is not found: one still in the staging is abandoned by its folder (`discardStagedMedia`).
         // The layer reads « filed, not ended » off the Plex check still waiting; each refusal by its code.
         const why = abandonRefusal(key);
         // WHILE ITS CHECK RUNS IT WAITS ITS TURN (§ 6).

@@ -863,6 +863,26 @@ class TestAbandonJourney:
         assert stored is not None
         assert stored.state is TunnelState.BLOCKED
 
+    def test_journeys_whose_folder_is_not_found_end_together(self, v1_client: Callable[..., TestClient]) -> None:
+        """The only way out of a folder truly gone: 200; the one beside it that lost it too ends, a third does not."""
+        client = v1_client(rights=_CONTROL)
+        store = _services(client).app_store.tunnels
+        lost = {DETAIL_STEP_REASON: step_reason_json(StepReason(StepReasonCode.FOLDER_LOST, {"name": "Drift"}))}
+        for name, letter, details in (("lost", "a", lost), ("beside", "b", lost), ("other", "c", {"error": "boom"})):
+            tunnel = Tunnel(
+                id=TunnelId(name), created_at=1000, updated_at=1000, info_hash=letter * 40, staging_path="/s/Drift"
+            )
+            tunnel.folder_mark = "1/2:3:4"
+            tunnel.advance(Rung.VERIFY, 1100)
+            tunnel.block(BlockReason.STEP_ERROR, details, 1200)
+            store.save(tunnel)
+
+        assert client.post("/acquisition/journeys/other/abandon").status_code == 409
+        assert client.post("/acquisition/journeys/lost/abandon").json() == {"ok": True}
+
+        states = {one.id: one.state for one in store.on_staging_path("/s/Drift")}
+        assert states == {"lost": TunnelState.DONE, "beside": TunnelState.DONE, "other": TunnelState.BLOCKED}
+
     def test_a_running_journey_not_filed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """A worker is on it and its medium is in the staging: 409 ``journey.not_filed``, nothing is queued."""
         client = v1_client(rights=_CONTROL)

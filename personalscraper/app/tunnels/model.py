@@ -238,7 +238,7 @@ class Tunnel:
         folder_left_at: When its folder was seen gone from the staging, once closed.
         folder_taken_by: The medium a reclassification took its held folder away with, once closed;
             ``None`` while the folder is at its name.
-        folder_mark: What proves its staged folder on the disk while a step that may rename it runs
+        folder_mark: What proves its staged folder on the disk while a step renames it
             (:mod:`~personalscraper.app.tunnels.folder_mark`); left behind by a step cut short.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.

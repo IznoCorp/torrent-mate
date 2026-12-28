@@ -61,6 +61,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
+from personalscraper.app.tunnels.blocks import is_folder_lost
 from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
@@ -455,7 +456,7 @@ class TunnelService:
         return answer
 
     def _correct_year(self, actor: Actor, tunnel: Tunnel, year: int) -> RunAsked:
-        """Correct the year typed for a film, on every release of its folder at once, and verify it again.
+        """Correct the year typed for a film, on every release of its folder the actor may act on, and verify it again.
 
         Args:
             actor: Who asks, authorised.
@@ -475,12 +476,14 @@ class TunnelService:
         with self._store.immediate():
             carried = [one for one in self._store.tunnels.on_staging_path(folder) if one.carries_staged_folder]
             dated = [one for one in carried if correctable_year(one) is not None]
+            typed = {str(one) for each in dated for one in (correctable_year(each), *former_years(each))}
+            # ANOTHER'S JOURNEY IS LEFT AS IT STANDS, as when the year is first typed.
+            dated = [one for one in dated if one.id == tunnel.id or self._may_act_on(actor, one.id)]
             running = any(
                 one.state is TunnelState.RUNNING
                 or any(ask.state is RequestState.RUNNING for ask in self._store.runs.open_for_tunnel(one.id))
                 for one in carried
             )
-            typed = {str(one) for each in dated for one in (correctable_year(each), *former_years(each))}
             if running or tunnel.id not in {one.id for one in dated} or (said and said not in typed):
                 raise YearNotAwaited(f"year of tunnel {tunnel.id} not corrected: a worker or a source has it")
             lifted = [one for one in dated if one.state is TunnelState.BLOCKED]
@@ -539,12 +542,25 @@ class TunnelService:
         for other in self._store.tunnels.on_staging_path(tunnel.staging_path):
             if other.id == tunnel.id or not same_stop(tunnel, other):
                 continue
-            try:
-                self._authorise_target(actor, other.id)
-            except AppForbidden:
-                continue
-            alike.append(other.id)
+            if self._may_act_on(actor, other.id):
+                alike.append(other.id)
         return alike
+
+    def _may_act_on(self, actor: Actor, tunnel_id: TunnelId) -> bool:
+        """Whether an actor may pilot a tunnel (:meth:`_authorise_target`).
+
+        Args:
+            actor: Who acts.
+            tunnel_id: The tunnel.
+
+        Returns:
+            Whether it may.
+        """
+        try:
+            self._authorise_target(actor, tunnel_id)
+        except AppForbidden:
+            return False
+        return True
 
     def waiting_beside(self, tunnel: Tunnel) -> list[TunnelId]:
         """The tunnels that share a folder just taken up again, each waiting on the same identity.
@@ -642,11 +658,12 @@ class TunnelService:
 
     @requires("abandonJourney")
     def abandon_filed(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:
-        """End a tunnel whose medium is filed: it leaves « À traiter », nothing on disk moves (DOIT-7).
+        """End a tunnel whose medium is filed, or whose folder is not found: nothing on disk moves (DOIT-7).
 
-        The journey verb of a card Plex shows no item for. A medium still in the staging is refused:
-        it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which
-        quarantines it.
+        The journey verb of a card Plex shows no item for, and of one whose folder nothing proves since a step was
+        cut short: it has no folder to set aside. Its card leaves « À traiter ». A medium still in the staging is
+        refused: it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which quarantines
+        it. The other journeys that lost the same folder end with it: one card said them all.
 
         Args:
             actor: Who asks.
@@ -659,10 +676,21 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: Its medium is not filed.
+            JourneyNotFiled: Its medium is not filed, and its folder is not lost.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
-        return self._end(actor, tunnel_id, filed_only=True)
+        seen = self._store.tunnels.get(tunnel_id)
+        beside = (
+            []
+            if seen is None or not is_folder_lost(seen)
+            else self._store.tunnels.on_staging_path(seen.staging_path or "")
+        )
+        ended = self._end(actor, tunnel_id, filed_only=True)
+        for other in beside:
+            if other.id != tunnel_id and is_folder_lost(other):
+                with suppress(JourneyEnded, JourneyRunning, JourneyNotFiled):  # it moved meanwhile: it is not lost
+                    self._end(actor, other.id, filed_only=True)
+        return ended
 
     def _end(self, actor: Actor, tunnel_id: TunnelId, *, filed_only: bool) -> Tunnel:
         """End a tunnel that does not run, its open requests given up, and announce it done.
@@ -670,7 +698,7 @@ class TunnelService:
         Args:
             actor: Who asks.
             tunnel_id: The tunnel.
-            filed_only: Refuse a tunnel whose medium is not filed (the journey's abandon).
+            filed_only: Refuse a tunnel whose medium is in the staging (the journey's abandon).
 
         Returns:
             The tunnel, done.
@@ -679,7 +707,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: ``filed_only``, and the tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: ``filed_only``, and its medium is not filed.
+            JourneyNotFiled: ``filed_only``, and its medium is neither filed nor lost.
             IllegalMove: The tunnel has ended.
         """
         now = self._clock()
@@ -691,7 +719,7 @@ class TunnelService:
             # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
             if runs(tunnel, requests):
                 raise JourneyRunning(f"abandon of tunnel {tunnel_id} refused: it is running")
-            if filed_only and not tunnel.filed:
+            if filed_only and not tunnel.filed and not is_folder_lost(tunnel):
                 raise JourneyNotFiled(f"abandon of tunnel {tunnel_id} refused: its medium is not filed")
             for request in requests:
                 request.abandon(now)

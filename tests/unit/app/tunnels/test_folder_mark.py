@@ -20,6 +20,7 @@ from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.conf.models.config import Config
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.folder_renames import rename_folder
 from personalscraper.reports.reasons import StepReasonCode
 from tests.unit.app.tunnels.test_rename_records import _HASH, _authority, _recorded, acquire, config, disk
 from tests.unit.app.tunnels.test_unplaced_journeys import _journey, _read, _staged, run, store
@@ -108,6 +109,59 @@ def test_a_folder_nothing_proves_is_said_unknown_each_time_and_found_once_back(
     assert (other / "S01E01.mkv").is_file()
 
     away.rename(former)
+    assert run("a") is TunnelRunOutcome.DONE
+
+
+def test_a_volume_not_mounted_when_the_journey_is_relaunched_erases_no_proof(
+    disk: Path,
+    store: AppStore,
+    run: Callable[..., TunnelRunOutcome],
+    cut_short: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The machine restarts and the journey runs before its disk is there: it waits, then finds its renamed folder."""
+    category = cut_short[1].parent
+    away = category.rename(tmp_path / "unmounted")
+    with monkeypatch.context() as unmounted:
+        unmounted.setattr("personalscraper.app.tunnels.kernels.volume_of", lambda _path: "/Volumes/not-mounted-here")
+        assert run("a") is TunnelRunOutcome.BLOCKED
+    waiting = _read(store, "a")
+    assert waiting.block_reason is BlockReason.CONTENT_MISSING
+
+    away.rename(category)
+    waiting.resume(2000)
+    store.tunnels.save(waiting)
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+
+def test_a_step_that_replaced_the_files_before_renaming_is_found_too(
+    config: Config, disk: Path, store: AppStore, run: Callable[..., TunnelRunOutcome], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An archive extracted then deleted: the folder is proved by what it holds when it is renamed, not before."""
+    named = _staged(config)
+    former = named.rename(named.with_name("Drift"))
+    [episode] = [one for one in former.rglob("*.mkv")]
+    archive = former / "Drift.S01E01.rar"
+    archive.write_bytes(b"0" * 1_000_000)
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", former))
+
+    def _extracted(old: Path, new: Path) -> None:
+        """The archive gives its file and goes, then the folder is renamed."""
+        content = (old / episode.relative_to(former)).read_bytes()
+        archive.unlink()
+        (old / episode.relative_to(former)).unlink()
+        (old / episode.relative_to(former)).write_bytes(content)
+        rename_folder(old, new)
+
+    with monkeypatch.context() as killed:
+        killed.setattr("personalscraper.verify.checks.naming.rename_folder", _extracted)
+        killed.setattr(_NAMING, _killed)
+        with pytest.raises(SystemExit):
+            run("a")
+    assert not former.exists() and named.is_dir()
+
     assert run("a") is TunnelRunOutcome.DONE
 
 

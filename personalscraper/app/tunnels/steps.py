@@ -64,7 +64,6 @@ from personalscraper.app.tunnels.blocks import (
     DETAIL_ERROR_PARAMS,
     DETAIL_STEP_REASON,
     RungBlocked,
-    RungFolderLost,
     RungOwned,
     RungRefused,
     RungVanished,
@@ -79,7 +78,6 @@ from personalscraper.app.tunnels.events import (
     TunnelResumed,
     identity_of,
 )
-from personalscraper.app.tunnels.folder_mark import mark_of
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -132,9 +130,6 @@ _LADDER: Final = tuple(Rung)
 
 #: The sort's place on the ladder: past it, the medium is in its category's folder, which tunnels share.
 _AFTER_SORT: Final = _LADDER.index(Rung.SORT)
-
-#: The rungs that may rename the medium's folder: what proves it is kept while one runs.
-_RENAMING: Final = frozenset({Rung.CLEAN, Rung.SCRAPE, Rung.VERIFY})
 
 #: The states a tunnel never leaves: its medium filed, or its release gone.
 _ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
@@ -610,9 +605,6 @@ def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
     admitted = tunnel.state is TunnelState.QUEUED
     back_to_wait = _waits_in(tunnel, rung)
     tunnel.advance(rung, ctx.now())
-    if rung in _RENAMING and tunnel.staging_path is not None and tunnel.carries_staged_folder:
-        # Gone from its name, the folder keeps the mark a step cut short left: it is what would prove it.
-        tunnel.folder_mark = mark_of(Path(tunnel.staging_path)) or tunnel.folder_mark
     ctx.tunnels.save(tunnel)
     log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
     if not back_to_wait:
@@ -890,9 +882,21 @@ def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
         log.error("tunnel.left_beside_not_ended", tunnel_id=tunnel.id, exc_info=True)
 
 
-def _block(
-    tunnel: Tunnel, reason: BlockReason, details: BlockDetails, ctx: TunnelRunContext, *, lost: bool = False
-) -> TunnelRunOutcome:
+def _settle_mark(tunnel: Tunnel) -> None:
+    """Forget what would prove the tunnel's folder, once it is seen where the tunnel says it is.
+
+    NOTHING ELSE CLEARS IT: a folder not found, or on a volume that is not mounted, is not known to be anywhere.
+
+    Args:
+        tunnel: The tunnel, its step over.
+    """
+    if tunnel.folder_mark is None or tunnel.staging_path is None:
+        return
+    if not tunnel.carries_staged_folder or Path(tunnel.staging_path).exists():
+        tunnel.folder_mark = None
+
+
+def _block(tunnel: Tunnel, reason: BlockReason, details: BlockDetails, ctx: TunnelRunContext) -> TunnelRunOutcome:
     """Block the tunnel on the rung its kernel did not pass, saved then announced.
 
     Args:
@@ -900,13 +904,11 @@ def _block(
         reason: Why.
         details: What the block names beside its reason.
         ctx: The run's context.
-        lost: Its folder is not found since a step was cut short: what would prove it is kept for the next relaunch.
 
     Returns:
         ``blocked``.
     """
-    if not lost:
-        tunnel.folder_mark = None  # the step ended, however it did: it renamed nothing in silence
+    _settle_mark(tunnel)
     tunnel.block(reason, details, ctx.now())
     ctx.tunnels.save(tunnel)
     _announce_block(tunnel, ctx)
@@ -981,14 +983,13 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             return _block(tunnel, blocked.reason, blocked.details, ctx)
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
-            details = _step_error_details(exc)
-            return _block(tunnel, BlockReason.STEP_ERROR, details, ctx, lost=isinstance(exc, RungFolderLost))
-        tunnel.folder_mark = None
+            return _block(tunnel, BlockReason.STEP_ERROR, _step_error_details(exc), ctx)
         moved = moved or _found_elsewhere(tunnel, medium)
         if moved is not None:
             _take_along(rung, medium, moved, ctx)
             medium = moved
             tunnel.staging_path = str(moved)
+        _settle_mark(tunnel)
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
         _end_left_beside(tunnel, rung, ctx)

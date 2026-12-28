@@ -63,7 +63,13 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
-from personalscraper.app.tunnels.renames import Following, JourneysOnFolder, follow_part, follow_rename
+from personalscraper.app.tunnels.renames import (
+    Following,
+    JourneysOnFolder,
+    follow_part,
+    follow_rename,
+    mark_before_rename,
+)
 from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
 from personalscraper.app.tunnels.typed_year import (
@@ -930,7 +936,24 @@ class EngineKernels:
             if not tunnel.filed:
                 follow_part(old, new, provenance=self._provenance)
 
-        return Following(partial(renamed, tunnel), parted)
+        def renaming(old: Path) -> None:
+            """Keep what proves the folder, before it leaves its name.
+
+            Args:
+                old: The folder.
+            """
+            mark_before_rename(tunnel, old, journeys=self._journeys)
+
+        return Following(partial(renamed, tunnel), parted, renaming)
+
+    @property
+    def _journeys(self) -> JourneysOnFolder | None:
+        """Where the journeys on a staged folder are read and saved, when this kernel set has them.
+
+        Returns:
+            It, or ``None``.
+        """
+        return self.filings if isinstance(self.filings, JourneysOnFolder) else None
 
     def _records_renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take what is recorded of a staged folder along with its rename, at once: what fails later finds it.
@@ -951,10 +974,10 @@ class EngineKernels:
         follow_rename(
             folder,
             renamed,
-            journeys=self.filings if isinstance(self.filings, JourneysOnFolder) else None,
+            journeys=self._journeys,
             provenance=self._provenance,
         )
-        tunnel.staging_path = str(renamed)
+        tunnel.staging_path, tunnel.folder_mark = str(renamed), None
 
     def _renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take a staged folder's records and its decision along with its rename.

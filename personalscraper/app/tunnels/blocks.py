@@ -35,6 +35,7 @@ __all__ = [
     "DETAIL_ERROR_PARAMS",
     "DETAIL_STEP_REASON",
     "PARAM_STEP_REASON",
+    "is_folder_lost",
     "RungBlocked",
     "RungFolderLost",
     "RungOwned",
@@ -116,6 +117,21 @@ class RungFolderLost(RungRefused):
             params={"folder": folder.name},
             step_reason=StepReason(StepReasonCode.FOLDER_LOST, {"name": folder.name}),
         )
+
+
+def is_folder_lost(tunnel: Tunnel) -> bool:
+    """Whether a tunnel stands blocked because nothing proves where its folder is (:class:`RungFolderLost`).
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it does.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return False
+    reason = step_reason_kept(tunnel.block_details)
+    return reason is not None and reason.code is StepReasonCode.FOLDER_LOST
 
 
 class RungBlocked(RungRefused):

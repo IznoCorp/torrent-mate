@@ -19,6 +19,7 @@ import { sayQueued } from "../../lib/queued-acts";
 import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, queueNow, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
+import { folderLost } from "../../lib/reasons";
 import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -146,26 +147,36 @@ function onItsResolutionScreen(title: string): boolean {
     && decodeURIComponent(path.slice(RESOLUTION_SCREEN.length)).normalize("NFC") === title;
 }
 
+/** What a journey is given up for, its words named so: Plex shows nothing for its medium, or its folder is not found. */
+type GivenUp = "plexAbandon" | "lostAbandon";
+
+/** Whether a card still stands on what it is given up for. */
+const STILL: Record<GivenUp, (card: Schemas["QueueCard"]) => boolean> = {
+  plexAbandon: (card) => plexFoundNothing(card.plexMatch ?? null),
+  lostAbandon: (card) => folderLost(card.failedReason),
+};
+
 /**
- * Abandons the journey of a medium Plex shows nothing for, then says it — or says it is held,
- * refused, or failed.
+ * Abandons the journey of a medium Plex shows nothing for, or whose folder is not found, then says it — or says it is
+ * held, refused, or failed.
  *
+ * @param cause What it is given up for.
  * @param title The medium, for the words said of it.
  * @param journeyId The journey's key the tapped act carried.
  */
-async function abandonJourney(title: string, journeyId: string | null): Promise<void> {
-  const say = (key: string) => i18next.t(`verbs.acquisition.plexAbandon.${key}`, { title });
-  // THE CARD TAPPED, by its own key: it must still be one whose Plex check found nothing.
+async function abandonJourney(cause: GivenUp, title: string, journeyId: string | null): Promise<void> {
+  const say = (key: string) => i18next.t(`verbs.acquisition.${cause}.${key}`, { title });
+  // THE CARD TAPPED, by its own key: it must still stand on that cause.
   const card = journeyId === null ? undefined : await servedCardOfJourney(journeyId);
-  // NO CARD OF IT WAITS ON PLEX ANY MORE: nothing is asked, and no network is blamed for it.
-  if (journeyId === null || card === undefined || !plexFoundNothing(card.plexMatch ?? null)) {
+  // NO CARD OF IT DOES ANY MORE: nothing is asked, and no network is blamed for it.
+  if (journeyId === null || card === undefined || !STILL[cause](card)) {
     return void toast?.show({ message: say("gone") });
   }
   const sent = await sendVerb("POST", journeyAddress(journeyId, "abandon"));
   // HELD: the outbox keeps the abandon, the journey has not ended, and the reads are not asked again.
   if (sent.kind === "held") return void toast?.show({ message: say("held") });
   if (sent.kind === "refused") {
-    return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.plexAbandon.refused") });
+    return void toast?.show({ message: refusalWords(sent.failure, `verbs.acquisition.${cause}.refused`) });
   }
   if (sent.kind === "failed") {
     // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so what the reader
@@ -184,29 +195,30 @@ async function abandonJourney(title: string, journeyId: string | null): Promise<
 /**
  * Opens the confirmation that names the medium; nothing is sent before it is confirmed.
  *
+ * @param cause What it is given up for.
  * @param title The medium.
  * @param journeyId The journey's key the tapped act carried, kept for the confirmation.
  */
-function openPlexAbandonConfirm(title: string, journeyId: string | null): void {
+function openJourneyAbandonConfirm(cause: GivenUp, title: string, journeyId: string | null): void {
   dialog?.open({
     heading: i18next.t("verbs.acquisition.abandon.heading", { title }),
     body: [{
       type: "paragraph",
       runs: [
-        { text: i18next.t("verbs.acquisition.abandon.bodyBefore") },
+        { text: i18next.t(`verbs.acquisition.${cause === "plexAbandon" ? "abandon" : cause}.bodyBefore`) },
         { text: title, strong: true },
-        { text: i18next.t("verbs.acquisition.plexAbandon.bodyAfter") },
+        { text: i18next.t(`verbs.acquisition.${cause}.bodyAfter`) },
       ],
     }],
     actions: [
-      { text: i18next.t("verbs.acquisition.plexAbandon.confirm"), tone: "danger", run: () => abandonJourney(title, journeyId) },
+      { text: i18next.t(`verbs.acquisition.${cause}.confirm`), tone: "danger", run: () => abandonJourney(cause, title, journeyId) },
       { text: i18next.t("verbs.acquisition.abandon.cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
 /**
- * Declares the three verbs to the tap registry.
+ * Declares the verbs to the tap registry.
  *
  * @param client The cache the surfaces read.
  */
@@ -221,5 +233,6 @@ export function installPlexVerbs(client: QueryClient): void {
     const card = journeyId === null ? undefined : queueNow().settled.find((one) => one.journeyId === journeyId);
     return answerMatch("correct", title, { title, ids: card?.ids ?? {} } as Identity, journeyId);
   });
-  registerVerb("plex-abandon", (title, element) => openPlexAbandonConfirm(title, idOn(element, "journeyId")));
+  registerVerb("plex-abandon", (title, element) => openJourneyAbandonConfirm("plexAbandon", title, idOn(element, "journeyId")));
+  registerVerb("lost-abandon", (title, element) => openJourneyAbandonConfirm("lostAbandon", title, idOn(element, "journeyId")));
 }

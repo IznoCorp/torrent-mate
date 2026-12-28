@@ -89,6 +89,15 @@ describe("abandonJourney's refusals", () => {
     expect(refusal(ask(unfiledCard().journeyId, "abandon"))).toEqual([409, "journey.not_filed"]);
   });
 
+  it("is taken for a journey whose folder is not found, which leaves the queue", () => {
+    const { journeyId } = unfiledCard();
+    const card = () => mockState().blocked.find((one) => acquisitionKey(one) === keyOfJourney(journeyId));
+    card()!.failedReason = { code: "step.folder_lost", params: { name: "Drift" } };
+
+    expect(ask(journeyId, "abandon").status).toBe(200);
+    expect(card()).toBeUndefined();
+  });
+
   it("answers journey.not_filed for a journey running again whose medium is still in the staging", () => {
     const journey = unfiledCard().journeyId;
     expect(ask(journey, "rescrape").status).toBe(200);

@@ -17233,7 +17233,7 @@
     },
     "/acquisition/journeys/{journeyId}/abandon": {
       "post": {
-        "description": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while its Plex check runs: the act waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.not_filed``.\n    AppForbidden: ``right.missing`` without ``pipeline.control``.",
+        "description": "Abandon one journey whose medium is filed, or whose folder is not found: nothing on disk moves (DOIT-7).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while its Plex check runs: the act waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.not_filed``.\n    AppForbidden: ``right.missing`` without ``pipeline.control``.",
         "operationId": "abandonJourney",
         "parameters": [
           {
