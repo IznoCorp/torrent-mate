@@ -22,7 +22,14 @@ import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
-from personalscraper.acquire.desired import QualityProfile, Resolution, quality_profile_to_json
+from personalscraper.acquire.desired import (
+    HeldCopy,
+    QualityProfile,
+    Resolution,
+    SourceCriteria,
+    quality_profile_to_json,
+    source_criteria_to_json,
+)
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     FollowedSeries,
@@ -1479,3 +1486,15 @@ def test_a_torrent_the_listings_hide_is_still_held(store: ConcreteAcquireStore) 
 
     assert summary.grabbed == 1
     assert store.grab_costs.taken_since(0) == []
+
+
+def test_a_pick_no_better_than_the_copy_in_place_keeps_its_own_reason(store: ConcreteAcquireStore) -> None:
+    """The pass wrote « failed » over it: the card never said that the copy in place is as good."""
+    wanted_id = _available(store, 5, candidates=[_BEST])
+    held = HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=1, release=_BEST)
+    store.wanted.set_criteria(wanted_id, source_criteria_to_json(SourceCriteria(held_copy=held)))
+    picked = _result(_BEST, seeders=40)
+
+    _grab(store, _Client(), [picked], release=_BEST, wanted_id=wanted_id, release_id=_handle_of(wanted_id, picked))
+
+    assert _last_grab(store, wanted_id)[0] == "chosen_release_not_better"
