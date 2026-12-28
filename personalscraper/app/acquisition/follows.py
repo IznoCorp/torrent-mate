@@ -34,15 +34,18 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager, closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
+    ProfileOverride,
     accepts_subtitles,
     cadence_from_json,
     effective_cadence,
+    override_of,
+    quality_profile_from_json,
     source_criteria_from_json,
     source_criteria_to_json,
 )
@@ -59,10 +62,11 @@ from personalscraper.acquire.film_release import Awaited, FilmRelease, awaited_o
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.reconcile import owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
-from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import RemovedAccount
+from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -110,12 +114,15 @@ if TYPE_CHECKING:
 log = get_logger("app.follows")
 
 # ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here,
-# and ``binary_gigabytes`` with them, to tell the ceiling a search ran under in the unit of the sizes shown.
+# ``ProfileOverride`` as well, and ``binary_gigabytes`` with them, to tell the ceiling a search ran under in the unit
+# of the sizes shown.
 __all__ = [
     "AccountRef",
     "AskCounts",
+    "ChosenProfile",
     "FollowService",
     "FollowView",
+    "ProfileOverride",
     "Reassigned",
     "RefusalCause",
     "RefusedSearch",
@@ -193,6 +200,21 @@ class AccountRef:
     id: AccountId
     name: str
     removed: bool = False
+
+
+@dataclass(frozen=True)
+class ChosenProfile:
+    """What a person chose of the quality profile while adding a medium, applied before its first search.
+
+    Attributes:
+        floor: Its own resolution floor; ``None`` sets none.
+        subtitles_accepted: Whether the acquisition also takes a release subtitled in French.
+        override: What the acquisition changes in the profile for itself.
+    """
+
+    floor: QualityFloor | None = None
+    subtitles_accepted: bool = False
+    override: ProfileOverride = field(default_factory=ProfileOverride)
 
 
 @dataclass(frozen=True)
@@ -283,6 +305,7 @@ class FollowView:
         release_undated: The provider announces the film and names no date for it.
         subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
             subtitled in French be taken when no French one is offered.
+        profile_override: What this acquisition changes in the quality profile for itself; empty when nothing.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
     """
@@ -318,6 +341,7 @@ class FollowView:
     release_undated: bool = False
     subtitles_accepted: bool = False
     grab_failed: str | None = None
+    profile_override: ProfileOverride = field(default_factory=ProfileOverride)
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -507,7 +531,14 @@ class FollowService:
 
     @requires("createFollow")
     def create(
-        self, actor: Actor, key: AcquisitionKey, *, title: str, kind: FollowKind, year: int | None
+        self,
+        actor: Actor,
+        key: AcquisitionKey,
+        *,
+        title: str,
+        kind: FollowKind,
+        year: int | None,
+        profile: ChosenProfile | None = None,
     ) -> FollowView:
         """Follow a medium: a new follow, or the actor joining the one that exists (DOIT-4, never a 409).
 
@@ -520,13 +551,18 @@ class FollowService:
             title: Its title, for a new row.
             kind: ``"show"`` or ``"movie"``.
             year: Its year, for a new row; a film's is read from the provider when the client sends none.
+            profile: What the actor chose of its quality profile, written with the follow so that its first
+                search reads it; ``None`` leaves the profile as it stands.
 
         Returns:
             The follow as the actor reads it.
 
         Raises:
+            AppForbidden: A *profile* given by an actor who may not set one (``acquisition.quality.own``).
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
+        if profile is not None:
+            authorise(actor, OPERATION_RIGHTS["setAcquisitionProfile"])
         now = int(self._clock())
         owner = self._owner()
         if year is None and kind == "movie":
@@ -550,7 +586,15 @@ class FollowService:
                 store.follow.set_release(
                     int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
                 )
+            before = repository.row(follow.id)
+            if profile is not None and profile.floor is not None:
+                follow = follow.with_setting(actor.account_id, owner=owner, floor=profile.floor)
             started = self._save(repository, follow)
+            if profile is not None:
+                if profile.subtitles_accepted:
+                    store.follow.set_subtitles_accepted(int(follow.id), True)
+                store.follow.set_profile_override(int(follow.id), profile.override)
+                started = self._due_again(store, before, follow.id) or started
             row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
@@ -1035,6 +1079,8 @@ class FollowService:
     def set_quality(self, actor: Actor, key: AcquisitionKey, floor: QualityFloor | None) -> FollowView:
         """The actor sets its own quality floor; the highest among the right's holders is in force.
 
+        When the floor in force moves, the waiting rows the profile refused are searched again, once.
+
         Args:
             actor: A requester; needs ``acquisition.quality.own``.
             key: The medium's key.
@@ -1053,7 +1099,9 @@ class FollowService:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
             changed = follow.with_setting(actor.account_id, owner=owner, floor=floor)
+            before = repository.row(follow.id)
             started = self._save(repository, changed)
+            started = self._due_again(store, before, follow.id) or started
             moved = self._moved(repository, follow, changed, owner)
         self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started)
@@ -1095,9 +1143,66 @@ class FollowService:
             self._announce_changed(row.media_ref)
         return self._after_write(actor, key, follow.id, changed and accepted and row is not None and row.active)
 
+    @requires("setAcquisitionProfile")
+    def set_profile(self, actor: Actor, key: AcquisitionKey, override: ProfileOverride) -> FollowView:
+        """Write what this one acquisition changes in the quality profile, never the profile itself.
+
+        His words of 2026-08-30: « une surcharge propre à l'acquisition, jamais l'édition du profil lui-même ».
+        The override is the acquisition's, whoever among its requesters writes it, as the VOSTFR exception is.
+        Every search, automatic grab, pick, preview and replacement of it reads it. The waiting rows the profile
+        refused are due again, once, and a pass is asked for them; a row refused for anything else keeps its clock.
+
+        Args:
+            actor: A requester, or who pilots every acquisition; needs ``acquisition.quality.own``.
+            key: The medium's key.
+            override: The whole override; the empty one goes back to the profile.
+
+        Returns:
+            The follow as the actor reads it.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every one.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+        """
+        owner = self._owner()
+        with self._guarded(key) as store:
+            repository = FollowRepository(store)
+            follow = self._standing(repository, key)
+            if not actor.holds(Right.ACQUISITION_PILOT_ANY) and not self._asks(follow, actor.account_id, owner):
+                raise refuse_not_requester(key)
+            before = repository.row(follow.id)
+            changed = store.follow.set_profile_override(int(follow.id), override)
+            again = self._due_again(store, before, follow.id)
+        if changed and before is not None:
+            log.info("app.follows.profile_overridden", followed_id=follow.id, override=override.to_dict(), again=again)
+            self._announce_changed(before.media_ref)
+        return self._after_write(actor, key, follow.id, again)
+
+    @staticmethod
+    def _due_again(store: AcquireStore, before: FollowedSeries | None, follow_id: FollowId) -> bool:
+        """Make the rows a follow's profile refused due again, when a write changed that profile.
+
+        Args:
+            store: The open store, its transaction open.
+            before: The follow's row before the write.
+            follow_id: The follow.
+
+        Returns:
+            Whether a pass is owed: a row is due again and the follow takes work.
+        """
+        after = store.follow.get(int(follow_id))
+        if before is None or after is None:
+            return False
+        if quality_profile_from_json(before.quality_profile_json) == quality_profile_from_json(
+            after.quality_profile_json
+        ):
+            return False
+        return store.follow.search_refused_again(int(follow_id)) > 0 and after.active
+
     @staticmethod
     def _forget_exception(store: AcquireStore, found: Follow) -> None:
-        """Take the VOSTFR exception off a removed follow asked anew: it belonged to the ask that ended.
+        """Take the VOSTFR exception and the override off a removed follow asked anew: they were the ended ask's.
 
         Args:
             store: The open store, its transaction open.
@@ -1105,6 +1210,7 @@ class FollowService:
         """
         if found.removed_at is not None:
             store.follow.set_subtitles_accepted(int(found.id), False)
+            store.follow.set_profile_override(int(found.id), ProfileOverride())
 
     @requires("setAcquisitionPause")
     def set_pause(self, actor: Actor, key: AcquisitionKey, paused: bool) -> FollowView:
@@ -1578,6 +1684,7 @@ class FollowService:
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
+            profile_override=override_of(row.quality_profile_json),
             grab_failed=self._grab_failed(store, row),
         )
 

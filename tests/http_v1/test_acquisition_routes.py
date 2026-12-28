@@ -183,6 +183,7 @@ def test_a_film_held_by_a_tvdb_id_answers_on_every_item_route(v1_client: ClientF
         "setAcquisitionPause": client.put(f"{item}/pause", json={"paused": False}),
         "setAcquisitionQuality": client.put(f"{item}/quality", json={"profile": "1080p"}),
         "setAcquisitionAudio": client.put(f"{item}/audio", json={"subtitlesAccepted": True}),
+        "setAcquisitionProfile": client.put(f"{item}/profile", json={"override": {"sources": ["BluRay"]}}),
         "readFollowCompleteness": client.get(f"{item}/completeness"),
         "deleteFollow": client.delete(item),
         "restoreFollow": client.post(f"{item}/restore"),
@@ -774,6 +775,43 @@ def test_the_quality_floor_the_caller_sets_is_in_force(v1_client: ClientFactory)
         "1080p",
     )
     assert (cleared.json()["ownQuality"], cleared.json()["quality"]) == (None, None)
+
+
+def test_an_acquisition_overrides_the_profile_for_itself(v1_client: ClientFactory) -> None:
+    """``setAcquisitionProfile``: the follow says what it changes and nothing else, and nothing once it is cleared."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+    address = f"/acquisition/followed/{SILO_KEY}/profile"
+    override = {"sources": ["BluRay", "WEB-DL"], "tracks": ["MULTI"], "prefers": {"resolution": "1080p"}}
+
+    written = client.put(address, json={"override": override})
+    cleared = client.put(address, json={"override": {}})
+
+    assert (written.status_code, written.json()["profileOverride"]) == (200, override)
+    assert "profileOverride" not in cleared.json()
+
+
+@pytest.mark.parametrize("override", [{"sources": ["VHS"]}, {"codecs": []}, {"prefers": {"seeders": "x"}}, None])
+def test_an_override_the_contract_does_not_offer_is_refused(v1_client: ClientFactory, override: Any) -> None:
+    """A hard rule has no field here, and no value outside the lists is written."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+
+    answered = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"override": override})
+
+    assert answered.status_code == 400
+    assert "profileOverride" not in client.get("/acquisition/followed").json()[0]
+
+
+def test_a_medium_is_added_with_the_profile_chosen_for_it(v1_client: ClientFactory) -> None:
+    """``createFollow`` writes the profile with the follow, under the right that settles it afterwards."""
+    chosen = {"floor": "1080p", "subtitlesAccepted": True, "override": {"codecs": ["x264"]}}
+    follow = _follow(v1_client(rights=MEMBER_WITH_QUALITY), {**SILO, "profile": chosen})
+    refused = v1_client(role="requester").post("/acquisition/followed", json={**HEAT, "profile": chosen})
+
+    assert (follow["ownQuality"], follow["quality"], follow["subtitlesAccepted"]) == ("1080p", "1080p", True)
+    assert follow["profileOverride"] == {"codecs": ["x264"]}
+    assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
 
 
 def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:

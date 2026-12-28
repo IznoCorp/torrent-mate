@@ -40,6 +40,7 @@ from personalscraper.http_v1.models.acquisition import (
     SetAudioBody,
     SetEpisodeAsideBody,
     SetPauseBody,
+    SetProfileBody,
     SetQualityBody,
     UpdateFollowBody,
     floor_of,
@@ -163,7 +164,7 @@ def create_follow(
     """Follow a medium: a new follow, or the signed-in account joining the one that exists.
 
     Args:
-        body: The medium: its title, kind, year and one provider pair.
+        body: The medium: its title, kind, year and one provider pair, and the profile chosen for it, if any.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -172,10 +173,18 @@ def create_follow(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.
+        AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.
         AppConflict: ``follow.ambiguous`` when two rows hold the key.
     """
     key, kind = _identity(body)
-    view = app_services.acquisition.follows.create(signed_in, key, title=body.title, kind=kind, year=body.year)
+    view = app_services.acquisition.follows.create(
+        signed_in,
+        key,
+        title=body.title,
+        kind=kind,
+        year=body.year,
+        profile=None if body.profile is None else body.profile.chosen(),
+    )
     return FollowModel.from_view(view, _now())
 
 
@@ -453,6 +462,42 @@ def set_acquisition_audio(
     """
     view = app_services.acquisition.follows.set_subtitles_accepted(
         signed_in, AcquisitionKey.parse(followed_id), body.subtitles_accepted
+    )
+    return FollowModel.from_view(view, _now())
+
+
+@router.put(
+    "/acquisition/followed/{followedId}/profile",
+    operation_id="setAcquisitionProfile",
+    response_model=FollowModel,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def set_acquisition_profile(
+    followed_id: FollowedIdParam,
+    body: Annotated[SetProfileBody, Body()],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> FollowModel:
+    """Write what one acquisition changes in the quality profile, never the profile itself.
+
+    Args:
+        followed_id: The medium's key.
+        body: The whole override; empty, the acquisition goes back to the profile.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The follow as it now stands.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
+        AppNotFound: ``acquisition.not_found`` when no follow holds the key.
+        AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one.
+    """
+    view = app_services.acquisition.follows.set_profile(
+        signed_in, AcquisitionKey.parse(followed_id), body.override.to_engine()
     )
     return FollowModel.from_view(view, _now())
 

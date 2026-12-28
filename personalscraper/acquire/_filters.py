@@ -18,7 +18,11 @@ profile-passing variant.  Two filters are active at RP5b:
    (:class:`~personalscraper.acquire.refusals.RefusalCause`), which a search
    counts.
 
-3. **Cost limits** (``acquire/cost_limits.py``) — a release above the size
+3. **The acquisition's own override** (``acquire/profile_override.py``) — a
+   release of a source, a codec or a French track this one acquisition does
+   not keep to. Off for every acquisition nobody overrode.
+
+4. **Cost limits** (``acquire/cost_limits.py``) — a release above the size
    ceiling, or not freeleech on a tracker listed freeleech-only, is never
    taken. Last of the chain: a release another filter refuses is counted
    under that filter. Off by default (neither setting is set).
@@ -40,6 +44,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution
+from personalscraper.acquire.profile_override import refused_by_override
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._language import AudioTier, label_tier, parse_language, tier_of
@@ -264,6 +269,29 @@ def audio_tier_of(result: TrackerResult, original_language: str | None) -> Audio
     return None
 
 
+#: The ``language`` token a release with no mark in its name scores as, by the audio it was read to have.
+_TIER_TOKENS: Final = {AudioTier.FRENCH: "FRENCH", AudioTier.SUBTITLES: "VOSTFR", AudioTier.ORIGINAL: "VO"}
+
+
+def unmarked_language(result: TrackerResult, original_language: str | None) -> str | None:
+    """Name the language a release with no mark in its name scores as (row 863).
+
+    The hard filter keeps a release whose French is said by its tracker's label alone, or by
+    no mark at all for a French-original medium (:func:`audio_tier_of`). The ranking read the
+    name's mark only: such a release scored no language, under any marked one.
+
+    Args:
+        result: The release, its ``language`` empty.
+        original_language: The medium's original language, ``None`` when unknown.
+
+    Returns:
+        ``FRENCH``, ``VOSTFR`` or ``VO``, the entries a ranking map names those audios by;
+        ``None`` when nothing tells the audio.
+    """
+    tier = audio_tier_of(result, original_language)
+    return _TIER_TOKENS.get(tier) if tier is not None else None
+
+
 def _passes_audio(
     result: TrackerResult, profile: QualityProfile, original_language: str | None, accepted_audio: frozenset[str]
 ) -> bool:
@@ -322,6 +350,7 @@ def apply_hard_filters(
     2. Stereoscopic-3D exclusion (Side-By-Side / Over-Under) — on by default,
        a 2D library never wants a 3D encode.
     3. Audio language (:func:`audio_tier_of`), on for every follow (row 857).
+    3b. What this acquisition's own override keeps to: its sources, codecs and French tracks.
     4. Cost limits (:meth:`CostLimits.refusal_of`): the size ceiling, then the
        freeleech-only trackers. None by default.
 
@@ -474,6 +503,11 @@ def _screen_one(
             original_language=original_language,
         )
         return False, RefusalCause.LANGUAGE
+    if not profile.override.empty:
+        refused = refused_by_override(r, profile.override, r.language or unmarked_language(r, original_language))
+        if refused is not None:
+            log.debug("acquire.filter.override_dropped", title=r.title, cause=refused.value)
+            return False, refused
     cost = cost_limits.refusal_of(r)
     if cost is not None:
         # info, not debug: a limit the operator set kept a release out, and he must be able to see which.

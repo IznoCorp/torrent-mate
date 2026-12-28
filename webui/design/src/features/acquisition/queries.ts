@@ -497,7 +497,7 @@ export function installFollowActions(queryClient: QueryClient): void {
     // failed — it has not departed — so it keeps the message it has always had
     // and its optimistic write stands; only a layer that ANSWERED a refusal is
     // a refusal.
-    add: (follow) => {
+    add: (follow, profile) => {
       const before = held();
       write([follow as Follow, ...before]);
       // THE IDENTITY IS SENT when the act carried one: the layer joins the
@@ -505,7 +505,7 @@ export function installFollowActions(queryClient: QueryClient): void {
       // identify from neither (B-366). A provider identifier the contract can
       // carry is a NUMBER, so a title-shaped one (imdb) is not the one sent.
       return send("POST", "/api/v1/acquisition/followed", {
-        title: follow.title, kind: follow.kind, ...sentIdentity(follow.ids),
+        title: follow.title, kind: follow.kind, ...sentIdentity(follow.ids), ...(profile === undefined ? {} : { profile }),
       })
         .then((outcome) => {
           if (outcome !== HELD) refresh();
@@ -536,8 +536,10 @@ declare global {
        * no history; a medium being RESTORED has both, and handing back only
        * the three fields an addition needs would restore a different follow —
        * one with no year and no « suivi depuis ».
+       *
+       * What was chosen of its quality profile goes with the create, so that its first search reads it.
        */
-      add: (follow: Partial<Follow> & Pick<Follow, "title" | "kind" | "status">)
+      add: (follow: Partial<Follow> & Pick<Follow, "title" | "kind" | "status">, profile?: Schemas["ChosenProfile"])
         => Promise<FollowOutcome>;
       /** Puts a removed follow back as it was — never a create (B-353). */
       restore: (follow: Follow) => Promise<ActOutcome>;

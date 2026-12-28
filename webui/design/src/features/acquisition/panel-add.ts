@@ -24,6 +24,8 @@ import { followActions } from "./queries";
 import { replacesHeld } from "./add-held";
 import { requestedAlready } from "./requested-already";
 import { requestWords } from "../../lib/film-request";
+import { heldRights } from "../../lib/account";
+import { profileDoor } from "./act-rights";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { replacementAsked, replacementOffered } from "./replace-film";
 
@@ -90,6 +92,8 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             desactive: done || followed || request !== null,
             target: { add: position },
           }]),
+          // ITS QUALITY PROFILE, CHOSEN BEFORE IT IS ADDED, while it still may be.
+          identifyingFolder || held || done || followed || request !== null ? null : profileDoor(result, heldRights()),
           // WHERE ITS REQUEST STANDS is one tap away, on the journey its card opens.
           journey === null ? null : { text: translate("panels.follow.seeJourney"), icone: icons.list, target: { journey } },
           // THE SHEET IS THE RESULT'S OWN, by its identifier: a title opened whatever medium of that name the cache

@@ -727,7 +727,10 @@ def test_a_picked_release_the_grab_would_refuse_is_not_added(store: ConcreteAcqu
 
 @pytest.mark.parametrize("refused_by", ["resolution_floor", "another_identity"])
 def test_a_picked_release_the_item_itself_refuses_is_not_added(store: ConcreteAcquireStore, refused_by: str) -> None:
-    """The pick is held to this item's own profile and TMDB identity, not to the defaults: it is « gone »."""
+    """The pick is held to this item's own profile and TMDB identity, not to the defaults, and says which refused it.
+
+    Another film's release is « gone »; one still offered that the profile refuses is said off the profile.
+    """
     media_ref = _REF
     picked, other = _result(_BEST, seeders=40), _result(_SECOND, seeders=90)
     if refused_by == "resolution_floor":
@@ -744,8 +747,9 @@ def test_a_picked_release_the_item_itself_refuses_is_not_added(store: ConcreteAc
         store, client, [picked, other], release=_BEST, wanted_id=wanted_id, release_id=_handle_of(wanted_id, picked)
     )
 
-    assert (summary.grabbed, summary.release_gone, client.added) == (0, 1, [])
-    assert _last_grab(store, wanted_id)[0] == "chosen_release_gone"
+    off_profile = refused_by == "resolution_floor"
+    assert (summary.grabbed, summary.release_gone, client.added) == (0, 0 if off_profile else 1, [])
+    assert _last_grab(store, wanted_id)[0] == ("chosen_release_off_profile" if off_profile else "chosen_release_gone")
 
 
 def test_of_two_hashless_namesakes_the_size_picked_is_grabbed(store: ConcreteAcquireStore) -> None:

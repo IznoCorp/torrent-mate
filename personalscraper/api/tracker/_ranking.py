@@ -55,6 +55,20 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
 }
 
 
+def spellings_of(field: str, token: str) -> frozenset[str]:
+    """Every spelling of one quality, the token's own included.
+
+    Args:
+        field: The criterion's field.
+        token: A release's token, or a ranking map's key.
+
+    Returns:
+        The spellings, casefolded.
+    """
+    folded = token.casefold()
+    return next((one for one in _SPELLINGS.get(field, ()) if folded in one), frozenset({folded}))
+
+
 def _categorical_points(field: str, token: str, values: dict[str, int]) -> int:
     """Score one categorical token against a criterion's map, whatever its spelling.
 

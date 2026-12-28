@@ -89,6 +89,7 @@ HARMLESS = frozenset(
         "searchForFollow",
         "setAcquisitionAudio",
         "setAcquisitionPause",
+        "setAcquisitionProfile",
         "setAcquisitionQuality",
         "setOwnLanguage",
         "setWatcher",

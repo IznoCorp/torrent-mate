@@ -16,7 +16,7 @@ import { closedLadderOf } from "./posed-closure";
 import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
 import { hasNoStage } from "./posed-no-stage";
-import { withAcquisitionFacts, withRequesters } from "./requesters";
+import { chooseProfile, withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason, whileQueued } from "./season-recovery";
 import { mockState } from "../state";
 import { newFollow } from "./new-follow";
@@ -194,6 +194,7 @@ function sharedWithOthers(title: string): boolean {
 }
 
 // Why a follow nothing identifies is refused, in the problem body's own words.
+const NO_QUALITY = "this role does not choose the quality of an acquisition";
 const NO_IDENTITY = "a follow with no provider identity has no sheet";
 
 /**
@@ -286,11 +287,15 @@ export function acquisitionRoutes(): MockRoute[] {
       const provider = field(request.body, "provider");
       const providerId = field(request.body, "providerId");
       const source = followedFrom(title);
+      const chosen = field(request.body, "profile") as components["schemas"]["ChosenProfile"] | undefined;
+      if (chosen !== undefined && !signedInRights().holds("acquisition.quality.own"))
+        return refused(FORBIDDEN, NO_QUALITY, "right.missing");
       // A MEDIUM ANOTHER ACCOUNT ALREADY FOLLOWS is joined, never duplicated:
       // the caller becomes one more of its requesters (round 9 Q16).
       const followed = state.follows.find((follow) => follow.title === title);
       if (followed !== undefined) {
         claimRequest(title, true);
+        if (chosen !== undefined) chooseProfile(title, chosen);
         return withAcquisitionFacts([followed])[0];
       }
       // THE MEDIUM'S IDENTITY: the request's own AND the joined identity of the
@@ -327,6 +332,7 @@ export function acquisitionRoutes(): MockRoute[] {
                               identity, source?.poster ?? known?.poster ?? null);
       state.follows = [added, ...state.follows];
       claimRequest(title, false);
+      if (chosen !== undefined) chooseProfile(title, chosen);
       return withAcquisitionFacts([added])[0];
     }),
     route(

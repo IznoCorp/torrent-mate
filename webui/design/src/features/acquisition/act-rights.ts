@@ -11,6 +11,11 @@ import type { Right, Rights } from "../../lib/rights";
 import { isOwn } from "../../lib/rights";
 import type { MediumCardFoot } from "./card-markup";
 import { sharedQueryClient } from "../../lib/query-client";
+import i18next from "i18next";
+import { icons } from "../../lib/shell-doors";
+import { FOLLOW_KEY } from "../../lib/act-ids";
+import { followKeyOf } from "../../lib/follow-key";
+import type { Action } from "../../ui/panel/contract";
 
 /**
  * What one verb asks for. `sole` adds « and nobody else asked for it »: an act on
@@ -79,6 +84,24 @@ export function actOffered(verb: string, subject: { requesters?: readonly { id: 
   if (asked.own === true && !isOwn(subject, rights)) return false;
   return asked.sole !== true || rights.holds("acquisition.pilot.any")
     || (subject.requesters ?? []).every((one) => one.id === rights.id);
+}
+
+/**
+ * The door to the quality profile a medium would be added with: offered to who may both add it and choose its quality.
+ *
+ * @param medium The medium offered.
+ * @param rights What the account may do.
+ * @returns The panel's action, or null where it may not, or where nothing identifies the medium.
+ */
+export function profileDoor(
+  medium: { title: string; kind: string; ids?: Record<string, number | string> | null }, rights: Rights,
+): Action | null {
+  const key = followKeyOf(medium);
+  if (key === null || !rights.holds("acquisition.request") || !rights.holds("acquisition.quality.own")) return null;
+  return {
+    text: i18next.t("panels.add.chooseProfile"), icone: icons.sliders,
+    target: { profile: medium.title, [FOLLOW_KEY]: key, kind: medium.kind === "movie" ? "movie" : "show" },
+  };
 }
 
 /**

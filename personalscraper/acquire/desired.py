@@ -10,7 +10,8 @@ Import direction: stdlib only — never api/, indexer/, scraper/, or triage.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, Final
 
@@ -74,6 +75,95 @@ class Resolution(IntEnum):
         return cls.UNKNOWN
 
 
+#: The sources one acquisition may keep to, or prefer: the canonical word of each, as the ranking map spells it.
+OVERRIDE_SOURCES: Final = ("BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip")
+
+#: The video codecs one acquisition may keep to, or prefer.
+OVERRIDE_CODECS: Final = ("x265", "x264", "AV1")
+
+#: The French audio tracks one acquisition may keep to, or prefer: several tracks with French among them, the
+#: dubbing of France, the dubbing of Quebec, a French track the release does not say more of.
+OVERRIDE_TRACKS: Final = ("MULTI", "VFF", "VFQ", "VF")
+
+#: The resolutions one acquisition may prefer (its floor is the requesters').
+OVERRIDE_RESOLUTIONS: Final = ("2160p", "1080p", "720p")
+
+#: What one acquisition may prefer, by the ranking criterion that scores it.
+OVERRIDE_PREFERENCES: Final[Mapping[str, tuple[str, ...]]] = {
+    "resolution": OVERRIDE_RESOLUTIONS,
+    "source": OVERRIDE_SOURCES,
+    "codec": OVERRIDE_CODECS,
+    "language": OVERRIDE_TRACKS,
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileOverride:
+    """What one acquisition changes in the quality profile, for itself alone (the operator, 2026-08-30).
+
+    IT HOLDS ONLY WHAT WAS CHANGED: an empty field follows the profile, its later edits included, and an override
+    with every field empty is the profile itself. It never widens what the hard rules accept: the accepted audio,
+    the size ceiling, the freeleech-only trackers and the ratio floors have no field here.
+
+    Attributes:
+        sources: The sources kept, among :data:`OVERRIDE_SOURCES`; empty keeps every one.
+        codecs: The video codecs kept, among :data:`OVERRIDE_CODECS`; empty keeps every one.
+        tracks: The French audio tracks kept, among :data:`OVERRIDE_TRACKS`; empty keeps every one. A release taken
+            under the VOSTFR exception is not measured by it.
+        prefers: The value put first for this title, by ranking criterion (:data:`OVERRIDE_PREFERENCES`); a
+            criterion left out is scored as the operator's ranking scores it.
+    """
+
+    sources: frozenset[str] = field(default_factory=frozenset)
+    codecs: frozenset[str] = field(default_factory=frozenset)
+    tracks: frozenset[str] = field(default_factory=frozenset)
+    prefers: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def empty(self) -> bool:
+        """Whether nothing is changed: the profile applies as it is."""
+        return not (self.sources or self.codecs or self.tracks or self.prefers)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Encode what is changed.
+
+        Returns:
+            The changed fields alone, each list in the order the values are offered in.
+        """
+        data: dict[str, Any] = {}
+        for name, offered in (("sources", OVERRIDE_SOURCES), ("codecs", OVERRIDE_CODECS), ("tracks", OVERRIDE_TRACKS)):
+            kept = [one for one in offered if one in getattr(self, name)]
+            if kept:
+                data[name] = kept
+        if self.prefers:
+            data["prefers"] = {name: self.prefers[name] for name in OVERRIDE_PREFERENCES if name in self.prefers}
+        return data
+
+    @classmethod
+    def from_dict(cls, data: object) -> ProfileOverride:
+        """Decode an override; a value this code does not offer is dropped.
+
+        Args:
+            data: The stored ``override``, or ``None``.
+
+        Returns:
+            The override; the empty one for no data.
+        """
+        if not isinstance(data, dict):
+            return cls()
+        prefers = data.get("prefers")
+        return cls(
+            sources=frozenset(OVERRIDE_SOURCES) & frozenset(data.get("sources") or ()),
+            codecs=frozenset(OVERRIDE_CODECS) & frozenset(data.get("codecs") or ()),
+            tracks=frozenset(OVERRIDE_TRACKS) & frozenset(data.get("tracks") or ()),
+            prefers={
+                name: str(value)
+                for name, value in (prefers.items() if isinstance(prefers, dict) else ())
+                if value in OVERRIDE_PREFERENCES.get(name, ())
+            },
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class QualityProfile:
     """Per-series quality policy decoded from ``FollowedSeries.quality_profile_json``.
@@ -102,12 +192,14 @@ class QualityProfile:
         exclude_3d: When ``True`` (default), drop stereoscopic-3D releases
             (``3D``, ``Full-SBS``, ``Half-SBS``, ``Over-Under`` tokens) — they
             are unwatchable on a 2D setup. Set ``False`` for a 3D-capable rig.
+        override: What this acquisition changes in the profile for itself alone; empty by default.
     """
 
     min_resolution: Resolution | None = None
     required_audio: frozenset[str] = field(default_factory=frozenset)
     require_known_resolution: bool = False
     exclude_3d: bool = True
+    override: ProfileOverride = field(default_factory=ProfileOverride)
 
 
 @dataclass(frozen=True)
@@ -210,14 +302,15 @@ def quality_profile_to_json(p: QualityProfile) -> str:
     Returns:
         JSON string suitable for storage in ``quality_profile_json`` column.
     """
-    return json.dumps(
-        {
-            "min_resolution": p.min_resolution.value if p.min_resolution is not None else None,
-            "required_audio": sorted(p.required_audio),
-            "require_known_resolution": p.require_known_resolution,
-            "exclude_3d": p.exclude_3d,
-        }
-    )
+    data: dict[str, object] = {
+        "min_resolution": p.min_resolution.value if p.min_resolution is not None else None,
+        "required_audio": sorted(p.required_audio),
+        "require_known_resolution": p.require_known_resolution,
+        "exclude_3d": p.exclude_3d,
+    }
+    if not p.override.empty:  # a profile nobody overrode keeps its shape
+        data["override"] = p.override.to_dict()
+    return json.dumps(data)
 
 
 def quality_profile_from_json(blob: str | None) -> QualityProfile:
@@ -245,7 +338,24 @@ def quality_profile_from_json(blob: str | None) -> QualityProfile:
         # Absent key → True: a profile stored before the 3D filter existed still
         # gets the (correctness-floor) exclusion.
         exclude_3d=bool(data.get("exclude_3d", True)),
+        # Absent key → nothing changed: every profile stored before the override existed.
+        override=ProfileOverride.from_dict(data.get("override")),
     )
+
+
+def override_of(blob: str | None) -> ProfileOverride:
+    """What a follow's stored profile changes for its acquisition alone.
+
+    Args:
+        blob: Its ``quality_profile_json``.
+
+    Returns:
+        The override; the empty one for a profile that cannot be read, as :func:`accepts_subtitles`.
+    """
+    try:
+        return quality_profile_from_json(blob).override
+    except (ValueError, TypeError, AttributeError):
+        return ProfileOverride()
 
 
 def accepts_subtitles(blob: str | None) -> bool:
@@ -439,16 +549,17 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
     """
     min_res = item.preferred_resolution if item.preferred_resolution is not None else series.min_resolution
     audio = item.required_audio if item.required_audio else series.required_audio
-    return QualityProfile(
-        min_resolution=min_res,
-        required_audio=audio,
-        require_known_resolution=series.require_known_resolution,
-        exclude_3d=series.exclude_3d,
-    )
+    return replace(series, min_resolution=min_res, required_audio=audio)
 
 
 __all__ = [
+    "OVERRIDE_CODECS",
+    "OVERRIDE_PREFERENCES",
+    "OVERRIDE_RESOLUTIONS",
+    "OVERRIDE_SOURCES",
+    "OVERRIDE_TRACKS",
     "HeldCopy",
+    "ProfileOverride",
     "QualityProfile",
     "Resolution",
     "SUBTITLES_ACCEPTED",
@@ -460,6 +571,7 @@ __all__ = [
     "effective_cadence",
     "effective_quality",
     "held_copy_of",
+    "override_of",
     "quality_profile_from_json",
     "quality_profile_to_json",
     "source_criteria_from_json",

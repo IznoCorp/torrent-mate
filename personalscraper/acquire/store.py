@@ -90,6 +90,7 @@ from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
 from personalscraper.acquire.desired import (
     SUBTITLES_ACCEPTED,
+    ProfileOverride,
     accepts_subtitles,
     quality_profile_from_json,
     quality_profile_to_json,
@@ -111,6 +112,7 @@ from personalscraper.acquire.errors import (
     AcquireLockError,
     AcquireMigrationError,
 )
+from personalscraper.acquire.refusals import PROFILE_CAUSES, SearchRefusals
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
@@ -1076,6 +1078,71 @@ class _FollowSubStore:
                 (followed_id,),
             )
             return True
+
+    def set_profile_override(self, followed_id: int, override: ProfileOverride) -> bool:
+        """Write what this acquisition changes in the quality profile, for itself alone.
+
+        The profile's other keys (the floor in force, the VOSTFR exception) are kept.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            override: The whole override; the empty one goes back to the profile.
+
+        Returns:
+            Whether the acquisition's override changed.
+        """
+        with _write_tx(self._conn):
+            row = self._conn.execute(
+                "SELECT quality_profile_json FROM followed_series WHERE id = ?", (followed_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            before = quality_profile_from_json(row["quality_profile_json"])
+            if before.override == override:
+                return False
+            self._conn.execute(
+                "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
+                (quality_profile_to_json(replace(before, override=override)), followed_id),
+            )
+            return True
+
+    def search_refused_again(self, followed_id: int) -> int:
+        """Make the requests the acquisition's profile refused due again, once.
+
+        A waiting row holding no release, whose last search was refused by a demand of the profile
+        (:data:`~personalscraper.acquire.refusals.PROFILE_CAUSES`), loses that verdict, its clock and the releases
+        kept beside it: they answered another profile, and the next pass searches the row. A row refused for
+        anything else (nothing on the trackers, a cost limit, a dead swarm) keeps its clock: the change lifts
+        nothing of it. A row already cleared has no verdict left, so a second change asks nothing more of it.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+
+        Returns:
+            How many rows are due again.
+        """
+        with _write_tx(self._conn):
+            rows = self._conn.execute(
+                "SELECT id, last_search_outcome, last_search_refusals_json FROM wanted "
+                "WHERE followed_id = ? AND status = 'pending' AND grabbed_hash IS NULL AND last_search_at IS NOT NULL",
+                (followed_id,),
+            ).fetchall()
+            refused: list[int] = []
+            for row in rows:
+                stored = SearchRefusals.from_json(row["last_search_refusals_json"])
+                # A verdict written before the refusals were stored names no cause: « all_filtered » is the profile's.
+                if (stored is None and row["last_search_outcome"] == "all_filtered") or (
+                    stored is not None and not PROFILE_CAUSES.isdisjoint(stored.causes)
+                ):
+                    refused.append(int(row["id"]))
+            for wanted_id in refused:
+                self._conn.execute("DELETE FROM wanted_candidate WHERE wanted_id = ?", (wanted_id,))
+                self._conn.execute(
+                    "UPDATE wanted SET last_search_at = NULL, last_search_outcome = NULL, last_search_found = NULL, "
+                    "last_search_refusals_json = NULL WHERE id = ?",
+                    (wanted_id,),
+                )
+            return len(refused)
 
     def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
         """Stamp the moment the detect back-fill tried to heal a follow's original title or language.

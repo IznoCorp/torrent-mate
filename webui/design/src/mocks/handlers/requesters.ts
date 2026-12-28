@@ -88,9 +88,11 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
   // Q6): the follow stops being looked for, as the generic pause stops it.
   return withRequesters(follows).map((follow) => {
     const settings = settingsOf(follow.title);
-    const excepted = Object.values(preferencesOf(follow.title)).some((one) => one.subtitles === true);
+    const written = Object.values(preferencesOf(follow.title));
+    const excepted = written.some((one) => one.subtitles === true);
+    const override = written.find((one) => one.override !== undefined && Object.keys(one.override).length > 0)?.override;
     return { ...follow, ...settings, status: settings.paused ? PAUSED : follow.status,
-      ...(excepted ? { subtitlesAccepted: true } : {}) };
+      ...(excepted ? { subtitlesAccepted: true } : {}), ...(override === undefined ? {} : { profileOverride: override }) };
   });
 }
 
@@ -104,14 +106,32 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
 function setOwn(followedId: string, change: Preference): unknown {
   const follow = followForKey(followedId);
   if (follow === undefined) return refused(MISSING, NO_SUCH);
-  // THE EXCEPTION IS THE ACQUISITION'S: who pilots every one settles it too. A floor and a pause are each account's own.
-  const pilots = change.subtitles !== undefined && signedInRights().holds("acquisition.pilot.any");
+  // THE EXCEPTION AND THE OVERRIDE ARE THE ACQUISITION'S: who pilots every one settles them too. A floor and a pause
+  // are each account's own.
+  const pilots = (change.subtitles !== undefined || change.override !== undefined) && signedInRights().holds("acquisition.pilot.any");
   if (!pilots && !requestersOf(follow.title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_THEIRS);
   const preferences = preferencesOf(follow.title);
   // THE EXCEPTION IS THE ACQUISITION'S, whoever asked it: withdrawn by one requester, it is withdrawn.
   if (change.subtitles !== undefined) for (const one of Object.values(preferences)) one.subtitles = change.subtitles;
+  if (change.override !== undefined) for (const one of Object.values(preferences)) one.override = change.override;
   preferences[signedInId()] = { ...preferences[signedInId()], ...change };
   return withAcquisitionFacts([follow])[0];
+}
+
+/**
+ * Writes what the caller chose of the quality profile while adding a medium, as `createFollow` takes it.
+ *
+ * @param title The medium, already claimed by the caller.
+ * @param chosen The contract's `ChosenProfile`.
+ */
+export function chooseProfile(title: string, chosen: Schemas["ChosenProfile"]): void {
+  const preferences = preferencesOf(title);
+  preferences[signedInId()] = {
+    ...preferences[signedInId()],
+    ...(chosen.floor === undefined ? {} : { quality: chosen.floor }),
+    ...(chosen.subtitlesAccepted === true ? { subtitles: true } : {}),
+    ...(chosen.override === undefined ? {} : { override: chosen.override }),
+  };
 }
 
 /** Every route this subject answers. */
@@ -137,6 +157,8 @@ export function requesterRoutes(): MockRoute[] {
     }),
     route("setAcquisitionAudio", PUT, "/acquisition/followed/{followedId}/audio", (request) =>
       setOwn(request.parameters.followedId, { subtitles: field(request.body, "subtitlesAccepted") === true })),
+    route("setAcquisitionProfile", PUT, "/acquisition/followed/{followedId}/profile", (request) =>
+      setOwn(request.parameters.followedId, { override: field(request.body, "override") as Schemas["ProfileOverride"] })),
     route("setAcquisitionPause", PUT, "/acquisition/followed/{followedId}/pause", (request) =>
       setOwn(request.parameters.followedId, { paused: field(request.body, "paused") === true })),
   ];

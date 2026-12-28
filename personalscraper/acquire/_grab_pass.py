@@ -22,7 +22,7 @@ from personalscraper.acquire._search_record import SearchRecordMixin, refusals_o
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
     CHOSEN_RELEASE_GONE,
-    COST_HOLD_REASONS,
+    HOLD_REASONS,
     unhashable_token,
 )
 from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
@@ -213,16 +213,12 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         # name the wrong thing.
         if outcome.disposition != "not_found":
             reason = outcome.reason or outcome.disposition
-            if (
-                release is not None
-                and outcome.disposition in ("retryable", "terminal")
-                and reason not in COST_HOLD_REASONS | {CHOSEN_RELEASE_GONE}
-            ):
+            if release is not None and outcome.disposition in ("retryable", "terminal") and reason not in HOLD_REASONS:
                 # A person's pick that ended any other way (an outage, a dead swarm, an add failure, a refused
                 # key) is still unmet: hold the row as for a gone release, the cause stays in the grab's own
                 # log and event. A terminal grab no longer abandons the row, so it must be held here too. A
-                # cost limit that refuses the release still offered keeps its OWN reason on the row, which
-                # holds it as well: the screens say which limit refused the pick.
+                # limit, a profile or a copy in place that refuses the release still offered keeps its OWN reason
+                # on the row, which holds it as well: the screens say what refused the pick.
                 log.warning("acquire.service.chosen_release_failed", wanted_id=wanted_id, reason=reason)
                 reason = CHOSEN_RELEASE_FAILED
             self._store.wanted.record_grab_failure(wanted_id, reason, int(time.time()))

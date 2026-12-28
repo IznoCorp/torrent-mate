@@ -1159,14 +1159,13 @@
       "inForce": "En vigueur : {{floor}} — la plus haute qualité demandée par ceux qui peuvent la choisir.",
       "inForceDefault": "le profil par défaut",
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
-      "followNote": "Ce suivi règle deux choses : votre résolution minimale, et une exception à la règle du français. Les pistes audio de tous les autres suivis se règlent dans le profil par défaut (Réglages).",
+      "followNote": "Ce suivi part du profil par défaut et n'en change que ce que vous choisissez ici, pour lui seul : le profil lui-même ne bouge pas, et ce que vous ne changez pas le suit.",
       "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
       "savedFollow": "Enregistré. En vigueur : {{floor}}.",
       "exceptionHeading": "Exception VOSTFR",
-      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que celui-ci accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
+      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que ce titre accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
       "acceptSubtitles": "Accepter la VOSTFR",
-      "acceptSubtitlesHint": "Pour ce suivi seulement",
-      "exceptionInForce": "VOSTFR acceptée pour ce suivi.",
+      "acceptSubtitlesHint": "Pour ce titre seulement",
       "savedException": "Enregistré. VOSTFR acceptée pour ce suivi : ses demandes en attente vont être recherchées de nouveau.",
       "savedNoException": "Enregistré. Ce suivi n'accepte plus que le français.",
       "savedDefault": "Enregistré : la prochaine recherche automatique l'appliquera.",
@@ -1184,7 +1183,41 @@
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
       "audioSubject": "le réglage des pistes audio",
       "savedExceptionIdle": "Enregistré. VOSTFR acceptée pour ce suivi : aucune de ses demandes n'est en attente, les prochaines l'accepteront.",
-      "name": "Profil de qualité"
+      "name": "Profil de qualité",
+      "applied": "Profil appliqué",
+      "titleChanges": "Ce titre y change",
+      "changesNothing": "rien",
+      "only": "{{values}} seulement",
+      "first": "{{value}} d'abord",
+      "criteria": {
+        "resolution": "Résolution",
+        "source": "Source",
+        "codec": "Codec vidéo",
+        "language": "Piste française"
+      },
+      "asProfile": "comme le profil",
+      "asRanking": "Comme le classement",
+      "keepOnly": "Ne garder que",
+      "keepOnlyHint": "Rien de coché : toutes, comme le profil. Une release dont le nom ne le dit pas est écartée dès qu'un choix est coché.",
+      "passesFirst": "Passe en premier",
+      "trackHints": {
+        "MULTI": "Plusieurs langues, dont le français",
+        "VFF": "Doublage de France (VFF, TRUEFRENCH)",
+        "VFQ": "Doublage du Québec",
+        "VF": "Française, sans précision (VF, FRENCH)"
+      },
+      "overrideHeading": "Pour ce titre seulement",
+      "overrideHint": "« Ne garder que » écarte tout le reste. « Passe en premier » ne refuse rien : le classement général départage le reste. Le français, la taille maximale, le freeleech et les ratios restent ceux des réglages.",
+      "backToProfile": "Revenir au profil par défaut",
+      "savedOverride": "Enregistré pour ce titre : {{changes}}.",
+      "savedNoOverride": "Enregistré. Ce titre suit de nouveau le profil et le classement.",
+      "searchedAgain": "Ce que le profil lui avait refusé sera recherché de nouveau.",
+      "countedAtSearch": "comptés à la prochaine recherche",
+      "addFilmNote": "Ce film sera demandé avec le profil par défaut, et ce que vous y changez ici pour lui seul. Sa première recherche en tiendra compte.",
+      "addShowNote": "Cette série sera suivie avec le profil par défaut, et ce que vous y changez ici pour elle seule. Sa première recherche en tiendra compte.",
+      "addFilm": "Ajouter avec ce profil",
+      "followShow": "Suivre avec ce profil",
+      "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande."
     },
     "add": {
       "back": "Retour",
@@ -2115,6 +2148,18 @@
         "year": {
           "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
           "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+        },
+        "source": {
+          "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune d'une source gardée pour ce titre"
+        },
+        "codec": {
+          "notKept_one": "{{count}} trouvée, pas dans un codec gardé pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune dans un codec gardé pour ce titre"
+        },
+        "track": {
+          "notKept_one": "{{count}} trouvée, pas avec une piste française gardée pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune avec une piste française gardée pour ce titre"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -2136,7 +2181,8 @@
         "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
         "not_better": "La release que vous avez choisie n'est pas meilleure que la version en place, ou c'est la même release : elle n'a pas été prise. Choisissez-en une autre.",
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
-        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
+        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche.",
+        "off_profile": "La release que vous avez choisie n'est plus acceptée par le profil de ce titre : elle n'a pas été prise. Choisissez-en une autre, ou changez son profil."
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
@@ -3210,7 +3256,8 @@
         "kept_for_seeding": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
         "not_own": "Ce torrent n'appartient plus à cette instance : il ne sera pas rangé dans sa médiathèque.",
         "shared": "Son torrent reste en partage."
-      }
+      },
+      "profileOverridden": "Profil adapté"
     },
     "error": {
       "lead": "Impossible de charger {{subject}}.",
@@ -4022,7 +4069,8 @@
       "ownedFilm": "Ce film est déjà dans votre médiathèque.",
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
-      "replacementAsked": "Remplacement demandé"
+      "replacementAsked": "Remplacement demandé",
+      "chooseProfile": "Choisir son profil de qualité"
     },
     "follow": {
       "film": "Film",
@@ -4069,7 +4117,8 @@
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
-      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
+      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "profileOverride": "Profil adapté pour cette acquisition : {{changes}}. Le reste suit le profil par défaut."
     },
     "reassign": {
       "act": "Réaffecter…",

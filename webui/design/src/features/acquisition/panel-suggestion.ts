@@ -16,6 +16,8 @@ import i18next from "i18next";
 import { ratingOf } from "../../lib/byte-size";
 import { identityTarget, providerAddress } from "../../lib/held-identity";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { heldRights } from "../../lib/account";
+import { profileDoor } from "./act-rights";
 import { suggestionsQuery } from "./queries";
 import { factsLine, reasonSegments } from "./suggestion-words";
 
@@ -62,6 +64,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
             ton: "primary",
             target: { follow: suggestion.title, sugid: suggestion.id },
           },
+          profileDoor(suggestion, heldRights()),
           // A TITLE NOBODY IDENTIFIED HAS NO SHEET (§ 11).
           providerAddress(suggestion.ids) === null ? null : {
             text: translate("panels.suggestion.seeSheet"),

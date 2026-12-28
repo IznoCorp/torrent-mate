@@ -63,7 +63,7 @@ Import direction: ``acquire/`` imports ``api/`` / ``core/`` / ``conf/`` /
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final, Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from personalscraper.acquire._dedup import CopyChoice, SearchOutcome, dedup
 from personalscraper.acquire._filters import (
@@ -78,6 +78,7 @@ from personalscraper.acquire._filters import (
     screen,
     season_year_window,
     states_a_year,
+    unmarked_language,
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
@@ -87,6 +88,7 @@ from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
     CHOSEN_RELEASE_NOT_BETTER,
     CHOSEN_RELEASE_NOT_FREELEECH,
+    CHOSEN_RELEASE_OFF_PROFILE,
     CHOSEN_RELEASE_OVER_SIZE,
     release_handle,
     unhashable_token,
@@ -94,6 +96,7 @@ from personalscraper.acquire.domain import (
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.acquire.held_copy import above_held, is_held_release
+from personalscraper.acquire.profile_override import ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
@@ -121,6 +124,17 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.orchestrator")
+
+#: The demands of an acquisition's own profile a listed release may stop meeting: the floor, the audio, the override.
+_OFF_PROFILE: frozenset[RefusalCause] = frozenset(
+    {
+        RefusalCause.LANGUAGE,
+        RefusalCause.RESOLUTION,
+        RefusalCause.SOURCE,
+        RefusalCause.CODEC,
+        RefusalCause.TRACK,
+    }
+)
 
 #: Named outcomes a search pass can conclude with. The service's status mapping
 #: must cover EXACTLY this set (set-equality test) — a new outcome added here
@@ -515,6 +529,9 @@ def rank_candidates(
         accepted_audio=accepted_audio,
         cost_limits=cost_limits,
     )
+    # What this acquisition prefers edits the operator's ranking for it alone; the formula stays rank()'s.
+    ranking = ranking_for(ranking, profile.override)
+
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
     # Before dedup: the copy it keeps of a release must already know its tracker's standing.
@@ -543,7 +560,7 @@ def rank_candidates(
             ranking,
             exclude_hashes=exclude_hashes,
             media_kind=media_kind,
-            language_of=lambda result: _unmarked_language(result, original_language),
+            language_of=lambda result: unmarked_language(result, original_language),
         )
         # A stable sort keeps the ranking within each group.
         return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
@@ -555,29 +572,6 @@ def rank_candidates(
     )
     ranked = ranked_of(representatives)
     return representatives, ranked
-
-
-#: The ``language`` token a release with no mark in its name scores as, by the audio it was read to have.
-_TIER_TOKENS: Final = {AudioTier.FRENCH: "FRENCH", AudioTier.SUBTITLES: "VOSTFR", AudioTier.ORIGINAL: "VO"}
-
-
-def _unmarked_language(result: TrackerResult, original_language: str | None) -> str | None:
-    """Name the language a release with no mark in its name scores as (row 863).
-
-    The hard filter keeps a release whose French is said by its tracker's label alone, or by
-    no mark at all for a French-original medium (:func:`audio_tier_of`). The ranking read the
-    name's mark only: such a release scored no language, under any marked one.
-
-    Args:
-        result: The release, its ``language`` empty.
-        original_language: The medium's original language, ``None`` when unknown.
-
-    Returns:
-        ``FRENCH``, ``VOSTFR`` or ``VO``, the entries a ranking map names those audios by;
-        ``None`` when nothing tells the audio.
-    """
-    tier = audio_tier_of(result, original_language)
-    return _TIER_TOKENS.get(tier) if tier is not None else None
 
 
 def _handle_on(wanted_id: int, result: TrackerResult) -> str:
@@ -1576,7 +1570,7 @@ class GrabOrchestrator:
         # copy's facts, and a release the ranking does not score strictly above that copy is refused here,
         # for the search and for the grab alike. Nothing better: the search concluded, with its cause.
         held_ranked = len(self._held_among(item, [one for one, _score in ranked]))
-        ranked, not_better = self._above_held(item, ranked)
+        ranked, not_better = self._above_held(item, profile, ranked)
         # The copy in place itself is counted apart: it is not a worse release, it is the same one.
         not_better -= held_ranked
         if not ranked:
@@ -1670,10 +1664,8 @@ class GrabOrchestrator:
             "not_freeleech_on": tuple(sorted(screened.not_freeleech_on)),
         }
 
-    def _cost_refusal_of_pick(
-        self, item: WantedItem, profile: QualityProfile, named: list[TrackerResult]
-    ) -> str | None:
-        """Name the cost limit that refuses the release a person picked, when it is still offered.
+    def _refusal_of_pick(self, item: WantedItem, profile: QualityProfile, named: list[TrackerResult]) -> str | None:
+        """Name what refuses the release a person picked, a cost limit or the profile, when it is still offered.
 
         Args:
             item: The wanted item the pick was made on.
@@ -1683,9 +1675,10 @@ class GrabOrchestrator:
 
         Returns:
             ``chosen_release_over_size`` or ``chosen_release_not_freeleech`` when a cost limit is
-            what refuses every one of them (the size when both do); ``None`` when none is offered,
-            or when one of them is refused by another filter or by none (the pick was not taken for
-            another reason).
+            what refuses every one of them (the size when both do); ``chosen_release_off_profile`` when
+            the acquisition's profile refuses one of them and nothing else but a cost limit the others;
+            ``None`` when none is offered, or when one of them is refused by another filter or by none
+            (the pick was not taken for another reason).
         """
         causes = {
             refusal_of(
@@ -1698,8 +1691,11 @@ class GrabOrchestrator:
             )
             for one in named
         }
-        if not causes or not causes <= {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}:
+        costs = {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}
+        if not causes or not causes <= costs | _OFF_PROFILE:
             return None
+        if not causes <= costs:
+            return CHOSEN_RELEASE_OFF_PROFILE
         return CHOSEN_RELEASE_OVER_SIZE if RefusalCause.OVER_SIZE in causes else CHOSEN_RELEASE_NOT_FREELEECH
 
     def _held_among(
@@ -1718,12 +1714,13 @@ class GrabOrchestrator:
         return [] if held is None else [one for one in releases if is_held_release(one, held)]
 
     def _above_held(
-        self, item: WantedItem, ranked: list[tuple[TrackerResult, int]]
+        self, item: WantedItem, profile: QualityProfile, ranked: list[tuple[TrackerResult, int]]
     ) -> tuple[list[tuple[TrackerResult, int]], int]:
         """Keep, of a replacement's ranked releases, those scored strictly above the copy in place (row 1012).
 
         Args:
             item: The wanted item; its criteria name the held copy when it is a replacement's.
+            profile: The effective quality profile: what this acquisition prefers scores both sides alike.
             ranked: The ranked ``(release, score)`` pairs.
 
         Returns:
@@ -1733,7 +1730,7 @@ class GrabOrchestrator:
         held = held_copy_of(item.criteria_json)
         if held is None:
             return ranked, 0
-        return above_held(ranked, held, self._ranking, media_kind=item.kind)
+        return above_held(ranked, held, ranking_for(self._ranking, profile.override), media_kind=item.kind)
 
     def _original_language_of(self, item: WantedItem) -> str | None:
         """Read the medium's original language through the resolver, when one is wired.
@@ -1972,10 +1969,10 @@ class GrabOrchestrator:
                 else:
                     assert item.id is not None  # a handle names the claimed row
                     picked = [one for one in result.offered if _handle_on(item.id, one) == release_id]
-                refused_by = self._cost_refusal_of_pick(item, profile, picked)
+                refused_by = self._refusal_of_pick(item, profile, picked)
                 if refused_by is not None:
                     return self._retryable(media_ref, refused_by)
-                if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
+                if picked and not self._above_held(item, profile, [(one, 0) for one in picked])[0]:
                     return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":
@@ -2014,14 +2011,12 @@ class GrabOrchestrator:
                 seed_time_of=self._seed_time_resolver,
             )
             # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
-            ranked, not_better = self._above_held(item, ranked)
+            ranked, not_better = self._above_held(item, profile, ranked)
             if not_better and not ranked:
                 return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             if not ranked:
                 # Still offered and refused by a cost limit is not « no longer offered »: the reason names the limit.
-                return self._retryable(
-                    media_ref, self._cost_refusal_of_pick(item, profile, named) or CHOSEN_RELEASE_GONE
-                )
+                return self._retryable(media_ref, self._refusal_of_pick(item, profile, named) or CHOSEN_RELEASE_GONE)
             top = ranked[0][0]
 
         # --- No torrent client → cannot add (search-only / dry-run). RETRYABLE. ---

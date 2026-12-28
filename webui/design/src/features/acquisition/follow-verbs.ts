@@ -22,6 +22,7 @@
 // would have given both for free; a Set mutated in place does not.
 import i18next from "i18next";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
+import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
 import { store } from "../../lib/store-access";
 import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
@@ -37,6 +38,9 @@ import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
 import { onceHeldSent } from "../../lib/query-client";
+
+/** What a person chose of the quality profile while adding a medium. */
+type ChosenProfile = Schemas["ChosenProfile"];
 
 /** A suggestion as the reserve holds it — the two fields this act reads. */
 type Suggestion = { id: string; title: string; kind: string; ids?: Follow["ids"] | null };
@@ -65,6 +69,17 @@ function identityOn(element: HTMLElement): Follow["ids"] | null {
   } catch (unreadable) {
     return null;
   }
+}
+
+/**
+ * What the act changes in the quality profile for the medium, as its page wrote it beside the identity.
+ *
+ * @param element The element the tap was answered on.
+ * @returns The choices, or undefined: the medium then follows the profile.
+ */
+function profileOn(element: HTMLElement): ChosenProfile | undefined {
+  const written = element.dataset.followProfile;
+  return written === undefined ? undefined : (JSON.parse(written) as ChosenProfile);
 }
 
 /** How long a dismissed row takes to collapse, in milliseconds. */
@@ -112,12 +127,13 @@ function takeSuggestionOutOfTheDeck(id: string, position: number): void {
  *         indefinitely and a film is not, so a kind nobody supplied errs
  *         towards the state that keeps looking.
  *     ids: The medium's provider identifiers, when the emitter holds them.
+ *     profile: What was chosen of its quality profile, sent with the create.
  *
  * Returns:
  *     What became of the create, or « already » when nothing was asked.
  */
 async function follow(title: string, kind: string,
-                      ids?: Follow["ids"] | null): Promise<FollowOutcome | "already"> {
+                      ids?: Follow["ids"] | null, profile?: ChosenProfile): Promise<FollowOutcome | "already"> {
   // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
   // emits — the same literal, compared where it arrives; a suggestion and a
   // search result carry the contract's own value (K3-G7, K3-G8)
@@ -160,7 +176,7 @@ async function follow(title: string, kind: string,
       // THE IDENTITY TRAVELS WITH THE ACT when its caller holds one: a follow
       // with none has no sheet, and the layer refuses to record one (B-366).
       ...(ids ? { ids } : {}),
-    });
+    }, profile);
     store.touch();
     outcome = await answer;
   } finally {
@@ -367,7 +383,7 @@ function removeFollow(key: string): Promise<void> | undefined {
 type FollowVerbs = {
   /** Follows a medium, and answers what became of the create: « already » when nothing was asked. */
   follow: (title: string, kind: string,
-           ids?: Follow["ids"] | null) => Promise<FollowOutcome | "already">;
+           ids?: Follow["ids"] | null, profile?: ChosenProfile) => Promise<FollowOutcome | "already">;
   pause: (key: string) => Promise<void> | undefined;
   removeFollow: (key: string) => Promise<void> | undefined;
 };
@@ -419,7 +435,7 @@ registerVerb("follow", (title, element) => {
   // below asks whether it is a film, so the empty string answers « series »
   // without this file holding a second interface word to keep in step.
   const followed = follow(title, suggestion?.kind ?? element.dataset.fkind ?? "",
-              suggestion?.ids ?? identityOn(element))
+              suggestion?.ids ?? identityOn(element), profileOn(element))
     // A REFUSED « AJOUTER » BRINGS ITS CARD BACK: the medium is not followed, and the card gone took it out of reach
     // until the page was loaded again.
     .then((outcome) => {

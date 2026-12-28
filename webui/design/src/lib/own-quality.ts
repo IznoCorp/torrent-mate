@@ -2,8 +2,9 @@
 // (§ 17; round 10 Q6), and the default profile's accepted audio. The screen belongs to the releases feature and
 // may import neither the acquisition feature nor the settings one (invariant 7), so both live here.
 //
-// THE SERVER HOLDS THREE THINGS, and the screen offers no control beyond them: a follow's floor, per requester
-// (`setAcquisitionQuality`), the VOSTFR exception of one acquisition (`setAcquisitionAudio`), and the audio every
+// THE SERVER HOLDS FOUR THINGS, and the screen offers no control beyond them: a follow's floor, per requester
+// (`setAcquisitionQuality`), the VOSTFR exception of one acquisition (`setAcquisitionAudio`), what one acquisition
+// changes besides in the profile (`setAcquisitionProfile`), and the audio every
 // other accepts (`acquire.accepted_audio`, a configuration setting written as Réglages writes any other).
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
@@ -15,6 +16,7 @@ import { failureWords, refusalWords } from "./refusal";
 import { useUiState } from "./store-access";
 import type { Schemas } from "./contract-schemas";
 import { neverHeldWords } from "./unsent-words";
+import type { ProfileOverride } from "./profile-override";
 
 // The follows' own read — the key the acquisition feature reads them under.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
@@ -122,6 +124,18 @@ export async function saveOwnQuality(client: QueryClient, key: string, floor: st
  */
 export async function saveSubtitlesAccepted(client: QueryClient, key: string, accepted: boolean): Promise<QualitySaved> {
   return saveOn(client, `/api/v1/acquisition/followed/${followSegment(key)}/audio`, { subtitlesAccepted: accepted });
+}
+
+/**
+ * Writes what one acquisition changes in the quality profile, never the profile itself, and answers what the server said.
+ *
+ * @param client The cache the follows are read from again.
+ * @param key The follow's key (`<provider>:<providerId>`), never a title.
+ * @param override Everything it changes; empty, it goes back to the profile.
+ * @returns The follow as the server answered it, « held » when the outbox keeps the write, or the refusal's words.
+ */
+export async function saveProfileOverride(client: QueryClient, key: string, override: ProfileOverride): Promise<QualitySaved> {
+  return saveOn(client, `/api/v1/acquisition/followed/${followSegment(key)}/profile`, { override });
 }
 
 /**

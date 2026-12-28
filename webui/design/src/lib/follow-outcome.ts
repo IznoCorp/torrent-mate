@@ -32,6 +32,9 @@ const YEAR_CAUSE = "year";
  */
 const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   resolution: "screens.acquisition.refused.resolution.belowProfile",
+  source: "screens.acquisition.refused.source.notKept",
+  codec: "screens.acquisition.refused.codec.notKept",
+  track: "screens.acquisition.refused.track.notKept",
   stereo_3d: "screens.acquisition.refused.stereo_3d.only",
   seeders: "screens.acquisition.refused.seeders.tooFew",
   not_video: "screens.acquisition.refused.not_video.only",
@@ -46,7 +49,7 @@ const OVER_SIZE_CAUSE = "over_size";
 const NOT_FREELEECH_CAUSE = "not_freeleech";
 
 /** The causes that are demands of the quality profile: where one refused every release, the profile is the way out. */
-const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "stereo_3d"];
+const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "source", "codec", "track", "stereo_3d"];
 
 /**
  * How many releases one cause refused.

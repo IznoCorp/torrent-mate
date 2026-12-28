@@ -10,7 +10,8 @@ accepts, never guessed by the client).
 
 Every filter that can refuse every release of a search names its cause: the hard filters
 (``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
-exclusion, the language, the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
+exclusion, the language, what the acquisition's own override keeps to (``source``, ``codec``, ``track``:
+``acquire/profile_override.py``), the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
 (``title``, row 970), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
 row 1012: no release the ranking scores strictly above the copy in place), the copy in place itself
 (``held_copy``), and a film whose title another film
@@ -25,6 +26,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from typing import Final
 
 from personalscraper.logger import get_logger
 
@@ -45,6 +47,15 @@ class RefusalCause(StrEnum):
     #: Below the profile's resolution floor, or of a resolution the name does not tell while the profile
     #: requires a known one.
     RESOLUTION = "resolution"
+
+    #: Not of a source this acquisition keeps to, or of a source its name does not tell (its own override).
+    SOURCE = "source"
+
+    #: Not of a video codec this acquisition keeps to, or of a codec its name does not tell (its own override).
+    CODEC = "codec"
+
+    #: French audio, and not one of the French tracks this acquisition keeps to (its own override).
+    TRACK = "track"
 
     #: A stereoscopic-3D encode (Side-By-Side, Over-Under) the profile excludes.
     STEREO_3D = "stereo_3d"
@@ -79,6 +90,21 @@ class RefusalCause(StrEnum):
     #: Nothing left states a year, and the catalogue knows another film of the wanted film's very title: which of
     #: the two a release is, its name does not tell. The search keeps them for a person to pick from.
     YEAR = "year"
+
+
+#: The causes a change of the acquisition's profile may lift: the demands of its floor, its audio, its override, and
+#: what its ranking leaves (a replacement's floor, the releases kept for a person's pick).
+PROFILE_CAUSES: Final = frozenset(
+    {
+        RefusalCause.LANGUAGE,
+        RefusalCause.RESOLUTION,
+        RefusalCause.SOURCE,
+        RefusalCause.CODEC,
+        RefusalCause.TRACK,
+        RefusalCause.NOT_BETTER,
+        RefusalCause.YEAR,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -197,4 +223,4 @@ def with_kept_pick(refusals: SearchRefusals | None, before: SearchRefusals | Non
     return replace(refusals, causes={**refusals.causes, **doubt})
 
 
-__all__ = ["RefusalCause", "SearchRefusals", "with_kept_pick"]
+__all__ = ["PROFILE_CAUSES", "RefusalCause", "SearchRefusals", "with_kept_pick"]
