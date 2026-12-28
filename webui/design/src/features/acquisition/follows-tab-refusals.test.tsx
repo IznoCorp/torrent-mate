@@ -217,7 +217,8 @@ describe("a follow's card whose last search kept nothing", () => {
 
   it("says the releases kept for a pick, never the copy in place found beside them", async () => {
     const kept = await textOf(refusedFor(3, [{ cause: "held_copy", count: 1 }, { cause: "year", count: 2 }]));
-    expect(kept).toContain("2 conformes au profil, mais aucun nom ne dit l'ann\u00e9e"); // french-ok: the sentence, asserted
+    // french-ok: the sentence, refused.year.notStated
+    expect(kept).toContain("2 conformes au profil, mais aucun nom ne dit l'ann\u00e9e");
   });
 
   it("says it of the releases the profile kept, whatever the profile refused beside them (row 1012)", async () => {
