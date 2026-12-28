@@ -151,7 +151,7 @@ def run_sort(
             recorded grab kind types a tracked item over the name heuristics, and
             it keeps the live folder path in sync as each item moves ingest_dir →
             category dir, so the scrape can resolve identity by path (#30).
-            Best-effort + no-op for an untracked (manual/direct) item; ``None`` ⇒
+            Best-effort + no-op for an item nothing is recorded of; ``None`` ⇒
             neither read nor recorded.
         destruction: The destructive journal the removal of a replaced staged film is traced in
             (``None`` records nothing).
@@ -223,7 +223,7 @@ def run_sort(
         _record_sort_terminal(report, event_bus, r, staging_dir)
         # Provenance (advisory / best-effort): keep the live folder path in sync as
         # sort moves each item ingest_dir → category dir, so the scrape resolves
-        # identity by path (#30). No-op for an untracked (manual/direct) item.
+        # identity by path (#30). No-op for an item nothing is recorded of.
         if provenance is not None and not dry_run and r.status == "moved":
             try:
                 # Record the MEDIA FOLDER, not the file inside it — that is the

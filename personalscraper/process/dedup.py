@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.core.folder_renames import merging_folder
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
@@ -167,15 +168,16 @@ def dedup_folders(
                 )
             else:
                 try:
-                    moved, merge_failed = journaled(
-                        journal,
-                        op=OP_OVERWRITE,
-                        path=target,
-                        actor="clean",
-                        detail=_MERGE_DETAIL.format(source.name),
-                        act=lambda: _merge_dirs(source, target),  # noqa: B023 — called at once
-                        failure=merge_failure(source),
-                    )
+                    with merging_folder(source, target):
+                        moved, merge_failed = journaled(
+                            journal,
+                            op=OP_OVERWRITE,
+                            path=target,
+                            actor="clean",
+                            detail=_MERGE_DETAIL.format(source.name),
+                            act=lambda: _merge_dirs(source, target),  # noqa: B023 — called at once
+                            failure=merge_failure(source),
+                        )
                     log.info(
                         "process_dedup_merged",
                         source=source.name,

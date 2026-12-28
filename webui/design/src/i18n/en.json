@@ -4501,6 +4501,7 @@
         "keptRulesUnwritten": "The seeding rules of {{tracker}} are not set: its files are kept until they are.",
         "keptRulesTrackerUnnamed": "its tracker",
         "keptSeedStateUnrecorded": "Its seeding state is not recorded: it is read again at every seed-obligation pass.",
+        "keptSeedFilingUnknown": "A download that still has to be shared may have its files here: where it was filed was not recorded. The folder is kept until that sharing ends.",
         "keptDiskUnreachable": "Its disk is not plugged in.",
         "keptFailed": "Removing one of its folders failed.",
         "keptOutsideSandbox": "Deletion refused: this title is outside this environment's folders.",

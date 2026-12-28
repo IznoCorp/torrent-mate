@@ -174,6 +174,11 @@ def build_app_context(
     event_bus = EventBus()
     cb_policy = _circuit_policy(config)
     provider_registry = build_provider_registry(config, settings, event_bus=event_bus, retry=provider_retry)
+    from personalscraper.app.tunnels.renames import RecordsOfTheProcess  # noqa: PLC0415 — keeps --help / init-config light, as below
+    from personalscraper.core.folder_renames import follow_every_rename  # noqa: PLC0415 — same
+
+    # Every rename of a staged folder in this process, a full run's or a step's run by hand, takes its records along.
+    follow_every_rename(RecordsOfTheProcess(config.app_db_path, config.acquire))
     try:
         return _finish_app_context(
             config,

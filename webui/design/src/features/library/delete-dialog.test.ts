@@ -310,7 +310,7 @@ describe("the library's delete flow", () => {
     // SENTENCES FOLLOW THESE ON THE SAME LINE: « … à 15 h 20 Rien n'en serait supprimé. » lacked its full stop.
     it("ends every reason with a full stop", () => {
       for (const key of ["keptSeedOwed", "keptSeedReached", "keptSeedOwedUndated", "keptRulesUnwritten",
-        "keptSeedStateUnrecorded", "keptDiskUnreachable", "keptFailed", "keptOutsideSandbox"])
+        "keptSeedStateUnrecorded", "keptSeedFilingUnknown", "keptDiskUnreachable", "keptFailed", "keptOutsideSandbox"])
         expect(i18next.t(`verbs.library.delete.${key}`), key).toMatch(/\.$/);
     });
 
@@ -346,6 +346,15 @@ describe("the library's delete flow", () => {
       const after = await confirm(rows("Silo"));
       expect(after?.heading).toBe(i18next.t("verbs.library.delete.keptHeadingOne", { title: "Silo" }));
       expect(reasons(after).Silo).toBe(i18next.t("verbs.library.delete.keptSeedStateUnrecorded"));
+      expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
+    });
+
+    it("says a medium that may hold the files of a torrent still owed is kept for it, never owed nor deleted", async () => {
+      // Its filing was recorded nowhere: a debt that may be this folder's is not said to be.
+      kept = { "tvdb:id-Silo": { reason: "seed_filing_unknown", owedUntil: null } };
+      const after = await confirm(rows("Silo"));
+      expect(after?.heading).toBe(i18next.t("verbs.library.delete.keptHeadingOne", { title: "Silo" }));
+      expect(reasons(after).Silo).toBe(i18next.t("verbs.library.delete.keptSeedFilingUnknown"));
       expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
     });
 

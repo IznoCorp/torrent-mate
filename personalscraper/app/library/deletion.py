@@ -132,8 +132,8 @@ class KeptReason(StrEnum):
     """Why a medium was kept (operator ruling R2).
 
     The first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:
-    ``seed_rules_unwritten`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed folder, rows 832
-    and 873), ``disk_unreachable``,
+    ``seed_rules_unwritten`` / ``seed_filing_unknown`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed
+    folder, rows 832 and 873), ``disk_unreachable``,
     ``failed`` for a folder whose removal failed, ``outside_sandbox``, ``another_medium``, then
     ``failed`` for whatever else kept it.
     """
@@ -146,6 +146,9 @@ class KeptReason(StrEnum):
     SEED_STATE_UNRECORDED = "seed_state_unrecorded"
     """The deletion authority kept its folders: a torrent filed there has no recorded seeding state (no
     obligation row, or one naming no tracker), and what it owes is unknown (row 873)."""
+    SEED_FILING_UNKNOWN = "seed_filing_unknown"
+    """The deletion authority kept its folders: a torrent still owed its seeding may have been filed there, and
+    nothing recorded says where it went."""
     DISK_UNREACHABLE = "disk_unreachable"
     """One of its folders is on a disk the index says is not mounted."""
     FAILED = "failed"
@@ -236,7 +239,8 @@ class MediaDeletion:
         rules_unwritten_tracker: The first tracker whose seeding rules are not written among its
             vetoed folders' (row 832), ``None`` when none is.
         state_unrecorded: Every vetoed folder was kept because the seeding state of a torrent filed
-            there is recorded nowhere (row 873).
+            there is recorded nowhere (row 873), or because one still owed its seeding may be filed there.
+        filing_unknown: Every vetoed folder was kept for the latter.
         folders_refused: Its media folders the sandbox guard refused: in a sandbox, a folder
             outside its own marked roots. Counted apart from ``folders_failed``: nothing was
             tried on them, and the medium is kept for its own reason (row 718).
@@ -260,6 +264,7 @@ class MediaDeletion:
     rules_unwritten_tracker: str | None = None
     folders_refused: int = 0
     state_unrecorded: bool = False
+    filing_unknown: bool = False
     folders_partial: int = 0
     folders_of_another: tuple[str, ...] = ()
 
@@ -286,6 +291,8 @@ class MediaDeletion:
             # Rules not written name no date at all: they speak first (row 832).
             if self.rules_unwritten_tracker:
                 return KeptReason.SEED_RULES_UNWRITTEN
+            if self.filing_unknown:
+                return KeptReason.SEED_FILING_UNKNOWN
             # A debt known on one folder speaks before a state unknown on another (row 873).
             return KeptReason.SEED_STATE_UNRECORDED if self.state_unrecorded else KeptReason.SEED_OWED
         if self.folders_unreachable:

@@ -9,6 +9,7 @@ import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.folder_renames import merging_folder, rename_folder
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -262,7 +263,7 @@ def apply_canonical_dir_rename(
                 if in_library:
                     _rename_filed(current, new_path, filings)
                 else:
-                    _rename_dir_case_safe(current, new_path)
+                    rename_folder(current, new_path, _rename_dir_case_safe)
                 log.info("media_folder_renamed", source=current.name, dest=canonical_name)
             elif in_library:
                 result.error = f"Rename refused, another library folder is named {canonical_name!r}"
@@ -280,15 +281,16 @@ def apply_canonical_dir_rename(
                 # R-1: each side's root videos are counted before the merge; a second video may go only
                 # when each side held exactly one (the same film twice), never one the target already held.
                 paired = media_type == "movie" and _holds_one_root_video(current) and _holds_one_root_video(new_path)
-                moved, merge_failed = journaled(
-                    journal,
-                    op=OP_OVERWRITE,
-                    path=new_path,
-                    actor="scrape",
-                    detail=_MERGE_DETAIL.format(current.name),
-                    act=lambda: _merge_dirs(current, new_path),
-                    failure=merge_failure(current),
-                )
+                with merging_folder(current, new_path):
+                    moved, merge_failed = journaled(
+                        journal,
+                        op=OP_OVERWRITE,
+                        path=new_path,
+                        actor="scrape",
+                        detail=_MERGE_DETAIL.format(current.name),
+                        act=lambda: _merge_dirs(current, new_path),
+                        failure=merge_failure(current),
+                    )
                 result.merged = True
                 result.merged_one_onto_one = paired and not merge_failed
                 log.info("media_folder_merged", source=current.name, dest=canonical_name, items=moved)
@@ -299,7 +301,7 @@ def apply_canonical_dir_rename(
             if in_library:
                 _rename_filed(current, new_path, filings)
             else:
-                _rename_dir_case_safe(current, new_path)
+                rename_folder(current, new_path, _rename_dir_case_safe)
             log.info("media_folder_renamed", source=current.name, dest=canonical_name)
     except OSError as exc:
         result.error = f"Rename/merge failed: {exc}"

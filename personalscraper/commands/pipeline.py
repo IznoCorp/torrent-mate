@@ -10,6 +10,7 @@ from rich.markup import escape
 
 from personalscraper import cli_helpers
 from personalscraper.app.supervisor.execution import RunOptions, execute_run
+from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
     CommandContext,
@@ -450,6 +451,7 @@ def dispatch(
     reconcile_sub = build_post_dispatch_reconcile_subscriber(
         app_context.event_bus,
         getattr(app_context, "acquire", None),
+        carried_torrents=FilmJourneys(config.app_db_path).torrents_on_their_way,
     )
     # Plex refresh trigger, through the SAME single owner the full run uses:
     # this command is a dispatch composition root too, and a dispatch that

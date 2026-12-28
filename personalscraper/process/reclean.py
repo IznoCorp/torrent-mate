@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.core.folder_renames import merging_folder, rename_folder
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
@@ -267,15 +268,16 @@ def reclean_folder(
 
     try:
         if target.exists():
-            moved, merge_failed = journaled(
-                journal,
-                op=OP_OVERWRITE,
-                path=target,
-                actor="clean",
-                detail=_MERGE_DETAIL.format(folder.name),
-                act=lambda: _merge_dirs(folder, target),
-                failure=merge_failure(folder),
-            )
+            with merging_folder(folder, target):
+                moved, merge_failed = journaled(
+                    journal,
+                    op=OP_OVERWRITE,
+                    path=target,
+                    actor="clean",
+                    detail=_MERGE_DETAIL.format(folder.name),
+                    act=lambda: _merge_dirs(folder, target),
+                    failure=merge_failure(folder),
+                )
             log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
             report.reasons.append(
                 StepReason(StepReasonCode.CLEAN_MERGED, {"name": folder.name, "newName": clean_name, "count": moved})
@@ -286,7 +288,7 @@ def reclean_folder(
                 )
         else:
             old_name = folder.name
-            folder.rename(target)
+            rename_folder(folder, target)
             # Record rename so run_process can revert when scrape fails to match.
             report.renames[clean_name] = old_name
             log.info("process_reclean_renamed", old_name=old_name, clean_name=clean_name)
