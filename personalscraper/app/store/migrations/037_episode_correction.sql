@@ -19,7 +19,8 @@ CREATE TABLE episode_correction (
     nfo_before    TEXT,                          -- NULL when the video had no NFO
     begun_at      REAL NOT NULL,
     done_at       REAL,
-    undo_begun_at REAL
+    undo_begun_at REAL,
+    twins         TEXT NOT NULL                  -- JSON: [[place, size], ...], who else bore the former number then
 );
 
 PRAGMA user_version = 37;

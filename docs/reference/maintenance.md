@@ -273,6 +273,10 @@ of another show is not handled, and the form says so.
   episode, `name_taken`, and is named (`takenBy`): it is never overwritten. One that an earlier correction wrote, letter for
   letter, as the digest in the journal's intent proves, gives way to the video's own NFO (`replacesNfo`), or becomes the NFO of
   a video that has none.
+- Where other files bore the former number when the file was corrected, they are kept with the correction (`twins`: place and
+  size) and do not hold its undo; one that came since does (`episode_held`), and so does a name that is taken.
+- With no torrent client configured, the seeding records decide, asked of the show's folder, as a dispatch records it: a show
+  that owes, or records that cannot be read, refuse (`seeding_unknown`).
 - An act refused at its turn in the queue carries its reason (`correctionBlock`).
 - The corrected NFO keeps only the file's own technical facts until the show is next rescraped.
 

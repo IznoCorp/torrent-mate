@@ -17,7 +17,7 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -2112,17 +2112,237 @@ def test_a_blocked_undo_names_the_file_that_bears_the_old_name(desk: Desk, orbit
 # --- the protections, each held by a test that fails without it
 
 
-def test_without_a_client_a_file_that_owes_seeding_stays(desk: Desk, orbit: int) -> None:
-    """No torrent client is configured: the seeding records decide, at the correction and at the undo."""
-    video = _season(desk) / "S01E12 - Wrong.mkv"
-    desk.corrections._torrents = lambda: None
-    desk.shelf.permit.kept.add(video)
-    assert desk.preview(orbit, EpisodeTarget(1, 5, 5)).block is CorrectionBlock.SEEDING_UNKNOWN
-    desk.shelf.permit.kept.clear()
-    done = _corrected(desk, orbit)
-    desk.shelf.permit.kept.add(_season(desk) / "S01E05 - S1E5.mkv")
+@contextmanager
+def _no_client(desk: Desk, *, records: bool = True) -> Iterator[None]:
+    """No torrent client is configured: the real deletion authority answers, over the seeding records.
 
-    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "seeding_unknown"
+    Args:
+        desk: The desk.
+        records: Whether they can be read.
+
+    Yields:
+        Nothing.
+    """
+    store = build_acquire_store(AcquireConfig(db_path=desk.acquire_db))
+    economy = {"c411": TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time=259200)}
+    held = desk.corrections._torrents, desk.shelf.deletion._delete_permit
+    desk.corrections._torrents = lambda: None
+    desk.shelf.deletion._delete_permit = build_delete_authority(
+        store if records else None, None, economy, event_bus=EventBus()
+    )
+    try:
+        yield
+    finally:
+        desk.corrections._torrents, desk.shelf.deletion._delete_permit = held
+        store.close()
+
+
+def _refused_everywhere(desk: Desk, orbit: int, refusing: Callable[[], AbstractContextManager[None]]) -> None:
+    """Hold the preview, the act, the list and the undo to one refusal, and the disk to what it was.
+
+    Args:
+        desk: The desk.
+        orbit: The file.
+        refusing: What makes the seeding unknown while it is entered.
+    """
+    target = EpisodeTarget(1, 5, 5)
+    seen, before = desk.preview(orbit, target).seen, desk.tree()
+    with refusing():
+        assert desk.preview(orbit, target).block is CorrectionBlock.SEEDING_UNKNOWN
+        refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen))
+        assert refused == (RefusalCode.LIBRARY_CORRECTION_REFUSED, "seeding_unknown")
+    assert desk.tree() == before
+    done = _corrected(desk, orbit)
+    after = desk.tree()
+    with refusing():
+        [view] = desk.corrections.lately(desk.shelf.actor)
+        assert _standing(view) == ("corrected", "seeding_unknown", False)
+        assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "seeding_unknown"
+    assert desk.tree() == after
+
+
+@pytest.mark.parametrize("recorded", ["the show's folder", "the file"])
+def test_without_a_client_a_file_that_owes_seeding_stays(desk: Desk, orbit: int, recorded: str) -> None:
+    """The seeding records decide, whether they name the show's folder, as a dispatch does, or the file."""
+    _obliged(desk, desk.shelf.root / _SHOW if recorded == "the show's folder" else _season(desk) / "S01E12 - Wrong.mkv")
+
+    _refused_everywhere(desk, orbit, lambda: _no_client(desk))
+
+
+def test_without_a_client_a_show_that_owes_nothing_is_corrected(desk: Desk, orbit: int) -> None:
+    """The records are read, and another show's debt is not this one's."""
+    other = desk.shelf.root / "series" / "Orbit (2020) bis"
+    other.mkdir()
+    _obliged(desk, other)
+    before = desk.tree()
+
+    with _no_client(desk):
+        desk.corrections.undo(desk.shelf.actor, _corrected(desk, orbit).id)
+
+    assert desk.tree() == before
+
+
+def test_without_a_client_records_that_cannot_be_read_refuse(desk: Desk, orbit: int) -> None:
+    """The authority raises: what is owed is unknown, which is a reason and never an error of the page."""
+    _refused_everywhere(desk, orbit, lambda: _no_client(desk, records=False))
+
+
+# --- a mount that is dead
+
+
+@contextmanager
+def _dead(root: Path, code: int) -> Iterator[None]:
+    """A disk whose mount answers every question with an I/O error.
+
+    Args:
+        root: The disk's root.
+        code: The error.
+
+    Yields:
+        Nothing.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("stat", "lstat", "listdir"):
+            real = getattr(os, name)
+
+            def asked(path: Any = ".", *args: Any, _real: Any = real, **named: Any) -> Any:
+                """Fail below the root."""
+                if not isinstance(path, int) and Path(os.fsdecode(path)).is_relative_to(root):
+                    raise OSError(code, os.strerror(code), str(path))
+                return _real(path, *args, **named)
+
+            patch.setattr(os, name, asked)
+        yield
+
+
+@pytest.mark.parametrize("code", [errno.EIO, errno.ENXIO])
+def test_a_dead_mount_is_a_reason_for_its_own_entry_alone(desk: Desk, orbit: int, code: int) -> None:
+    """The list is served, the other entry has its own reason, and every act on the dead one is refused."""
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    kept = desk.store.corrections.correction(done.id)
+    assert kept is not None
+    other = desk.store.corrections.begin(replace(kept, root=desk.shelf.data_dir / "Disk9"))
+    desk.store.corrections.done(other, time.time())
+    target = EpisodeTarget(1, 6, 6)
+
+    with _dead(desk.shelf.root, code):
+        said = {one.id: _standing(one) for one in desk.corrections.lately(desk.shelf.actor)}
+        assert said == {
+            done.id: ("corrected", "unreadable", False),
+            other: ("corrected", "disk_unreachable", False),
+        }
+        assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "unreadable"
+        assert _refusal(lambda: desk.corrections.going_back(done.id))[1] == "unreadable"
+        closed = _refusal(lambda: desk.corrections.dismiss(desk.shelf.actor, done.id))
+        assert closed[0] is RefusalCode.LIBRARY_FOLDERS_CHANGED
+
+    desk.store.corrections.forget(other)
+    desk.corrections.undo(desk.shelf.actor, done.id)
+    _is_as_before(desk, orbit, before)
+    with _dead(desk.shelf.root, code):
+        assert desk.preview(orbit, target).block is CorrectionBlock.UNREADABLE
+
+
+# --- a number two files bear
+
+
+def _twin(desk: Desk, name: str, *, folder: str = f"{_SHOW}/Saison 01", row: int = 99) -> int:
+    """A second file of episode 12, in the index and on the disk.
+
+    Args:
+        desk: The desk.
+        name: Its name.
+        folder: Its directory.
+        row: A number no other file was written under, before it is said to be episode 12.
+
+    Returns:
+        The file.
+    """
+    conn = desk.shelf.index.conn
+    [item] = conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
+    twin = desk.file(item, 1, row, name, folder=folder)
+    conn.execute(
+        "UPDATE media_release SET episode_id = (SELECT id FROM episode WHERE number = 12) WHERE id ="
+        " (SELECT release_id FROM media_file WHERE id = ?)",
+        (twin,),
+    )
+    return twin
+
+
+@pytest.mark.parametrize("folder", [f"{_SHOW}/Saison 01", f"{_SHOW}/Extras"])
+def test_a_twin_there_at_the_correction_does_not_hold_the_undo(desk: Desk, orbit: int, folder: str) -> None:
+    """Two files said episode 12, one of them wrong: the undo puts back the two of them."""
+    twin = _twin(desk, "S01E12 - The real one.mkv", folder=folder)
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert _standing(view) == ("corrected", None, False)
+
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    assert desk.tree() == before
+    assert desk.indexed(orbit) == (f"{_SHOW}/Saison 01", "S01E12 - Wrong.mkv", 1, 12)
+    assert desk.indexed(twin) == (folder, "S01E12 - The real one.mkv", 1, 12)
+
+
+def _another_came(desk: Desk) -> None:
+    """A third file of episode 12, which no scan has read."""
+    (_season(desk) / "S01E12 - A third.mkv").write_bytes(b"third")
+
+
+def _another_indexed(desk: Desk) -> None:
+    """A third one, which the index alone knows by its number."""
+    _twin(desk, "A third.mkv", folder=f"{_SHOW}/Extras", row=98)
+
+
+def _twin_replaced(desk: Desk) -> None:
+    """Another video took the twin's name."""
+    (_season(desk) / "S01E12 - The real one.mkv").write_bytes(b"a better one")
+
+
+@pytest.mark.parametrize(
+    ("happens", "reason"),
+    [
+        (_another_came, "episode_held"),
+        (_another_indexed, "episode_held"),
+        (_twin_replaced, "episode_held"),
+        (_old_name, "name_taken"),
+    ],
+)
+def test_beside_a_twin_what_came_since_still_refuses_the_undo(
+    desk: Desk, orbit: int, happens: Callable[[Desk], None], reason: str
+) -> None:
+    """Only the files that were there at the correction are let by, and never a name."""
+    _twin(desk, "S01E12 - The real one.mkv")
+    done = _corrected(desk, orbit)
+    happens(desk)
+    after = desk.tree()
+
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert _standing(view) == ("corrected", reason, True)
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == reason
+    assert desk.tree() == after
+
+
+def test_a_crash_before_any_rename_beside_the_nfo_of_a_former_correction_leaves_nothing(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing moved, whatever lies under the new name: no correction is listed, and the file is corrected again."""
+    again = _video_gone_and_back(desk, orbit)
+    before = {name: (desk.shelf.root / name).read_bytes() for name in desk.tree()}
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(again, target).seen
+    with monkeypatch.context() as cut:
+        cut.setattr("personalscraper.app.library.episode_correction.carry_out", _gone)
+        with pytest.raises(_Cut):
+            desk.corrections.correct(desk.shelf.actor, again, target, seen=seen)
+
+    assert desk.corrections.lately(desk.shelf.actor) == ()
+
+    assert {name: (desk.shelf.root / name).read_bytes() for name in desk.tree()} == before
+    assert desk.preview(again, target).seen == seen
+    _corrected(desk, again)
 
 
 def test_an_episode_the_index_alone_holds_is_never_taken(desk: Desk, orbit: int) -> None:

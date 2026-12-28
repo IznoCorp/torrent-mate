@@ -31,6 +31,8 @@ class Correction:
         begun_at: When it began, epoch seconds.
         done_at: When it was whole; ``None`` when it never was.
         undo_begun_at: When its undo began; ``None`` when none did, or when the last one put everything back.
+        twins: The other files that bore the video's former number when it was corrected, each by its place and its
+            size: an undo puts it back beside them.
     """
 
     id: int
@@ -45,6 +47,7 @@ class Correction:
     begun_at: float
     done_at: float | None = None
     undo_begun_at: float | None = None
+    twins: frozenset[tuple[str, int]] = frozenset()
 
     @property
     def whole(self) -> bool:
@@ -57,7 +60,8 @@ class Correction:
 
 
 _COLUMNS = (
-    "id, corrected_by, title, disk_id, root, moves, size_bytes, mtime_ns, nfo_before, begun_at, done_at, undo_begun_at"
+    "id, corrected_by, title, disk_id, root, moves, size_bytes, mtime_ns, nfo_before, begun_at, done_at, undo_begun_at,"
+    " twins"
 )
 
 
@@ -85,6 +89,7 @@ def _correction(row: tuple[object, ...]) -> Correction:
     values = list(row)
     values[4] = Path(str(row[4]))
     values[5] = tuple(FileMove(PurePosixPath(old), PurePosixPath(new)) for old, new in json.loads(str(row[5])))
+    values[12] = frozenset((str(place), int(size)) for place, size in json.loads(str(row[12])))
     return Correction(*values)  # type: ignore[arg-type]
 
 
@@ -114,7 +119,7 @@ class CorrectionRepository:
         """
         cursor = self._conn.execute(
             "INSERT INTO episode_correction (corrected_by, title, disk_id, root, moves, size_bytes,"
-            " mtime_ns, nfo_before, begun_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " mtime_ns, nfo_before, begun_at, twins) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 correction.by,
                 correction.title,
@@ -125,6 +130,7 @@ class CorrectionRepository:
                 correction.mtime_ns,
                 correction.nfo_before,
                 correction.begun_at,
+                json.dumps(sorted(correction.twins), ensure_ascii=False),
             ),
         )
         assert cursor.lastrowid is not None
