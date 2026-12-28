@@ -8,8 +8,9 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - the same guid, under the held title: the rung passes, the tunnel is done, no one asked;
 - another guid, or a title Plex displays that is neither the held one nor the original one:
   ``plex_match``, which waits for the operator (``TunnelService.resolve_plex``);
-- an item Plex lists and has not recognised (no guid, or only its own ``local://`` one): it waits as below, then
-  ``plex_match``, ``unrecognised``: there is no match to confirm, only the held one to give it;
+- an item Plex lists with no provider guid waits as below, its match not shown yet; then it is ``plex_match``:
+  ``unrecognised`` when its own guid is absent or ``local://`` (there is no match to confirm, only the held one to
+  give it), else a match to a medium of Plex's own (``plex://…``), confirmed or corrected as any other;
 - for a show, the match is the show's, which Plex knew before this filing: the file of each episode the
   tunnel carries must be among the files Plex lists for it, by its path: the file it replaced, or a copy in
   another folder, is not it. One not listed is waited for as an unknown folder is; what Plex titles it is not compared;
@@ -330,7 +331,7 @@ class PlexMatchRung:
             cause = CAUSE_NOT_FOUND
         else:
             cause = _disagreement(finding)
-            if within and (cause == CAUSE_UNRECOGNISED or tunnel.lifted_match is not None):
+            if within and (not _provider_guids(finding) or tunnel.lifted_match is not None):
                 raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
         raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
 
@@ -346,8 +347,21 @@ def _disagreement(finding: PlexGuardFinding) -> str:
     """
     if finding.state == STATE_ALIGNED:
         return _TITLE_SUSPECT
-    recognised = any(not guid.startswith(_LOCAL_GUID) for guid in finding.plex_guids)
+    own = finding.plex_own_guid
+    recognised = _provider_guids(finding) or (own and not own.startswith(_LOCAL_GUID))
     return _GUID_MISMATCH if recognised else CAUSE_UNRECOGNISED
+
+
+def _provider_guids(finding: PlexGuardFinding) -> list[str]:
+    """The guids of the item Plex lists that name a provider's medium.
+
+    Args:
+        finding: The comparison, of an item Plex lists.
+
+    Returns:
+        Them; none for an item not matched yet, or matched to a medium of Plex's own no provider numbers.
+    """
+    return [guid for guid in finding.plex_guids if not guid.startswith(_LOCAL_GUID)]
 
 
 def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -> BlockDetails:

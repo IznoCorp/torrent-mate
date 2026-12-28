@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
+from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection, _parse_items
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
@@ -118,15 +118,31 @@ class _Plex:
         self.searched: list[tuple[str, str]] = []
         self.matched: list[tuple[str, str]] = []
 
-    def scan(self, folder: Path, *guids: str, title: str = "Inception") -> None:
+    def scan(self, folder: Path, *guids: str, title: str = "Inception", own: str = "") -> None:
         """Make the server hold the film in *folder*.
 
         Args:
             folder: The filed folder.
             *guids: The provider guids of its match.
             title: The title it displays.
+            own: The item's own guid, as Plex answers it.
         """
-        self.items["42"] = PlexItem("42", title, list(guids), [str(folder / "Inception.mkv")], [])
+        [item] = _parse_items(
+            {
+                "MediaContainer": {
+                    "Metadata": [
+                        {
+                            "ratingKey": "42",
+                            "title": title,
+                            "guid": own,
+                            "Guid": [{"id": guid} for guid in guids],
+                            "Media": [{"Part": [{"file": str(folder / "Inception.mkv")}]}],
+                        }
+                    ]
+                }
+            }
+        )
+        self.items["42"] = item
 
     def sections(self) -> list[PlexSection]:
         """List the sections.
@@ -788,10 +804,10 @@ def test_an_item_with_no_provider_guid_yet_waits(world: _World, guids: tuple[str
     assert world.run() is TunnelRunOutcome.DONE
 
 
-@pytest.mark.parametrize("guids", [(), ("local://5521",)], ids=["none", "local"])
-def test_an_item_plex_did_not_recognise_blocks_past_the_wait(world: _World, guids: tuple[str, ...]) -> None:
+@pytest.mark.parametrize("own", ["", "local://5521"], ids=["none", "local"])
+def test_an_item_plex_did_not_recognise_blocks_past_the_wait(world: _World, own: str) -> None:
     """Past the bound, an item Plex matched to nothing is said unrecognised: its item to correct, nothing to confirm."""
-    world.plex.scan(world.folder, *guids, title="Paris Jamais Vu")
+    world.plex.scan(world.folder, title="Paris Jamais Vu", own=own)
     assert world.run() is TunnelRunOutcome.WAITING
 
     world.clock.now += PLEX_WAIT_S
@@ -808,6 +824,20 @@ def test_an_item_plex_did_not_recognise_blocks_past_the_wait(world: _World, guid
     assert world.tunnel().state is TunnelState.BLOCKED
     world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
     assert world.plex.matched == [("42", _CANDIDATE.guid)]
+
+
+def test_an_item_matched_with_no_provider_guid_is_a_match_to_confirm(world: _World) -> None:
+    """Plex holds some of its own films with no TMDB nor TVDB id: it named the medium, so its title can be confirmed."""
+    world.plex.scan(world.folder, title="Paris Jamais Vu", own="plex://movie/5d77682a6f4521001ea9b1c2")
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    details = world.tunnel().block_details
+    assert (details["cause"], details["match_title"]) == ("guid_mismatch", "Paris Jamais Vu")
+
+    world.service.resolve_plex(_ADMIN, _ID)
+    assert world.tunnel().state is TunnelState.DONE
 
 
 def test_one_plex_blip_keeps_the_grace_of_a_corrected_match(world: _World) -> None:

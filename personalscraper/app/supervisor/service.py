@@ -17,7 +17,6 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
-from itertools import takewhile
 from pathlib import Path
 from typing import Final, Literal, Protocol
 
@@ -30,6 +29,7 @@ from personalscraper.app.maintenance.registry import MaintenanceAction
 from personalscraper.app.schedulers.jobs import PASS_JOBS
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
+from personalscraper.app.supervisor.admission import WritingLanes
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
@@ -47,14 +47,9 @@ from personalscraper.app.supervisor.model import (
     RunTrigger,
     ScheduledJob,
 )
+from personalscraper.conf.models.pipeline import TunnelsConfig
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.core.identity import ItemId
-from personalscraper.lock import (
-    any_scrape_resolve_active,
-    scrape_locks_dir_for,
-    tunnel_locks_dir_for,
-    tunnel_waits_on_held,
-)
 from personalscraper.logger import get_logger
 
 log = get_logger("app.supervisor.service")
@@ -184,7 +179,7 @@ class RunService:
         data_dir: Path,
         clock: Callable[[], float] = time.time,
         requesters: RequesterLookup | None = None,
-        tunnel_room: int = 1,
+        tunnels: TunnelsConfig | None = None,
     ) -> None:
         """Build the service; nothing is opened until the first call.
 
@@ -194,13 +189,13 @@ class RunService:
             clock: The epoch clock.
             requesters: Who asked for a follow, to judge an ask's target; ``None`` knows nobody, so only
                 an actor holding ``acquisition.pilot.any`` may ask a pass scoped to a follow.
-            tunnel_room: How many tunnels run at once (``pipeline.tunnels.max_parallel``).
+            tunnels: The tunnels' switch and bound (``pipeline.tunnels``); ``None`` is their default, off.
         """
         self._store = store
         self._data_dir = data_dir
         self._clock = clock
         self._requesters = requesters
-        self._tunnel_room = tunnel_room
+        self._lanes = WritingLanes(store=store, data_dir=data_dir, tunnels=tunnels or TunnelsConfig(), clock=clock)
 
     @requires("runPipeline")
     def ask_run(self, actor: Actor, *, trigger: RunTrigger, options: RunOptions, uid: RunUid | None = None) -> RunAsked:
@@ -561,9 +556,8 @@ class RunService:
     def tunnel_held_back(self, uid: RunUid) -> bool:
         """Whether something keeps a tunnel's request from starting at the supervisor's next look.
 
-        :meth:`held_back` for the tunnel lane, which reads what that lane's admission reads: the pipeline's pause, a
-        pipeline-lane request running or asked, a hand command holding the lease, a scrape being resolved, as many
-        tunnels as may run at once, and its own tunnel already running or refused at a folder still held.
+        :meth:`held_back` for the tunnel lane, answered by the admission's own rule
+        (:meth:`~personalscraper.app.supervisor.admission.WritingLanes.starts_next`), so the two never disagree.
 
         Args:
             uid: The request.
@@ -571,28 +565,11 @@ class RunService:
         Returns:
             ``True`` when it starts only once that is over; ``False`` too when it already runs or is settled.
         """
-        runs = self._store.runs
-        asked = runs.get(uid)
+        asked = self._store.runs.get(uid)
         if asked is None or asked.state is not RequestState.QUEUED:
             return False
         lease = self._store.lease.read()
-        if lease is None or not lease.supervised(self._clock()) or hold.pipeline_paused(self._data_dir):
-            return True
-        if runs.running(Lane.PIPELINE) or runs.first_queued(Lane.PIPELINE) is not None:
-            return True
-        if any_scrape_resolve_active(scrape_locks_dir_for(self._data_dir)):
-            return True
-        locks = tunnel_locks_dir_for(self._data_dir)
-        climbing = runs.running(Lane.TUNNEL)
-        own = asked.tunnel_job.tunnel_id
-        if tunnel_waits_on_held(own, locks) or any(one.tunnel_job.tunnel_id == own for one in climbing):
-            return True
-        ahead = [
-            one
-            for one in takewhile(lambda one: one.uid != uid, runs.queued(Lane.TUNNEL))
-            if not tunnel_waits_on_held(one.tunnel_job.tunnel_id, locks)
-        ]
-        return len(climbing) + len(ahead) >= self._tunnel_room
+        return lease is None or not lease.supervised(self._clock()) or not self._lanes.starts_next(uid)
 
     def request(self, uid: RunUid) -> RunRequest | None:
         """Read one request.

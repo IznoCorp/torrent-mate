@@ -674,7 +674,7 @@ def build_app_services(
         store=app_store,
         data_dir=config.paths.data_dir,
         requesters=AcquireRequesters(acquire_db),
-        tunnel_room=config.pipeline.tunnels.max_parallel,
+        tunnels=config.pipeline.tunnels,
     )
     view, library, sheets, rescrape, deletion = _build_library_services(
         config, lookup, plex, runs, event_bus, app_store

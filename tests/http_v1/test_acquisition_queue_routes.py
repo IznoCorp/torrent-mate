@@ -83,6 +83,16 @@ def _services(client: TestClient) -> AppServices:
     return client.app.state.services  # type: ignore[attr-defined,no-any-return]
 
 
+@pytest.fixture
+def tunnels_on(test_config: Config) -> None:
+    """Turn the tunnels on, as an environment whose journeys run has them; the shipped default is off.
+
+    Args:
+        test_config: The configuration the client is built on.
+    """
+    test_config.pipeline.tunnels.enabled = True
+
+
 def _supervised(client: TestClient) -> None:
     """Hold the supervisor's lease, live.
 
@@ -411,6 +421,7 @@ class TestRelaunchRefusals:
         assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
 
 
+@pytest.mark.usefixtures("tunnels_on")
 @pytest.mark.parametrize("verb", ["requeue", "rescrape"])
 class TestRelaunchWaits:
     """``queued`` says something keeps the relaunch from starting, not that every ask goes through the queue."""
@@ -424,12 +435,14 @@ class TestRelaunchWaits:
         assert client.post(f"/acquisition/journeys/tunnel-1/{verb}").json()["queued"] is False
 
     @pytest.mark.parametrize(
-        "held_by", ["no-supervisor", "pause", "pipeline-run", "pipeline-asked", "tunnels", "folder"]
+        "held_by", ["no-supervisor", "tunnels-off", "pause", "pipeline-run", "pipeline-asked", "tunnels", "folder"]
     )
     def test_what_the_admission_waits_for_is_waited_for(
         self, v1_client: Callable[..., TestClient], test_config: Config, verb: str, held_by: str
     ) -> None:
         """Each thing that keeps the tunnel lane from starting it makes the answer « queued »."""
+        if held_by == "tunnels-off":
+            test_config.pipeline.tunnels.enabled = False
         client = v1_client(rights=_PILOT)
         _stored(client)
         if held_by != "no-supervisor":
@@ -451,6 +464,18 @@ class TestRelaunchWaits:
             record_tunnel_wait("tunnel-1", folder, locks)
 
         assert client.post(f"/acquisition/journeys/tunnel-1/{verb}").json()["queued"] is True
+
+    def test_a_request_the_admission_passes_over_is_not_before_it(
+        self, v1_client: Callable[..., TestClient], verb: str
+    ) -> None:
+        """Another journey runs and has its re-scrape queued: that one waits for its own run, this one starts."""
+        client = v1_client(rights=_PILOT)
+        _stored(client)
+        _supervised(client)
+        _asked(client, RunKind.TUNNEL, TunnelJob(TunnelAction.START, "other"), running=True)
+        _asked(client, RunKind.TUNNEL, TunnelJob(TunnelAction.RESCRAPE, "other"), running=False)
+
+        assert client.post(f"/acquisition/journeys/tunnel-1/{verb}").json()["queued"] is False
 
     def test_a_tunnel_beside_it_leaves_it_room(
         self, v1_client: Callable[..., TestClient], test_config: Config, verb: str
@@ -489,6 +514,7 @@ class TestSetJourneyYear:
 
     _ADDRESS = "/acquisition/journeys/tunnel-1/year"
 
+    @pytest.mark.usefixtures("tunnels_on")
     def test_the_year_typed_is_kept_and_the_journey_goes_on(self, v1_client: Callable[..., TestClient]) -> None:
         """202, nothing in its way; the year stands in the block it lifted, where the verification reads it."""
         client = v1_client(rights=_PILOT)

@@ -156,6 +156,7 @@ class PlexGuardFinding:
         rating_key: Plex item id, when Plex could be asked.
         plex_guids: The guids Plex reported for the item (empty when the item
             was not read).
+        plex_own_guid: The item's own guid, what Plex matched it to; ``local://…`` or empty when to nothing.
         plex_title: The title Plex displays for the item — surfaced so the
             operator can spot a right-guid/wrong-title entry by eye.
         dispatch_path: The folder the guard looked for, as stored in the
@@ -176,6 +177,7 @@ class PlexGuardFinding:
     canonical_id: str | None = None
     rating_key: str | None = None
     plex_guids: list[str] = field(default_factory=list)
+    plex_own_guid: str = field(default="", repr=False)
     plex_title: str | None = None
     dispatch_path: str | None = None
     title_suspect: bool = False
@@ -568,6 +570,7 @@ def _check_target(
     if full_item is None:
         return base
     base.plex_guids = full_item.guids
+    base.plex_own_guid = full_item.own_guid
     base.plex_title = full_item.title or None
 
     expected_guid = f"{provider}://{canonical_id}"
