@@ -47,8 +47,8 @@ const POSED_BYTES = 4_200_000_000;
  * @param title The folder.
  * @returns What a confirmation lists.
  */
-export function contentsOf(title: string): components["schemas"]["RemovalAsk"] & { case: string; label: string; parts: [] } {
-  return { case: copiesOf(title), label: title, videos: [{ name: `${title}.mkv`, sizeBytes: POSED_BYTES }], parts: [], journeyId: null };
+export function contentsOf(title: string): components["schemas"]["RemovalAsk"] & { case: string; label: string; parts: []; holdsOthers: false } {
+  return { case: copiesOf(title), label: title, videos: [{ name: `${title}.mkv`, sizeBytes: POSED_BYTES }], parts: [], journeyId: null, holdsOthers: false };
 }
 
 /**

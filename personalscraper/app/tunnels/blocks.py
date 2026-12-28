@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping
 from pathlib import PurePosixPath
 from typing import Final
 
-from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
+from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel, TunnelState
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.ingest.outcome import DeferralReason
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -39,8 +39,10 @@ __all__ = [
     "RungOwned",
     "RungRefused",
     "RungVanished",
+    "block_for_removal",
     "deferral_block",
     "lift_step_reason",
+    "removal_unfinished",
     "step_reason_from_json",
     "step_reason_json",
     "step_reason_kept",
@@ -286,3 +288,39 @@ def lift_step_reason(
         return None, None
     facts = {name: value for name, value in params.items() if name != PARAM_STEP_REASON}
     return step_reason_from_json(params.get(PARAM_STEP_REASON)), facts
+
+
+def block_for_removal(tunnel: Tunnel, folder: str, now: int) -> None:
+    """Block a tunnel whose own files are about to leave a folder other tunnels share.
+
+    Written before the first file goes: whatever stops the removal, the tunnel still owns what remains, and no tunnel
+    files the folder while it stands so (:func:`removal_unfinished`). Removing the rest, or relaunching it, answers it.
+
+    Args:
+        tunnel: It, not running, on its way or left as it is by a person.
+        folder: The folder's name.
+        now: When.
+    """
+    if removal_unfinished(tunnel) is not None:
+        return
+    reason = StepReason(StepReasonCode.DISPATCH_REMOVAL_UNFINISHED, {"name": folder})
+    details: BlockDetails = {
+        "error": "a removal of its files is not finished",
+        DETAIL_STEP_REASON: step_reason_json(reason),
+    }
+    tunnel.block_at_rest(BlockReason.STEP_ERROR, details, now)
+
+
+def removal_unfinished(tunnel: Tunnel) -> StepReason | None:
+    """Why a folder is not filed: the removal of a tunnel's own files from it did not finish.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The reason; ``None`` when no such removal stands.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return None
+    reason = step_reason_kept(tunnel.block_details)
+    return reason if reason is not None and reason.code is StepReasonCode.DISPATCH_REMOVAL_UNFINISHED else None

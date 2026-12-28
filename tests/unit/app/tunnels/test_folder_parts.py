@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import pytest
 
-from personalscraper.app.tunnels.folder_parts import files_with, label_of, own_videos, units_of
+from personalscraper.app.tunnels.folder_parts import (
+    files_with,
+    label_of,
+    own_videos,
+    unclaimed,
+    units_of,
+    videos_in,
+)
 from personalscraper.app.tunnels.model import Tunnel, TunnelId
 
 
@@ -32,8 +40,16 @@ def _journey(tunnel_id: str, release: str, carried: tuple[tuple[int, int], ...] 
         (("Silo.S01E03E04", "Silo.S01E01"), ("S/Silo.S01E03-E04.mkv",)),
         (("Silo.S01E03", "Silo.S01E04"), ()),
         (("Silo", "Silo.S01E01"), ()),
+        (("Silo.S01E01", "Silo"), ()),
     ],
-    ids=["its-episode", "covered-by-both", "a-double-it-covers-whole", "half-of-a-double", "a-name-that-says-none"],
+    ids=[
+        "its-episode",
+        "covered-by-both",
+        "a-double-it-covers-whole",
+        "half-of-a-double",
+        "a-name-that-says-none",
+        "beside-a-name-that-says-none",
+    ],
 )
 def test_a_video_is_a_journey_s_own_only_when_no_other_can_claim_it(
     releases: tuple[str, str], own: tuple[str, ...]
@@ -71,5 +87,78 @@ def test_only_a_video_s_own_companions_go_with_it(tmp_path: Path) -> None:
 
     going = files_with(tmp_path, ["S/A.S01E01.mkv"], ["S/A.S01E01.mkv", "S/A.S01E01-E02.mkv"])
 
-    assert going[0] == tmp_path / "S/A.S01E01.mkv"
+    # The video last: what a removal that stops part way leaves is still an episode of the journey's.
+    assert going[-1] == tmp_path / "S/A.S01E01.mkv"
     assert sorted(one.relative_to(tmp_path).as_posix() for one in going) == sorted(goes)
+
+
+def test_a_directory_two_videos_share_keeps_what_is_the_other_s(tmp_path: Path) -> None:
+    """« Subs » holds both episodes' subtitles: one's own go, the other's and the one that names none stay."""
+    (tmp_path / "Subs").mkdir()
+    for name in ("A.S01E01.mkv", "A.S01E02.mkv", "Subs/A.S01E01.srt", "Subs/A.S01E02.srt", "Subs/readme.txt"):
+        (tmp_path / name).write_bytes(b"x")
+
+    going = files_with(tmp_path, ["A.S01E01.mkv"], ["A.S01E01.mkv", "A.S01E02.mkv"])
+
+    assert not {"A.S01E02.srt", "readme.txt", "A.S01E02.mkv"} & {one.name for one in going}
+
+
+def test_a_name_the_disk_spells_decomposed_is_found_with_its_companions(tmp_path: Path) -> None:
+    """MacOS may list « é » as two characters: the video read and the video removed are the same file."""
+    for name in ("Enqu\u00eate.S01E01.mkv", "Enqu\u00eate.S01E01.fr.srt", "Enqu\u00eate.S01E02.mkv"):
+        (tmp_path / unicodedata.normalize("NFD", name)).write_bytes(b"x")
+    shown = [one.name for one in videos_in(tmp_path) or ()]
+
+    going = files_with(tmp_path, shown[:1], shown)
+
+    assert [unicodedata.normalize("NFC", one.name) for one in going] == [
+        "Enqu\u00eate.S01E01.fr.srt",
+        "Enqu\u00eate.S01E01.mkv",
+    ]
+
+
+def test_a_video_that_is_not_found_leaves_nothing_to_remove(tmp_path: Path) -> None:
+    """Its companions alone would have gone."""
+    (tmp_path / "A.S01E01.fr.srt").write_bytes(b"x")
+
+    with pytest.raises(OSError, match="not in"):
+        files_with(tmp_path, ["A.S01E01.mkv"], ["A.S01E01.mkv"])
+
+
+def test_a_directory_that_cannot_be_read_stops_the_listing(tmp_path: Path) -> None:
+    """It was skipped: a video in it was confirmed as going, and stayed unsaid."""
+    (tmp_path / "A.S01E01.mkv").write_bytes(b"x")
+    locked = tmp_path / "Season 02"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        with pytest.raises(OSError, match="Permission denied"):
+            files_with(tmp_path, ["A.S01E01.mkv"], ["A.S01E01.mkv"])
+        assert videos_in(tmp_path) is None
+    finally:
+        locked.chmod(0o755)
+
+
+def test_a_folder_that_is_a_link_is_not_read(tmp_path: Path) -> None:
+    """What it holds is outside the staging: a part's removal followed it there."""
+    (tmp_path / "library").mkdir()
+    (tmp_path / "library" / "A.S01E01.mkv").write_bytes(b"x")
+    (tmp_path / "staged").symlink_to(tmp_path / "library", target_is_directory=True)
+
+    assert videos_in(tmp_path / "staged") is None
+
+
+@pytest.mark.parametrize(
+    ("releases", "names", "said"),
+    [
+        (("Silo.S01E01",), ("Silo.S01E01.mkv",), False),
+        (("Silo.S01E01",), ("Silo.S01E01.mkv", "Silo.S01E09.mkv"), True),
+        (("Silo.S01E01",), ("Silo.S01E01.mkv", "bonus.mkv"), True),
+        (("Silo.S01E01", "Silo"), ("Silo.S01E01.mkv", "Silo.S01E09.mkv"), False),
+        ((), ("Silo.S01E01.mkv",), False),
+    ],
+    ids=["all-claimed", "an-episode-nobody-brought", "a-video-that-names-none", "a-journey-of-any", "no-journey"],
+)
+def test_a_video_no_journey_brought_is_said(releases: tuple[str, ...], names: tuple[str, ...], said: bool) -> None:
+    """Nobody can tell whether another copy of it exists."""
+    assert unclaimed([_journey(str(at), one) for at, one in enumerate(releases)], names) is said

@@ -22,7 +22,7 @@ let answer: unknown;
 const addressed: string[] = [];
 // How the copies read ends: its answer, or a refusal it throws.
 const ONE_VIDEO = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
-const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VIDEO, parts: [] as unknown[] });
+const folderOf = (label: string) => ({ case: "only_copy", label, videos: ONE_VIDEO, parts: [] as unknown[], holdsOthers: false });
 let copies: unknown = folderOf("Lucky");
 /** What each write carried. */
 const bodies: unknown[] = [];
@@ -30,7 +30,7 @@ const bodies: unknown[] = [];
 vi.mock("../../lib/query-client", () => ({
   read: async (address: string) => {
     addressed.push(`GET ${address}`);
-    if (copies instanceof Error) throw copies;
+    if (copies instanceof Error || (copies as { status?: number }).status !== undefined) throw copies;
     return copies;
   },
   HELD: Symbol.for("test-held"),
@@ -204,10 +204,10 @@ describe("deleting a folder set aside", () => {
     ],
   });
 
-  /** Opens the confirmation on the shared folder, from the earlier journey's card. */
-  async function openShared() {
-    copies = shared();
-    tap("Silo", "staged-Silo", "early");
+  /** Opens the confirmation on the shared folder, from the earlier journey's card unless another is given. */
+  async function openShared(journeyId = "early", answered: unknown = shared()) {
+    copies = answered;
+    tap("Silo", "staged-Silo", journeyId);
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     const [block] = opened[0]?.body ?? [];
     if (block?.type !== "choice") throw new Error("no choice is offered");
@@ -236,6 +236,45 @@ describe("deleting a folder set aside", () => {
     await sure?.run?.();
     expect(bodies).toEqual([{ videos: [E01], journeyId: "early" }]);
     expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.done", { title: "Silo · S01E01" })]);
+  });
+
+  it.each([["a card whose journey has no part of its own", "third"], ["a card that serves no journey", ""]])(
+    "chooses nothing for %s: another journey's episode is never what it opens on", async (_which, journeyId) => {
+      const { choice, sure } = await openShared(journeyId);
+      expect(choice.open).toBe(true);
+      expect(sure?.afterChoice).toBe(true);
+      await sure?.run?.();
+      expect(bodies).toEqual([]);
+      choice.choose(1);
+      await sure?.run?.();
+      expect(bodies).toEqual([{ videos: [E01], journeyId: "early" }]);
+    },
+  );
+
+  it("never offers the whole folder where it holds another account's files, and says it does", async () => {
+    copies = { ...shared(), label: "Silo · S01E01", videos: [E01], parts: shared().parts.slice(1), holdsOthers: true };
+    tap("Silo", "staged-Silo", "early");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(opened[0]?.body.some((block) => block.type === "choice")).toBe(false);
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.stagedRemoval.holdsOthers"));
+    await opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
+    expect(bodies).toEqual([{ videos: [E01], journeyId: "early" }]);
+  });
+
+  it("offers nothing where none of the folder's files are the reader's to remove", async () => {
+    copies = { ...folderOf("Silo"), videos: [], holdsOthers: true };
+    tap("Silo", "staged-Silo", "early");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(caseSaid()).toBe(i18next.t("verbs.acquisition.stagedRemoval.holdsOthers"));
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
+  });
+
+  it("says the server's own refusal of the read, never « try again »", async () => {
+    copies = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+    tap("Lucky", "staged-Lucky");
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    expect(caseSaid()).toBe(i18next.t("refusals.media.not_found"));
+    expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
   });
 
   it("takes the whole folder only once it is chosen", async () => {

@@ -1577,7 +1577,7 @@ class CardReads:
                 continue
             if tunnel.state is TunnelState.CLOSED and self._tunnels.has_seen(tunnel.id, actor.account_id):
                 continue
-            card = self._tunnel_card(tunnel, owners=owners)
+            card = self._tunnel_card(tunnel, owners=owners, reader=actor)
             if self._readable(actor, card):
                 arrivals.append(card)
                 stopped.update(_outage_of(tunnel))
@@ -1795,7 +1795,7 @@ class CardReads:
                 continue
             # A filed tunnel's medium left the staging: a folder at its old name is not its own.
             lent = folder_of.get(self._media_id(tunnel.staging_path)) if tunnel.carries_staged_folder else None
-            card = self._tunnel_card(tunnel, lent, owners=owners)
+            card = self._tunnel_card(tunnel, lent, owners=owners, reader=actor)
             if not self._readable(actor, card):
                 continue
             if tunnel.rung in _SETTLED_RUNGS:
@@ -1819,7 +1819,7 @@ class CardReads:
             if closed is None or closed.folder_taken_by is not None:
                 card, bucket = self._folder_card(folder), moving
             else:
-                card, bucket = self._tunnel_card(closed, folder, owners=owners), stuck
+                card, bucket = self._tunnel_card(closed, folder, owners=owners, reader=actor), stuck
             if self._readable(actor, card) and not self._seen(actor, card):
                 bucket.append(card)
         return StagingBuckets(tuple(stuck), tuple(moving), tuple(settled))
@@ -1868,7 +1868,12 @@ class CardReads:
         return None if staging_path is None else staging_media_id(staging_path, self._staging_root)
 
     def _tunnel_card(
-        self, tunnel: Tunnel, folder: StagedFolder | None = None, *, owners: Mapping[str, str] | None = None
+        self,
+        tunnel: Tunnel,
+        folder: StagedFolder | None = None,
+        *,
+        owners: Mapping[str, str] | None = None,
+        reader: Actor | None = None,
     ) -> Card:
         """Build one tunnel's card.
 
@@ -1882,6 +1887,9 @@ class CardReads:
                 there is its own — listed, the tunnel the latest opened on that path, its medium not
                 filed and its folder never seen gone — else ``media_id`` is ``None``: never an id a
                 verb answers ``media.not_found`` to, or a later folder of the same name.
+
+            reader: Who reads: what another requester's journey put in a shared folder is not named to one who does
+                not see that journey; ``None`` names everything.
 
         Returns:
             Its card.
@@ -1939,7 +1947,8 @@ class CardReads:
                 library_folder=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.filed_path is not None,
             )
         series = folder.series if folder is not None else self._directory_of(tunnel.staging_path) in self._show_dirs
-        holds = self._shared_holds(tunnel) if (owns or shares) and series else ()
+        named_whole = (owns or shares) and series and (reader is None or self._reads_all(reader, tunnel))
+        holds = self._shared_holds(tunnel) if named_whole else ()
         if holds and named is None and tunnel.staging_path is not None:
             # THE FOLDER IS THE SHOW'S, never one release's: its card names the show, and every episode it holds.
             title = _filed_title(tunnel.staging_path) or title
@@ -2014,6 +2023,32 @@ class CardReads:
             return True
         names = None if self._videos is None else self._videos(Path(self._staging_root) / tunnel.staging_path)
         return bool(names and own_videos(tunnel, self._on_folder(tunnel.staging_path), names))
+
+    def reads(self, actor: Actor, tunnel: Tunnel) -> bool:
+        """Whether an actor sees a journey: the rule of the cards.
+
+        Args:
+            actor: The reader.
+            tunnel: The journey.
+
+        Returns:
+            Whether they do.
+        """
+        return actor.holds(Right.ACQUISITION_SEE_OTHERS) or self._readable(actor, self._tunnel_card(tunnel))
+
+    def _reads_all(self, actor: Actor, tunnel: Tunnel) -> bool:
+        """Whether an actor sees every journey of a tunnel's staged folder.
+
+        Args:
+            actor: The reader.
+            tunnel: The tunnel.
+
+        Returns:
+            Whether they do.
+        """
+        return tunnel.staging_path is None or all(
+            self.reads(actor, one) for one in self._on_folder(tunnel.staging_path) if one.id != tunnel.id
+        )
 
     def _on_folder(self, staging_path: str) -> list[Tunnel]:
         """The tunnels on their way with a staged folder, or left on it by a person.

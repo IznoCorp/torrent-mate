@@ -477,6 +477,29 @@ class Tunnel:
         self.failed_step = self.rung if reason is BlockReason.STEP_ERROR else None
         self.updated_at = now
 
+    def block_at_rest(self, reason: BlockReason, details: BlockDetails, now: int) -> None:
+        """Block the tunnel on the rung it stands on without running it: no stay is added to its journey.
+
+        A block it was under is lifted into its past ones, and the folder a person left as it is taken up.
+
+        Args:
+            reason: Why.
+            details: What the block names beside its reason.
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel runs, or has ended and holds no folder set aside.
+        """
+        if self.holds_set_aside:
+            self.take_up(now)
+        if self.state is TunnelState.BLOCKED:
+            self.resume(now)
+        self._require("block_at_rest", TunnelState.QUEUED)
+        if self.rung is None:
+            self.advance(Rung.INGEST, now)
+        self.state = TunnelState.RUNNING
+        self.block(reason, details, now)
+
     def resume(self, now: int) -> None:
         """Lift the block: queued again on the same rung, the block kept among the lifted ones.
 

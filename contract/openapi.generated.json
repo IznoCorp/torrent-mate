@@ -763,7 +763,7 @@
       },
       "CopiesModel": {
         "additionalProperties": false,
-        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    parts: Each journey's own part, the card's first; empty when no journey's files can go alone.",
+        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    parts: Each journey's own part, the card's first; empty when no journey's files can go alone.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: the rest\n        speaks of their own alone, and the whole folder is not theirs to remove.",
         "properties": {
           "case": {
             "enum": [
@@ -773,6 +773,10 @@
             ],
             "title": "Case",
             "type": "string"
+          },
+          "holdsOthers": {
+            "title": "Holdsothers",
+            "type": "boolean"
           },
           "label": {
             "title": "Label",
@@ -804,7 +808,8 @@
           "case",
           "label",
           "videos",
-          "parts"
+          "parts",
+          "holdsOthers"
         ],
         "title": "CopiesModel",
         "type": "object"
@@ -11041,6 +11046,7 @@
           "step.dispatch.seed_rules_unwritten",
           "step.dispatch.seed_client_unread",
           "step.dispatch.aside_left",
+          "step.dispatch.removal_unfinished",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
           "step.dispatch.failed",
@@ -24881,7 +24887,7 @@
     },
     "/staging/media/{mediaId}": {
       "delete": {
-        "description": "Remove a staged medium, or one journey's part of it, from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going, and whose they are.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
+        "description": "Remove a staged medium, or one journey's part of it, from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going, and whose they are.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppForbidden: ``right.missing`` for a whole folder holding files the actor does not see.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
         "operationId": "deleteStagedMedia",
         "parameters": [
           {
@@ -25256,7 +25262,7 @@
     },
     "/staging/media/{mediaId}/discard": {
       "post": {
-        "description": "Move a staged medium, or one journey's part of it, into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going, and whose they are.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
+        "description": "Move a staged medium, or one journey's part of it, into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going, and whose they are.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppForbidden: ``right.missing`` for a whole folder holding files the actor does not see.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
         "operationId": "discardStagedMedia",
         "parameters": [
           {

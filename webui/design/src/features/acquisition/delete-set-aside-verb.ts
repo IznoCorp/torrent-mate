@@ -67,8 +67,8 @@ async function deleteStaged(mediaId: string, { label: title, ask }: Removal): Pr
  * Nothing is sent before it is confirmed. ONE ID FOR THE WHOLE FLOW: the folder is read and the deletion sent on
  * the id the tapped card named, so the confirmation cannot describe one folder and the deletion reach another.
  *
- * WHAT CANNOT BE LISTED IS NOT DELETED: a folder no card named, or that could not be read, opens a confirmation
- * that says so and offers nothing.
+ * WHAT CANNOT BE LISTED IS NOT DELETED: a folder no card named, that could not be read, or that holds none of the
+ * reader's own files, opens a confirmation that says so and offers nothing.
  *
  * @param title The card's title.
  * @param mediaId The staged medium the tapped card named; null where it named none.
@@ -76,28 +76,33 @@ async function deleteStaged(mediaId: string, { label: title, ask }: Removal): Pr
  */
 async function openDeleteConfirm(title: string, mediaId: string | null, journeyId: string | null = null): Promise<void> {
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title: name });
-  const folder = mediaId === null ? null : await readStagedFolder(mediaId);
-  if (mediaId === null || folder === null || folder.videos === null) {
-    return void dialog?.open({
-      heading: say("heading"),
-      body: [{ type: "paragraph", runs: [{ text: say("unread") }] }],
-      actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }],
-    });
-  }
+  const nothing = (body: DialogBlock[]) => void dialog?.open({
+    heading: say("heading"), body, actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }],
+  });
+  const sayAlone = (text: string) => nothing([{ type: "paragraph", runs: [{ text }] }]);
+  const answer = mediaId === null ? null : await readStagedFolder(mediaId);
+  if (mediaId === null || answer === null || "failed" in answer) return sayAlone(say("unread"));
+  if ("refusal" in answer) return sayAlone(refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
+  const { folder } = answer;
+  if (folder.videos === null) return sayAlone(say("unread"));
   const sentence = (before: string, after: string) => (label: string): DialogBlock => ({
     type: "paragraph", runs: [{ text: say(before) }, { text: label, strong: true }, { text: say(after) }],
   });
-  const { body, chosen, choice, large } = removalOf(folder, journeyId, {
+  const { body, chosen, choice, offered, large } = removalOf(folder, journeyId, {
     whole: sentence("bodyBefore", "bodyAfter"),
     part: sentence("partBefore", "partAfter"),
     after: (copies) => ({ type: "paragraph", runs: [{ text: say(CASE_WORDS[copies] ?? UNKNOWN_WORDS) }] }),
   });
+  if (!offered) return nothing(body);
   dialog?.open({
     heading: choice ? say("headingChoice") : say("heading", folder.label),
     ...(large ? { size: "full" as const } : {}),
     body,
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => deleteStaged(mediaId, chosen()) },
+      {
+        text: say("confirm"), tone: "danger", afterChoice: true,
+        run: () => { const removal = chosen(); return removal === null ? undefined : deleteStaged(mediaId, removal); },
+      },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

@@ -30,8 +30,8 @@ const bodies: unknown[] = [];
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   read: async (address: string) => {
-    if (folder instanceof Error) throw folder;
-    return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, parts: [] };
+    if (folder instanceof Error || (folder as { status?: number } | null)?.status !== undefined) throw folder;
+    return folder ?? { case: "unknown", label: address.split("/").at(-2)?.replace("staged-", ""), videos: VIDEOS, parts: [], holdsOthers: false };
   },
   send: async (method: string, address: string, body: unknown) => {
     addressed.push(`${method} ${address}`);
@@ -67,9 +67,10 @@ vi.mock("../../lib/queue", async (original) => {
  *
  * @param title The card's title, the verb's value.
  * @param carried The card's staged medium as the act carries it; absent when no card drew the act.
+ * @param journeyId The card's journey; empty when it serves none.
  */
-function tap(title: string, carried?: string): void {
-  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried };
+function tap(title: string, carried?: string, journeyId = ""): void {
+  const dataset: Record<string, string> = carried === undefined ? {} : { stagedMedium: carried, journeyId };
   verbs.get("journey-abandon")?.(title, { dataset } as unknown as HTMLElement);
 }
 
@@ -81,9 +82,10 @@ const { panelLeft, panelOpened } = await import("../../lib/panel-opening");
  *
  * @param title The card's title.
  * @param carried The card's staged medium as its act carries it; by default its served id.
+ * @param journeyId The card's journey; empty when it serves none.
  */
-async function confirm(title: string, carried: string | undefined = `staged-${title}`): Promise<void> {
-  tap(title, carried);
+async function confirm(title: string, carried: string | undefined = `staged-${title}`, journeyId = ""): Promise<void> {
+  tap(title, carried, journeyId);
   await new Promise((settle) => setTimeout(settle, 5));
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
@@ -214,9 +216,13 @@ describe("abandoning a tunnel error", () => {
     const [E01, E02] = [1, 2].map((at) => ({ name: `Silo.S01E0${at}.mkv`, sizeBytes: at }));
     folder = {
       case: "unknown", label: "Silo · S01E01, S01E02", videos: [E01, E02],
-      parts: [{ journeyId: "late", label: "Silo · S01E02", case: "unknown", videos: [E02] }],
+      parts: [{ journeyId: "late", label: "Silo · S01E02", case: "unknown", videos: [E02] }], holdsOthers: false,
     };
-    await confirm("Silo");
+    // FROM A CARD THAT IS NOT THAT EPISODE'S, nothing is chosen, so nothing goes.
+    await confirm("Silo", undefined, "early");
+    expect(bodies).toEqual([]);
+    opened.length = 0;
+    await confirm("Silo", undefined, "late");
     expect(opened[0]?.body[0]?.type).toBe("choice");
     expect(bodies).toEqual([{ videos: [E02], journeyId: "late" }]);
     expect(said).toEqual([i18next.t("verbs.acquisition.abandon.done", { title: "Silo · S01E02" })]);
@@ -228,6 +234,13 @@ describe("abandoning a tunnel error", () => {
     expect(opened).toEqual([]);
     expect(addressed).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+  });
+
+  it("says the server's own refusal of the read, never the network's", async () => {
+    folder = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+    await confirm("Lucky");
+    expect(opened).toEqual([]);
+    expect(said).toEqual([i18next.t("refusals.media.not_found")]);
   });
 
   it("sends nothing and says it failed for an act no card drew", async () => {

@@ -10,12 +10,12 @@
 import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { sizeOf } from "../../lib/byte-size";
-import { read } from "../../lib/query-client";
+import { isRequestFailure, read, type RequestFailure } from "../../lib/query-client";
 import { stagedMediaAddress } from "../../lib/queue";
 import type { DialogBlock, DialogEntry } from "../../ui/dialog/contract";
 
 type Contents = Schemas["StagedPart"] | { label: string; case: string; videos: Schemas["StagedVideo"][] | null };
-type Folder = { label: string; case: string; videos: Schemas["StagedVideo"][] | null; parts: Schemas["StagedPart"][] };
+type Folder = { label: string; case: string; videos: Schemas["StagedVideo"][] | null; parts: Schemas["StagedPart"][]; holdsOthers: boolean };
 
 /** One removal the confirmation offers: what it is named, and the ask that makes it. */
 export type Removal = { label: string; ask: Schemas["RemovalAsk"] };
@@ -33,17 +33,23 @@ const LISTED = 5;
 /** More choices than this do not fit a phone's small confirmation: it opens whole, and scrolls. */
 const FITS = 3;
 
+/** What reading a staged folder answered: it, the server's refusal, or nothing at all. */
+export type FolderRead = { folder: Folder } | { refusal: RequestFailure } | { failed: true };
+
 /**
  * Reads what a staged folder holds, at the gesture.
  *
+ * A REFUSAL IS NOT A NETWORK THAT IS DOWN: a folder gone, or an account without the right, is said in the server's
+ * own words, never as something to try again.
+ *
  * @param mediaId The staged medium.
- * @returns It; null when the read fails.
+ * @returns It, or why it was not read.
  */
-export async function readStagedFolder(mediaId: string): Promise<Folder | null> {
+export async function readStagedFolder(mediaId: string): Promise<FolderRead> {
   try {
-    return await read<Folder>(stagedMediaAddress(mediaId, "copies"));
-  } catch {
-    return null;
+    return { folder: await read<Folder>(stagedMediaAddress(mediaId, "copies")) };
+  } catch (error) {
+    return isRequestFailure(error) ? { refusal: error } : { failed: true };
   }
 }
 
@@ -74,42 +80,59 @@ function listed(videos: Schemas["StagedVideo"][]): DialogBlock[] {
 /**
  * What a confirmation shows of a folder, and which removal it stands on.
  *
+ * THE CARD'S OWN PART, OR NOTHING CHOSEN YET: a sheet opened from a card whose journey has no part of its own there
+ * once stood on another journey's episode, one tap from removing it. The person then says which.
+ *
+ * ANOTHER ACCOUNT'S FILES are not named to a reader who does not see them, and the whole folder is not offered: what
+ * cannot be shown cannot be confirmed.
+ *
  * @param folder What the folder holds.
  * @param journeyId The journey of the card tapped, whose part comes first; null where the card serves none.
  * @param words The act's words.
- * @returns The blocks, the removal chosen when it is confirmed, whether there is a choice, and whether it needs
- *   the whole screen.
+ * @returns The blocks, the removal chosen when it is confirmed, whether there is a choice, whether it is still to be
+ *   made, whether anything is offered at all, and whether it needs the whole screen.
  */
 export function removalOf(folder: Folder, journeyId: string | null, words: RemovalWords): {
-  body: DialogBlock[]; chosen: () => Removal; choice: boolean; large: boolean;
+  body: DialogBlock[]; chosen: () => Removal | null; choice: boolean; offered: boolean; large: boolean;
 } {
   const wholeAsk: Removal = { label: folder.label, ask: { videos: folder.videos, journeyId: null } };
   const said = (what: Contents, sentence: DialogBlock): DialogBlock[] => {
     const after = words.after(what.case);
     return [sentence, ...listed(what.videos ?? []), ...(after === null ? [] : [after])];
   };
-  const whole = said(folder, words.whole(folder.label));
-  if (folder.parts.length === 0) return { body: whole, chosen: () => wholeAsk, choice: false, large: false };
+  const others: DialogBlock[] = folder.holdsOthers
+    ? [{ type: "paragraph", runs: [{ text: i18next.t("verbs.acquisition.stagedRemoval.holdsOthers") }] }]
+    : [];
   const own = folder.parts.filter((part) => part.journeyId === journeyId);
   const parts = [...own, ...folder.parts.filter((part) => part.journeyId !== journeyId)];
+  const whole = said(folder, words.whole(folder.label));
   const offered = [
     ...parts.map((part) => ({
       removal: { label: part.label, ask: { videos: part.videos, journeyId: part.journeyId } } as Removal,
       label: i18next.t("verbs.acquisition.stagedRemoval.partOnly", { label: part.label }),
       body: said(part, words.part(part.label)),
     })),
-    { removal: wholeAsk, label: i18next.t("verbs.acquisition.stagedRemoval.whole", { label: folder.label }), body: whole },
+    ...(folder.holdsOthers ? [] : [
+      { removal: wholeAsk, label: i18next.t("verbs.acquisition.stagedRemoval.whole", { label: folder.label }), body: whole },
+    ]),
   ];
-  let at = 0;
+  if (offered.length === 0) return { body: others, chosen: () => null, choice: false, offered: false, large: false };
+  // ALONE, AND WHAT THE CARD NAMED: nothing to choose between.
+  if (offered.length === 1 && (parts.length === 0 || own.length === 1)) {
+    return { body: [...offered[0].body, ...others], chosen: () => offered[0].removal, choice: false, offered: true, large: false };
+  }
+  let at: number | null = own.length > 0 ? 0 : null;
   return {
     body: [{
       type: "choice",
       label: i18next.t("verbs.acquisition.stagedRemoval.choose"),
+      open: at === null,
       options: offered.map(({ label, body }) => ({ label, body })),
       choose: (index) => { at = index; },
-    }],
-    chosen: () => offered[at].removal,
+    }, ...others],
+    chosen: () => (at === null ? null : offered[at].removal),
     choice: true,
+    offered: true,
     large: offered.length > FITS,
   };
 }

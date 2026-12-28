@@ -43,6 +43,7 @@ from personalscraper.app.tunnels.blocks import (
     RungRefused,
     RungVanished,
     deferral_block,
+    removal_unfinished,
     volume_of,
 )
 from personalscraper.app.tunnels.folder_parts import copies_of
@@ -991,6 +992,7 @@ class EngineKernels:
                 code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
                 params={"status": verified.status, "checks": checks},
             )
+        self._refuse_unfinished_removal(tunnel)
         precedence = self._precedence_for(tunnel, verified.media_type)
         reconcile = build_post_dispatch_reconcile_subscriber(
             self.event_bus, self.acquire, on_their_way=FilmJourneys(self.config.app_db_path).on_their_way
@@ -1076,6 +1078,25 @@ class EngineKernels:
             brought, otherwise = _owners(tunnel, sharing)
             bound = replace(bound, brought=brought, otherwise=otherwise, keep=self._left_out(tunnel, sharing))
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
+
+    def _refuse_unfinished_removal(self, tunnel: Tunnel) -> None:
+        """Refuse to file a folder another tunnel's rejected files are still being removed from.
+
+        Args:
+            tunnel: The tunnel that files.
+
+        Raises:
+            RungRefused: One of its folder's tunnels stands on a removal that did not finish.
+        """
+        for beside in self._sharing(tunnel):
+            unfinished = None if beside is tunnel else removal_unfinished(beside)
+            if unfinished is not None:
+                raise RungRefused(
+                    f"the removal of tunnel {beside.id}'s files from the folder is not finished",
+                    code=RunErrorCode.DISPATCH_REFUSED,
+                    params={"action": "skipped", "reason": "a removal of a part of the folder is not finished"},
+                    step_reason=unfinished,
+                )
 
     def _sharing(self, tunnel: Tunnel) -> list[Tunnel]:
         """The tunnels whose files the folder a tunnel files holds, its own included.

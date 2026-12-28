@@ -292,12 +292,15 @@ class CopiesModel(ContractModel):
         label: Its show or film, and every episode or video it holds.
         videos: Every video of it; null when it cannot be read whole.
         parts: Each journey's own part, the card's first; empty when no journey's files can go alone.
+        holds_others: The folder also holds files other accounts asked for, which the reader does not see: the rest
+            speaks of their own alone, and the whole folder is not theirs to remove.
     """
 
     case: _Case
     label: str
     videos: list[StagedVideoModel] | None
     parts: list[StagedPartModel]
+    holds_others: bool
 
     @classmethod
     def from_contents(cls, contents: Contents) -> CopiesModel:
@@ -322,4 +325,5 @@ class CopiesModel(ContractModel):
                 )
                 for one in contents.parts
             ],
+            holds_others=contents.holds_others,
         )

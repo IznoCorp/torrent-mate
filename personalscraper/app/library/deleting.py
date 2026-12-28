@@ -189,6 +189,21 @@ def _state_of(plan: _DeletionPlan) -> str:
     return hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32]
 
 
+def _refuse_unreadable(plan: _DeletionPlan) -> None:
+    """Refuse a deletion of a folder that cannot be read whole.
+
+    Two unreadable looks are equal and say nothing: what is there may be more than what was shown.
+
+    Args:
+        plan: What it touches.
+
+    Raises:
+        AppConflict: ``library.folder_unreadable``.
+    """
+    if any(read_folder(folder) is None for _root, folder in plan.targets):
+        raise AppConflict("A folder cannot be read whole.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE)
+
+
 def _refuse_unseen(plans: Sequence[_DeletionPlan], seen: Mapping[tuple[str, str], str]) -> None:
     """Refuse a deletion whose folders do not hold what its asker was shown.
 
@@ -197,14 +212,18 @@ def _refuse_unseen(plans: Sequence[_DeletionPlan], seen: Mapping[tuple[str, str]
         seen: The state shown for a medium, by ``(provider, provider id)``; one with none was shown none.
 
     Raises:
-        AppConflict: ``library.folders_changed``. Nothing is deleted.
+        AppConflict: ``library.folders_changed``, or ``library.folder_unreadable`` when what a folder holds cannot
+            be compared. Nothing is deleted.
     """
     for plan in plans:
         provider, provider_id = ref_key(plan.ref)
         shown = seen.get((provider.value, provider_id))
-        if shown is not None and shown != _state_of(plan):
+        if shown is None:
+            continue
+        if shown != _state_of(plan):
             log.warning("app.library.delete_unseen", item_id=plan.item_id)
             raise AppConflict("The folders changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
+        _refuse_unreadable(plan)
 
 
 @dataclass(frozen=True)
@@ -819,9 +838,7 @@ class LibraryDeletion:
         if int(plan.item_id) != confirmed.item_id or _state_of(plan) != confirmed.fingerprint:
             log.warning("app.library.delete_confirmed_changed", item_id=plan.item_id)
             raise AppConflict("The folders changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
-        if any(read_folder(folder) is None for _root, folder in plan.targets):
-            # Two unreadable looks are equal and say nothing: what is there may be more than what was shown.
-            raise AppConflict("A folder cannot be read whole.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE)
+        _refuse_unreadable(plan)
         return plan
 
     def _required_permit(self) -> DeletePermit:

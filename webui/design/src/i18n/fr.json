@@ -4213,7 +4213,8 @@
         "partOnly": "{{label}} seulement",
         "whole": "Tout le dossier",
         "others": "Voir les {{count}} autres vidéos",
-        "othersFold": "Replier la liste"
+        "othersFold": "Replier la liste",
+        "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : ils ne bougent pas, et le dossier entier ne peut pas être retiré d'ici."
       },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
@@ -5396,6 +5397,7 @@
         "seed_rules_unwritten": "{{name}} : pas rangé, le dossier en place sert au partage d'un torrent dont les règles de partage du tracker ne sont pas renseignées ; renseignez-les dans Réglages ou retirez le torrent",
         "seed_client_unread": "{{name}} : pas encore rangé, le client de téléchargement n'a pas pu être lu : rien ne dit que le dossier en place ne sert plus au partage dû d'un torrent ; nouvel essai au prochain passage",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
+        "removal_unfinished": "{{name}} : pas rangé, un retrait de fichiers de ce dossier s'est arrêté en cours de route ; refaites-le, ou relancez le parcours concerné pour garder ses fichiers",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
         "failed": "{{name}} : rangement échoué",

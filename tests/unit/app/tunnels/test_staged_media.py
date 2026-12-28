@@ -30,6 +30,7 @@ from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
+from personalscraper.app.tunnels.blocks import removal_unfinished
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.folder_parts import Confirmed, videos_in
 from personalscraper.app.tunnels.model import (
@@ -768,6 +769,46 @@ class TestCopiesAfterATunnelEnded:
         assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
 
+class TestCopiesOfASharedFolder:
+    """A folder several journeys share says the worst of its videos' copies."""
+
+    @pytest.mark.parametrize(
+        ("releases", "videos", "case"),
+        [
+            ((("Silo.S01E01", _HASH),), ("Silo.S01E01.mkv",), Copies.KEEPS_FILES),
+            ((("Silo.S01E01", _HASH),), ("Silo.S01E01.mkv", "Silo.S01E09.mkv"), Copies.UNKNOWN),
+            ((("Silo.S01E01", _HASH), ("Silo.S01E02", None)), ("Silo.S01E01.mkv", "Silo.S01E02.mkv"), Copies.ONLY_COPY),
+        ],
+        ids=["a-torrent-keeps-it", "a-video-nobody-brought", "one-dropped-by-hand"],
+    )
+    def test_the_folder_says_the_worst_of_what_it_holds(
+        self,
+        config: Config,
+        store: AppStore,
+        tracker: Path,
+        releases: tuple[tuple[str, str | None], ...],
+        videos: tuple[str, ...],
+        case: Copies,
+    ) -> None:
+        """« qBittorrent keeps its files » was said of a folder one video of which was the only one there is."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Silo (2023)")
+        (folder / "video.mkv").unlink()
+        for name in videos:
+            (folder / name).write_bytes(b"x")
+        for at, (release, info_hash) in enumerate(releases):
+            tunnel = Tunnel(
+                id=TunnelId(f"tunnel-{at}"),
+                created_at=1000 + at,
+                updated_at=1000,
+                info_hash=info_hash,
+                release_name=release,
+                staging_path=str(folder),
+            )
+            store.tunnels.save(tunnel)
+
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is case
+
+
 class TestContinue:
     """« Continuer » is the tunnel's resume."""
 
@@ -1475,6 +1516,33 @@ class TestDeleteSafety:
         rows = _journal_rows(config)
         assert [row["path"] for row in rows] == [str(folder)]
         assert "failed part way" in str(rows[0]["detail"])
+
+    @pytest.mark.parametrize("act", ["delete", "discard"])
+    def test_what_a_failed_removal_leaves_is_still_its_journey_s(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch, act: str
+    ) -> None:
+        """Ended before its files went, the journey left the rejected folder for the next watch to file."""
+        folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
+        tunnel = _tunnel_on(store, folder, state=TunnelState.BLOCKED)
+        media = _media(config, store, tracker)
+
+        def fails(*_args: object, **_kwargs: object) -> None:
+            raise OSError(errno.EACCES, "denied")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(staging_module.shutil, "rmtree", fails)
+            patched.setattr(staging_module.os, "rename", fails)
+            with pytest.raises(StagingMoveFailed):
+                getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
+
+        owner = store.tunnels.get(tunnel.id)
+        assert folder.is_dir() and owner is not None
+        assert owner.carries_staged_folder and removal_unfinished(owner) is not None
+
+        getattr(media, act)(_OPERATOR, media_id, _whole(config, media_id))
+
+        ended = store.tunnels.get(tunnel.id)
+        assert not folder.exists() and ended is not None and ended.state is TunnelState.DONE
 
     def test_a_trace_lost_is_said(self, config: Config, store: AppStore, tracker: Path) -> None:
         """The journal answered but the write did not land: ``journaled`` is false, for discard and delete."""

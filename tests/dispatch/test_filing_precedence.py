@@ -23,7 +23,15 @@ from typing import Any
 
 import pytest
 
-from personalscraper.app.tunnels.model import FiledRelease, FilingPrecedence, FilingUnit, ReleasePrecedence, TunnelId
+from personalscraper.app.tunnels.model import (
+    EpisodeOwner,
+    FiledRelease,
+    FilingPrecedence,
+    FilingUnit,
+    ReleasePrecedence,
+    Tunnel,
+    TunnelId,
+)
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
@@ -100,7 +108,12 @@ def _precedence(media_key: str, chosen_at: int, *records: FiledRelease) -> Relea
     Returns:
         The bound precedence.
     """
-    return FilingPrecedence(_Records(*records)).for_release(media_key, chosen_at)
+    bound = FilingPrecedence(_Records(*records)).for_release(media_key, chosen_at)
+    if not media_key.startswith("show:"):
+        return bound
+    owner = EpisodeOwner(Tunnel(TunnelId("t-filing"), 1, 1), chosen_at)
+    # A torrent keeps every file of the pack: nothing left out is the only copy, unless a test says so.
+    return replace(bound, otherwise=owner, keep=lambda _show, _left, _filed: {})
 
 
 @pytest.fixture(autouse=True)
@@ -540,6 +553,35 @@ class _Journal:
             True.
         """
         return True
+
+
+def test_an_episode_left_out_that_may_be_the_only_copy_goes_back_into_the_staging(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """Held by a later choice, it is not filed, and it is not removed with the aside either."""
+    _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    own = source.with_name("Silo - S01E02 (2023)")
+    bound = replace(_precedence(_SHOW, 100, _NEWER_E2), keep=lambda _show, left, _filed: dict.fromkeys(left, own))
+
+    result = _dispatch(config, source, CID.TV_SHOWS, bound)
+
+    assert result.action == "merged"
+    assert (own / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert [path.name for path in source.parent.iterdir()] == [own.name]
+
+
+def test_nothing_left_out_is_removed_when_nobody_can_say_whether_it_is_the_only_copy(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """The records do not answer: the episode waits in its aside."""
+    _show_in_place(config, disk)
+    source = _pack(tmp_path)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, replace(_precedence(_SHOW, 100, _NEWER_E2), keep=None))
+
+    assert result.action == "merged"
+    assert (_aside(source) / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
 
 
 def test_a_filed_merge_journals_the_removal_of_its_aside(config: Config, disk: Path, tmp_path: Path) -> None:

@@ -4213,7 +4213,8 @@
         "partOnly": "{{label}} only",
         "whole": "The whole folder",
         "others": "Show the {{count}} other videos",
-        "othersFold": "Fold the list"
+        "othersFold": "Fold the list",
+        "holdsOthers": "This folder also holds files other accounts asked for: they stay, and the whole folder cannot be removed from here."
       },
       "deleteStaged": {
         "heading": "Delete “{{title}}” from disk?",
@@ -5396,6 +5397,7 @@
         "seed_rules_unwritten": "{{name}}: not filed, the folder in place seeds a torrent whose tracker's sharing rules are not written; write them in Settings or remove the torrent",
         "seed_client_unread": "{{name}}: not filed yet, the download client could not be read, so nothing says the folder in place no longer seeds an owed torrent; it is tried again at the next run",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
+        "removal_unfinished": "{{name}}: not filed, a removal of files from this folder stopped part way; do it again, or relaunch the journey concerned to keep its files",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
         "failed": "{{name}}: filing failed",

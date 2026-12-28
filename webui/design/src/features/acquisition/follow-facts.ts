@@ -151,6 +151,8 @@ export type FollowFacts = {
    * offered, never found by the title.
    */
   journeyId: string | null;
+  /** The journey of the card set aside: « Supprimer » acts on that one, never on a card « À traiter » shows beside it. */
+  setAsideJourneyId: string | null;
   closureJourneyId: string | null;
   followKey: string | null;
   takeAcquisitionId: string | null;
@@ -608,6 +610,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     resolveMedium: oneMediumOf(resolvable, subject),
     closure: closed === undefined ? null : closed.title,
     journeyId: answer ? oneIdOf(todoCards(answer), subject, "journeyId") : null,
+    setAsideJourneyId: answer ? oneIdOf(setAsideCards(answer), subject, "journeyId") : null,
     closureJourneyId: closed?.journeyId ?? null,
     // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
     // for a medium nobody follows that waits to be taken, the key its one takeable card serves.

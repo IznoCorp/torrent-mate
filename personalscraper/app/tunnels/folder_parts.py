@@ -30,6 +30,7 @@ __all__ = [
     "files_with",
     "label_of",
     "own_videos",
+    "unclaimed",
     "units_of",
     "videos_in",
 ]
@@ -124,13 +125,15 @@ def copies_of(tunnel: Tunnel, tracker_path: Path, client: TorrentHolder | None) 
 def videos_in(folder: Path) -> tuple[StagedVideo, ...] | None:
     """Read the videos of a staged folder.
 
+    A folder that is a link is not read: what it holds is outside the staging.
+
     Args:
         folder: The folder.
 
     Returns:
         Them, by name; ``None`` when the folder cannot be read whole.
     """
-    content = read_folder(folder)
+    content = None if folder.is_symlink() else read_folder(folder)
     return None if content is None else tuple(StagedVideo(name, size) for name, size in sorted(content.videos.items()))
 
 
@@ -166,7 +169,8 @@ def own_videos(tunnel: Tunnel, on_folder: Sequence[Tunnel], names: Iterable[str]
     """The videos of a shared folder that are one journey's alone.
 
     A video of several episodes is its own only when it covers them all, and an episode another journey of the folder
-    covers too is neither's: the file there may be the other's.
+    covers too is neither's: the file there may be the other's. Beside a journey whose episodes are not known, which
+    may have brought any of them, nothing is anyone's own.
 
     Args:
         tunnel: The journey.
@@ -176,9 +180,28 @@ def own_videos(tunnel: Tunnel, on_folder: Sequence[Tunnel], names: Iterable[str]
     Returns:
         Its own, in the order given.
     """
-    beside = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder if one.id != tunnel.id))
-    alone = _covered(tunnel) - beside
+    others = [_covered(one) for one in on_folder if one.id != tunnel.id]
+    if not all(others):
+        return ()
+    alone = _covered(tunnel).difference(*others)
     return tuple(name for name in names if (episodes := _episodes(name)) and episodes <= alone)
+
+
+def unclaimed(on_folder: Sequence[Tunnel], names: Iterable[str]) -> bool:
+    """Say whether a folder holds a video that none of its journeys brought, whose other copies nobody can tell.
+
+    Args:
+        on_folder: Every journey of the folder.
+        names: The folder's videos.
+
+    Returns:
+        Whether it does; never beside a journey whose episodes are not known, which answers for any of them.
+    """
+    covered = [_covered(one) for one in on_folder]
+    if not covered or not all(covered):
+        return False
+    claimed = frozenset[tuple[int, int]]().union(*covered)
+    return any(not (episodes := _episodes(name)) or not episodes <= claimed for name in names)
 
 
 def units_of(names: Sequence[str]) -> tuple[str, ...]:
@@ -238,13 +261,28 @@ def files_with(folder: Path, own: Sequence[str], every: Sequence[str]) -> tuple[
         every: Every video of the folder.
 
     Returns:
-        The files, the videos first.
+        The files, the videos last: what a removal that stops part way leaves is still a video of the journey's.
+
+    Raises:
+        OSError: A directory cannot be read, or one of the videos is not there: nothing may go.
     """
+
+    def unread(error: OSError) -> None:
+        """Stop at a directory that cannot be read.
+
+        Args:
+            error: Why.
+
+        Raises:
+            OSError: It.
+        """
+        raise error
+
     going, others = set(own), set(every) - set(own)
     episodes = frozenset[tuple[int, int]]().union(*(_episodes(name) for name in own))
     videos: list[Path] = []
     companions: list[Path] = []
-    for current, _folders, names in os.walk(folder):
+    for current, _folders, names in os.walk(folder, onerror=unread):
         for name in names:
             path = Path(current) / name
             relative = unicodedata.normalize("NFC", path.relative_to(folder).as_posix())
@@ -254,7 +292,9 @@ def files_with(folder: Path, own: Sequence[str], every: Sequence[str]) -> tuple[
                 _named_after(relative, going, others) or _in_own_directory(relative, episodes, others)
             ):
                 companions.append(path)
-    return (*sorted(videos), *sorted(companions))
+    if len(videos) != len(going):
+        raise FileNotFoundError(f"{len(going) - len(videos)} of the videos to remove are not in {folder.name!r}")
+    return (*sorted(companions), *sorted(videos))
 
 
 def _named_after(relative: str, going: set[str], others: set[str]) -> bool:

@@ -21,8 +21,10 @@ from fastapi.testclient import TestClient
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.model import Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts import service as acts_module
 from personalscraper.app.acts.service import HandActs
@@ -43,8 +45,9 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.worker import FAILED_EXIT, act_body
 from personalscraper.app.tunnels import staging as staging_module
+from personalscraper.app.tunnels.blocks import removal_unfinished
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
-from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.read_model import CardReads, media_id_for
 from personalscraper.app.tunnels.steps import TunnelRunContext, _take_along
 from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
@@ -301,6 +304,36 @@ class TestAQueuedDeletion:
         assert (shelf.folder / "movie.mkv").is_file()
         [act] = _acts(client)
         assert (act["outcome"], act["reason"]) == ("refused", "library.folders_changed")
+
+    @pytest.mark.parametrize("when", ["before it queues", "while it waits", "unreadable"])
+    def test_what_the_preview_showed_is_what_a_queued_deletion_takes(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, when: str
+    ) -> None:
+        """``state`` in the request: compared before the act is queued, and what is confirmed again at its turn."""
+        client = v1_client(rights=_DELETE)
+        if when == "unreadable":
+            (shelf.folder / "extras").symlink_to(shelf.root, target_is_directory=True)
+        shown = client.get("/library/deletion-preview", params={"media": ["tmdb:949"]})
+        assert shown.status_code == 200, shown.text
+        body = {"media": [{**_FILM, "state": shown.json()["media"][0]["state"]}]}
+        if when == "before it queues":
+            (shelf.folder / "late.mkv").write_bytes(b"yy")
+        with shelf.held():
+            answer = client.request("DELETE", "/library/items", json=body)
+
+        if when != "while it waits":
+            code = "library.folder_unreadable" if when == "unreadable" else "library.folders_changed"
+            assert (answer.status_code, answer.json()["code"]) == (409, code)
+            assert _acts(client) == []
+            answer = client.request("DELETE", "/library/items", json=body)
+            assert (answer.status_code, answer.json()["code"]) == (409, code)
+        else:
+            assert answer.status_code == 200, answer.text
+            (shelf.folder / "late.mkv").write_bytes(b"yy")
+            assert _run(client, test_config, answer.json()["media"][0]["act"]) == FAILED_EXIT
+            assert _acts(client)[0]["reason"] == "library.folders_changed"
+
+        assert (shelf.folder / "movie.mkv").is_file()
 
     def test_a_folder_that_cannot_be_compared_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, tmp_path: Path
@@ -1082,6 +1115,21 @@ class TestAFolderLeftAsItIsUnderAnAct:
         assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
 
 
+def _with_rights(v1_client: Callable[..., TestClient], rights: frozenset[Right]) -> TestClient:
+    """A second client, on a role of its own.
+
+    Args:
+        v1_client: The client factory.
+        rights: What the role carries.
+
+    Returns:
+        It.
+    """
+    store = _services(v1_client(role=LISTED_ROLE_ID)).app_store
+    store.roles.insert_role(Role(id="role-own", name="Own", kind=RoleKind.ORDINARY, rights=rights), now=1.0)
+    return v1_client(role="role-own")
+
+
 class TestOneEpisodeOfASharedFolder:
     """Two episodes left aside in one show folder: what is confirmed is exactly what goes."""
 
@@ -1233,6 +1281,202 @@ class TestOneEpisodeOfASharedFolder:
         assert self._names(left.folder) == held
         [ended] = _acts(client)
         assert (ended["outcome"], ended["reason"]) == ("refused", "library.folders_changed")
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_beside_a_journey_whose_episodes_are_not_known_no_part_goes_alone(
+        self, client: TestClient, left: _LeftFolder, method: str, suffix: str
+    ) -> None:
+        """It may have brought any file of the folder: another's part would take it along."""
+        ask = self._part(client, left, "episode-2")
+        silent = left.store.tunnels.get(TunnelId("episode-1"))
+        assert silent is not None
+        silent.release_name = "Silo"
+        left.store.tunnels.save(silent)
+        held = self._names(left.folder)
+
+        assert client.get(f"/staging/media/{left.media_id}/copies").json()["parts"] == []
+        refused = client.request(method, f"/staging/media/{left.media_id}{suffix}", json=ask)
+
+        assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+        assert self._names(left.folder) == held
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    @pytest.mark.parametrize("change", ["one more", "one less"])
+    @pytest.mark.parametrize("waits", [False, True])
+    def test_a_part_that_changed_since_it_was_confirmed_is_refused(
+        self, client: TestClient, left: _LeftFolder, staging: Config, method: str, suffix: str, change: str, waits: bool
+    ) -> None:
+        """Another file of the episode, or its video gone: at once, or at the act's turn, nothing goes."""
+        ask = self._part(client, left, "episode-2")
+        address = f"/staging/media/{left.media_id}{suffix}"
+        batch = TestAFolderLeftAsItIsUnderAnAct()._batch(client) if waits else None
+        act = client.request(method, address, json=ask).json()["act"] if waits else None
+        if change == "one more":
+            (left.folder / "Silo.S01E02.REPACK.mkv").write_bytes(b"xx")
+        else:
+            (left.folder / "Silo.S01E02.mkv").unlink()
+        held = self._names(left.folder)
+
+        if batch is None:
+            refused = client.request(method, address, json=ask)
+            assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+        else:
+            batch.settle(acts_module.Settlement.SUCCESS, time.time())
+            left.store.runs.save(batch)
+            assert _run(client, staging, act) == FAILED_EXIT
+            assert (_acts(client)[0]["outcome"], _acts(client)[0]["reason"]) == ("refused", "library.folders_changed")
+
+        assert self._names(left.folder) == held
+        kept = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
+        assert [one is not None and one.holds_set_aside for one in kept] == [True, True]
+
+    @pytest.mark.parametrize("fails_on", ["Silo.S01E02.mkv", "Silo.S01E02.fr.srt"])
+    def test_a_part_whose_deletion_stops_part_way_is_still_its_journey_s_and_goes_when_asked_again(
+        self, client: TestClient, left: _LeftFolder, monkeypatch: pytest.MonkeyPatch, fails_on: str
+    ) -> None:
+        """The journey was ended first: the rejected episode stayed, nobody's, for a neighbour to file."""
+        torrent = left.store.tunnels.get(TunnelId("episode-2"))
+        assert torrent is not None
+        torrent.info_hash = "a" * 40
+        left.store.tunnels.save(torrent)
+        closed: list[str] = []
+        monkeypatch.setattr(_services(client).tunnels.staged._grabs, "close_torrent", closed.append)
+        ask = self._part(client, left, "episode-2")
+        address = f"/staging/media/{left.media_id}"
+        unlink = Path.unlink
+
+        def refuses(path: Path, missing_ok: bool = False) -> None:
+            """The disk refuses one of the files."""
+            if path.name == fails_on:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            unlink(path, missing_ok=missing_ok)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(Path, "unlink", refuses)
+            failed = client.request("DELETE", address, json=ask)
+
+        assert failed.status_code >= 500, failed.text
+        owner = left.store.tunnels.get(TunnelId("episode-2"))
+        assert owner is not None and owner.staging_path == str(left.folder)
+        assert (owner.state, removal_unfinished(owner) is not None) == (TunnelState.BLOCKED, True)
+        assert "Silo.S01E02.mkv" in self._names(left.folder)
+        assert closed == []
+
+        again = self._part(client, left, "episode-2")
+        assert again == ask
+        assert client.request("DELETE", address, json=again).status_code == 200
+
+        assert self._names(left.folder) == ["Silo.S01E01.fr.srt", "Silo.S01E01.mkv", "poster.jpg", "tvshow.nfo"]
+        gone = left.store.tunnels.get(TunnelId("episode-2"))
+        assert gone is not None and gone.staging_path is None and gone.state is TunnelState.DONE
+        # Its torrent's wish is closed once it is gone, and no other's.
+        assert closed == ["a" * 40]
+
+    @pytest.mark.parametrize("goes_back", [True, False])
+    def test_a_quarantine_that_fails_puts_its_files_back_or_journals_where_they_are(
+        self,
+        client: TestClient,
+        left: _LeftFolder,
+        staging: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        goes_back: bool,
+    ) -> None:
+        """A file left in the quarantine with no line of the journal is one nobody finds."""
+        ask = self._part(client, left, "episode-2")
+        held = self._names(left.folder)
+        rename = os.rename
+
+        def refuses(source: Any, target: Any) -> None:
+            """The video does not move; its companions, moved before it, come back or not."""
+            back = Path(target).parent == left.folder
+            if Path(source).name == "Silo.S01E02.mkv" or (back and not goes_back):
+                raise PermissionError(errno.EACCES, "Permission denied", str(source))
+            rename(source, target)
+
+        monkeypatch.setattr(staging_module.os, "rename", refuses)
+        failed = client.post(f"/staging/media/{left.media_id}/discard", json=ask)
+
+        assert failed.status_code >= 500, failed.text
+        lines = [str(row["detail"]) for row in list_recent(staging.app_db_path)]
+        if goes_back:
+            assert self._names(left.folder) == held
+            assert lines == []
+        else:
+            astray = [line for line in lines if "not put back" in line]
+            assert len(astray) == 2
+            assert all(Path(line.split(" -> ")[1]).is_file() for line in astray)
+        assert "Silo.S01E02.mkv" in self._names(left.folder)
+        assert self._part(client, left, "episode-2") == ask
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_a_staged_folder_that_is_a_link_loses_nothing_of_what_it_points_to(
+        self, client: TestClient, left: _LeftFolder, tmp_path: Path, method: str, suffix: str
+    ) -> None:
+        """A part's removal went through it, out of the staging."""
+        ask = self._part(client, left, "episode-2")
+        library = left.folder.rename(tmp_path / "library copy")
+        left.folder.symlink_to(library, target_is_directory=True)
+        held = self._names(library)
+
+        shown = client.get(f"/staging/media/{left.media_id}/copies").json()
+        refused = client.request(method, f"/staging/media/{left.media_id}{suffix}", json=ask)
+
+        assert (shown["videos"], shown["parts"]) == (None, [])
+        assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+        assert self._names(library) == held
+
+    def test_an_unreadable_folder_offers_no_part_and_is_not_deleted(
+        self, client: TestClient, left: _LeftFolder
+    ) -> None:
+        """What would go cannot be listed."""
+        locked = left.folder / "Season 02"
+        locked.mkdir()
+        locked.chmod(0)
+        try:
+            shown = client.get(f"/staging/media/{left.media_id}/copies").json()
+            refused = client.request(
+                "DELETE", f"/staging/media/{left.media_id}", json={"videos": None, "journeyId": None}
+            )
+        finally:
+            locked.chmod(0o755)
+
+        assert (shown["videos"], shown["parts"]) == (None, [])
+        assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+        assert "Silo.S01E01.mkv" in self._names(left.folder)
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_another_account_s_files_are_neither_named_nor_taken(
+        self,
+        v1_client: Callable[..., TestClient],
+        staging: Config,
+        left: _LeftFolder,
+        monkeypatch: pytest.MonkeyPatch,
+        method: str,
+        suffix: str,
+    ) -> None:
+        """Without the right to see others': its own part, and that the folder holds more; never the whole folder."""
+        monkeypatch.setattr(CardReads, "_readable", lambda _self, _actor, card: card.journey_id == "episode-2")
+        client = _with_rights(v1_client, frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_REQUEST}))
+        address = f"/staging/media/{left.media_id}"
+
+        shown = client.get(f"{address}/copies").json()
+
+        assert (shown["label"], shown["videos"]) == ("Silo · S01E02", left.WHOLE["videos"][1:])
+        assert [one["journeyId"] for one in shown["parts"]] == ["episode-2"]
+        assert shown["holdsOthers"] is True
+        held = self._names(left.folder)
+        whole = client.request(method, f"{address}{suffix}", json=left.WHOLE)
+        assert (whole.status_code, whole.json()["code"]) == (403, "right.missing")
+        theirs = client.request(
+            method, f"{address}{suffix}", json={"videos": left.WHOLE["videos"][:1], "journeyId": "episode-1"}
+        )
+        assert theirs.status_code == 404
+        assert self._names(left.folder) == held
+
+        own = client.request(method, f"{address}{suffix}", json={"videos": shown["videos"], "journeyId": "episode-2"})
+
+        assert own.status_code == 200, own.text
+        assert "Silo.S01E01.mkv" in self._names(left.folder) and "Silo.S01E02.mkv" not in self._names(left.folder)
 
     def test_one_episode_deleted_at_its_turn_names_it_and_lets_the_other_journey_go_on(
         self, client: TestClient, left: _LeftFolder, staging: Config

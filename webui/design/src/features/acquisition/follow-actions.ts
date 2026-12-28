@@ -259,7 +259,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       : null,
     // The second foot « Mis de côté » offers.
     facts.setAside
-      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium), ...onJourney(facts) } }
+      ? { text: say("deleteStaged"), icone: icons.trash, ton: "danger", target: { "staging-delete": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.setAsideMedium), ...onJourney(facts, facts.setAsideJourneyId) } }
       : null,
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is

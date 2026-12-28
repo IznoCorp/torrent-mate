@@ -93,8 +93,12 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
   if (actIsTaken(act)) {
     return void toast?.show({ message: i18next.t("message.underWay", { act: say("confirm") }), standing: true });
   }
-  const folder = mediaId === null ? null : await readStagedFolder(mediaId);
-  if (mediaId === null || folder === null) return void toast?.show({ message: say("failed") });
+  const answer = mediaId === null ? null : await readStagedFolder(mediaId);
+  if (mediaId === null || answer === null || "failed" in answer) return void toast?.show({ message: say("failed") });
+  if ("refusal" in answer) {
+    return void toast?.show({ message: refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
+  }
+  const { folder } = answer;
   const sentence = (before: string, after: string) => (label: string): DialogBlock => ({
     type: "paragraph",
     runs: [
@@ -105,17 +109,26 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
       ...(askedByFollow(title) ? [{ text: say("bodyFollow") }] : []),
     ],
   });
-  const { body, chosen, choice, large } = removalOf(folder, idOn(control, "journeyId"), {
+  const { body, chosen, choice, offered, large } = removalOf(folder, idOn(control, "journeyId"), {
     whole: sentence("bodyBefore", "bodyAfter"),
     part: sentence("partBefore", "partAfter"),
     after: () => null,
   });
+  if (!offered) {
+    return void dialog?.open({ heading: say("heading"), body, actions: [{ text: say("cancel"), tone: "ghost", dismiss: true }] });
+  }
   dialog?.open({
     heading: choice ? say("headingChoice") : say("heading", folder.label),
     ...(large ? { size: "full" as const } : {}),
     body,
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => whileTaken(act, null, control, () => quarantine(mediaId, chosen(), tappedIn)) },
+      {
+        text: say("confirm"), tone: "danger", afterChoice: true,
+        run: () => {
+          const removal = chosen();
+          return removal === null ? undefined : whileTaken(act, null, control, () => quarantine(mediaId, removal, tappedIn));
+        },
+      },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

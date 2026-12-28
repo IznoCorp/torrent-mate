@@ -1707,6 +1707,25 @@ def test_the_card_of_a_shared_folder_names_the_show_and_everything_it_holds(
     ] * 2
 
 
+def test_the_card_of_a_shared_folder_names_no_file_of_a_requester_its_reader_does_not_see(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """Alice's episode and Bob's in one folder: her card is her own release's, not the list of both."""
+    acquisitions.add(_acquisition(1, ALICE))
+    mine = _tunnel("t-alice", release_name="Silo.S01E01")
+    theirs = replace(_beside(mine, "Silo.S01E02"), info_hash="d" * 40, wanted_id=None)
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    repository.save(mine)
+    repository.save(theirs)
+    reads._videos = lambda folder: ["Season 01/Silo.S01E01.mkv", "Season 01/Silo.S01E02.mkv"]
+
+    assert (reads.reads(_actor(ALICE), mine), reads.reads(_actor(ALICE), theirs)) == (True, False)
+    for card in reads.queue(_actor(ALICE)).arrivals:
+        assert (card.journey_id, card.folder_holds) == ("t-alice", ())
+    everything = [card.folder_holds for card in reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals]
+    assert ("S01E01", "S01E02") in everything
+
+
 def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(
     reads: CardReads,
     repository: TunnelRepository,
