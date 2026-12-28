@@ -19,12 +19,13 @@ from personalscraper.app.library.off_catalogue import (
     CandidateShow,
     CatalogueEpisode,
     OffCatalogueFile,
+    OffCatalogueQueue,
     OffCatalogueShow,
 )
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
 
-_BlockOrNone = Annotated[
+BlockOrNone = Annotated[
     CorrectionBlock | None,
     WithJsonSchema({"type": ["string", "null"], "enum": [*(block.value for block in CorrectionBlock), None]}),
 ]
@@ -214,6 +215,7 @@ class EpisodeCorrectionModel(ContractModel):
         at: When.
         whole: ``false`` when it, or its undo, stopped in the middle: the undo takes it to its end.
         block: Why it cannot be undone now, ``None`` when it can.
+        ref: The show the file is filed under now, by its catalogue; ``None`` when it has none, or is not known.
     """
 
     id: int
@@ -223,7 +225,31 @@ class EpisodeCorrectionModel(ContractModel):
     after: str
     at: _Epoch
     whole: bool
-    block: _BlockOrNone
+    block: BlockOrNone
+    ref: MediaRefModel | None
+
+    @classmethod
+    def of(cls, one: CorrectionView) -> EpisodeCorrectionModel:
+        """Map a correction.
+
+        Args:
+            one: The service's.
+
+        Returns:
+            The body.
+        """
+        ref = None if one.show is None else MediaRefModel(provider=Provider(one.show[0]), provider_id=one.show[1])
+        return cls(
+            id=one.id,
+            title=one.title,
+            new_title=one.new_title,
+            before=one.before,
+            after=one.after,
+            at=one.at,
+            whole=one.whole,
+            block=one.block,
+            ref=ref,
+        )
 
 
 class OffCatalogueAnswer(ContractModel):
@@ -231,26 +257,32 @@ class OffCatalogueAnswer(ContractModel):
 
     Attributes:
         shows: The shows with a file nobody answered.
+        accepted: The shows with a file somebody said is right, and those files.
+        uncompared: How many shows have no catalogue to be compared with: none of their files is listed.
         corrections: The corrections made lately, the latest first.
     """
 
     shows: list[OffCatalogueShowModel]
+    accepted: list[OffCatalogueShowModel]
+    uncompared: int
     corrections: list[EpisodeCorrectionModel]
 
     @classmethod
-    def of(cls, shows: tuple[OffCatalogueShow, ...], corrections: tuple[CorrectionView, ...]) -> OffCatalogueAnswer:
+    def of(cls, queue: OffCatalogueQueue, corrections: tuple[CorrectionView, ...]) -> OffCatalogueAnswer:
         """Map the queue.
 
         Args:
-            shows: The shows.
+            queue: The queue.
             corrections: The corrections.
 
         Returns:
             The body.
         """
         return cls(
-            shows=[OffCatalogueShowModel.of(show) for show in shows],
-            corrections=[EpisodeCorrectionModel.model_validate(_fields(one)) for one in corrections],
+            shows=[OffCatalogueShowModel.of(show) for show in queue.shows],
+            accepted=[OffCatalogueShowModel.of(show) for show in queue.accepted],
+            uncompared=queue.uncompared,
+            corrections=[EpisodeCorrectionModel.of(one) for one in corrections],
         )
 
 
@@ -334,7 +366,7 @@ class EpisodeCorrectionPreview(ContractModel):
     renames: list[EpisodeRename]
     left: list[str]
     rewrites_nfo: bool
-    block: _BlockOrNone
+    block: BlockOrNone
     seen: str
 
     @classmethod

@@ -151,7 +151,9 @@ def test_a_file_said_right_leaves_the_queue_and_comes_back(v1_client: Callable[.
     episode = {"ref": _REF, "season": 1, "episode": 12, "lastEpisode": 12}
     said = client.post(f"{_QUEUE}/accept", json={"episodes": [episode], "accepted": True})
     assert said.json() == {"episodes": 1}
-    assert client.get(_QUEUE).json()["shows"] == []
+    answered = client.get(_QUEUE).json()
+    assert (answered["shows"], answered["uncompared"]) == ([], 0)
+    assert [(one["ref"], one["files"][0]["episode"]) for one in answered["accepted"]] == [(_REF, 12)]
     client.post(f"{_QUEUE}/accept", json={"episodes": [episode], "accepted": False})
 
     assert len(client.get(_QUEUE).json()["shows"]) == 1
@@ -167,7 +169,7 @@ def test_a_correction_is_done_at_once_and_undone(v1_client: Callable[..., TestCl
     assert (answer.json()["status"], answer.json()["files"]) == ("done", 2)
     assert all(name.startswith("S01E05") for name in orbit.names())
     [correction] = client.get(_QUEUE).json()["corrections"]
-    assert correction["block"] is None
+    assert (correction["block"], correction["ref"]) == (None, _REF)
 
     undone = client.post(f"{_QUEUE}/corrections/{correction['id']}/undo")
     assert undone.json()["status"] == "done", undone.text
@@ -213,6 +215,26 @@ def test_a_file_changed_while_it_waited_is_refused(
     assert all(name.startswith("S01E12") for name in orbit.names())
     [act] = _acts(client)
     assert act["outcome"] == "refused"
+
+
+def test_an_act_refused_at_its_turn_says_why(
+    v1_client: Callable[..., TestClient], test_config: Config, orbit: _Orbit
+) -> None:
+    """The reason the act would have been refused with at once is the one it carries."""
+    client = v1_client(rights=_RIGHTS)
+    [correction] = [_correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]]
+    with orbit.held():
+        undo = client.post(f"{_QUEUE}/corrections/{correction}/undo").json()
+    (orbit.season / "S01E12 - Wrong.mkv").write_bytes(b"came meanwhile")
+
+    assert _run(client, test_config, undo["act"]) == FAILED_EXIT
+
+    [act] = _acts(client)
+    assert (act["outcome"], act["reason"], act["correctionBlock"]) == (
+        "refused",
+        "library.correction_refused",
+        "name_taken",
+    )
 
 
 def test_a_name_taken_is_refused_with_its_reason(v1_client: Callable[..., TestClient], orbit: _Orbit) -> None:

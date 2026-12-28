@@ -27,7 +27,7 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from enum import StrEnum
@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, RefusalCode
+from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion, _DeletionPlan
 from personalscraper.app.library.deletion import follow_up_plex
 from personalscraper.app.library.episode_moves import (
@@ -48,6 +49,7 @@ from personalscraper.app.library.episode_moves import (
     is_video,
     nfo_for,
     nfo_of,
+    same_name,
     strays_of,
     tail_of,
     taken,
@@ -90,9 +92,6 @@ __all__ = [
 
 #: How long a correction stays listed, with its undo.
 SHOWN_S: Final = 30 * 24 * 3600.0
-
-#: How many corrections are listed at most.
-MAX_SHOWN: Final = 20
 
 #: The longest name a disk holds, in bytes.
 _NAME_BYTES: Final = 255
@@ -222,6 +221,7 @@ class CorrectionView:
         at: When, epoch seconds.
         whole: Whether it ended; ``False`` when the process stopped in the middle, and an undo puts back the rest.
         block: Why it cannot be undone now; ``None`` when it can.
+        show: The provider and the id the file's show is known by now; ``None`` when that is not known.
     """
 
     id: int
@@ -232,6 +232,7 @@ class CorrectionView:
     at: float
     whole: bool
     block: CorrectionBlock | None
+    show: tuple[str, str] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +282,50 @@ class _Plan:
     title: str
     show_folders: tuple[str, ...]
     seen: str
+
+
+@dataclass(frozen=True, slots=True)
+class _HeldFiles:
+    """The episode files of the index, found by show and by the folder that holds them.
+
+    Attributes:
+        by_show: Each show's files.
+        shows: The shows with a file in each folder, by the folder's folded name.
+    """
+
+    by_show: Mapping[ItemId, Sequence[EpisodeFile]]
+    shows: Mapping[str, Collection[ItemId]]
+
+    @classmethod
+    def of(cls, files: Iterable[EpisodeFile]) -> _HeldFiles:
+        """Sort them.
+
+        Args:
+            files: The files.
+
+        Returns:
+            Them.
+        """
+        by_show: dict[ItemId, list[EpisodeFile]] = {}
+        shows: dict[str, set[ItemId]] = {}
+        for one in files:
+            by_show.setdefault(one.item_id, []).append(one)
+            shows.setdefault(one.media_folder, set()).add(one.item_id)
+        folded: dict[str, set[ItemId]] = {}
+        for folder, items in shows.items():
+            folded.setdefault(fold_text(folder), set()).update(items)
+        return cls(by_show, folded)
+
+    def shows_in(self, place: PurePosixPath) -> Collection[ItemId]:
+        """The shows with a file in the show's folder of a file.
+
+        Args:
+            place: The file, below its disk's root.
+
+        Returns:
+            Them.
+        """
+        return self.shows.get(fold_text("/".join(place.parts[:2])), ())
 
 
 def _refused(block: CorrectionBlock) -> AppConflict:
@@ -477,7 +522,7 @@ class EpisodeCorrections:
             correction = self._standing(correction_id)
             self._inside_sandbox(plans)
             with open_reader(self._index) as reader:
-                files = reader.episode_files()
+                files = _HeldFiles.of(reader.episode_files())
             try:
                 back = self._way_back(correction, files)
             except _Blocked as exc:
@@ -528,11 +573,12 @@ class EpisodeCorrections:
         """
         del actor  # authorised by ``@requires``
         found: list[CorrectionView] = []
-        corrections = self._store.off_catalogue.corrections(since=self._clock() - SHOWN_S, limit=MAX_SHOWN)
+        corrections = self._store.off_catalogue.corrections(since=self._clock() - SHOWN_S)
         if not corrections:
             return ()
         with open_reader(self._index) as reader:
-            files = reader.episode_files()
+            files = _HeldFiles.of(reader.episode_files())
+            rows = {row.item_id: row for row in reader.live_items() if row.kind == "show"}
         for one in corrections:
             block = None
             try:
@@ -540,9 +586,18 @@ class EpisodeCorrections:
             except _Blocked as exc:
                 block = exc.block
             video = one.moves[0]
+            filed = [rows[item] for item in files.shows_in(video.new) if item in rows]
             found.append(
                 CorrectionView(
-                    one.id, one.title, one.new_title, video.old.name, video.new.name, one.begun_at, one.whole, block
+                    id=one.id,
+                    title=one.title,
+                    new_title=one.new_title,
+                    before=video.old.name,
+                    after=video.new.name,
+                    at=one.begun_at,
+                    whole=one.whole,
+                    block=block,
+                    show=catalogue_key(filed[0].ids, filed[0].canonical_provider) if len(filed) == 1 else None,
                 )
             )
         return tuple(found)
@@ -723,7 +778,7 @@ class EpisodeCorrections:
             _Blocked: ``stopped``.
         """
         place = fold_text(str(PurePosixPath(file.directory.strip("/")) / file.name))
-        for cut in self._store.off_catalogue.corrections(since=self._clock(), limit=MAX_SHOWN):
+        for cut in self._store.off_catalogue.corrections(since=self._clock()):
             if not cut.whole and place in {fold_text(str(one)) for one in (cut.moves[0].old, cut.moves[0].new)}:
                 raise _Blocked(CorrectionBlock.STOPPED)
 
@@ -798,7 +853,7 @@ class EpisodeCorrections:
             seen=hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32],
         )
 
-    def _way_back(self, correction: Correction, files: Sequence[EpisodeFile]) -> Rename:
+    def _way_back(self, correction: Correction, files: _HeldFiles) -> Rename:
         """Say the renames that undo a correction, over the disk as it is now.
 
         Of an act that stopped in the middle, only the files still under their new name are renamed; what names the
@@ -832,12 +887,7 @@ class EpisodeCorrections:
             if correction.whole:
                 # One cut in the middle goes to its end: its files are half under the one number, half under the other.
                 self._old_number_free(correction, files)
-            old_nfo = nfo_of(video.old, [move.old for move in correction.moves])
-            nfo_at = next((move for move in correction.moves if move.old == old_nfo), None)
-            now = None
-            if nfo_at is not None:
-                place = root / (nfo_at.new if nfo_at in there else nfo_at.old)
-                now = place.read_bytes().decode("utf-8") if place.is_file() else None
+            nfo, now = _former_nfo(correction, there)
         except FileNotFoundError as exc:
             raise _Blocked(CorrectionBlock.REPLACED) from exc
         except (OSError, UnicodeDecodeError) as exc:
@@ -847,12 +897,12 @@ class EpisodeCorrections:
             root,
             video.reversed(),
             back,
-            correction.nfo_before if now is not None and now != correction.nfo_before else None,
+            nfo,
             now,
             already=tuple(one for move in correction.moves if (one := move.reversed()) not in back),
         )
 
-    def _old_number_free(self, correction: Correction, files: Sequence[EpisodeFile]) -> None:
+    def _old_number_free(self, correction: Correction, files: _HeldFiles) -> None:
         """Refuse to put a file back at a number another one holds now.
 
         Args:
@@ -869,13 +919,10 @@ class EpisodeCorrections:
             return
         season, numbers = span[0], range(span[1], span[2] + 1)
         _free_on_disk(correction.root / video.old.parent, season, numbers, but=correction.root / video.new)
-        folder = fold_text("/".join(video.old.parts[:2]))
         own = {fold_text(str(place)) for place in (video.old, video.new)}
-        shows = {one.item_id for one in files if fold_text(one.media_folder) == folder}
-        for one in files:
+        for one in (one for item in files.shows_in(video.old) for one in files.by_show[item]):
             if (
-                one.item_id in shows
-                and one.season == season
+                one.season == season
                 and set(one.numbers) & set(numbers)
                 and fold_text(f"{one.directory.strip('/')}/{one.name}") not in own
             ):
@@ -1095,12 +1142,39 @@ def _came_since(root: Path, correction: Correction) -> list[FileMove]:
     beside = companions_of(root / video.new)
     if beside is None:
         raise _Blocked(CorrectionBlock.SHARED_NAME)
-    known = {move.new.name for move in correction.moves}
+    known = {fold_text(move.new.name) for move in correction.moves}
     return [
         FileMove(video.old.with_name(video.old.stem + tail_of(name, video.new.stem)), video.new.with_name(name))
         for name in beside
-        if name not in known
+        if fold_text(name) not in known
     ]
+
+
+def _former_nfo(correction: Correction, there: Sequence[FileMove]) -> tuple[str | None, str | None]:
+    """What an undo writes in the video's NFO, and what it says now.
+
+    Args:
+        correction: The correction.
+        there: The files still under their new name.
+
+    Returns:
+        The former text, ``None`` when the NFO says it already or the video had none; then what it says now, ``None``
+        when it is gone: the undo writes it again at its old place.
+
+    Raises:
+        _Blocked: The corrected NFO is gone, and another file bears its old name.
+        OSError: It cannot be read.
+        UnicodeDecodeError: It is no UTF-8 text.
+    """
+    corrected = nfo_of(correction.moves[0].new, [move.new for move in correction.moves])
+    nfo_at = next((move for move in correction.moves if move.new == corrected), None)
+    if nfo_at is None or correction.nfo_before is None:
+        return None, None
+    if nfo_at not in there and correction.whole and taken(correction.root / nfo_at.old):
+        raise _Blocked(CorrectionBlock.NAME_TAKEN)
+    place = correction.root / (nfo_at.new if nfo_at in there else nfo_at.old)
+    now = place.read_bytes().decode("utf-8") if place.is_file() else None
+    return (None if now == correction.nfo_before else correction.nfo_before), now
 
 
 def _free_on_disk(season_dir: Path, season: int, numbers: range, *, but: Path) -> None:
@@ -1119,7 +1193,7 @@ def _free_on_disk(season_dir: Path, season: int, numbers: range, *, but: Path) -
     if not season_dir.is_dir():
         return
     for name in os.listdir(season_dir):
-        span = episode_name_span(name) if is_video(name) and season_dir / name != but else None
+        span = episode_name_span(name) if is_video(name) and not same_name(season_dir / name, but) else None
         if span is not None and span[0] == season and set(range(span[1], span[2] + 1)) & set(numbers):
             raise _Blocked(CorrectionBlock.EPISODE_HELD)
 

@@ -222,6 +222,22 @@ def _directory_id(conn: sqlite3.Connection, disk_id: int, directory: PurePosixPa
     return _ensure_path_id(conn, disk_id, str(directory))
 
 
+def _as_listed(place: Path) -> str:
+    """A file's name as its disk lists it, which is how a scan records it: HFS+ decomposes every name it is given.
+
+    Args:
+        place: The file.
+
+    Returns:
+        Its name in the disk's spelling; the one asked when the disk lists none.
+
+    Raises:
+        OSError: The directory cannot be read.
+    """
+    wanted = fold_text(place.name)
+    return next((name for name in os.listdir(place.parent) if fold_text(name) == wanted), place.name)
+
+
 def _drop_row(conn: sqlite3.Connection, file_id: int) -> None:
     """Take a row out, and its release when no other row is of it.
 
@@ -303,7 +319,7 @@ def follow_moves(db_path: Path, disk_id: int, root: Path, moves: Sequence[FileMo
                 path_id = _directory_id(conn, disk_id, move.new.parent)
                 conn.execute(
                     "UPDATE media_file SET path_id = ?, filename = ?, miss_strikes = 0 WHERE id = ?",
-                    (path_id, move.new.name, kept),
+                    (path_id, _as_listed(root / move.new), kept),
                 )
                 relink_after_rename(conn, kept, str(root / move.new))
                 followed += 1

@@ -270,12 +270,11 @@ class OffCatalogueRepository:
         return None if row is None else _correction(tuple(row))
 
     @serialised
-    def corrections(self, *, since: float, limit: int) -> tuple[Correction, ...]:
+    def corrections(self, *, since: float) -> tuple[Correction, ...]:
         """Read the latest corrections that stand, whole or stopped on the way.
 
         Args:
             since: The oldest whole one read, epoch seconds; one stopped in the middle is read whatever its age.
-            limit: How many at most.
 
         Returns:
             Those stopped in the middle, then the others, the latest first; one undone is not among them.
@@ -283,7 +282,7 @@ class OffCatalogueRepository:
         rows = self._conn.execute(
             f"SELECT {_COLUMNS} FROM episode_correction WHERE undone_at IS NULL"  # noqa: S608 — idem
             " AND (done_at IS NULL OR undo_begun_at IS NOT NULL OR begun_at >= ?)"
-            " ORDER BY (done_at IS NULL OR undo_begun_at IS NOT NULL) DESC, id DESC LIMIT ?",
-            (since, limit),
+            " ORDER BY (done_at IS NULL OR undo_begun_at IS NOT NULL) DESC, id DESC",
+            (since,),
         ).fetchall()
         return tuple(_correction(tuple(row)) for row in rows)

@@ -2890,7 +2890,7 @@
       },
       "EpisodeCorrectionModel": {
         "additionalProperties": false,
-        "description": "A correction made lately that stands.\n\nAttributes:\n    id: What its undo names.\n    title: The show the file was filed under.\n    new_title: The one it is filed under now.\n    before: The video's name before.\n    after: Its name now.\n    at: When.\n    whole: ``false`` when it, or its undo, stopped in the middle: the undo takes it to its end.\n    block: Why it cannot be undone now, ``None`` when it can.",
+        "description": "A correction made lately that stands.\n\nAttributes:\n    id: What its undo names.\n    title: The show the file was filed under.\n    new_title: The one it is filed under now.\n    before: The video's name before.\n    after: Its name now.\n    at: When.\n    whole: ``false`` when it, or its undo, stopped in the middle: the undo takes it to its end.\n    block: Why it cannot be undone now, ``None`` when it can.\n    ref: The show the file is filed under now, by its catalogue; ``None`` when it has none, or is not known.",
         "properties": {
           "after": {
             "title": "After",
@@ -2938,6 +2938,16 @@
             "title": "Newtitle",
             "type": "string"
           },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2955,7 +2965,8 @@
           "after",
           "at",
           "whole",
-          "block"
+          "block",
+          "ref"
         ],
         "title": "EpisodeCorrectionModel",
         "type": "object"
@@ -6208,8 +6219,15 @@
       },
       "OffCatalogueAnswer": {
         "additionalProperties": false,
-        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    corrections: The corrections made lately, the latest first.",
+        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    uncompared: How many shows have no catalogue to be compared with: none of their files is listed.\n    corrections: The corrections made lately, the latest first.",
         "properties": {
+          "accepted": {
+            "items": {
+              "$ref": "#/components/schemas/OffCatalogueShowModel"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
           "corrections": {
             "items": {
               "$ref": "#/components/schemas/EpisodeCorrectionModel"
@@ -6223,10 +6241,16 @@
             },
             "title": "Shows",
             "type": "array"
+          },
+          "uncompared": {
+            "title": "Uncompared",
+            "type": "integer"
           }
         },
         "required": [
           "shows",
+          "accepted",
+          "uncompared",
           "corrections"
         ],
         "title": "OffCatalogueAnswer",
@@ -7807,7 +7831,7 @@
       },
       "QueuedActModel": {
         "additionalProperties": false,
-        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
         "properties": {
           "askedAt": {
             "description": "epoch seconds",
@@ -7817,6 +7841,31 @@
           "cancellable": {
             "title": "Cancellable",
             "type": "boolean"
+          },
+          "correctionBlock": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "other_disk",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "decisionId": {
             "anyOf": [
@@ -7973,6 +8022,7 @@
           "waitReason",
           "outcome",
           "reason",
+          "correctionBlock",
           "owedUntil",
           "tracker",
           "foldersDeleted",

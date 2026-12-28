@@ -22,11 +22,12 @@ import os
 import re
 import sqlite3
 import stat
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Final, Protocol, cast
 
 from personalscraper.core.filing_port import FiledRecords
@@ -56,6 +57,7 @@ __all__ = [
     "is_video",
     "nfo_for",
     "nfo_of",
+    "same_name",
     "strays_of",
     "taken",
 ]
@@ -125,7 +127,8 @@ class Rename:
         video: The video's own move, whether it is still to be renamed or not.
         moves: Every file to rename; places are relative to *root*.
         nfo: What the video's NFO says once renamed; ``None`` leaves it as it is, or absent.
-        nfo_before: What it says before, put back when the act fails.
+        nfo_before: What it says before, put back when the act fails; ``None`` with an *nfo* when there is no NFO
+            any more, and the act writes one.
         already: The files an act cut in the middle renamed: what names them follows with the others.
     """
 
@@ -149,10 +152,16 @@ class Rename:
     def nfo_place(self) -> Path | None:
         """Where the video's NFO is once renamed.
 
+        A correction gives it the video's name, whatever it was called before (``S01E12.nfo``): it is the one that
+        bears the video's name on the corrected side, which is the new one, or the old one of an undo.
+
         Returns:
             Its path; ``None`` when the video has none.
         """
         own = nfo_of(self.video.new, [one.new for one in self.followed])
+        if own is None:
+            corrected = nfo_of(self.video.old, [one.old for one in self.followed])
+            own = next((one.new for one in self.followed if one.old == corrected), None)
         return None if own is None else self.root / own
 
 
@@ -167,8 +176,28 @@ def nfo_of(video: PurePosixPath, places: Iterable[PurePosixPath]) -> PurePosixPa
         The one of its very name, its extension in any letter case; ``None`` when there is none.
     """
     return next(
-        (one for one in places if one.with_suffix("") == video.with_suffix("") and one.suffix.lower() == ".nfo"), None
+        (
+            one
+            for one in places
+            if same_name(one.with_suffix(""), video.with_suffix("")) and one.suffix.lower() == ".nfo"
+        ),
+        None,
     )
+
+
+def same_name(one: PurePath | str, other: PurePath | str) -> bool:
+    """Whether two names are one file's, whatever Unicode form each is in: HFS+ lists every name decomposed.
+
+    Letter case tells two names apart here: this says that a file IS another, never that a name is free.
+
+    Args:
+        one: A name or a path.
+        other: Another.
+
+    Returns:
+        Whether they are.
+    """
+    return unicodedata.normalize("NFC", str(one)) == unicodedata.normalize("NFC", str(other))
 
 
 def is_video(name: str) -> bool:
@@ -201,7 +230,9 @@ def companions_of(video: Path) -> list[str] | None:
     """
     stem = fold_text(video.stem)
     names = [one.name for one in os.scandir(video.parent) if one.is_file(follow_symlinks=False)]
-    others = [fold_text(PurePosixPath(name).stem) for name in names if is_video(name) and name != video.name]
+    others = [
+        fold_text(PurePosixPath(name).stem) for name in names if is_video(name) and not same_name(name, video.name)
+    ]
     if stem in others:
         return None
     longer = [other for other in others if other.startswith(stem)]
@@ -233,12 +264,13 @@ def strays_of(video: Path, companions: Collection[str]) -> tuple[dict[str, str],
     span = episode_name_span(video.name)
     if span is None:
         return {}, []
+    known = {fold_text(name) for name in (video.name, *companions)}
     own: dict[str, str] = {}
     left: list[str] = []
     rivals: list[str] = []
     named: list[tuple[str, tuple[int, int, int]]] = []
     for name in sorted(one.name for one in os.scandir(video.parent) if one.is_file(follow_symlinks=False)):
-        other = episode_name_span(name) if name != video.name and name not in companions else None
+        other = episode_name_span(name) if fold_text(name) not in known else None
         if other is None or other[0] != span[0] or other[2] < span[1] or other[1] > span[2]:
             continue
         if is_video(name):
@@ -295,7 +327,7 @@ def taken(place: Path, *, but: Path | None = None) -> bool:
     except FileNotFoundError:
         return False
     wanted = fold_text(place.name)
-    return any(fold_text(name) == wanted and place.parent / name != but for name in names)
+    return any(fold_text(name) == wanted and (but is None or not same_name(place.parent / name, but)) for name in names)
 
 
 def nfo_for(before: Path, facts: Sequence[Mapping[str, str | int]]) -> str:
@@ -432,9 +464,13 @@ def _put_back(rename: Rename, done: _Done, follow: Callable[[Sequence[FileMove]]
     """
     left: list[FileMove] = []
     lost: list[str] = []
-    if done.nfo_written and rename.nfo_place is not None and rename.nfo_before is not None:
+    if done.nfo_written and rename.nfo_place is not None:
         try:
-            _write_nfo(rename.nfo_place, rename.nfo_before)
+            if rename.nfo_before is None:
+                # There was none: the one the act wrote goes away with it.
+                rename.nfo_place.unlink(missing_ok=True)
+            else:
+                _write_nfo(rename.nfo_place, rename.nfo_before)
         except OSError:
             lost.append(str(rename.nfo_place.relative_to(rename.root)))
             log.error("app.library.correction_nfo_not_restored", nfo=str(rename.nfo_place), exc_info=True)

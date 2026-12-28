@@ -46,6 +46,7 @@ __all__ = [
     "CatalogueSeason",
     "OffCatalogue",
     "OffCatalogueFile",
+    "OffCatalogueQueue",
     "OffCatalogueShow",
     "ShowOfFile",
 ]
@@ -106,6 +107,21 @@ class OffCatalogueShow:
     seasons: tuple[CatalogueSeason, ...]
     files: tuple[OffCatalogueFile, ...]
     read_at: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class OffCatalogueQueue:
+    """The files the catalogue does not know, and what the comparison leaves out.
+
+    Attributes:
+        shows: The shows with a file nobody answered, by sort title.
+        accepted: The shows with a file somebody said is right, and those files alone.
+        uncompared: How many shows with files have no catalogue to be compared with.
+    """
+
+    shows: tuple[OffCatalogueShow, ...]
+    accepted: tuple[OffCatalogueShow, ...]
+    uncompared: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +193,25 @@ class ShowOfFile:
         return tuple(CatalogueSeason(season, counts[season], lasts[season]) for season in sorted(counts))
 
 
+#: Shows, each with some of its files.
+type _Unknown = list[tuple[ShowOfFile, list[EpisodeFile]]]
+
+
+def _kept(unknown: _Unknown, accepted: Collection[AcceptedEpisode], *, said: bool) -> _Unknown:
+    """Keep the files somebody said are right, or the others.
+
+    Args:
+        unknown: The files their catalogue does not know, by show.
+        accepted: What was said right.
+        said: Which are kept.
+
+    Returns:
+        The shows with one left.
+    """
+    kept = [(show, [file for file in files if (show.key_of(file) in accepted) is said]) for show, files in unknown]
+    return [(show, files) for show, files in kept if files]
+
+
 def _nearby(catalogue: Collection[CatalogueEpisode], file: EpisodeFile) -> tuple[CatalogueEpisode, ...]:
     """The catalogued episodes nearest to a file's number: of its season, else of the nearest one.
 
@@ -220,22 +255,38 @@ class OffCatalogue:
         self._clock = clock
 
     @requires("readOffCatalogue")
-    def read(self, actor: Actor) -> tuple[OffCatalogueShow, ...]:
-        """The files the catalogue does not know and nobody said are right, by show.
+    def read(self, actor: Actor) -> OffCatalogueQueue:
+        """The files the catalogue does not know, by show: those to answer, and those said right.
 
         Args:
             actor: Who reads; authorised by ``@requires``.
 
         Returns:
-            The shows, by sort title.
+            Them.
 
         Raises:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
         del actor  # authorised by ``@requires``
         with open_reader(self._index) as reader:
-            waiting = self._waiting(reader)
-        shows = [
+            unknown, uncompared = self._unknown(reader)
+        accepted = self._store.off_catalogue.accepted()
+        return OffCatalogueQueue(
+            shows=self._shown(_kept(unknown, accepted, said=False)),
+            accepted=self._shown(_kept(unknown, accepted, said=True)),
+            uncompared=uncompared,
+        )
+
+    def _shown(self, unknown: _Unknown) -> tuple[OffCatalogueShow, ...]:
+        """Say of each show what its page shows.
+
+        Args:
+            unknown: The shows and their files.
+
+        Returns:
+            Them, by sort title.
+        """
+        return tuple(
             OffCatalogueShow(
                 provider=show.provider,
                 provider_id=show.provider_id,
@@ -245,9 +296,8 @@ class OffCatalogue:
                 files=tuple(OffCatalogueFile(file, _nearby(show.catalogue.values(), file)) for file in files),
                 read_at=self._view.read_at((show.provider, show.provider_id)),
             )
-            for show, files in sorted(waiting, key=lambda one: (fold_text(one[0].row.title_sort), one[0].row.item_id))
-        ]
-        return tuple(shows)
+            for show, files in sorted(unknown, key=lambda one: (fold_text(one[0].row.title_sort), one[0].row.item_id))
+        )
 
     @requires("acceptOffCatalogue")
     def accept(self, actor: Actor, episodes: Collection[AcceptedEpisode], *, accepted: bool) -> int:
@@ -369,31 +419,40 @@ class OffCatalogue:
                     return show, file
         raise AppNotFound("No such file waits.", code=RefusalCode.MEDIA_NOT_FOUND)
 
-    def _waiting(self, reader: LibraryReader) -> list[tuple[ShowOfFile, list[EpisodeFile]]]:
+    def _waiting(self, reader: LibraryReader) -> _Unknown:
         """Read the queue.
 
         Args:
             reader: The open index.
 
         Returns:
-            Each show with a file its catalogue does not know, and those files.
+            Each show with a file its catalogue does not know and nobody said is right, and those files.
+        """
+        return _kept(self._unknown(reader)[0], self._store.off_catalogue.accepted(), said=False)
+
+    def _unknown(self, reader: LibraryReader) -> tuple[_Unknown, int]:
+        """Compare every show with its catalogue.
+
+        Args:
+            reader: The open index.
+
+        Returns:
+            Each show with a file its catalogue does not know, and those files; then how many shows have no catalogue
+            to be compared with.
         """
         rows = {row.item_id: row for row in reader.live_items() if row.kind == "show"}
         by_show: dict[ItemId, list[EpisodeFile]] = {}
         for file in reader.episode_files():
             if file.item_id in rows:
                 by_show.setdefault(file.item_id, []).append(file)
-        accepted = self._store.off_catalogue.accepted()
-        waiting: list[tuple[ShowOfFile, list[EpisodeFile]]] = []
+        found: _Unknown = []
+        uncompared = 0
         for item_id, files in by_show.items():
             show = self.show_of(rows[item_id])
             if show is None:
+                uncompared += 1
                 continue
-            unknown = [
-                file
-                for file in files
-                if not show.knows(file.season, file.numbers) and show.key_of(file) not in accepted
-            ]
+            unknown = [file for file in files if not show.knows(file.season, file.numbers)]
             if unknown:
-                waiting.append((show, unknown))
-        return waiting
+                found.append((show, unknown))
+        return found, uncompared

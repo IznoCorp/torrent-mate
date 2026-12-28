@@ -521,7 +521,9 @@ class HandActs:
             code = exc.code or RefusalCode.INTERNAL
             # A BREAKDOWN REFUSED NOTHING: it comes once the act began, maybe after files went.
             result = ActResult.INTERRUPTED if code is RefusalCode.INTERNAL else ActResult.REFUSED
-            end = ActEnd(result, code.value)
+            # WHY A FILE CANNOT BE RENAMED IS NOT IN THE CODE: the reason goes with it, or the end would say nothing.
+            block = exc.params.get("reason") if code is RefusalCode.LIBRARY_CORRECTION_REFUSED else None
+            end = ActEnd(result, code.value, {} if block is None else {"correctionBlock": block})
             with self._store.immediate():
                 # Recorded with the letting go: another act taken back from here on no longer counts on this one.
                 self._store.runs.record_outcome(request.uid, end.to_json())

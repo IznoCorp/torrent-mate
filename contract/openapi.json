@@ -9996,7 +9996,7 @@
         "operationId": "readOffCatalogue",
         "x-rights": "library.rescrape",
         "summary": "The episode files the catalogue does not know",
-        "description": "An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misfiled. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show whose catalogue was never fetched, or is empty, has nothing to be compared with and is left out; so is an episode a person said is right.",
+        "description": "An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misfiled. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show whose catalogue was never fetched, or is empty, has nothing to be compared with and is left out, and counted (`uncompared`); an episode a person said is right is listed apart (`accepted`).",
         "tags": [
           "library"
         ],
@@ -10021,11 +10021,25 @@
                       },
                       "type": "array",
                       "description": "the shows with a file nobody answered"
+                    },
+                    "accepted": {
+                      "items": {
+                        "$ref": "#/components/schemas/OffCatalogueShow"
+                      },
+                      "type": "array",
+                      "description": "the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back"
+                    },
+                    "uncompared": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many shows with files have no catalogue to be compared with: none of their files is listed"
                     }
                   },
                   "required": [
                     "corrections",
-                    "shows"
+                    "shows",
+                    "accepted",
+                    "uncompared"
                   ]
                 }
               }
@@ -17535,6 +17549,32 @@
             ],
             "description": "on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
           },
+          "correctionBlock": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "other_disk",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise"
+          },
           "owedUntil": {
             "type": [
               "number",
@@ -17610,6 +17650,7 @@
           "waitReason",
           "outcome",
           "reason",
+          "correctionBlock",
           "owedUntil",
           "tracker",
           "foldersDeleted",
@@ -18741,6 +18782,17 @@
           "whole": {
             "type": "boolean",
             "description": "false when the correction, or its undo, stopped in the middle: the undo takes it to its end"
+          },
+          "ref": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the show the file is filed under now; null when it is not known"
           }
         },
         "required": [
@@ -18751,7 +18803,8 @@
           "id",
           "newTitle",
           "title",
-          "whole"
+          "whole",
+          "ref"
         ]
       },
       "OffCatalogueEpisode": {

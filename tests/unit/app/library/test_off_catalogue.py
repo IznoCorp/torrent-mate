@@ -8,13 +8,14 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
-from pathlib import Path
-from typing import NoReturn
+from pathlib import Path, PurePosixPath
+from typing import Any, NoReturn
 
 import pytest
 
@@ -41,7 +42,7 @@ from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.events import LibraryEpisodesCorrected
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
-from tests.unit.app.library.test_delete_media import Shelf, shelf
+from tests.unit.app.library.test_delete_media import Shelf, _sandboxed, shelf
 from tests.unit.app.library.world import catalogued
 
 __all__ = ["shelf"]
@@ -137,7 +138,7 @@ class Desk:
         """
         return [
             (show.title, one.file.season, one.file.first, one.file.last)
-            for show in self.queue.read(self.shelf.actor)
+            for show in self.queue.read(self.shelf.actor).shows
             for one in show.files
         ]
 
@@ -263,7 +264,7 @@ def _refusal(act: Callable[[], object]) -> tuple[RefusalCode | None, object]:
 
 def test_a_number_the_catalogue_lacks_waits_with_what_is_near_it(desk: Desk, orbit: int) -> None:
     """Episode 12 of a ten-episode season is listed; episode 1 is not; the nearest episodes are told."""
-    [show] = desk.queue.read(desk.shelf.actor)
+    [show] = desk.queue.read(desk.shelf.actor).shows
 
     [waiting] = show.files
     assert (waiting.file.file_id, waiting.file.name) == (orbit, "S01E12 - Wrong.mkv")
@@ -1048,6 +1049,299 @@ def test_the_queue_says_when_the_catalogue_was_read(desk: Desk, orbit: int) -> N
     with sqlite3.connect(desk.acquire_db) as conn:
         [fetched] = conn.execute("SELECT fetched_at FROM catalogue_show WHERE provider_id = '501'").fetchone()
 
-    [show] = desk.queue.read(desk.shelf.actor)
+    [show] = desk.queue.read(desk.shelf.actor).shows
 
     assert show.read_at == fetched
+
+
+# --- a disk that spells names its own way (HFS+ lists every name decomposed)
+
+_ACCENTED = "Été à l'île"
+
+
+def _decomposed(text: str) -> str:
+    """The spelling HFS+ lists a name in.
+
+    Args:
+        text: The name.
+
+    Returns:
+        It, decomposed.
+    """
+    return unicodedata.normalize("NFD", text)
+
+
+@pytest.fixture
+def hfs(desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch) -> int:
+    """The show on a disk that keeps names decomposed, and an accented title for episode 5.
+
+    Args:
+        desk: The desk.
+        orbit: The file of episode 12.
+        monkeypatch: The patcher.
+
+    Returns:
+        The file of episode 12.
+    """
+    probe = desk.shelf.data_dir / "é"
+    probe.write_bytes(b"")
+    if not (desk.shelf.data_dir / _decomposed("é")).exists():
+        pytest.skip("this file system tells the two spellings of a name apart: no library disk does")
+    with sqlite3.connect(desk.acquire_db) as conn:
+        conn.execute("UPDATE catalogue_episode SET title = ? WHERE season = 1 AND episode = 5", (_ACCENTED,))
+    real = os.rename
+
+    def rename(old: Path, new: Path) -> None:
+        """Rename, the new name kept decomposed."""
+        real(old, Path(new).with_name(_decomposed(Path(new).name)))
+
+    monkeypatch.setattr(episode_moves, "_renamex", None)
+    monkeypatch.setattr(episode_moves.os, "rename", rename)
+    return orbit
+
+
+def test_the_undo_knows_the_video_the_disk_spells_its_own_way(desk: Desk, hfs: int) -> None:
+    """Corrected to an accented title: it is no rival of itself, its companions are its own, and it is undone."""
+    before = desk.tree()
+    done = _corrected(desk, hfs)
+    names = os.listdir(desk.shelf.root / _SHOW / "Saison 01")
+    [listed] = [name for name in names if name.startswith("S01E05") and name.endswith(".mkv")]
+    assert desk.indexed(hfs)[1] == listed, "a scan would take another spelling for another file"
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert (view.whole, view.block) == (True, None)
+
+    assert desk.corrections.undo(desk.shelf.actor, done.id).files == 4
+
+    _is_as_before(desk, hfs, before)
+
+
+@pytest.mark.parametrize("undoing", [False, True])
+def test_an_act_cut_on_such_a_disk_is_taken_up(
+    desk: Desk, hfs: int, monkeypatch: pytest.MonkeyPatch, undoing: bool
+) -> None:
+    """The correction, or its undo, stopped after two renames."""
+    before = desk.tree()
+    target = EpisodeTarget(1, 5, 5)
+    if undoing:
+        _corrected(desk, hfs)
+    seen = "" if undoing else desk.preview(hfs, target).seen
+    with monkeypatch.context() as cut:
+        _cut(cut, after=2)
+        with pytest.raises(_Cut):
+            if undoing:
+                desk.corrections.undo(desk.shelf.actor, desk.corrections.lately(desk.shelf.actor)[0].id)
+            else:
+                desk.corrections.correct(desk.shelf.actor, hfs, target, seen=seen)
+    [stopped] = desk.corrections.lately(desk.shelf.actor)
+    assert (stopped.whole, stopped.block) == (False, None)
+
+    desk.corrections.undo(desk.shelf.actor, stopped.id)
+
+    _is_as_before(desk, hfs, before)
+
+
+def test_names_are_compared_in_one_spelling(tmp_path: Path) -> None:
+    """A folder listed decomposed, asked composed: the video is itself, its companions its own, its name its own."""
+    video = tmp_path / f"S01E05 - {_ACCENTED}.mkv"
+    for tail in (".mkv", ".fr.srt"):
+        (tmp_path / _decomposed(f"S01E05 - {_ACCENTED}{tail}")).write_bytes(b"x")
+    (tmp_path / "S01E05.srt").write_bytes(b"x")
+
+    found = episode_moves.companions_of(video)
+
+    assert found == [_decomposed(f"S01E05 - {_ACCENTED}.fr.srt")]
+    assert episode_moves.strays_of(video, [f"S01E05 - {_ACCENTED}.fr.srt"]) == ({"S01E05.srt": ".srt"}, [])
+    assert not episode_moves.taken(video, but=video)
+    assert episode_moves.taken(video, but=tmp_path / "S01E05.srt")
+    places = [PurePosixPath(_decomposed(f"S01E05 - {_ACCENTED}.nfo"))]
+    assert episode_moves.nfo_of(PurePosixPath(video.name), places) == places[0]
+
+
+# --- the former NFO, whatever became of the new one
+
+
+def test_an_nfo_under_another_name_says_again_what_it_said(desk: Desk, orbit: int) -> None:
+    """« S01E12.nfo » is the episode's NFO: corrected with it, and its text put back by the undo."""
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    os.rename(season / "S01E12 - Wrong.nfo", season / "S01E12.nfo")
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    assert "<episode>5</episode>" in (season / "S01E05 - S1E5.nfo").read_text(encoding="utf-8")
+
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    assert desk.tree() == before
+    assert (season / "S01E12.nfo").read_text(encoding="utf-8") == _NFO
+
+
+def test_an_nfo_gone_since_is_written_back(desk: Desk, orbit: int) -> None:
+    """The corrected NFO was deleted: the undo writes the former one at its place."""
+    before = desk.tree()
+    done = _corrected(desk, orbit)
+    (desk.shelf.root / _SHOW / "Saison 01" / "S01E05 - S1E5.nfo").unlink()
+
+    desk.corrections.undo(desk.shelf.actor, done.id)
+
+    _is_as_before(desk, orbit, before)
+
+
+def test_an_nfo_written_back_is_taken_away_when_the_undo_fails(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index refuses: everything is where the correction had it, without the NFO the undo had written."""
+    done = _corrected(desk, orbit)
+    season = desk.shelf.root / _SHOW / "Saison 01"
+    (season / "S01E05 - S1E5.nfo").unlink()
+    after = desk.tree()
+
+    def refuse(*_args: object) -> int:
+        """An index that is locked."""
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as locked:
+        locked.setattr("personalscraper.app.library.episode_correction.follow_moves", refuse)
+        assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "failed"
+    assert desk.tree() == after
+
+    (season / "S01E12 - Wrong.nfo").write_text("somebody's")
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "name_taken"
+    assert (season / "S01E12 - Wrong.nfo").read_text() == "somebody's"
+
+
+# --- what a person finds again
+
+
+def test_every_correction_of_the_thirty_days_keeps_its_undo(desk: Desk, orbit: int) -> None:
+    """However many came after it, the first one is still listed, and can be undone."""
+    done = _corrected(desk, orbit)
+    first = desk.store.off_catalogue.correction(done.id)
+    assert first is not None
+    for _ in range(45):
+        desk.store.off_catalogue.done(desk.store.off_catalogue.begin(first), time.time())
+
+    listed = desk.corrections.lately(desk.shelf.actor)
+
+    assert len(listed) == 46
+    assert (listed[-1].id, listed[-1].block) == (done.id, None)
+
+
+def test_a_corrected_file_leads_to_the_show_it_is_filed_under(desk: Desk, orbit: int) -> None:
+    """Its show now, by the catalogue's own id."""
+    _harbour(desk)
+    target = EpisodeTarget(2, 3, 3, ("tvdb", "502"))
+    desk.corrections.correct(desk.shelf.actor, orbit, target, seen=desk.preview(orbit, target).seen)
+
+    [view] = desk.corrections.lately(desk.shelf.actor)
+
+    assert (view.new_title, view.show) == ("Harbour", ("tvdb", "502"))
+
+
+def test_what_was_said_right_is_listed_and_so_is_how_many_are_not_compared(desk: Desk, orbit: int) -> None:
+    """A show with no catalogue read is counted, never passed over in silence; an accepted file can be found again."""
+    unfetched = desk.shelf.index.item("Unfetched", kind="show", tvdb="777")
+    desk.file(unfetched, 9, 99, "S09E99 - A.mkv", folder="series/Unfetched/Saison 09")
+    desk.queue.accept(desk.shelf.actor, {AcceptedEpisode("tvdb", "501", 1, 12, 12)}, accepted=True)
+
+    queue = desk.queue.read(desk.shelf.actor)
+
+    assert (queue.shows, queue.uncompared) == ((), 1)
+    [show] = queue.accepted
+    assert (show.title, [one.file.file_id for one in show.files]) == ("Orbit", [orbit])
+
+
+# --- the protections, each held to refuse
+
+
+@pytest.mark.parametrize("undoing", [False, True])
+def test_a_folder_outside_the_sandbox_is_never_touched(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch, undoing: bool
+) -> None:
+    """A sandbox whose roots do not hold the folder: neither a correction nor its undo renames anything."""
+    done = _corrected(desk, orbit) if undoing else None
+    target = EpisodeTarget(1, 5, 5)
+    seen = "" if undoing else desk.preview(orbit, target).seen
+    before = desk.tree()
+    _sandboxed(desk.shelf, monkeypatch, "staging")
+    for marker in desk.shelf.root.glob(".*"):
+        marker.unlink()
+
+    refused = _refusal(
+        lambda: (
+            desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen)
+            if done is None
+            else desk.corrections.undo(desk.shelf.actor, done.id)
+        )
+    )
+
+    assert refused == (RefusalCode.LIBRARY_CORRECTION_REFUSED, "outside_sandbox")
+    assert desk.tree() == before
+
+
+def test_a_corrected_file_a_torrent_seeds_from_is_not_put_back(desk: Desk, orbit: int) -> None:
+    """The undo asks the client too: a torrent over the file, then a silent client, refuse it."""
+    done = _corrected(desk, orbit)
+    after = desk.tree()
+
+    desk.torrents = [_torrent(str(desk.shelf.root / _SHOW / "Saison 01" / "S01E05 - S1E5.mkv"))]
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "seeding"
+    desk.client_down = True
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id))[1] == "seeding_unknown"
+
+    assert desk.tree() == after
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert view.whole, "refused before anything: it is not said stopped"
+
+
+def test_a_scan_of_the_library_holds_the_undo_back(desk: Desk, orbit: int) -> None:
+    """The index has one writer at the undo too."""
+    done = _corrected(desk, orbit)
+    after = desk.tree()
+
+    with indexer_lock(desk.shelf.index.path):
+        refused = _refusal(lambda: desk.corrections.undo(desk.shelf.actor, done.id, wait_s=0))
+
+    assert refused[0] is RefusalCode.LIBRARY_LOCKED
+    assert desk.tree() == after
+
+
+@pytest.mark.parametrize("undoing", [False, True])
+def test_the_folder_of_the_other_show_is_held_too(desk: Desk, orbit: int, undoing: bool) -> None:
+    """A dispatch into the show the file goes to, or comes back from, holds the act back."""
+    _harbour(desk)
+    target = EpisodeTarget(2, 3, 3, ("tvdb", "502"))
+    seen = desk.preview(orbit, target).seen
+    done = desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen) if undoing else None
+    before = desk.tree()
+
+    with library_folder_lock(desk.shelf.root / _OTHER, desk.shelf.data_dir, timeout=0):
+        refused = _refusal(
+            lambda: (
+                desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen, wait_s=0)
+                if done is None
+                else desk.corrections.undo(desk.shelf.actor, done.id, wait_s=0)
+            )
+        )
+
+    assert refused[0] is RefusalCode.LIBRARY_LOCKED
+    assert desk.tree() == before
+
+
+def test_what_was_confirmed_is_compared_again_once_the_folders_are_held(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file written while the locks were awaited: the names shown are no longer what would be done."""
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(orbit, target).seen
+    late = desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.en.srt"
+    hold = desk.shelf.deletion._hold
+
+    def held(*args: Any, **named: Any) -> None:
+        """Take the locks, a dispatch having filed a subtitle right before it gave them back."""
+        late.write_text("filed meanwhile")
+        hold(*args, **named)
+
+    monkeypatch.setattr(desk.shelf.deletion, "_hold", held)
+    refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen))
+
+    assert refused == (RefusalCode.LIBRARY_FOLDERS_CHANGED, None)
+    assert (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv").is_file()
